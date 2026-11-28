@@ -113,7 +113,23 @@ export interface Presentation<Part extends StoredPart = StoredPart> {
   autoPause: boolean
   /** Time-estimate multiplier; default 1 (moves here from `time-estimation.ts` in K6) */
   timeMultiplier?: number
+  /**
+   * Other names a screen shows the presentation by, where it is not
+   * `label`/`emoji` (practice-kinds K5b, §8 A27): `compact` for the dots, the
+   * plan overview and the HUD; `pause` for the pause screen. Absent: the
+   * screen shows `label` and `emoji`.
+   */
+  styles?: Partial<Record<PresentationStyle, PresentationName>>
 }
+
+/** A presentation's name on screen. */
+export interface PresentationName {
+  label: string
+  emoji: string
+}
+
+/** Where a screen names a presentation other than by its `label` (K5b). */
+export type PresentationStyle = 'compact' | 'pause'
 
 /**
  * One kind of practice part.

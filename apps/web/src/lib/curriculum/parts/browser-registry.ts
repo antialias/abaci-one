@@ -39,3 +39,15 @@ export function cursorDotsIndexOf(plan: SessionPlan): number {
 export function itemNumberOf(plan: SessionPlan, partIndex: number, itemId: string): number | null {
   return arithmeticItemNumber(plan.parts, partIndex, itemId)
 }
+
+// ============================================================================
+// Observer (K5b)
+// ============================================================================
+
+// ============================================================================
+// Try cards: history, review, browse (K5b)
+// ============================================================================
+
+// ============================================================================
+// Dots, overviews and part labels (K5b)
+// ============================================================================
