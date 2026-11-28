@@ -14,10 +14,11 @@ import { useTheme } from '@/contexts/ThemeContext'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { useSessionReport } from '@/hooks/useSessionReport'
 import {
-  type ArithmeticItemCell,
-  arithmeticItemCells,
-  triesBeforeItem,
-} from '@/lib/curriculum/parts/arithmetic/result-view'
+  type TryCell,
+  triesBeforeCell,
+  tryCellEquationOf,
+  tryCellsOf,
+} from '@/lib/curriculum/parts/browser-registry'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import { css } from '../../../styled-system/css'
 import { AttemptHistoryPanel, type ResultWithGlobalIndex } from './AttemptHistoryPanel'
@@ -32,12 +33,12 @@ import { PracticePreview } from './PracticePreview'
 export function browseCells(
   plan: Pick<SessionPlan, 'id' | 'parts' | 'results'>,
   report: Pick<SessionReport, 'tries'> | null | undefined
-): ArithmeticItemCell[] {
-  return arithmeticItemCells(plan, report).flat()
+): TryCell[] {
+  return tryCellsOf(plan, report).flat()
 }
 
 /** A cell's tries as the attempt history lists them: stored tries with their index and id (review edits address the id). */
-export function attemptHistoryOf(cell: ArithmeticItemCell): ResultWithGlobalIndex[] {
+export function attemptHistoryOf(cell: TryCell): ResultWithGlobalIndex[] {
   return cell.tries.flatMap((t) =>
     t.result && t.resultIndex >= 0
       ? [{ result: t.result, globalIndex: t.resultIndex, tryId: t.row.tryId }]
@@ -98,8 +99,11 @@ export function BrowseModeView({
   // (counted tries only: `calculateAutoPauseInfo` reads through `isCountedTry`)
   const autoPauseStats = useMemo(() => {
     if (!currentCell) return undefined
-    return calculateAutoPauseInfo(triesBeforeItem(plan, currentCell)).stats
+    return calculateAutoPauseInfo(triesBeforeCell(plan, currentCell)).stats
   }, [plan, currentCell])
+
+  // The planned item's equation (its answer heads the attempt history)
+  const plannedEquation = currentCell ? tryCellEquationOf({ slot: currentCell.slot }) : null
 
   // Is this the current practice problem?
   const isCurrentPractice = browseIndex === currentPracticeIndex
@@ -258,10 +262,10 @@ export function BrowseModeView({
       )}
 
       {/* Attempt History Panel - show all attempts with edit options */}
-      {allResults.length > 0 && currentCell.slot.problem && (
+      {allResults.length > 0 && plannedEquation && (
         <AttemptHistoryPanel
           results={allResults}
-          correctAnswer={currentCell.slot.problem.answer}
+          correctAnswer={plannedEquation.answer}
           isDark={isDark}
           studentId={studentId}
           planId={plan.id}

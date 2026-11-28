@@ -5,8 +5,6 @@
  * in the practice app components, with automatic dark/light mode support.
  */
 
-import type { PracticeTypeId } from '@/constants/practiceTypes'
-
 // Color scheme type for consistent structure
 interface ThemedColor {
   light: string
@@ -181,10 +179,11 @@ export function getMasteryColors(
 }
 
 /**
- * Session part type to color mapping
+ * Part colors by presentation id (`SessionPart['type']`, a string since
+ * practice-kinds K3); a presentation without its own colors gets the default
  */
 export function getPartTypeColors(
-  type: PracticeTypeId,
+  type: string,
   isDark: boolean
 ): { bg: string; text: string; border: string } {
   switch (type) {

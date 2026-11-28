@@ -55,10 +55,13 @@ import {
   arithmeticDotsPosition,
   arithmeticItemNumber,
   arithmeticLinearIndex,
-  arithmeticObserverPosition,
   arithmeticSlotOf,
   arithmeticTryCount,
 } from '@/lib/curriculum/parts/arithmetic/session-view'
+import {
+  kindBroadcastFromScreen,
+  observerPositionOf,
+} from '@/lib/curriculum/parts/browser-registry'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 
 /**
@@ -663,7 +666,7 @@ export function PracticeClient({
   // position fields computed from the server's plan and the item on screen
   // (Phase 5b), never from copies the screen keeps
   const broadcastPosition = useMemo(
-    () => (broadcastState ? arithmeticObserverPosition(currentPlan, broadcastState.item) : null),
+    () => (broadcastState ? observerPositionOf(currentPlan, broadcastState.item) : null),
     [broadcastState, currentPlan]
   )
   const practiceBroadcast = useMemo(
@@ -1212,7 +1215,14 @@ export function PracticeClient({
         playerId={studentId}
         recordingId={recordingId}
         broadcastState={
-          practiceBroadcast ? { ...practiceBroadcast, ...practiceBroadcast.position } : null
+          practiceBroadcast
+            ? {
+                phase: practiceBroadcast.phase,
+                isCorrect: practiceBroadcast.isCorrect,
+                currentItem: practiceBroadcast.position.currentItem,
+                broadcast: kindBroadcastFromScreen(currentPlan.parts, practiceBroadcast),
+              }
+            : null
         }
       />
     </PageWithNav>

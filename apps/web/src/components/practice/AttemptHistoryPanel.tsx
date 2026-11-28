@@ -12,6 +12,7 @@
 import { useState } from 'react'
 import { retryRoundOfRow } from '@/db/schema/legacy-try-fields'
 import type { SlotResult } from '@/db/schema/session-plans'
+import { tryAnswerTextOf } from '@/lib/curriculum/parts/browser-registry'
 import { reviewTryPath } from '@/lib/curriculum/review-try-path'
 import { evidenceWeightOf, type WeighedRow } from '@/lib/curriculum/try-weight'
 import { css } from '../../../styled-system/css'
@@ -365,7 +366,7 @@ export function AttemptHistoryPanel({
                         : 'red.700',
                   })}
                 >
-                  {result.studentAnswer}
+                  {tryAnswerTextOf(result)}
                 </span>
                 {!result.isCorrect && (
                   <span

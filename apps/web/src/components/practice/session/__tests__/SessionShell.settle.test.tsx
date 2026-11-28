@@ -496,10 +496,16 @@ describe('SessionShell — the reply settles the feedback (A23.5)', () => {
       skipped: false,
       answer: answerOf(before, 1),
     }
-    const s = renderShell(before, heldWrite().promise, { pendingTries: [pending] })
+    const broadcasts: Array<{ holding?: boolean } | null> = []
+    const s = renderShell(before, heldWrite().promise, {
+      pendingTries: [pending],
+      onBroadcastStateChange: (b) => broadcasts.push(b),
+    })
     await tick(0)
     expect(s.q('[data-status="holding"]')).not.toBeNull()
     expect(s.q('[data-component="glitch-hold-line"]')).not.toBeNull()
+    // The watcher is told the hold, as the kid's screen draws it (K5b)
+    expect(broadcasts.at(-1)?.holding).toBe(true)
 
     // It lands: the server's plan shows the next retry
     const after = serverAfter(before, 1, true, 1)

@@ -9,7 +9,7 @@
  */
 
 import type { SlotResult } from '@/db/schema/session-plans'
-import type { PracticeItemRef } from '@/lib/classroom/socket-events'
+import type { BroadcastNote, PracticeItemRef } from '@/lib/classroom/socket-events'
 import type { AutoPauseStats, PauseInfo } from '../autoPauseCalculator'
 
 export type { AutoPauseStats, PauseInfo }
@@ -72,6 +72,12 @@ export interface BroadcastState {
    * 5b): the page takes them from the server's plan and the report.
    */
   item: BroadcastItem
+  /**
+   * The glitch note on screen and whether the hold line shows (K5b, §8
+   * A23.10 Q3): the shell's, mirrored for the watcher. Absent = none.
+   */
+  note?: BroadcastNote | null
+  holding?: boolean
 }
 
 /** The item on screen, as `BroadcastState` names it. */

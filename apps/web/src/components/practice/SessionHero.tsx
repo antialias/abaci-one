@@ -1,8 +1,9 @@
 'use client'
 
 import { useMemo } from 'react'
-import { PRACTICE_TYPES, type PracticeTypeId } from '@/constants/practiceTypes'
+import { PRACTICE_TYPES } from '@/constants/practiceTypes'
 import { formatMinutes } from '@/lib/curriculum/observer-report'
+import { presentationLabelOf, registeredPresentations } from '@/lib/curriculum/parts/presentations'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import { css } from '../../../styled-system/css'
 import { TrendIndicator } from './TrendIndicator'
@@ -48,15 +49,28 @@ export function SessionHero({
 }: SessionHeroProps) {
   const { totals, time } = report
 
-  // Practice types the session planned or practiced
+  // Presentations the session planned or practiced, as chips: registered ones
+  // in registry order, then any this image does not know. A row's `type`
+  // first (the R3 field, equal to `presentation` whenever set), else its
+  // `presentation` (a kind without arithmetic's `type`). Arithmetic's keep
+  // their practice-type copy; another presentation shows its registry label.
   const practiceTypesInSession = useMemo(() => {
-    const typeIds = new Set<PracticeTypeId>()
+    const ids = new Set<string>()
     for (const part of report.parts) {
-      if (part.type && (part.plannedProblems > 0 || part.problems > 0)) {
-        typeIds.add(part.type as PracticeTypeId)
-      }
+      const id = part.type ?? part.presentation
+      if (id && (part.plannedProblems > 0 || part.problems > 0)) ids.add(id)
     }
-    return PRACTICE_TYPES.filter((t) => typeIds.has(t.id as PracticeTypeId))
+    const order = registeredPresentations().map((p) => p.id)
+    const sorted = [
+      ...order.filter((id) => ids.has(id)),
+      ...[...ids].filter((id) => !order.includes(id)),
+    ]
+    return sorted.map((id) => {
+      const copy = PRACTICE_TYPES.find((t) => t.id === id)
+      if (copy) return { id, icon: copy.icon, label: copy.label }
+      const name = presentationLabelOf(id)
+      return { id, icon: name.emoji, label: name.label }
+    })
   }, [report.parts])
 
   // Format session date

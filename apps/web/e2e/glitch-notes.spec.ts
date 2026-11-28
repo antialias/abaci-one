@@ -306,12 +306,19 @@ test.describe('glitch notes (A23 R2)', () => {
   for (const direction of ['N1', 'N2'] as const) {
     test(`(a) a stored verdict that differs from the screen's: ${direction}, Why, Copy, the row and R1`, async ({
       page,
+      context,
       request,
     }) => {
       playerId = await seedStudent(request)
       const plan = await startSession(request, playerId)
       const posts = glitchPosts(page)
       await openSession(page, playerId)
+      // The watcher, on another tab (A23.10 Q3, K5b): it sees the kid's note
+      const watcher = await context.newPage()
+      await watcher.goto(`/practice/${playerId}/observe`)
+      await expect(
+        watcher.locator('[data-component="arithmetic-observer-view"]').first()
+      ).toBeVisible({ timeout: 20_000 })
 
       // The first try's reply reaches the tab with its verdict flipped
       let flipped = false
@@ -335,6 +342,43 @@ test.describe('glitch notes (A23 R2)', () => {
       )
       const ref = (await shown.getAttribute('data-ref')) ?? ''
       expect(ref).toMatch(/^GL-/)
+      // The watcher's note: the same copy and ref, under the item
+      const watched = watcher.locator(
+        `[data-component="arithmetic-observer-view"] [data-component="glitch-note"][data-ref="${ref}"]`
+      )
+      await expect(watched).toBeVisible({ timeout: 10_000 })
+      await expect(watched).toHaveAttribute('data-copy', direction)
+      await expect(watched).toHaveAttribute('data-placement', 'under')
+      await expect(watched.locator('[data-element="glitch-note-text"]')).toHaveText(
+        (await shown.locator('[data-element="glitch-note-text"]').textContent()) ?? ''
+      )
+      // The watcher's ✓/✕ and digit colour are the stored verdict, as the kid's
+      // screen shows it, never one worked out from the digits (K5b review 1)
+      const stored = direction === 'N1' ? 'incorrect' : 'correct'
+      const kidProblem = page.locator(
+        '[data-element="problem-container"] [data-component="vertical-problem"]'
+      )
+      const watchedProblem = watcher.locator(
+        '[data-component="arithmetic-observer-view"] [data-component="vertical-problem"]'
+      )
+      await expect(kidProblem).toHaveAttribute('data-status', stored)
+      await expect(watchedProblem).toHaveAttribute('data-status', stored)
+      const cellColour = (problem: typeof kidProblem) =>
+        problem
+          .locator('[data-element="answer-cell"]')
+          .first()
+          .evaluate((el) => {
+            const style = getComputedStyle(el)
+            return `${style.backgroundColor} ${style.color}`
+          })
+      // Both cells fade to the verdict's colour; once settled they match
+      await expect
+        .poll(async () => (await cellColour(watchedProblem)) === (await cellColour(kidProblem)), {
+          timeout: 5_000,
+        })
+        .toBe(true)
+      await watcher.screenshot({ path: `${SHOTS}/a-${direction}-watcher.png` })
+      await watcher.close()
       await shown.locator('[data-action="glitch-why"]').click()
       // The panel is drawn in a portal, fixed to the note
       const why = page.locator(`[data-component="glitch-why"][data-ref="${ref}"]`)

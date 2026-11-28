@@ -58,6 +58,12 @@ const KIND_BLIND_PATHS = [
   'lib/curriculum/session-flow.ts',
   'lib/curriculum/session-report.ts',
   'lib/curriculum/record-try.ts',
+  // the song's and the observer's readers (K5b); the share card's facts keep
+  // their own stored `terms` (a share's format, not a try field)
+  'lib/session-song/extract-session-stats.ts',
+  // reads a cell's problem through the registry (K5b review 5)
+  'components/practice/BrowseModeView.tsx',
+  'lib/curriculum/observer-report.ts',
   // the glitch record (K5a-3c R1, §8 A23.3); its route is under app/api/curriculum
   'lib/curriculum/glitches.ts',
   'lib/curriculum/compose',

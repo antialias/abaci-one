@@ -49,7 +49,8 @@ export interface ProblemMarkerInput {
 export interface PracticeStateInput {
   currentProblem: { terms: number[]; answer: number }
   phase: 'problem' | 'feedback' | 'tutorial'
-  studentAnswer: string
+  /** The answer as typed: the broadcast's `answerText` (practice-kinds K5b) */
+  answerText: string
   isCorrect: boolean | null
 }
 
@@ -58,7 +59,7 @@ export interface PracticeStateInput {
  */
 interface PracticeStateSnapshot {
   problem: { terms: number[]; answer: number } | null
-  studentAnswer: string
+  answerText: string
   phase: 'problem' | 'feedback'
   isCorrect: boolean | null
 }
@@ -73,7 +74,11 @@ export interface ProblemMetadataEntry {
   detectedValue: number | null
   /** Detection confidence 0-1 */
   confidence: number
-  /** Student's typed answer */
+  /**
+   * The answer as typed (the broadcast's `answerText`, K5b). Stored in the
+   * recording's metadata file under this name, which recordings already on
+   * disk use; `ProblemVideoPlayer` reads it.
+   */
   studentAnswer: string
   /** Current phase */
   phase: 'problem' | 'feedback'
@@ -274,7 +279,7 @@ export class VisionRecorder {
       currentProblem: null,
       latestPracticeState: {
         problem: null,
-        studentAnswer: '',
+        answerText: '',
         phase: 'problem',
         isCorrect: null,
       },
@@ -305,7 +310,7 @@ export class VisionRecorder {
     // Update latest practice state snapshot
     session.latestPracticeState = {
       problem: state.currentProblem,
-      studentAnswer: state.studentAnswer,
+      answerText: state.answerText,
       phase: state.phase === 'tutorial' ? 'problem' : state.phase,
       isCorrect: state.isCorrect,
     }
@@ -320,7 +325,7 @@ export class VisionRecorder {
     const problem = session.currentProblem
     if (problem) {
       const stateChanged =
-        prevState.studentAnswer !== state.studentAnswer ||
+        prevState.answerText !== state.answerText ||
         prevState.phase !== (state.phase === 'tutorial' ? 'problem' : state.phase) ||
         prevState.isCorrect !== state.isCorrect
 
@@ -333,7 +338,7 @@ export class VisionRecorder {
           t: tFromProblemStart,
           detectedValue: null, // No frame data
           confidence: 0,
-          studentAnswer: state.studentAnswer,
+          studentAnswer: state.answerText,
           phase,
           ...(phase === 'feedback' && state.isCorrect !== null
             ? { isCorrect: state.isCorrect }
@@ -639,7 +644,7 @@ export class VisionRecorder {
         t: tFromProblemStart,
         detectedValue: frame.detectedValue,
         confidence: frame.confidence,
-        studentAnswer: session.latestPracticeState.studentAnswer,
+        studentAnswer: session.latestPracticeState.answerText,
         phase: session.latestPracticeState.phase,
         ...(session.latestPracticeState.phase === 'feedback' &&
         session.latestPracticeState.isCorrect !== null

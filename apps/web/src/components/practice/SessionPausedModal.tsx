@@ -2,43 +2,16 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
-import type { SessionPart, SessionPlan } from '@/db/schema/session-plans'
+import type { SessionPlan } from '@/db/schema/session-plans'
 import { useSessionReport } from '@/hooks/useSessionReport'
 import { useUserId } from '@/hooks/useUserId'
+import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../styled-system/css'
 import type { AutoPauseStats, PauseInfo } from './autoPauseCalculator'
 import { SpeedMeter } from './SpeedMeter'
 
 // Re-export types for backwards compatibility
 export type { AutoPauseStats, PauseInfo }
-
-function getPartTypeLabel(type: SessionPart['type']): string {
-  switch (type) {
-    case 'abacus':
-      return 'Use Abacus'
-    case 'visualization':
-      return 'Mental Math (Visualization)'
-    case 'linear':
-      return 'Linear Math'
-    default:
-      // A presentation this image does not know (practice-kinds K3: `type` is a string)
-      return type
-  }
-}
-
-function getPartTypeEmoji(type: SessionPart['type']): string {
-  switch (type) {
-    case 'abacus':
-      return '🧮'
-    case 'visualization':
-      return '🧠'
-    case 'linear':
-      return '📝'
-    default:
-      // A presentation this image does not know (practice-kinds K3: `type` is a string)
-      return '⭐'
-  }
-}
 
 // Fun phrases for auto-pause (system noticed they're taking a while)
 const AUTO_PAUSE_PHRASES = [
@@ -217,6 +190,8 @@ export function SessionPausedModal({
 
   const currentPartIndex = report?.position?.currentItem?.partIndex ?? session.currentPartIndex
   const currentPart = session.parts[currentPartIndex]
+  // The pause screens' names for it (`pause`: Use Abacus / Mental Math (Visualization) / Linear Math)
+  const currentPartName = currentPart ? partPresentationLabelOf(currentPart, 'pause') : null
 
   // Determine greeting based on pause reason
   const isAutoTimeout = pauseInfo?.reason === 'auto-timeout'
@@ -525,7 +500,7 @@ export function SessionPausedModal({
                 textAlign: 'center',
               })}
             >
-              {getPartTypeEmoji(currentPart.type)} {getPartTypeLabel(currentPart.type)}
+              {currentPartName?.emoji} {currentPartName?.label}
             </p>
           )}
         </div>

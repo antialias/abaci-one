@@ -65,9 +65,9 @@ export function ObserverDebugPanel({
     },
     observedState: state
       ? {
-          problem: `${state.currentProblem.terms.join(' + ')} = ${state.currentProblem.answer}`,
+          kind: state.broadcast.kind,
           phase: state.phase,
-          studentAnswer: state.studentAnswer,
+          answerText: state.broadcast.answerText,
           isCorrect: state.isCorrect,
           item: state.currentItem
             ? `part ${state.currentItem.partIndex}, item ${state.currentItem.itemId}`
@@ -302,7 +302,7 @@ export function ObserverDebugPanel({
                     {(state.currentSlotIndex ?? 0) + 1}
                   </div>
                 )}
-                <div>Answer: "{state.studentAnswer}"</div>
+                <div>Answer: "{state.broadcast.answerText}"</div>
                 {state.isCorrect !== null && (
                   <div
                     style={{

@@ -5,6 +5,8 @@ import type { Socket } from 'socket.io-client'
 import type { SessionFlowState, SessionPart, SlotResult } from '@/db/schema/session-plans'
 import type {
   AbacusControlEvent,
+  BroadcastNote,
+  KindBroadcast,
   PartTransitionCompleteEvent,
   PartTransitionEvent,
   PartTransitionSide,
@@ -16,7 +18,7 @@ import type {
   SessionResumedEvent,
   VisionFrameEvent,
 } from '@/lib/classroom/socket-events'
-import { arithmeticObserverDotsOf } from '@/lib/curriculum/parts/arithmetic/result-view'
+import { kindBroadcastOf, observerDotsOf } from '@/lib/curriculum/parts/browser-registry'
 import { createSocket } from '@/lib/socket'
 
 /**
@@ -28,32 +30,18 @@ export type SessionAbacusControlAction =
   | { type: 'set-abacus-value'; value: number }
 
 /**
- * Complexity data from broadcast
- */
-export interface ObservedComplexity {
-  /** Complexity bounds from slot constraints */
-  bounds?: { min?: number; max?: number }
-  /** Total complexity cost from generation trace */
-  totalCost?: number
-  /** Number of steps (for per-term average) */
-  stepCount?: number
-  /** Pre-formatted target skill name */
-  targetSkillName?: string
-}
-
-/**
  * State of an observed practice session
  */
 export interface ObservedSessionState {
-  /** Current problem being worked on */
-  currentProblem: {
-    terms: number[]
-    answer: number
-  }
+  /**
+   * The item on the kid's screen as its kind broadcast it (practice-kinds
+   * K5b): the kind's `ObserverView` draws its `display`; `answerText` feeds
+   * the watcher's abacus mirror. From an older kid screen, derived from its
+   * top-level fields (`kindBroadcastOf`).
+   */
+  broadcast: KindBroadcast
   /** Current phase of the interaction */
   phase: 'problem' | 'feedback' | 'tutorial'
-  /** Student's current typed answer (digit by digit, empty string if not started) */
-  studentAnswer: string
   /** Whether the answer is correct (null if not yet submitted) */
   isCorrect: boolean | null
   /** Timing information */
@@ -61,10 +49,10 @@ export interface ObservedSessionState {
     startedAt: number
     elapsed: number
   }
-  /** Purpose of this problem slot (why it was selected) */
-  purpose: 'focus' | 'reinforce' | 'review' | 'challenge'
-  /** Complexity data for tooltip display */
-  complexity?: ObservedComplexity
+  /** The kid's glitch note, mirrored (A23.10 Q3); null when none */
+  note: BroadcastNote | null
+  /** The kid's screen shows the hold line (G4) */
+  holding: boolean
   /** When this state was received */
   receivedAt: number
   /** The item on the kid's screen (absent from kid screens older than Phase 5b) */
@@ -73,7 +61,7 @@ export interface ObservedSessionState {
   sessionParts?: SessionPart[]
   /** The current dot's part: `currentItem`'s */
   currentPartIndex?: number
-  /** The current dot's slot within the part: `currentItem`'s */
+  /** The current dot's position in its part's items: `currentItem`'s */
   currentSlotIndex?: number
   /** Accumulated results for progress indicator */
   slotResults?: SlotResult[]
@@ -315,30 +303,25 @@ export function useSessionObserver(
 
     // Listen for practice state updates from the student
     socket.on('practice-state', (data: PracticeStateEvent) => {
+      const broadcast = kindBroadcastOf(data)
       console.log('[SessionObserver] Received practice-state:', {
         phase: data.phase,
-        answer: data.studentAnswer,
+        answer: broadcast.answerText,
         isCorrect: data.isCorrect,
         currentItem: data.currentItem,
       })
 
-      const currentProblem = data.currentProblem as {
-        terms: number[]
-        answer: number
-      }
-
       setState({
-        currentProblem,
+        broadcast,
         phase: data.phase,
-        studentAnswer: data.studentAnswer,
         isCorrect: data.isCorrect,
         timing: data.timing,
-        purpose: data.purpose,
-        complexity: data.complexity,
+        note: data.note ?? null,
+        holding: data.holding === true,
         receivedAt: Date.now(),
         currentItem: data.currentItem,
         // The dots: the plan's parts and tries, the current dot at `currentItem`
-        ...arithmeticObserverDotsOf(data),
+        ...observerDotsOf(data),
       })
     })
 

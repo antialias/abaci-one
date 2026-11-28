@@ -417,19 +417,44 @@ function KindSession({
   // Notify parent of broadcast state changes for session observation: the
   // shell decides the phase, the verdict and the item; the kind fills in
   // what is on screen
+  // The note and the hold line, mirrored for the watcher (K5b, A23.10 Q3)
+  const watchedNote = note
+    ? {
+        copy: note.copy,
+        ref: note.ref,
+        placement: note.placement,
+        saveState: note.saveState,
+        ...(note.itemNumber != null ? { itemNumber: note.itemNumber } : {}),
+      }
+    : null
+  // A page that opened with a held step pending (a reload, A23.4) holds on
+  // the hold line until it lands; a live hold keeps its feedback on screen
+  const holdOnOpen =
+    projection.held !== null &&
+    !holding &&
+    !(redoState?.isActive ?? false) &&
+    (phase.phase === 'inputting' || phase.phase === 'loading')
+  // The watcher sees the hold line whenever the kid's screen draws it
+  const watchedHold = (holding && outboxDelayed) || (holdOnOpen && !isBrowseModeProp)
+  const noteKey = note
+    ? `${note.copy}:${note.ref}:${note.placement}:${note.saveState}:${note.itemNumber ?? ''}`
+    : ''
+
   useEffect(() => {
     if (!onBroadcastStateChange) return
 
     const doOver = redoState?.isActive ?? false
+    const mirror = { note: watchedNote, holding: watchedHold }
 
     // During transitioning, we show the outgoing (answered) item, not the incoming one
     if (phase.phase === 'transitioning' && outgoingAttempt) {
-      onBroadcastStateChange(
-        kind.outgoingBroadcastOf(plan.parts, outgoingAttempt, lastBroadcastRef.current, {
+      onBroadcastStateChange({
+        ...kind.outgoingBroadcastOf(plan.parts, outgoingAttempt, lastBroadcastRef.current, {
           doOver,
           startedAt: attempt?.startTime ?? Date.now(),
-        })
-      )
+        }),
+        ...mirror,
+      })
       return
     }
 
@@ -447,8 +472,8 @@ function KindSession({
       round: position.round,
     }
     lastBroadcastRef.current = { item, attempt }
-    onBroadcastStateChange(
-      kind.broadcastOf(plan.parts, attempt, {
+    onBroadcastStateChange({
+      ...kind.broadcastOf(plan.parts, attempt, {
         // The verdict is only known in the feedback phase (the phase's, not recomputed)
         phase:
           phase.phase === 'showingFeedback'
@@ -463,8 +488,11 @@ function KindSession({
             : null,
         startedAt: attempt.startTime,
         item,
-      })
-    )
+      }),
+      ...mirror,
+    })
+    // `watchedNote` is read by its key; a new object each render is no change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     onBroadcastStateChange,
     attempt,
@@ -474,6 +502,8 @@ function KindSession({
     redoState?.isActive,
     kind,
     feedback,
+    noteKey,
+    watchedHold,
   ])
 
   // Track pause info for displaying in the modal (single source of truth)
@@ -1064,14 +1094,6 @@ function KindSession({
 
   const currentPart = plan.parts[plan.currentPartIndex]
   const isLoading = !currentPart || !attempt
-  // A page that opened with a held step pending (a reload, A23.4) holds on
-  // the hold line until it lands; a live hold keeps its feedback on screen
-  const holdOnOpen =
-    projection.held !== null &&
-    !holding &&
-    !isInRedoMode &&
-    (phase.phase === 'inputting' || phase.phase === 'loading')
-
   // The line under the problem: the hold line while a held step's save is
   // late (G4, with the pill), else the note
   const underNote: ReactNode =

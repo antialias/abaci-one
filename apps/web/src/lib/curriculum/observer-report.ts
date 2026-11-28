@@ -3,13 +3,39 @@
  * report (session architecture §4, Phase 4c). Pure and client-safe.
  *
  * Every count, progress figure and time comes from the report. The per-try
- * list joins the report's tries to the problems they asked (the slots, from
- * the kid's broadcast `sessionParts`) by the report's item identity, so a
- * do-over carries its item's number instead of the next one (P1 follow-up).
+ * list joins the report's tries to the problems they asked (the parts' items,
+ * from the kid's broadcast `sessionParts`, read through each part's kind:
+ * `items()` and `itemFacts`, practice-kinds K5b) by the report's item
+ * identity, so a do-over carries its item's number instead of the next one
+ * (P1 follow-up).
  */
 
 import type { SessionPart } from '@/db/schema/session-plans'
+import type { ItemFacts, StoredPart } from './parts/kind'
+import { findPartKind, partItemsOf } from './parts/registry'
 import { firstTryRows, type SessionReport } from './session-report'
+
+/**
+ * A stored part's items with their facts (its kind's `items()` and
+ * `itemFacts`), in order. A part of a kind this image does not know, a kind
+ * without `itemFacts`, or a part too malformed for its kind to read (a
+ * broadcast's or a stored row's JSON) lists nothing.
+ */
+export function partItemFactsOf(part: unknown): Array<{ itemId: string; facts: ItemFacts | null }> {
+  if (!part || typeof part !== 'object') return []
+  const stored = part as StoredPart
+  const kind = findPartKind(stored)
+  if (!kind?.itemFacts) return []
+  try {
+    const facts = kind.itemFacts(kind.contentOf(stored))
+    return partItemsOf(stored).map((item, index) => ({
+      itemId: item.itemId,
+      facts: facts[index] ?? null,
+    }))
+  } catch {
+    return []
+  }
+}
 
 /** One try of the session as the observer lists it. */
 export interface ObservedResult {
@@ -47,7 +73,7 @@ export interface ObservedResult {
 /**
  * The report's tries joined to the planned problems, in the order they were
  * recorded. Tries whose item is not in `parts` (no broadcast yet, or a kind
- * without slots) are left out: their content is unknown here. Counts never
+ * without `itemFacts`) are left out: their content is unknown here. Counts never
  * come from this list; they come from `report.totals`.
  */
 export function observedResultsFromReport(
@@ -55,23 +81,20 @@ export function observedResultsFromReport(
   parts: readonly SessionPart[] | null | undefined
 ): ObservedResult[] {
   if (!report || !parts?.length) return []
-  const items = new Map<
-    string,
-    { number: number; slot: NonNullable<SessionPart['slots']>[number] }
-  >()
+  const items = new Map<string, { number: number; facts: ItemFacts | null }>()
   let n = 0
   for (const part of parts) {
-    for (const slot of Array.isArray(part?.slots) ? part.slots : []) {
+    for (const { itemId, facts } of partItemFactsOf(part)) {
       n++
-      if (slot?.slotId) items.set(slot.slotId, { number: n, slot })
+      if (itemId) items.set(itemId, { number: n, facts })
     }
   }
   const firsts = firstTryRows(report.tries)
   const out: ObservedResult[] = []
   for (const t of report.tries) {
     const item = items.get(t.itemId)
-    const problem = item?.slot.problem
-    if (!item || !problem) continue
+    const facts = item?.facts
+    if (!item || !facts) continue
     out.push({
       tryId: t.tryId,
       itemId: t.itemId,
@@ -80,11 +103,11 @@ export function observedResultsFromReport(
       isFirstTry: firsts.verdict.has(t.tryId),
       practiceOnly: t.practiceOnly,
       excluded: t.excluded,
-      terms: problem.terms,
-      answer: problem.answer,
+      terms: facts.operands,
+      answer: facts.answer,
       studentAnswer: String(t.answer),
       isCorrect: t.isCorrect,
-      purpose: item.slot.purpose ?? 'focus',
+      purpose: (facts.purpose as ObservedResult['purpose'] | undefined) ?? 'focus',
       responseTimeMs: t.effectiveMs ?? 0,
       recordedAt: t.recordedAt,
     })

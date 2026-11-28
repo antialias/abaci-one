@@ -3,7 +3,8 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
 import { useState } from 'react'
 import type { SessionPart } from '@/db/schema/session-plans'
-import { arithmeticPartOverview } from '@/lib/curriculum/parts/arithmetic/result-view'
+import { partOverviewOf } from '@/lib/curriculum/parts/browser-registry'
+import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { plannedItemCount } from '@/lib/curriculum/parts/registry'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import { css } from '../../../styled-system/css'
@@ -39,34 +40,6 @@ function plannedOf(part: SessionPart): number {
   }
 }
 
-function getPartEmoji(type: SessionPart['type']): string {
-  switch (type) {
-    case 'abacus':
-      return '🧮'
-    case 'visualization':
-      return '🧠'
-    case 'linear':
-      return '📝'
-    default:
-      // A presentation this image does not know (practice-kinds K3: `type` is a string)
-      return '⭐'
-  }
-}
-
-function getPartLabel(type: SessionPart['type']): string {
-  switch (type) {
-    case 'abacus':
-      return 'Abacus'
-    case 'visualization':
-      return 'Visual'
-    case 'linear':
-      return 'Mental'
-    default:
-      // A presentation this image does not know (practice-kinds K3: `type` is a string)
-      return type
-  }
-}
-
 /**
  * Collapsible panel showing the full session plan structure at a glance.
  *
@@ -90,9 +63,10 @@ export function SessionPlanOverview({
   const currentIndex = report ? reportCurrentPartIndex(report) : (currentPartIndex ?? null)
 
   // Build collapsed summary: emoji (count) for each part
-  const partSummaries = parts.map(
-    (part, i) => `${getPartEmoji(part.type)} ${getPartLabel(part.type)} (${partCount(i)})`
-  )
+  const partSummaries = parts.map((part, i) => {
+    const { label, emoji } = partPresentationLabelOf(part, 'compact')
+    return `${emoji} ${label} (${partCount(i)})`
+  })
 
   return (
     <Collapsible.Root open={isOpen} onOpenChange={setIsOpen} data-component="session-plan-overview">
@@ -157,8 +131,9 @@ export function SessionPlanOverview({
         >
           {parts.map((part, partIndex) => {
             const isCurrent = partIndex === currentIndex
-            // Purpose mix and comfort level: what only arithmetic has
-            const { purposeCounts, comfortLevel } = arithmeticPartOverview(part)
+            // Purpose mix and comfort level, as the part's kind has them
+            const { purposeCounts, comfortLevel } = partOverviewOf(part)
+            const name = partPresentationLabelOf(part, 'compact')
 
             const purposeEntries = (
               Object.entries(purposeCounts) as [PurposeType, number][]
@@ -168,7 +143,7 @@ export function SessionPlanOverview({
               <div
                 key={part.partNumber}
                 data-element="part-row"
-                data-part-type={part.type}
+                data-part-type={name.id}
                 data-current={isCurrent || undefined}
                 className={css({
                   display: 'flex',
@@ -188,9 +163,7 @@ export function SessionPlanOverview({
                 })}
               >
                 {/* Part info */}
-                <span className={css({ fontSize: '0.875rem', flexShrink: 0 })}>
-                  {getPartEmoji(part.type)}
-                </span>
+                <span className={css({ fontSize: '0.875rem', flexShrink: 0 })}>{name.emoji}</span>
                 <div className={css({ flex: 1, minWidth: 0 })}>
                   <div
                     className={css({
@@ -202,7 +175,7 @@ export function SessionPlanOverview({
                       color: isDark ? 'gray.200' : 'gray.700',
                     })}
                   >
-                    <span>{getPartLabel(part.type)}</span>
+                    <span>{name.label}</span>
                     <span
                       className={css({
                         color: isDark ? 'gray.400' : 'gray.500',

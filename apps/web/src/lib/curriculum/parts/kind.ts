@@ -16,7 +16,8 @@
  * `payloadOf`) is the practice-kinds plan's K1a (§1.3); the presentations,
  * the item list (`items`, `itemOf`), `roundsRemaining` and `presentationOf`
  * returning the `Presentation` are K3's, which retired `bktMode` (the mode
- * is the presentation's, `masteryModeOf`). Planning (`PartPlanner`) is K6's.
+ * is the presentation's, `masteryModeOf`). The song's and the share card's
+ * optional `storyOf` and `itemFacts` are K5b's. Planning (`PartPlanner`) is K6's.
  *
  * Client-safe: type-only.
  */
@@ -113,6 +114,60 @@ export interface Presentation<Part extends StoredPart = StoredPart> {
   autoPause: boolean
   /** Time-estimate multiplier; default 1 (moves here from `time-estimation.ts` in K6) */
   timeMultiplier?: number
+  /**
+   * Other names a screen shows the presentation by, where it is not
+   * `label`/`emoji` (practice-kinds K5b, §8 A27): `compact` for the dots, the
+   * plan overview and the HUD; `pause` for the pause screen. Absent: the
+   * screen shows `label` and `emoji`.
+   */
+  styles?: Partial<Record<PresentationStyle, PresentationName>>
+}
+
+/** A presentation's name on screen. */
+export interface PresentationName {
+  label: string
+  emoji: string
+}
+
+/** Where a screen names a presentation other than by its `label` (K5b). */
+export type PresentationStyle = 'compact' | 'pause'
+
+/**
+ * What a recorded try gives a story about it (the session song, practice-kinds
+ * K5b), beyond its `describe` line. A kind whose items have a numeric answer
+ * reports one; a kind without `storyOf` gives the song no problem moments.
+ */
+export interface TryStory {
+  /** The answer the item asked for */
+  answer: number
+  /** What the kid answered, as the row stores it */
+  kidAnswer: number
+  /**
+   * The skills the item asks for, in the kind's order (the try's own evidence
+   * skills come from `evidenceOf`); may repeat, the reader dedupes
+   */
+  itemSkills: string[]
+  /** How the item is worked, one kid-readable line per step */
+  strategySteps: string[]
+  /** How hard the item is, on the kind's scale; absent when unknown */
+  complexity?: number
+  /**
+   * Help the kid used on this try that the kind tracks, by tag (arithmetic:
+   * `'on-screen-abacus'`); the shared `hadHelp` is the row's
+   */
+  helpTags: string[]
+}
+
+/**
+ * One item of a part as the share card and the observer's list state it
+ * (K5b): its numbers and answer, and the plan's purpose for it.
+ */
+export interface ItemFacts {
+  /** The numbers the item shows, in order (arithmetic: the problem's terms) */
+  operands: number[]
+  answer: number
+  /** Why the planner chose the item (focus, review, a challenge…) */
+  purpose?: string
 }
 
 /**
@@ -203,6 +258,23 @@ export interface PartKind<Content, State, Item, Part extends StoredPart = Stored
     itemId: string,
     t: { outcome: TryOutcome; answer: unknown; payload: TryPayload }
   ): { fields: Partial<StoredTry>; payload: TryPayload } | null
+  /**
+   * What the try gives the song beyond `describe` (K5b); null when the row
+   * holds no item to tell of. Absent: the kind's tries make no song moments.
+   */
+  storyOf?(part: Part, t: KindTryRecord): TryStory | null
+  /**
+   * The facts of each item, in `items()` order (one entry per item; null for
+   * an item with nothing to state), for the share card and the observer
+   * (K5b). Absent: the kind's items are not listed there.
+   */
+  itemFacts?(content: Content): Array<ItemFacts | null>
+  /**
+   * Why the planner chose each item (focus, review, a challenge…), in
+   * `items()` order, whether or not the item has facts to state (one planned
+   * before its content was made). For the song (K5b).
+   */
+  itemPurposes?(content: Content): Array<string | undefined>
 }
 
 /** Any registered kind, as structure holds it. */

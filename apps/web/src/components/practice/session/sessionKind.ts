@@ -10,7 +10,7 @@
  * `KindBroadcast`), and the kind's item view still lays out the screen.
  */
 
-import type { ComponentType, MutableRefObject, ReactNode } from 'react'
+import type { ComponentType, MutableRefObject, ReactNode, Ref } from 'react'
 import type { SessionPlan, SlotResult, SlotResultSubmission } from '@/db/schema/session-plans'
 import type { ReceivedAbacusControl } from '@/hooks/useSessionBroadcast'
 import type { BrowserKind, DisplayVerdict } from '@/lib/curriculum/parts/browser-kind'
@@ -166,6 +166,22 @@ export interface ItemViewProps<I, A extends TryClock, O, X extends EntryPhase<A>
   debug: boolean
 }
 
+export interface ObserverViewProps {
+  state: BroadcastState
+  /** The presentation of the part being watched */
+  presentation: string
+  isDark: boolean
+  /**
+   * Drawn beside the item (K5b): the watcher's abacus mirror or the kid's
+   * camera, which the observer page owns
+   */
+  aside?: ReactNode
+  /** The item's box, which the observer page measures to size `aside` */
+  itemRef?: Ref<HTMLDivElement>
+  /** Drawn under the item's feedback: the kid's glitch note or hold line (A23.10 Q3) */
+  note?: ReactNode
+}
+
 export interface InterludeProps {
   isVisible: boolean
   /** The round starting (1 = the first retry round) */
@@ -214,8 +230,16 @@ export interface SessionKind<I, A extends TryClock, O, X extends EntryPhase<A>, 
     last: { item: BroadcastItem; attempt: A } | null,
     skeleton: { doOver: boolean; startedAt: number }
   ): BroadcastState
+  /**
+   * The kind's body of a broadcast as an observer received it (K5b: the
+   * `KindBroadcast`'s `display`, or an older kid screen's top-level fields),
+   * checked; null when it is not one the kind can draw.
+   */
+  observedStateOf(display: unknown): BroadcastState | null
+  /** Columns of the watcher's abacus mirror for the item being watched (K5b) */
+  mirrorColumnsOf(state: BroadcastState): number
   ItemView: ComponentType<ItemViewProps<I, A, O, X, Answer>>
-  ObserverView: ComponentType<{ state: BroadcastState; presentation: string; isDark: boolean }>
+  ObserverView: ComponentType<ObserverViewProps>
   TryCard: ComponentType<{ result: SlotResult; presentation: string; isDark: boolean }>
   Interlude: ComponentType<InterludeProps>
 }

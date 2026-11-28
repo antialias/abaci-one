@@ -20,6 +20,7 @@ import { useActiveSessionPlan } from '@/hooks/useSessionPlan'
 import { type StudentActionData, useStudentActions } from '@/hooks/useStudentActions'
 import { useStudentStakeholders } from '@/hooks/useStudentStakeholders'
 import { getGame } from '@/lib/arcade/game-registry'
+import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../styled-system/css'
 import { NavBannerSlot } from './BannerSlots'
 import { RelationshipSummary } from './RelationshipBadge'
@@ -78,8 +79,8 @@ export interface SessionHudData {
    */
   laterPartItems?: number
   /**
-   * The progress dots' props: the part kind's view of the plan (arithmetic's
-   * dots are its slots; Phase 5b).
+   * The progress dots' props: the plan's parts and tries and the cursor (one
+   * dot per item of each part's kind, practice-kinds K5b).
    */
   dots: Pick<
     SessionProgressIndicatorProps,
@@ -455,15 +456,19 @@ export function PracticeSubNav({
   // Calculate timing stats from results - filtered by current part type
   const timingStats = sessionHud?.timing
     ? (() => {
-        const currentPartType = sessionHud.currentPart.type
         const { results, parts } = sessionHud.timing
+        // The current part's presentation, through its kind (the HUD's own
+        // `type` when the part is not in the timing parts)
+        const presentationOfPart = (partNumber: number): string | undefined => {
+          const part = parts.find((p) => p.partNumber === partNumber)
+          return part ? partPresentationLabelOf(part).id : undefined
+        }
+        const currentPartType =
+          presentationOfPart(sessionHud.currentPart.partNumber) ?? sessionHud.currentPart.type
 
-        // Map each result to its part type and filter for current type only
+        // Map each result to its part's presentation and keep the current one's only
         const timesForCurrentType = results
-          .filter((r) => {
-            const partIndex = parts.findIndex((p) => p.partNumber === r.partNumber)
-            return partIndex >= 0 && parts[partIndex].type === currentPartType
-          })
+          .filter((r) => presentationOfPart(r.partNumber) === currentPartType)
           .map((r) => r.responseTimeMs)
 
         const stats = calculateStats(timesForCurrentType)

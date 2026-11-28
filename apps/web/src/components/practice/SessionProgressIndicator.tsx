@@ -2,14 +2,14 @@
  * Session Progress Indicator Component
  *
  * A unified progress display that shows:
- * - Discrete problem slots grouped by section (abacus, visualization, linear)
+ * - Discrete problem dots (one per item of its kind) grouped by part
  * - Completion status for each problem (correct/incorrect/pending)
  * - Current position in the session
  * - Time remaining estimate
  *
  * Features:
  * - Collapsed mode: completed sections show as compact summaries
- * - Expanded mode (browse): all sections show individual slots for navigation
+ * - Expanded mode (browse): all sections show individual dots for navigation
  * - Smooth transitions between states
  * - Click-to-navigate in browse mode
  */
@@ -19,9 +19,11 @@
 import { useMemo } from 'react'
 import { itemSlotIndexOfRow } from '@/db/schema/legacy-try-fields'
 import { isCountedTry } from '@/db/schema/session-plan-helpers'
-import type { ProblemSlot, SessionPart, SlotResult } from '@/db/schema/session-plans'
+import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
 import { answerShownIn } from '@/lib/curriculum/parts/answer-shown'
-import { extractTargetSkillName } from '@/lib/curriculum/parts/arithmetic/browser/PurposeBadge'
+import { type ItemDotInfo, partItemDotsOf } from '@/lib/curriculum/parts/browser-registry'
+import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
+import { partItemsOf } from '@/lib/curriculum/parts/registry'
 import { css } from '../../../styled-system/css'
 import { Tooltip } from '../ui/Tooltip'
 import { formatMs } from './autoPauseCalculator'
@@ -40,7 +42,7 @@ export interface RedoTarget {
 }
 
 export interface SessionProgressIndicatorProps {
-  /** Session parts with their slots */
+  /** Session parts: one dot per item of each (its kind's `items()`) */
   parts: SessionPart[]
   /** Completed results */
   results: SlotResult[]
@@ -68,32 +70,9 @@ export interface SessionProgressIndicatorProps {
   gameBreakEnabled?: boolean
 }
 
-function getPartEmoji(type: SessionPart['type']): string {
-  switch (type) {
-    case 'abacus':
-      return '🧮'
-    case 'visualization':
-      return '🧠'
-    case 'linear':
-      return '📝'
-    default:
-      // A presentation this image does not know (practice-kinds K3: `type` is a string)
-      return '⭐'
-  }
-}
-
-function getPartLabel(type: SessionPart['type']): string {
-  switch (type) {
-    case 'abacus':
-      return 'Abacus'
-    case 'visualization':
-      return 'Visual'
-    case 'linear':
-      return 'Mental'
-    default:
-      // A presentation this image does not know (practice-kinds K3: `type` is a string)
-      return type
-  }
+/** The part's presentation as the dots name it (`compact`: Abacus / Visual / Mental) */
+function partLabelOf(part: SessionPart) {
+  return partPresentationLabelOf(part, 'compact')
 }
 
 /**
@@ -228,30 +207,36 @@ function getAttemptCount(results: SlotResult[], partNumber: number, slotIndex: n
  * Tooltip content for an individual slot dot
  */
 function SlotTooltipContent({
-  slot,
+  dot,
   linearIndex,
   result,
 }: {
-  slot: ProblemSlot
+  dot: ItemDotInfo
   linearIndex: number
   result?: SlotResult
 }) {
-  const config = getPurposeConfig(slot.purpose)
-  const skillName = extractTargetSkillName(slot)
+  const config = dot.purpose ? getPurposeConfig(dot.purpose) : null
+  const skillName = dot.targetSkillName
 
   return (
     <div data-element="slot-tooltip">
-      <div className={css({ fontWeight: 'bold', marginBottom: '0.25rem' })}>
-        {config.emoji} {config.shortLabel} — Problem {linearIndex + 1}
-      </div>
+      {config ? (
+        <div className={css({ fontWeight: 'bold', marginBottom: '0.25rem' })}>
+          {config.emoji} {config.shortLabel} — Problem {linearIndex + 1}
+        </div>
+      ) : (
+        <div className={css({ fontWeight: 'bold', marginBottom: '0.25rem' })}>
+          Problem {linearIndex + 1}
+        </div>
+      )}
       {skillName && (
         <div className={css({ fontSize: '0.8125rem', color: 'gray.300' })}>
           Targeting: {skillName}
         </div>
       )}
-      {slot.constraints.termCount && (
+      {dot.termCount && (
         <div className={css({ fontSize: '0.8125rem', color: 'gray.300' })}>
-          Terms: {slot.constraints.termCount.min}–{slot.constraints.termCount.max}
+          Terms: {dot.termCount.min}–{dot.termCount.max}
         </div>
       )}
       {result && (
@@ -273,10 +258,12 @@ function SlotTooltipContent({
  * Tooltip content for a part header (emoji or collapsed badge)
  */
 function PartTooltipContent({ part, results }: { part: SessionPart; results: SlotResult[] }) {
+  const dots = partItemDotsOf(part)
   const purposeCounts = { focus: 0, reinforce: 0, review: 0, challenge: 0 }
-  for (const slot of part.slots) purposeCounts[slot.purpose]++
+  for (const dot of dots) if (dot.purpose) purposeCounts[dot.purpose]++
 
-  const completed = part.slots.filter((_, i) => getSlotResult(results, part.partNumber, i)).length
+  const completed = dots.filter((_, i) => getSlotResult(results, part.partNumber, i)).length
+  const label = partLabelOf(part)
 
   const purposeEntries = (
     Object.entries(purposeCounts) as [keyof typeof purposeCounts, number][]
@@ -285,7 +272,7 @@ function PartTooltipContent({ part, results }: { part: SessionPart; results: Slo
   return (
     <div data-element="part-tooltip">
       <div className={css({ fontWeight: 'bold', marginBottom: '0.25rem' })}>
-        {getPartEmoji(part.type)} {getPartLabel(part.type)} — {part.slots.length} problems
+        {label.emoji} {label.label} — {dots.length} problems
         {part.estimatedMinutes > 0 && `, ~${part.estimatedMinutes} min`}
       </div>
       <div className={css({ fontSize: '0.8125rem', color: 'gray.300', marginBottom: '0.125rem' })}>
@@ -297,7 +284,7 @@ function PartTooltipContent({ part, results }: { part: SessionPart; results: Slo
           .join('  ')}
       </div>
       <div className={css({ fontSize: '0.8125rem', color: 'gray.400' })}>
-        {completed} of {part.slots.length} completed
+        {completed} of {dots.length} completed
       </div>
     </div>
   )
@@ -337,17 +324,17 @@ function CollapsedSection({
   observerViewingIndex?: number
   isCompleted: boolean
 }) {
-  const completedCount = part.slots.filter((_, i) =>
-    getSlotResult(results, part.partNumber, i)
-  ).length
-  const correctCount = part.slots.filter((_, i) => {
+  const items = partItemsOf(part)
+  const label = partLabelOf(part)
+  const completedCount = items.filter((_, i) => getSlotResult(results, part.partNumber, i)).length
+  const correctCount = items.filter((_, i) => {
     const result = getSlotResult(results, part.partNumber, i)
     return result?.isCorrect
   }).length
-  const allCorrect = isCompleted && correctCount === part.slots.length
-  const totalCount = part.slots.length
+  const allCorrect = isCompleted && correctCount === items.length
+  const totalCount = items.length
 
-  // In browse mode, expand to show individual slots
+  // In browse mode, expand to show individual dots
   if (isBrowseMode) {
     return (
       <ExpandedSection
@@ -376,7 +363,7 @@ function CollapsedSection({
     >
       <div
         data-element="collapsed-section"
-        data-part-type={part.type}
+        data-part-type={label.id}
         data-status={isCompleted ? 'completed' : 'future'}
         className={css({
           display: 'flex',
@@ -403,7 +390,7 @@ function CollapsedSection({
           transition: 'all 0.2s ease',
         })}
       >
-        <span className={css({ fontSize: '0.875rem' })}>{getPartEmoji(part.type)}</span>
+        <span className={css({ fontSize: '0.875rem' })}>{label.emoji}</span>
         <span
           className={css({
             fontSize: '0.75rem',
@@ -425,7 +412,7 @@ function CollapsedSection({
 }
 
 /**
- * Expanded section - shows individual problem slots
+ * Expanded section - shows one dot per item
  */
 function ExpandedSection({
   parts,
@@ -457,10 +444,11 @@ function ExpandedSection({
   redoLinearIndex?: number
   observerViewingIndex?: number
 }) {
+  const label = partLabelOf(part)
   return (
     <div
       data-element="expanded-section"
-      data-part-type={part.type}
+      data-part-type={label.id}
       className={css({
         display: 'flex',
         alignItems: 'center',
@@ -485,15 +473,19 @@ function ExpandedSection({
             cursor: 'help',
           })}
         >
-          {getPartEmoji(part.type)}
+          {label.emoji}
         </span>
       </Tooltip>
 
-      {/* Individual slots */}
-      {part.slots.map((slot, slotIndex) => {
+      {/* One dot per item, in its kind's order (position = index, R9) */}
+      {partItemDotsOf(part).map((dot, slotIndex) => {
         const linearIndex = linearOffset + slotIndex
         const result = getSlotResult(results, part.partNumber, slotIndex)
-        const purposeColors = getPurposeColors(slot.purpose, isDark)
+        const pendingBorder = dot.purpose
+          ? getPurposeColors(dot.purpose, isDark).border
+          : isDark
+            ? 'gray.600'
+            : 'gray.300'
         const isCurrent = linearIndex === currentLinearIndex
         const isRedo = linearIndex === redoLinearIndex
         const isObserverViewing = linearIndex === observerViewingIndex
@@ -511,7 +503,7 @@ function ExpandedSection({
         const isClickableForBrowse = isBrowseMode && onNavigate
         // Block redo if the correct answer was already shown (exhausted all retries wrong)
         // by the part's kind's reading of the tries, as the server refuses (G6)
-        const answerWasShown = answerShownIn(parts, results, partIndex, slot.slotId)
+        const answerWasShown = answerShownIn(parts, results, partIndex, dot.itemId)
         const isClickableForRedo =
           !isBrowseMode && isCompleted && !isRedo && !answerWasShown && onRedoProblem && result
         const isClickableToReturn = !isBrowseMode && isInRedoMode && isCurrent && onCancelRedo
@@ -524,14 +516,14 @@ function ExpandedSection({
           } else if (isClickableToReturn) {
             onCancelRedo!()
           } else if (isClickableForRedo && result) {
-            onRedoProblem!({ linearIndex, partIndex, itemId: slot.slotId, originalResult: result })
+            onRedoProblem!({ linearIndex, partIndex, itemId: dot.itemId, originalResult: result })
           }
         }
 
         return (
           <Tooltip
             key={slotIndex}
-            content={<SlotTooltipContent slot={slot} linearIndex={linearIndex} result={result} />}
+            content={<SlotTooltipContent dot={dot} linearIndex={linearIndex} result={result} />}
             side="bottom"
             delayDuration={400}
           >
@@ -609,7 +601,7 @@ function ExpandedSection({
                   ...(!isCurrent &&
                     !isCompleted && {
                       backgroundColor: isDark ? 'gray.700' : 'gray.200',
-                      borderColor: purposeColors.border,
+                      borderColor: pendingBorder,
                       color: isDark ? 'gray.400' : 'gray.500',
                     }),
                   // Hover effect in browse mode or redo mode
@@ -699,7 +691,7 @@ export function SessionProgressIndicator({
   const currentLinearIndex = useMemo(() => {
     let index = 0
     for (let i = 0; i < currentPartIndex; i++) {
-      index += parts[i].slots.length
+      index += partItemsOf(parts[i]).length
     }
     return index + currentSlotIndex
   }, [parts, currentPartIndex, currentSlotIndex])
@@ -707,8 +699,9 @@ export function SessionProgressIndicator({
   // Calculate progress through current part (for game break icon glow)
   const currentPartProgress = useMemo(() => {
     const currentPart = parts[currentPartIndex]
-    if (!currentPart || currentPart.slots.length === 0) return 0
-    return (currentSlotIndex / currentPart.slots.length) * 100
+    const itemCount = currentPart ? partItemsOf(currentPart).length : 0
+    if (itemCount === 0) return 0
+    return (currentSlotIndex / itemCount) * 100
   }, [parts, currentPartIndex, currentSlotIndex])
 
   // Track linear offset for each part
@@ -751,7 +744,7 @@ export function SessionProgressIndicator({
       >
         {parts.map((part, partIndex) => {
           const partLinearOffset = linearOffset
-          linearOffset += part.slots.length
+          linearOffset += partItemsOf(part).length
 
           const isCurrentPart = partIndex === currentPartIndex
           const isCompletedPart = partIndex < currentPartIndex
