@@ -213,8 +213,8 @@ export interface PracticeStateEvent {
   complexity?: BroadcastComplexity
   /**
    * The fields below come from the server's plan and the item on the kid's
-   * screen (Phase 5b), computed by the arithmetic kind's view
-   * (`parts/arithmetic/session-view.ts`, `arithmeticObserverPosition`), not
+   * screen (Phase 5b), computed through the kind registry
+   * (`observerPositionOf`, K5b), not
    * from copies the kid's screen keeps. Counts come from the session report
    * (Phase 4). The legacy position fields (`currentProblemNumber`,
    * `totalProblems`, `currentPartIndex`, `currentSlotIndex`) are gone (§10
@@ -226,6 +226,48 @@ export interface PracticeStateEvent {
   slotResults?: unknown[] // SlotResult[]
   /** The item on the kid's screen: a do-over's own item, else the one the plan expects */
   currentItem?: PracticeItemRef
+  /**
+   * The item on screen as its kind broadcasts it (practice-kinds K5b, §1.3
+   * `KindBroadcast`): observers read this, not the fields above, which stay
+   * for observer tabs still open on an older bundle. Absent from a kid's
+   * screen on an older bundle: observers derive it from the fields above
+   * (`kindBroadcastOf`).
+   */
+  broadcast?: KindBroadcast
+  /**
+   * The glitch note on the kid's screen (§8 A23.1, A23.10 Q3), mirrored for
+   * the watcher; null when there is none. Absent from older kid screens.
+   */
+  note?: BroadcastNote | null
+  /** The kid's screen holds for a save before the next step (G4's hold line) */
+  holding?: boolean
+}
+
+/**
+ * What a kind broadcasts of the item on the kid's screen (practice-kinds
+ * §1.3): its kind and item, the answer as typed (the observer's abacus
+ * mirror, the vision recorder, the debug panels), and the kind's own body,
+ * which only the kind's `ObserverView` reads.
+ */
+export interface KindBroadcast {
+  kind: string
+  itemId: string
+  answerText: string
+  display: unknown
+}
+
+/**
+ * A glitch note as the kid's screen shows it (K5a-3c, §8 A23.9): the locked
+ * copy's id, the reference, where it sits and whether its row was saved.
+ * Kind-blind; the watcher draws it with the same copy.
+ */
+export interface BroadcastNote {
+  copy: 'N1' | 'N2' | 'N3' | 'N4' | 'N5'
+  ref: string
+  placement: 'under' | 'top'
+  saveState: 'saving' | 'saved' | 'failed'
+  /** A late correction's problem number (N1L, N2L, #296); absent on time */
+  itemNumber?: number
 }
 
 /** An item of a part, as structure names it (§1.2: `itemId` is today's `slotId`). */

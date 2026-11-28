@@ -58,7 +58,6 @@ export type { RelationshipCardProps } from './RelationshipCard'
 export { RelationshipCard } from './RelationshipCard'
 export type { SessionHudData, GameBreakHudData } from './PracticeSubNav'
 export { PracticeSubNav } from './PracticeSubNav'
-export { PracticeTimingDisplay } from './PracticeTimingDisplay'
 export {
   ContentBannerSlot,
   NavBannerSlot,

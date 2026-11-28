@@ -69,13 +69,17 @@ describe('useSessionObserver - the session ends', () => {
         playerId: 'player-789',
       })
       act(() => handlers.get('practice-state')?.(practiceState()))
-      expect(result.current.state?.currentProblem.answer).toBe(15)
+      expect(result.current.state?.broadcast.display).toMatchObject({
+        currentProblem: { answer: 15 },
+      })
 
       act(() => handlers.get('session-ended')?.(ended(reason)))
 
       expect(result.current.ended).toMatchObject({ sessionId: SESSION_ID, reason })
       // What was on screen stays
-      expect(result.current.state?.currentProblem.answer).toBe(15)
+      expect(result.current.state?.broadcast.display).toMatchObject({
+        currentProblem: { answer: 15 },
+      })
       expect(result.current.error).toBeNull()
       // Stopped listening
       expect(mockSocket.emit).toHaveBeenCalledWith('stop-observing', { sessionId: SESSION_ID })

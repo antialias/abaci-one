@@ -82,47 +82,12 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string }> = {
     modules: [`${A}/browser/LinearProblem`],
     why: "arithmetic's equation view in the history card (K5a-2 moved it; K5b's TryCard makes this arithmetic's card body)",
   },
-  'components/practice/PracticePreview.tsx': {
-    modules: [`${A}/browser/LinearProblem`, `${A}/browser/VerticalProblem`],
-    why: "arithmetic's problem views in the browse preview (K5a-2 moved them; K5b's TryCard 'browse')",
-  },
-  'components/practice/SessionProgressIndicator.tsx': {
-    modules: [`${A}/browser/PurposeBadge`],
-    why: "arithmetic's extractTargetSkillName for the dot tooltips (K5a-2 moved it; K5b's dots from items())",
-  },
-  'components/practice/AllProblemsSection.tsx': {
-    modules: [`${A}/result-view`],
-    why: "arithmetic's result view (K5's try cards)",
-  },
-  'components/practice/BrowseModeView.tsx': {
-    modules: [`${A}/result-view`],
-    why: "arithmetic's result view (K5's try cards)",
-  },
-  'components/practice/PartTransitionScreen.tsx': {
-    modules: [`${A}/session-view`],
-    why: "arithmetic's transition view (K5b)",
-  },
+
   'components/practice/PlanReview.tsx': {
     modules: [`${A}/result-view`],
     why: "arithmetic's slots for the plan review (K5)",
   },
-  'components/practice/SessionPlanOverview.tsx': {
-    modules: [`${A}/result-view`],
-    why: "arithmetic's part overview (K5)",
-  },
-  'components/practice/sessionSummaryUtils.ts': {
-    modules: [`${A}/result-view`],
-    why: "arithmetic's slots for the summary (K5)",
-  },
-  'components/classroom/SessionObserverModal.tsx': {
-    modules: [
-      `${A}/browser/LinearProblem`,
-      `${A}/browser/PracticeFeedback`,
-      `${A}/browser/PurposeBadge`,
-      `${A}/browser/VerticalProblem`,
-    ],
-    why: "the observer's copy of arithmetic's problem views (K5a-2 moved them; K5b's ObserverView)",
-  },
+
   'components/vision/ProblemVideoPlayer.tsx': {
     modules: [`${A}/browser/VerticalProblem`],
     why: 'the problem drawn over a vision replay (K5a-2 moved it; K5b reads answerText)',
@@ -140,10 +105,6 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string }> = {
   'components/page-spots/PracticeShowcase.tsx': {
     modules: [`${A}/browser/VerticalProblem`],
     why: "a landing-page spot draws arithmetic's problem (shared view, A20; no phase removes it)",
-  },
-  'hooks/useSessionObserver.ts': {
-    modules: [`${A}/result-view`],
-    why: "arithmetic's observer dots (K5's observer view)",
   },
 }
 
@@ -399,7 +360,7 @@ describe('kind-folder gate: a kind folder is imported only by the registries and
       modules.filter((m) => !imported.get(file)?.has(m)).map((m) => `${file} -> ${m}`)
     )
     expect(stale).toEqual([])
-    expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(22)
+    expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(13)
   })
 })
 

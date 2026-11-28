@@ -19,7 +19,6 @@
 import { itemSlotIndexOfRow } from '@/db/schema/legacy-try-fields'
 import { tryIdOf } from '@/db/schema/session-plan-normalize'
 import type { ProblemSlot, SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
-import type { PracticeStateEvent } from '@/lib/classroom/socket-events'
 import {
   firstTryRows,
   isVerdictTryRow,
@@ -222,41 +221,4 @@ export function triesBeforeItem(
   const results = plan.results ?? []
   const first = cell.firstTry ?? cell.tries[0]
   return first && first.resultIndex >= 0 ? results.slice(0, first.resultIndex) : [...results]
-}
-
-// ============================================================================
-// Observer dots
-// ============================================================================
-
-/** The props of the observer's arithmetic dots, from a `practice-state` broadcast. */
-export interface ArithmeticObserverDots {
-  sessionParts?: SessionPart[]
-  slotResults?: SlotResult[]
-  /** The current dot's part: the item on the kid's screen */
-  currentPartIndex?: number
-  /** The current dot's slot: the item on the kid's screen (absent when the part has no such item) */
-  currentSlotIndex?: number
-}
-
-/**
- * Decodes the arithmetic fields of a broadcast (the encoder is
- * `arithmeticObserverPosition` in `session-view.ts`): the current dot is the
- * slot of `currentItem`, the item on the kid's screen (§10 P6b1-13).
- */
-export function arithmeticObserverDotsOf(
-  event: Pick<PracticeStateEvent, 'sessionParts' | 'slotResults' | 'currentItem'>
-): ArithmeticObserverDots {
-  const sessionParts = event.sessionParts as SessionPart[] | undefined
-  const item = event.currentItem
-  const slotIndex =
-    item && sessionParts
-      ? arithmeticSlotsOf(sessionParts[item.partIndex]).findIndex((s) => s.slotId === item.itemId)
-      : -1
-  return {
-    sessionParts,
-    slotResults: event.slotResults as SlotResult[] | undefined,
-    ...(item && slotIndex >= 0
-      ? { currentPartIndex: item.partIndex, currentSlotIndex: slotIndex }
-      : {}),
-  }
 }

@@ -5,7 +5,7 @@
  *
  * Registered here so K3 adds them to `arithmeticKind.presentations` without
  * reopening the file (R15). The part transition screen shows the label and
- * emoji (`arithmeticTransitionView` reads them). `needsPhysicalAbacus` is
+ * emoji. `needsPhysicalAbacus` is
  * §1.1's: linear follows the part's `useAbacus` (the ramp), and the abacus
  * notice reads it (`abacus-notice.ts`; A10 resolved by the owner, §8 A19).
  *
@@ -14,6 +14,10 @@
  * decides (a linear part on the ramp keeps the working abacus, `useAbacus`):
  * the adapter reads it from the part until K3 makes `presentationOf` return
  * the `Presentation`.
+ *
+ * `styles` are the other names screens already showed each presentation by
+ * (K5b moved their switches here unchanged, §8 A27): the dots, the plan
+ * overview and the HUD say `compact`, the pause screen says `pause`.
  *
  * Client-safe: data only.
  */
@@ -29,6 +33,10 @@ const abacus: Presentation<SessionPart> = {
   axes: { layer: 'abacus', modality: 'visual', abacusAvailable: true, input: 'keypad' },
   needsPhysicalAbacus: () => true,
   autoPause: true,
+  styles: {
+    compact: { label: 'Abacus', emoji: '🧮' },
+    pause: { label: 'Use Abacus', emoji: '🧮' },
+  },
 }
 
 const visualization: Presentation<SessionPart> = {
@@ -39,6 +47,10 @@ const visualization: Presentation<SessionPart> = {
   axes: { layer: 'visualization', modality: 'visual', abacusAvailable: false, input: 'keypad' },
   needsPhysicalAbacus: () => false,
   autoPause: true,
+  styles: {
+    compact: { label: 'Visual', emoji: '🧠' },
+    pause: { label: 'Mental Math (Visualization)', emoji: '🧠' },
+  },
 }
 
 const linear: Presentation<SessionPart> = {
@@ -49,6 +61,10 @@ const linear: Presentation<SessionPart> = {
   axes: { layer: 'linear', modality: 'visual', abacusAvailable: false, input: 'keypad' },
   needsPhysicalAbacus: (part) => part.useAbacus === true,
   autoPause: true,
+  styles: {
+    compact: { label: 'Mental', emoji: '📝' },
+    pause: { label: 'Linear Math', emoji: '📝' },
+  },
 }
 
 /** Arithmetic's presentations, in offer order (abacus, visualization, linear; `part-gating.ts`) */

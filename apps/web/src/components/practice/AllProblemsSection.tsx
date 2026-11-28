@@ -6,9 +6,10 @@
  *
  * Counts and verdicts come from the session report (Phase 5c): the header's
  * and each part's count are the report's planned problems, and a cell's mark
- * is its item's status by the report's rules (`arithmeticItemCells`), so the
- * cells add up to the report's totals. The cells themselves (one per slot,
- * with its problem and purpose) are the arithmetic kind's.
+ * is its item's status by the report's rules (`tryCellsOf`), so the cells
+ * add up to the report's totals. The cells themselves (one per item, with
+ * its problem and purpose) and the problem drawn in each are the part's
+ * kind's, through the browser registry (K5b).
  */
 
 'use client'
@@ -16,16 +17,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ProblemSlot, SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import {
-  type ArithmeticItemCell,
-  type ArithmeticItemStatus,
-  arithmeticItemCells,
-  triesBeforeItem,
-} from '@/lib/curriculum/parts/arithmetic/result-view'
+  type TryCell,
+  TryCellProblem,
+  type TryCellStatus,
+  triesBeforeCell,
+  tryAnswerTextOf,
+  tryCellEquationOf,
+  tryCellsOf,
+} from '@/lib/curriculum/parts/browser-registry'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import { css } from '../../../styled-system/css'
 import { calculateAutoPauseInfo, formatMs } from './autoPauseCalculator'
-import { CompactLinearProblem, CompactVerticalProblem } from './CompactProblemDisplay'
-import { getPartTypeLabel, isVerticalPart } from './sessionSummaryUtils'
+import { getPartTypeLabel } from './sessionSummaryUtils'
 
 export interface AllProblemsSectionProps {
   /** The session plan: the problems themselves */
@@ -46,7 +49,7 @@ interface SelectedProblemInfo {
   result?: SlotResult
   problemNumber: number
   /** How the report counts the problem (green / red only for a counted verdict) */
-  status: ArithmeticItemStatus
+  status: TryCellStatus
   /** The stored tries recorded before the problem was first answered (its auto-pause history) */
   priorResults: SlotResult[]
   /** Position of the triggering element for popover positioning */
@@ -54,7 +57,7 @@ interface SelectedProblemInfo {
 }
 
 /** A cell's mark: right / wrong by the item's final verdict; excluded; not answered. */
-const STATUS_MARK: Record<ArithmeticItemStatus, string> = {
+const STATUS_MARK: Record<TryCellStatus, string> = {
   correct: '✓',
   incorrect: '❌',
   'not-counted': '⊘',
@@ -63,13 +66,13 @@ const STATUS_MARK: Record<ArithmeticItemStatus, string> = {
 }
 
 /** What a mark that counts nowhere means. */
-const STATUS_TITLE: Partial<Record<ArithmeticItemStatus, string>> = {
+const STATUS_TITLE: Partial<Record<TryCellStatus, string>> = {
   'not-counted': 'Excluded by an adult: does not count',
   'practice-only': 'Only practice tries: does not count',
 }
 
 /** Whether the report counts the item's verdict (green / red only then). */
-function isCounted(status: ArithmeticItemStatus): boolean {
+function isCounted(status: TryCellStatus): boolean {
   return status === 'correct' || status === 'incorrect'
 }
 
@@ -82,16 +85,15 @@ function CompactProblemItem({
   isDark,
   onClick,
 }: {
-  cell: ArithmeticItemCell
+  cell: TryCell
   isDark: boolean
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void
 }) {
-  const { slot, part, number: problemNumber, status } = cell
+  const { number: problemNumber, status } = cell
   const result = cell.shown ?? undefined
   // Green / red only for a verdict the report counts
   const verdict = isCounted(status) ? result : undefined
-  const problem = result?.problem ?? slot.problem
-  if (!problem) return null
+  if (!tryCellEquationOf(cell)) return null
 
   return (
     <button
@@ -175,23 +177,7 @@ function CompactProblemItem({
       </span>
 
       {/* Problem display */}
-      {isVerticalPart(part.type) ? (
-        <CompactVerticalProblem
-          terms={problem.terms}
-          answer={problem.answer}
-          studentAnswer={result?.studentAnswer}
-          isCorrect={verdict?.isCorrect}
-          isDark={isDark}
-        />
-      ) : (
-        <CompactLinearProblem
-          terms={problem.terms}
-          answer={problem.answer}
-          studentAnswer={result?.studentAnswer}
-          isCorrect={verdict?.isCorrect}
-          isDark={isDark}
-        />
-      )}
+      <TryCellProblem cell={cell} isCorrect={verdict?.isCorrect} isDark={isDark} />
     </button>
   )
 }
@@ -230,7 +216,7 @@ function ProblemDetailPopover({
 }) {
   const popoverRef = useRef<HTMLDivElement>(null)
   const { slot, part, result, problemNumber } = info
-  const problem = result?.problem ?? slot.problem
+  const equation = tryCellEquationOf({ slot, shown: result })
   // Green / red only for a verdict the report counts; a try that counts nowhere is neutral
   const verdict = isCounted(info.status) ? result : undefined
   const uncountedNote = STATUS_TITLE[info.status]
@@ -267,7 +253,7 @@ function ProblemDetailPopover({
     return () => document.removeEventListener('keydown', handleEscape)
   }, [onClose])
 
-  if (!problem) return null
+  if (!equation) return null
 
   return (
     <div
@@ -387,10 +373,7 @@ function ProblemDetailPopover({
           >
             {/* Show problem as equation */}
             <span className={css({ color: isDark ? 'gray.200' : 'gray.800' })}>
-              {problem.terms
-                .map((t, i) => (i === 0 ? String(t) : t < 0 ? ` − ${Math.abs(t)}` : ` + ${t}`))
-                .join('')}{' '}
-              ={' '}
+              {equation.expression} ={' '}
             </span>
             <span
               className={css({
@@ -407,7 +390,7 @@ function ProblemDetailPopover({
                     : 'gray.900',
               })}
             >
-              {problem.answer}
+              {equation.answer}
             </span>
           </div>
 
@@ -440,7 +423,7 @@ function ProblemDetailPopover({
                 color: isDark ? 'red.300' : 'red.700',
               })}
             >
-              Student answered: <strong>{verdict.studentAnswer}</strong>
+              Student answered: <strong>{tryAnswerTextOf(verdict)}</strong>
             </div>
           )}
         </div>
@@ -612,7 +595,7 @@ export function AllProblemsSection({ plan, report, isDark }: AllProblemsSectionP
   const [selectedProblem, setSelectedProblem] = useState<SelectedProblemInfo | null>(null)
 
   // One cell per problem, with its item's tries and status from the report
-  const cells = useMemo(() => arithmeticItemCells(plan, report), [plan, report])
+  const cells = useMemo(() => tryCellsOf(plan, report), [plan, report])
   // Planned problems: the report's; a plan not started counts its cells
   const totalProblems = report
     ? report.totals.plannedProblems
@@ -621,14 +604,14 @@ export function AllProblemsSection({ plan, report, isDark }: AllProblemsSectionP
     report ? (report.parts[partIndex]?.plannedProblems ?? 0) : (cells[partIndex]?.length ?? 0)
 
   const handleProblemClick = useCallback(
-    (cell: ArithmeticItemCell) => {
+    (cell: TryCell) => {
       setSelectedProblem({
         slot: cell.slot,
         part: cell.part,
         result: cell.shown ?? undefined,
         problemNumber: cell.number,
         status: cell.status,
-        priorResults: triesBeforeItem(plan, cell),
+        priorResults: triesBeforeCell(plan, cell),
       })
     },
     [plan]

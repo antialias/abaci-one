@@ -15,8 +15,7 @@ import { css } from '../../../styled-system/css'
 import { AbacusDock } from './input/AbacusDock'
 import { useHasPhysicalKeyboard } from './input/useDeviceDetection'
 import { NumericKeypad } from './input/NumericKeypad'
-import { VerticalProblem } from '@/lib/curriculum/parts/arithmetic/browser/VerticalProblem'
-import { LinearProblem } from '@/lib/curriculum/parts/arithmetic/browser/LinearProblem'
+import { TryPreviewProblem } from '@/lib/curriculum/parts/browser-registry'
 
 export interface PracticePreviewProps {
   /** The problem slot to practice */
@@ -297,24 +296,13 @@ export function PracticePreview({
           borderColor: isDark ? 'gray.700' : 'gray.200',
         })}
       >
-        {part.format === 'linear' ? (
-          <LinearProblem
-            terms={problem.terms}
-            userAnswer={userAnswer}
-            isCompleted={isSubmitted}
-            correctAnswer={correctAnswer}
-            isDark={isDark}
-          />
-        ) : (
-          <VerticalProblem
-            terms={problem.terms}
-            userAnswer={userAnswer}
-            isCompleted={isSubmitted}
-            correctAnswer={correctAnswer}
-            size="large"
-            generationTrace={problem.generationTrace}
-          />
-        )}
+        <TryPreviewProblem
+          part={part}
+          slot={slot}
+          userAnswer={userAnswer}
+          isCompleted={isSubmitted}
+          isDark={isDark}
+        />
 
         {/* Feedback */}
         {isSubmitted && (

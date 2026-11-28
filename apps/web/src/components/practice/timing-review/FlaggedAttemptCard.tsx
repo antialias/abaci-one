@@ -12,6 +12,7 @@
 
 import { type ReactNode, useState } from 'react'
 import { useConfirmTiming, useReviewSlotResult, useUnconfirmTiming } from '@/hooks/useTimingReview'
+import { tryAnswerTextOf } from '@/lib/curriculum/parts/browser-registry'
 import type { SlotResultReviewAction } from '@/lib/curriculum/session-review'
 import type { FlaggedAttempt } from '@/lib/curriculum/timing/review-types'
 import { css } from '../../../../styled-system/css'
@@ -541,7 +542,7 @@ export function FlaggedAttemptCard({ playerId, attempt }: FlaggedAttemptCardProp
             _dark: { color: result.isCorrect ? 'green.400' : 'red.400' },
           })}
         >
-          {result.isCorrect ? 'Correct' : `Answered ${result.studentAnswer}`}
+          {result.isCorrect ? 'Correct' : `Answered ${tryAnswerTextOf(result)}`}
         </span>
       </div>
 

@@ -1,37 +1,10 @@
 'use client'
 
 import { useTheme } from '@/contexts/ThemeContext'
-import type { SessionPart, SessionPlan } from '@/db/schema/session-plans'
+import type { SessionPlan } from '@/db/schema/session-plans'
+import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import type { SessionReportSummary } from '@/lib/curriculum/session-report'
 import { css } from '../../../styled-system/css'
-
-function getPartTypeLabel(type: SessionPart['type']): string {
-  switch (type) {
-    case 'abacus':
-      return 'Use Abacus'
-    case 'visualization':
-      return 'Mental Math (Visualization)'
-    case 'linear':
-      return 'Linear Math'
-    default:
-      // A presentation this image does not know (practice-kinds K3: `type` is a string)
-      return type
-  }
-}
-
-function getPartTypeEmoji(type: SessionPart['type']): string {
-  switch (type) {
-    case 'abacus':
-      return '🧮'
-    case 'visualization':
-      return '🧠'
-    case 'linear':
-      return '📝'
-    default:
-      // A presentation this image does not know (practice-kinds K3: `type` is a string)
-      return '⭐'
-  }
-}
 
 export interface ContinueSessionCardProps {
   studentName: string
@@ -67,6 +40,8 @@ export function ContinueSessionCard({
     totalProblems > 0 ? Math.round((completedProblems / totalProblems) * 100) : 0
 
   const currentPart = session.parts[session.currentPartIndex]
+  // The pause screens' names for it (`pause`: Use Abacus / Mental Math (Visualization) / Linear Math)
+  const currentPartName = currentPart ? partPresentationLabelOf(currentPart, 'pause') : null
 
   return (
     <div
@@ -162,8 +137,7 @@ export function ContinueSessionCard({
               color: isDark ? 'gray.400' : 'gray.500',
             })}
           >
-            {getPartTypeEmoji(currentPart.type)} Part {session.currentPartIndex + 1}:{' '}
-            {getPartTypeLabel(currentPart.type)}
+            {currentPartName?.emoji} Part {session.currentPartIndex + 1}: {currentPartName?.label}
           </p>
         )}
       </div>

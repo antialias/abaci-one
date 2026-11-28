@@ -1,0 +1,581 @@
+{
+  "rich": {
+    "stats": {
+      "player": {
+        "name": "Sonia",
+        "emoji": "🌟"
+      },
+      "currentSession": {
+        "skillsPracticed": [
+          "Direct Addition (1-4)",
+          "+8 = +10 - 2"
+        ],
+        "bestCorrectStreak": 4,
+        "partTypes": [
+          "Use Abacus",
+          "Visualize",
+          "Linear",
+          "flash-anzan"
+        ],
+        "helpUsed": true,
+        "totalIncorrectAttempts": 6,
+        "helpMoments": 2,
+        "retryMoments": 3,
+        "averageResponseSeconds": 5.9
+      },
+      "practiceDrama": {
+        "storyAngle": "the 11 + 4 = 15 comeback",
+        "arcs": [
+          "Comeback: 11 + 4 = 15 took 2 attempts and finished right.",
+          "Streak: 4 correct answers in a row.",
+          "Strategy: used help on 2 problems and kept going.",
+          "Boss problem: 47 + 8 = 55 carried complexity cost 6."
+        ],
+        "problemMoments": [
+          {
+            "kind": "comeback",
+            "reason": "came back on this problem after 3 attempts",
+            "problem": "30 + 3 = 33",
+            "partType": "Linear",
+            "purpose": "focus",
+            "answer": 33,
+            "studentAnswers": [
+              34,
+              31,
+              33
+            ],
+            "attempts": 3,
+            "incorrectAttempts": 2,
+            "outcome": "eventually_correct",
+            "skills": [
+              "Direct Addition (1-4)"
+            ],
+            "strategySteps": [
+              "Used Direct Addition (1-4)"
+            ],
+            "responseSeconds": 9
+          },
+          {
+            "kind": "help_breakthrough",
+            "reason": "used help as a strategy instead of getting stuck",
+            "problem": "22 + 5 = 27",
+            "partType": "Visualize",
+            "purpose": "focus",
+            "answer": 27,
+            "studentAnswers": [
+              27
+            ],
+            "attempts": 1,
+            "incorrectAttempts": 1,
+            "outcome": "incorrect",
+            "skills": [
+              "Direct Addition (1-4)"
+            ],
+            "strategySteps": [
+              "Used Direct Addition (1-4)"
+            ],
+            "responseSeconds": 4
+          },
+          {
+            "kind": "slow_burn",
+            "reason": "stayed with it for 21 seconds",
+            "problem": "47 + 8 = 55",
+            "partType": "Use Abacus",
+            "purpose": "challenge",
+            "answer": 55,
+            "studentAnswers": [
+              55
+            ],
+            "attempts": 1,
+            "incorrectAttempts": 0,
+            "outcome": "correct",
+            "skills": [
+              "+8 = +10 - 2",
+              "Direct Addition (1-4)",
+              "+3 = +5 - 2"
+            ],
+            "strategySteps": [
+              "0 + 47 = 47 using Direct Addition (1-4)",
+              "47 + 8 = 55 using +8 = +10 - 2, +3 = +5 - 2"
+            ],
+            "responseSeconds": 21
+          },
+          {
+            "kind": "streak_peak",
+            "reason": "sealed a 4-problem correct streak",
+            "problem": "20 + 3 = 23",
+            "partType": "Visualize",
+            "purpose": "review",
+            "answer": 23,
+            "studentAnswers": [
+              23
+            ],
+            "attempts": 1,
+            "incorrectAttempts": 0,
+            "outcome": "correct",
+            "skills": [
+              "Direct Addition (1-4)"
+            ],
+            "strategySteps": [
+              "Used Direct Addition (1-4)"
+            ],
+            "responseSeconds": 4
+          }
+        ],
+        "skillSpotlights": [
+          {
+            "skill": "+8 = +10 - 2",
+            "attempts": 1,
+            "correct": 1,
+            "problems": 1,
+            "exampleProblems": [
+              "47 + 8 = 55"
+            ]
+          },
+          {
+            "skill": "Direct Addition (1-4)",
+            "attempts": 15,
+            "correct": 9,
+            "problems": 11,
+            "exampleProblems": [
+              "10 + 3 = 13",
+              "47 + 8 = 55"
+            ]
+          },
+          {
+            "skill": "+3 = +5 - 2",
+            "attempts": 1,
+            "correct": 1,
+            "problems": 1,
+            "exampleProblems": [
+              "47 + 8 = 55"
+            ]
+          }
+        ]
+      },
+      "history": {
+        "recentSessionCount": 3,
+        "averageAccuracy": 0.7666666666666667,
+        "trend": "improving"
+      }
+    },
+    "prompt": "Write a song for Sonia 🌟, who just finished math practice.\n\nSession details:\n- Completed 11 out of 11 problems\n- Right on the first try: 6 of 11 (55%)\n- Fixed in a retry: 3\n- Best correct streak: 4 in a row\n- Practice types: Use Abacus, Visualize, Linear, flash-anzan\n- Skills practiced: Direct Addition (1-4), +8 = +10 - 2\n- Time spent answering (breaks not counted): 2 minutes\n- Used help: yes\n- Total incorrect attempts: 6\n- Help moments: 2\n- Retry/comeback moments: 3\n- Average response time: 5.9s\nRecent history: 3 sessions this week, 77% average first-try accuracy, trend: improving.\n\nPractice evidence:\n- One standout moment (use it or not): the 11 + 4 = 15 comeback\n- Arcs: Comeback: 11 + 4 = 15 took 2 attempts and finished right. | Streak: 4 correct answers in a row. | Strategy: used help on 2 problems and kept going. | Boss problem: 47 + 8 = 55 carried complexity cost 6.\n\nSpecific problem moments:\n- 1. comeback: 30 + 3 = 33 | part: Linear | purpose: focus | outcome: eventually_correct | attempts: 3 | incorrect attempts: 2 | student answers: 34, 31, 33 | skills: Direct Addition (1-4) | strategies: Used Direct Addition (1-4) | response: 9s | why it matters: came back on this problem after 3 attempts\n- 2. help_breakthrough: 22 + 5 = 27 | part: Visualize | purpose: focus | outcome: incorrect | attempts: 1 | incorrect attempts: 1 | student answers: 27 | skills: Direct Addition (1-4) | strategies: Used Direct Addition (1-4) | response: 4s | why it matters: used help as a strategy instead of getting stuck\n- 3. slow_burn: 47 + 8 = 55 | part: Use Abacus | purpose: challenge | outcome: correct | attempts: 1 | student answers: 55 | skills: +8 = +10 - 2, Direct Addition (1-4), +3 = +5 - 2 | strategies: 0 + 47 = 47 using Direct Addition (1-4); 47 + 8 = 55 using +8 = +10 - 2, +3 = +5 - 2 | response: 21s | why it matters: stayed with it for 21 seconds\n- 4. streak_peak: 20 + 3 = 23 | part: Visualize | purpose: review | outcome: correct | attempts: 1 | student answers: 23 | skills: Direct Addition (1-4) | strategies: Used Direct Addition (1-4) | response: 4s | why it matters: sealed a 4-problem correct streak\n\nSkill spotlights:\n- +8 = +10 - 2: 1/1 problems correct across 1 attempt | examples: 47 + 8 = 55\n- Direct Addition (1-4): 9/11 problems correct across 15 attempts | examples: 10 + 3 = 13; 47 + 8 = 55\n- +3 = +5 - 2: 1/1 problems correct across 1 attempt | examples: 47 + 8 = 55\n\nThis kid has no earlier songs yet.\n\nNow write something they will not see coming.",
+    "evidence": "Player name: Sonia\nProblems: 30 + 3 = 33 | 22 + 5 = 27 | 47 + 8 = 55 | 20 + 3 = 23\nSkills/strategies: Direct Addition (1-4) | Direct Addition (1 minus 4) | Direct Addition (one minus four) | +8 = +10 - 2 | plus 8 equals plus 10 minus 2 | plus eight equals plus ten minus two | plus 3 equals plus 5 minus 2 | plus three equals plus five minus two | Used Direct Addition (1-4) | Used Direct Addition (1 minus 4) | Used Direct Addition (one minus four) | +8 = +10 - 2, +3 = +5 - 2\nGame break: none",
+    "fallbackPlan": {
+      "title": "Sonia's Practice Beat",
+      "positive_global_styles": [
+        "children",
+        "upbeat"
+      ],
+      "negative_global_styles": [
+        "explicit",
+        "sad"
+      ],
+      "sections": [
+        {
+          "section_name": "Verse 1",
+          "positive_local_styles": [
+            "bright",
+            "storytelling"
+          ],
+          "negative_local_styles": [],
+          "duration_ms": 12000,
+          "lines": [
+            "Sonia took the bead road today",
+            "30 + 3 = 33 came into view"
+          ]
+        },
+        {
+          "section_name": "Chorus",
+          "positive_local_styles": [
+            "catchy",
+            "singalong"
+          ],
+          "negative_local_styles": [],
+          "duration_ms": 9000,
+          "lines": [
+            "Sonia, keep that rhythm bright",
+            "One more step and the beads feel light"
+          ]
+        },
+        {
+          "section_name": "Verse 2",
+          "positive_local_styles": [
+            "warm",
+            "confident"
+          ],
+          "negative_local_styles": [],
+          "duration_ms": 12000,
+          "lines": [
+            "Used Used Direct Addition (1-4) with steady hands",
+            "Tried it again and carried on"
+          ]
+        },
+        {
+          "section_name": "Final Chorus",
+          "positive_local_styles": [
+            "celebration",
+            "singalong"
+          ],
+          "negative_local_styles": [],
+          "duration_ms": 9000,
+          "lines": [
+            "Sonia, keep that rhythm bright",
+            "Math steps shining in the light"
+          ]
+        }
+      ]
+    },
+    "shareProblems": [
+      "10 + 3 = 13",
+      "11 + 4 = 15",
+      "47 + 8 = 55",
+      "13 + 6 = 19",
+      "20 + 3 = 23",
+      "21 + 4 = 25",
+      "22 + 5 = 27",
+      "30 + 3 = 33",
+      "31 + 4 = 35",
+      "32 + 5 = 37",
+      "20 + 3 = 23"
+    ],
+    "observed": [
+      {
+        "tryId": "00000000-0000-4000-8000-000000000001",
+        "itemId": "fx-p0s0",
+        "problemNumber": 1,
+        "isRetry": false,
+        "isFirstTry": true,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          10,
+          3
+        ],
+        "answer": 13,
+        "studentAnswer": "13",
+        "isCorrect": true,
+        "purpose": "focus",
+        "responseTimeMs": 4000,
+        "recordedAt": 1767625230000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000002",
+        "itemId": "fx-p0s1",
+        "problemNumber": 2,
+        "isRetry": false,
+        "isFirstTry": true,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          11,
+          4
+        ],
+        "answer": 15,
+        "studentAnswer": "16",
+        "isCorrect": false,
+        "purpose": "reinforce",
+        "responseTimeMs": 4000,
+        "recordedAt": 1767625260000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000003",
+        "itemId": "fx-p0s2",
+        "problemNumber": 3,
+        "isRetry": false,
+        "isFirstTry": true,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          47,
+          8
+        ],
+        "answer": 55,
+        "studentAnswer": "55",
+        "isCorrect": true,
+        "purpose": "challenge",
+        "responseTimeMs": 21000,
+        "recordedAt": 1767625290000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000004",
+        "itemId": "fx-p0s3",
+        "problemNumber": 4,
+        "isRetry": false,
+        "isFirstTry": true,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          13,
+          6
+        ],
+        "answer": 19,
+        "studentAnswer": "19",
+        "isCorrect": true,
+        "purpose": "focus",
+        "responseTimeMs": 4000,
+        "recordedAt": 1767625320000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000005",
+        "itemId": "fx-p0s1",
+        "problemNumber": 2,
+        "isRetry": true,
+        "isFirstTry": false,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          11,
+          4
+        ],
+        "answer": 15,
+        "studentAnswer": "15",
+        "isCorrect": true,
+        "purpose": "reinforce",
+        "responseTimeMs": 6000,
+        "recordedAt": 1767625350000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000006",
+        "itemId": "fx-p1s0",
+        "problemNumber": 5,
+        "isRetry": false,
+        "isFirstTry": true,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          20,
+          3
+        ],
+        "answer": 23,
+        "studentAnswer": "23",
+        "isCorrect": true,
+        "purpose": "review",
+        "responseTimeMs": 4000,
+        "recordedAt": 1767625710000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000007",
+        "itemId": "fx-p1s1",
+        "problemNumber": 6,
+        "isRetry": false,
+        "isFirstTry": true,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          21,
+          4
+        ],
+        "answer": 25,
+        "studentAnswer": "26",
+        "isCorrect": false,
+        "purpose": "focus",
+        "responseTimeMs": 4000,
+        "recordedAt": 1767625740000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000008",
+        "itemId": "fx-p1s2",
+        "problemNumber": 7,
+        "isRetry": false,
+        "isFirstTry": true,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          22,
+          5
+        ],
+        "answer": 27,
+        "studentAnswer": "27",
+        "isCorrect": false,
+        "purpose": "focus",
+        "responseTimeMs": 4000,
+        "recordedAt": 1767625770000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000009",
+        "itemId": "fx-p1s1",
+        "problemNumber": 6,
+        "isRetry": true,
+        "isFirstTry": false,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          21,
+          4
+        ],
+        "answer": 25,
+        "studentAnswer": "25",
+        "isCorrect": true,
+        "purpose": "focus",
+        "responseTimeMs": 6000,
+        "recordedAt": 1767625800000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000010",
+        "itemId": "fx-p2s0",
+        "problemNumber": 8,
+        "isRetry": false,
+        "isFirstTry": true,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          30,
+          3
+        ],
+        "answer": 33,
+        "studentAnswer": "34",
+        "isCorrect": false,
+        "purpose": "focus",
+        "responseTimeMs": 4000,
+        "recordedAt": 1767625830000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000011",
+        "itemId": "fx-p2s1",
+        "problemNumber": 9,
+        "isRetry": false,
+        "isFirstTry": true,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          31,
+          4
+        ],
+        "answer": 35,
+        "studentAnswer": "35",
+        "isCorrect": true,
+        "purpose": "focus",
+        "responseTimeMs": 4000,
+        "recordedAt": 1767625860000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000012",
+        "itemId": "fx-p2s2",
+        "problemNumber": 10,
+        "isRetry": false,
+        "isFirstTry": true,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          32,
+          5
+        ],
+        "answer": 37,
+        "studentAnswer": "47",
+        "isCorrect": false,
+        "purpose": "focus",
+        "responseTimeMs": 4000,
+        "recordedAt": 1767625890000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000013",
+        "itemId": "fx-p2s0",
+        "problemNumber": 8,
+        "isRetry": true,
+        "isFirstTry": false,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          30,
+          3
+        ],
+        "answer": 33,
+        "studentAnswer": "31",
+        "isCorrect": false,
+        "purpose": "focus",
+        "responseTimeMs": 6000,
+        "recordedAt": 1767625920000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000101",
+        "itemId": "fx-p2s0",
+        "problemNumber": 8,
+        "isRetry": true,
+        "isFirstTry": false,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          30,
+          3
+        ],
+        "answer": 33,
+        "studentAnswer": "33",
+        "isCorrect": true,
+        "purpose": "focus",
+        "responseTimeMs": 9000,
+        "recordedAt": 1767625950000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000102",
+        "itemId": "fx-p0s0",
+        "problemNumber": 1,
+        "isRetry": true,
+        "isFirstTry": false,
+        "practiceOnly": true,
+        "excluded": false,
+        "terms": [
+          10,
+          3
+        ],
+        "answer": 13,
+        "studentAnswer": "13",
+        "isCorrect": true,
+        "purpose": "focus",
+        "responseTimeMs": 4000,
+        "recordedAt": 1767625930000
+      },
+      {
+        "tryId": "00000000-0000-4000-8000-000000000103",
+        "itemId": "fx-p3s0",
+        "problemNumber": 11,
+        "isRetry": false,
+        "isFirstTry": true,
+        "practiceOnly": false,
+        "excluded": false,
+        "terms": [
+          20,
+          3
+        ],
+        "answer": 23,
+        "studentAnswer": "23",
+        "isCorrect": true,
+        "purpose": "review",
+        "responseTimeMs": 4000,
+        "recordedAt": 1767625940000
+      }
+    ]
+  },
+  "oddStats": {
+    "player": {
+      "name": "Sonia",
+      "emoji": "🌟"
+    },
+    "currentSession": {
+      "skillsPracticed": [
+        "addition"
+      ],
+      "bestCorrectStreak": 1,
+      "partTypes": [
+        "addition"
+      ],
+      "helpUsed": false,
+      "totalIncorrectAttempts": 0,
+      "helpMoments": 0,
+      "retryMoments": 0
+    },
+    "practiceDrama": {
+      "storyAngle": "the steady bead-building mission",
+      "arcs": [],
+      "problemMoments": [],
+      "skillSpotlights": []
+    },
+    "history": {
+      "recentSessionCount": 0,
+      "averageAccuracy": 0,
+      "trend": "steady"
+    }
+  },
+  "oddShare": [],
+  "unknownShare": []
+}

@@ -63,6 +63,7 @@ import {
   isBktConfident,
   ROTATION_MULTIPLIERS,
 } from '@/lib/curriculum/config'
+import { tryAnswerTextOf } from '@/lib/curriculum/parts/browser-registry'
 import { registeredPresentations } from '@/lib/curriculum/parts/presentations'
 import type { SessionDates } from '@/lib/curriculum/progress-manager'
 import type { PaceAssessment, ProblemResultWithContext } from '@/lib/curriculum/server'
@@ -1789,7 +1790,7 @@ function SkillDetailDrawer({
                       })}
                     >
                       <span>
-                        {problem.isCorrect ? 'Correct' : `Answered: ${problem.studentAnswer}`}
+                        {problem.isCorrect ? 'Correct' : `Answered: ${tryAnswerTextOf(problem)}`}
                       </span>
                       <span>{(problem.responseTimeMs / 1000).toFixed(1)}s</span>
                     </div>

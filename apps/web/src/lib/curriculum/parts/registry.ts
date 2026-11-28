@@ -10,7 +10,7 @@
 
 import type { SlotResult } from '@/db/schema/session-plans'
 import { arithmeticKind } from './arithmetic/server'
-import type { AnyPartKind, StoredPart } from './kind'
+import type { AnyPartKind, ItemRef, StoredPart } from './kind'
 
 export const partKinds: ReadonlyMap<string, AnyPartKind> = new Map([
   [arithmeticKind.id, arithmeticKind as AnyPartKind],
@@ -52,6 +52,15 @@ export function describeTry(part: StoredPart | undefined, row: SlotResult): stri
     outcome: row.outcome ?? 'answered',
     payload: kind.payloadOf(row),
   })
+}
+
+/**
+ * A part's items in order (its kind's `items()`): one dot each, position =
+ * index (R9). Empty for a kind this image does not know (K5b).
+ */
+export function partItemsOf(part: StoredPart): ItemRef[] {
+  const kind = findPartKind(part)
+  return kind ? kind.items(kind.contentOf(part)) : []
 }
 
 /** Items planned for a part (its `items()`); 0 for an unknown kind. */

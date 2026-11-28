@@ -13,8 +13,8 @@
  * Client-safe: pure, no kind vocabulary.
  */
 
-import type { Presentation } from './kind'
-import { partKinds } from './registry'
+import type { Presentation, PresentationName, PresentationStyle, StoredPart } from './kind'
+import { findPartKind, kindIdOf, partKinds } from './registry'
 
 /**
  * Every registered presentation, in kind-registration order then the kind's
@@ -44,4 +44,57 @@ export function findPresentation(id: string): Presentation | undefined {
 export function masteryModeOf(presentationId: string): string | null {
   const presentation = findPresentation(presentationId)
   return presentation ? presentation.masteryMode : presentationId
+}
+
+/**
+ * How a screen names a presentation (practice-kinds K5b): its id, and its
+ * label and emoji in the screen's style (`full` = `label`/`emoji`, else the
+ * presentation's `styles[style]`, else its `label`/`emoji`). An id no
+ * registry knows is named by the id, with ⭐ (`registered: false`), as every
+ * screen's switch named it before K5b.
+ */
+export interface PresentationLabel extends PresentationName {
+  id: string
+  registered: boolean
+}
+
+function nameIn(presentation: Presentation, style: PresentationStyle | 'full'): PresentationName {
+  const styled = style === 'full' ? undefined : presentation.styles?.[style]
+  return styled ?? { label: presentation.label, emoji: presentation.emoji }
+}
+
+/** A presentation by id (a report row's `presentation`), named in a screen's style. */
+export function presentationLabelOf(
+  id: string,
+  style: PresentationStyle | 'full' = 'full'
+): PresentationLabel {
+  const presentation = findPresentation(id)
+  if (!presentation) return { id, label: id, emoji: '⭐', registered: false }
+  return { id, ...nameIn(presentation, style), registered: true }
+}
+
+/**
+ * A stored part's presentation, named in a screen's style: its kind's
+ * `presentationOf`; a part of a kind this image does not know is named by its
+ * own `presentation`, else its `type`, else its kind id (⭐, unregistered).
+ */
+export function partPresentationLabelOf(
+  part: StoredPart & { type?: unknown },
+  style: PresentationStyle | 'full' = 'full'
+): PresentationLabel {
+  const kind = findPartKind(part)
+  if (kind) {
+    const presentation = kind.presentationOf(part)
+    const registered = kind.presentations.has(presentation.id)
+    return registered
+      ? { id: presentation.id, ...nameIn(presentation, style), registered }
+      : { id: presentation.id, label: presentation.id, emoji: '⭐', registered }
+  }
+  const own =
+    typeof part.presentation === 'string'
+      ? part.presentation
+      : typeof part.type === 'string'
+        ? part.type
+        : kindIdOf(part)
+  return { id: own, label: own, emoji: '⭐', registered: false }
 }

@@ -12,12 +12,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
-import type { SessionPartType } from '@/db/schema/session-plans'
 import type { PartTransitionSide } from '@/lib/classroom/socket-events'
 import type { AbacusNotice } from '@/lib/curriculum/abacus-notice'
-import { arithmeticTransitionView } from '@/lib/curriculum/parts/arithmetic/session-view'
 import type { StoredPart } from '@/lib/curriculum/parts/kind'
-import { kindIdOf } from '@/lib/curriculum/parts/registry'
+import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
+import { findPartKind, kindIdOf } from '@/lib/curriculum/parts/registry'
 import { css } from '../../../styled-system/css'
 import { usePartTransitionAudio } from './hooks/usePartTransitionAudio'
 import { selectTransitionMessage } from './partTransitionMessages'
@@ -38,22 +37,31 @@ const COUNTDOWN_UPDATE_INTERVAL_MS = 100
 
 /**
  * How the screen shows a part: what its kind answers (§1.3). The screen never
- * switches on a kind's own vocabulary; it shows the kind's label and emoji.
- * `presentation` is arithmetic's, and picks arithmetic's messages. Whether
- * the abacus comes or goes is the caller's (`abacusNotice`).
+ * switches on a kind's own vocabulary; it shows the label and emoji of the
+ * part's presentation. `presentation` is the registered presentation's id,
+ * which picks the message pool (`partTransitionMessages.ts`). Whether the
+ * abacus comes or goes is the caller's (`abacusNotice`).
  */
 export interface PartTransitionView extends PartTransitionSide {
-  presentation?: SessionPartType
+  presentation?: string
 }
 
-/** Ask the part's kind how the transition screen shows it. */
+/**
+ * Ask the part's kind how the transition screen shows it (plan §8 A13): the
+ * label and emoji of its presentation (`presentationOf`); a presentation no
+ * registry knows is named by its id with ⭐ and no `presentation` (the plain
+ * headline). A kind this image does not know, or a stored arithmetic part
+ * with neither `presentation` nor `type`, is "Next part".
+ */
 export function partTransitionViewOf(
   part: Pick<StoredPart, 'kind' | 'presentation'> & { type?: string }
 ): PartTransitionView {
   const kind = kindIdOf(part)
-  if (kind === 'arithmetic' && part.type)
-    return arithmeticTransitionView({ type: part.type, presentation: part.presentation })
-  return { kind, label: 'Next part', emoji: '⭐' }
+  if (!findPartKind(part) || (part.presentation === undefined && part.type === undefined))
+    return { kind, label: 'Next part', emoji: '⭐' }
+  // A transition names its parts by presentation alone (no item or cursor is read)
+  const { id, label, emoji, registered } = partPresentationLabelOf(part as StoredPart, 'full')
+  return { kind, label, emoji, ...(registered ? { presentation: id } : {}) }
 }
 
 export interface PartTransitionScreenProps {
@@ -130,8 +138,8 @@ export function PartTransitionScreen({
   }, [paused])
 
   // Select message once when transition starts
-  // The headline: arithmetic picks from its message pools by presentation;
-  // another kind gets a plain one naming the part. Keyed on the views'
+  // The headline: from the message pools by (from, to) presentation, else a
+  // plain one naming the part. Keyed on the views'
   // content, so a refetched plan does not re-pick it mid-countdown
   const previousPresentation = previous?.presentation ?? null
   const nextPresentation = next.presentation
@@ -142,7 +150,7 @@ export function PartTransitionScreen({
       noticeOnly
         ? { headline: '' }
         : nextPresentation
-          ? selectTransitionMessage(previousPresentation, nextPresentation, messageSeed)
+          ? selectTransitionMessage(previousPresentation, nextPresentation, messageSeed, nextLabel)
           : { headline: 'Next Up!', subtitle: nextLabel },
     [noticeOnly, previousPresentation, nextPresentation, nextLabel, messageSeed]
   )

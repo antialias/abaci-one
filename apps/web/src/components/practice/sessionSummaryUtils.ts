@@ -6,7 +6,7 @@
 
 import { countedTries, isExcludedTry } from '@/db/schema/session-plan-helpers'
 import type { ProblemSlot, SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
-import { arithmeticSlotsOf } from '@/lib/curriculum/parts/arithmetic/result-view'
+import { summarySlotsOf } from '@/lib/curriculum/parts/browser-registry'
 
 // ============================================================================
 // Types
@@ -88,7 +88,7 @@ export function getProblemsWithContext(plan: SessionPlan): ProblemWithContext[] 
   let globalNumber = 0
 
   for (const part of plan.parts) {
-    for (const slot of arithmeticSlotsOf(part)) {
+    for (const slot of summarySlotsOf(part)) {
       globalNumber++
       const key = `${part.partNumber}-${slot.index}`
       const result = resultMap.get(key)
@@ -224,15 +224,4 @@ export function getPartTypeLabel(type: SessionPart['type']): string {
     default:
       return type
   }
-}
-
-/**
- * Format a problem as a simple equation string
- */
-export function formatProblemAsEquation(terms: number[], answer: number): string {
-  const parts = terms.map((term, i) => {
-    if (i === 0) return String(term)
-    return term < 0 ? ` − ${Math.abs(term)}` : ` + ${term}`
-  })
-  return `${parts.join('')} = ${answer}`
 }

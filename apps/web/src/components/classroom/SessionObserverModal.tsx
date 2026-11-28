@@ -26,10 +26,9 @@ import {
   reportEnding,
   reportProgress,
 } from '@/lib/curriculum/observer-report'
-import { LinearProblem } from '@/lib/curriculum/parts/arithmetic/browser/LinearProblem'
-import { PracticeFeedback } from '@/lib/curriculum/parts/arithmetic/browser/PracticeFeedback'
-import { PurposeBadge } from '@/lib/curriculum/parts/arithmetic/browser/PurposeBadge'
-import { VerticalProblem } from '@/lib/curriculum/parts/arithmetic/browser/VerticalProblem'
+import { observedItemOf } from '@/lib/curriculum/parts/browser-registry'
+import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
+import { partItemsOf } from '@/lib/curriculum/parts/registry'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import { api } from '@/lib/queryClient'
 import {
@@ -46,6 +45,7 @@ import { MobileResultsSummary } from '../practice/MobileResultsSummary'
 import { ObserverTransitionView } from '../practice/ObserverTransitionView'
 import { SessionPlanOverview } from '../practice/SessionPlanOverview'
 import { SessionProgressIndicator } from '../practice/SessionProgressIndicator'
+import { GlitchHoldLine, GlitchNote } from '../practice/session/GlitchNote'
 import { ObserverVisionFeed } from '../vision/ObserverVisionFeed'
 import { ProblemVideoPlayer } from '../vision/ProblemVideoPlayer'
 import { GameBreakSpectatorView } from './GameBreakSpectatorView'
@@ -388,6 +388,13 @@ export function SessionObserverView({
   }, [])
 
   // Ref for measuring problem container height (same pattern as ActiveSession)
+  // The watched item, as its kind draws it (K5b); null when no kind here can
+  const observed = useMemo(() => (state ? observedItemOf(state.broadcast) : null), [state])
+  const watchedPart = state?.currentItem
+    ? state.sessionParts?.[state.currentItem.partIndex]
+    : state?.sessionParts?.[state?.currentPartIndex ?? 0]
+  const watchedPresentation = watchedPart ? partPresentationLabelOf(watchedPart).id : ''
+
   const problemRef = useRef<HTMLDivElement>(null)
   const [problemHeight, setProblemHeight] = useState<number | null>(null)
 
@@ -407,7 +414,7 @@ export function SessionObserverView({
     setProblemHeight(element.offsetHeight)
 
     return () => observer.disconnect()
-  }, [state?.currentProblem?.answer])
+  }, [state?.broadcast.itemId, observed?.kind])
 
   // Handle teacher manipulating their docked abacus - sync to student
   const handleTeacherAbacusChange = useCallback(
@@ -451,7 +458,7 @@ export function SessionObserverView({
         state?.sessionParts
           ? state.sessionParts
               .slice(0, state.currentPartIndex)
-              .reduce((acc, part) => acc + part.slots.length, 0) + state.currentSlotIndex
+              .reduce((acc, part) => acc + partItemsOf(part).length, 0) + state.currentSlotIndex
           : -1
 
       if (linearIndex === currentProblemLinearIndex) {
@@ -474,18 +481,17 @@ export function SessionObserverView({
 
   // Two-way sync: When student's abacus changes, sync teacher's docked abacus
   useEffect(() => {
-    if (!isDockedByUser || !state?.studentAnswer) return
+    const answerText = state?.broadcast.answerText
+    if (!isDockedByUser || !answerText) return
 
-    const parsedValue = parseInt(state.studentAnswer, 10)
+    const parsedValue = parseInt(answerText, 10)
     if (!Number.isNaN(parsedValue) && parsedValue >= 0) {
       setDockedValue(parsedValue)
     }
-  }, [state?.studentAnswer, isDockedByUser, setDockedValue])
+  }, [state?.broadcast.answerText, isDockedByUser, setDockedValue])
 
-  // Calculate columns for the abacus based on the answer (same as ActiveSession)
-  const abacusColumns = state?.currentProblem
-    ? String(Math.abs(state.currentProblem.answer)).length
-    : 3
+  // The mirror's columns, as the kid's dock has them (the kind decides)
+  const abacusColumns = observed ? observed.kind.mirrorColumnsOf(observed.state) : 3
 
   const defaultCloseButton = (
     <button
@@ -1245,91 +1251,67 @@ export function SessionObserverView({
                   maxWidth: { base: '100%', md: '500px' },
                 })}
               >
-                {/* Purpose badge with tooltip - matches student's view */}
-                <PurposeBadge purpose={state.purpose} complexity={state.complexity} />
-
-                {/* Problem container with AbacusDock - responsive flex layout */}
-                <div
-                  data-element="problem-with-dock"
-                  className={css({
-                    display: 'flex',
-                    flexDirection: { base: 'column', sm: 'row' },
-                    alignItems: { base: 'center', sm: 'flex-start' },
-                    justifyContent: 'center',
-                    gap: { base: '12px', sm: '24px' },
-                    width: '100%',
-                  })}
-                >
-                  {/* Problem - ref for height measurement */}
-                  <div ref={problemRef} className={css({ flexShrink: 0 })}>
-                    {state.sessionParts?.[state.currentPartIndex ?? 0]?.format === 'linear' ? (
-                      <LinearProblem
-                        terms={state.currentProblem.terms}
-                        userAnswer={state.studentAnswer}
-                        isFocused={state.phase === 'problem'}
-                        isCompleted={state.phase === 'feedback'}
-                        correctAnswer={state.currentProblem.answer}
-                        isDark={isDark}
-                      />
-                    ) : (
-                      <VerticalProblem
-                        terms={state.currentProblem.terms}
-                        userAnswer={state.studentAnswer}
-                        isFocused={state.phase === 'problem'}
-                        isCompleted={state.phase === 'feedback'}
-                        correctAnswer={state.currentProblem.answer}
-                        size="large"
-                      />
-                    )}
-                  </div>
-
-                  {/* Vision feed or AbacusDock - flex layout instead of absolute */}
-                  {state.phase === 'problem' && (
-                    <div
-                      data-element="abacus-container"
-                      className={css({
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        width: { base: '140px', sm: '120px', md: '140px' },
-                        height: { base: '160px', sm: 'auto' },
-                        minHeight: { sm: '160px' },
-                        flexShrink: 0,
-                      })}
-                      style={{
-                        height: problemHeight ? `${problemHeight}px` : undefined,
-                      }}
-                    >
-                      {/* Show vision feed if available, otherwise show teacher's abacus dock */}
-                      {visionFrame ? (
-                        <ObserverVisionFeed
-                          frame={visionFrame}
-                          sessionId={session.sessionId}
-                          dvrBufferInfo={dvrBufferInfo}
-                          isLive={isLive}
-                          onScrub={scrubTo}
-                          onGoLive={goLive}
+                {observed && (
+                  <observed.kind.ObserverView
+                    state={observed.state}
+                    presentation={watchedPresentation}
+                    isDark={isDark}
+                    itemRef={problemRef}
+                    // Vision feed or AbacusDock beside the problem
+                    aside={
+                      state.phase === 'problem' && (
+                        <div
+                          data-element="abacus-container"
+                          className={css({
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: { base: '140px', sm: '120px', md: '140px' },
+                            height: { base: '160px', sm: 'auto' },
+                            minHeight: { sm: '160px' },
+                            flexShrink: 0,
+                          })}
+                          style={{
+                            height: problemHeight ? `${problemHeight}px` : undefined,
+                          }}
+                        >
+                          {/* Show vision feed if available, otherwise show teacher's abacus dock */}
+                          {visionFrame ? (
+                            <ObserverVisionFeed
+                              frame={visionFrame}
+                              sessionId={session.sessionId}
+                              dvrBufferInfo={dvrBufferInfo}
+                              isLive={isLive}
+                              onScrub={scrubTo}
+                              onGoLive={goLive}
+                            />
+                          ) : (
+                            <AbacusDock
+                              id="teacher-observer-dock"
+                              columns={abacusColumns}
+                              interactive={true}
+                              showNumbers={false}
+                              animated={true}
+                              onValueChange={handleTeacherAbacusChange}
+                              style={{ height: '100%', width: '100%' }}
+                            />
+                          )}
+                        </div>
+                      )
+                    }
+                    note={
+                      state.holding ? (
+                        <GlitchHoldLine isDark={isDark} />
+                      ) : state.note ? (
+                        <GlitchNote
+                          copy={state.note.copy}
+                          glitchRef={state.note.ref}
+                          saveState={state.note.saveState}
+                          itemNumber={state.note.itemNumber}
+                          isDark={isDark}
                         />
-                      ) : (
-                        <AbacusDock
-                          id="teacher-observer-dock"
-                          columns={abacusColumns}
-                          interactive={true}
-                          showNumbers={false}
-                          animated={true}
-                          onValueChange={handleTeacherAbacusChange}
-                          style={{ height: '100%', width: '100%' }}
-                        />
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Feedback message */}
-                {state.studentAnswer && state.phase === 'feedback' && (
-                  <PracticeFeedback
-                    isCorrect={state.isCorrect ?? false}
-                    correctAnswer={state.currentProblem.answer}
+                      ) : null
+                    }
                   />
                 )}
 

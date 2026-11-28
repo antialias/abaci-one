@@ -6,6 +6,7 @@
 
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { noteText } from '@/components/practice/session/glitchCopy'
 import type { SessionEndedEvent } from '@/lib/classroom/socket-events'
 import { observedResultsFromReport } from '@/lib/curriculum/observer-report'
 import type { SessionReport } from '@/lib/curriculum/session-report'
@@ -28,6 +29,7 @@ const observer = vi.hoisted(() => ({
   ended: null as SessionEndedEvent | null,
   isConnected: false,
   isObserving: false,
+  flowState: 'completed' as string,
 }))
 const reportQuery = vi.hoisted(() => ({
   data: undefined as SessionReport | undefined,
@@ -38,7 +40,7 @@ vi.mock('@/hooks/useSessionObserver', () => ({
   useSessionObserver: () => ({
     state: observer.state,
     transitionState: null,
-    flowState: 'completed',
+    flowState: observer.flowState,
     breakState: null,
     visionFrame: null,
     isConnected: observer.isConnected,
@@ -396,17 +398,29 @@ describe("views use the report totals' rule (excluded and practice-only tries)",
 describe('SessionObserverView: live, with a broadcast state', () => {
   beforeEach(() => {
     observer.ended = null
+    observer.flowState = 'completed'
     observer.isConnected = true
     observer.isObserving = true
     reportQuery.data = liveReport()
     observer.state = {
       sessionId: 'fx-ten-problems',
-      currentProblem: { terms: [31, 4], answer: 35 },
+      broadcast: {
+        kind: 'arithmetic',
+        itemId: '',
+        answerText: '',
+        display: {
+          currentProblem: { terms: [31, 4], answer: 35 },
+          phase: 'problem',
+          studentAnswer: '',
+          isCorrect: null,
+          purpose: 'focus',
+        },
+      },
       phase: 'problem',
-      studentAnswer: '',
       isCorrect: null,
+      note: null,
+      holding: false,
       timing: { startedAt: 1, elapsed: 2000 },
-      purpose: 'focus',
       sessionParts: fixtureParts(),
       currentPartIndex: 2,
       currentSlotIndex: 1,
@@ -425,5 +439,90 @@ describe('SessionObserverView: live, with a broadcast state', () => {
     expect(screen.getByText('Problem 9 of 10')).toBeTruthy()
     expect(container.querySelector('[data-component="session-ended-summary"]')).toBeNull()
     expect(screen.queryByText('Session ended')).toBeNull()
+  })
+
+  // K5b: the watcher draws the item through its kind's ObserverView
+  const renderLive = () =>
+    render(
+      <SessionObserverView
+        session={{ sessionId: 'fx-ten-problems', playerId: 'fx-player' }}
+        student={student}
+        observerId="viewer-1"
+        variant="page"
+      />
+    )
+  const live = () => observer.state as Record<string, unknown>
+  const practicing = () => {
+    observer.flowState = 'practicing'
+    // The modal sizes the mirror to the item's box
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+  }
+
+  it("draws the item through the kind's ObserverView, the mirror beside it", () => {
+    practicing()
+    const { container } = renderLive()
+    const view = container.querySelector('[data-component="arithmetic-observer-view"]')
+    expect(view).not.toBeNull()
+    expect(view?.querySelector('[data-element="problem-with-dock"]')).not.toBeNull()
+    expect(view?.querySelector('[data-element="abacus-container"]')).not.toBeNull()
+    expect(container.querySelector('[data-component="glitch-note"]')).toBeNull()
+    expect(container.querySelector('[data-component="glitch-hold-line"]')).toBeNull()
+  })
+
+  it("shows the kid's glitch note under the item, placed under, with its ref", () => {
+    practicing()
+    observer.state = {
+      ...live(),
+      phase: 'feedback',
+      note: { copy: 'N1', ref: 'G-7Q2', placement: 'top', saveState: 'saved' },
+    }
+    const { container } = renderLive()
+    const note = container.querySelector(
+      '[data-component="arithmetic-observer-view"] [data-component="glitch-note"]'
+    )
+    expect(note?.getAttribute('data-copy')).toBe('N1')
+    expect(note?.getAttribute('data-ref')).toBe('G-7Q2')
+    // The watcher has no sub-nav to pin a top note to: every note is under
+    expect(note?.getAttribute('data-placement')).toBe('under')
+  })
+
+  it("names the problem of a late correction, as the kid's screen does (#296)", () => {
+    practicing()
+    observer.state = {
+      ...live(),
+      note: { copy: 'N2', ref: 'G-8', placement: 'under', saveState: 'saved', itemNumber: 4 },
+    }
+    const { container } = renderLive()
+    const note = container.querySelector('[data-component="glitch-note"]')
+    expect(note?.textContent).toContain(noteText('N2', 4))
+  })
+
+  it("shows the kid's hold line in place of a note", () => {
+    practicing()
+    observer.state = {
+      ...live(),
+      holding: true,
+      note: { copy: 'N3', ref: 'G-1', placement: 'under', saveState: 'saving' },
+    }
+    const { container } = renderLive()
+    expect(container.querySelector('[data-component="glitch-hold-line"]')).not.toBeNull()
+    expect(container.querySelector('[data-component="glitch-note"]')).toBeNull()
+  })
+
+  it('draws no item for a kind this bundle does not know, and does not break', () => {
+    practicing()
+    observer.state = {
+      ...live(),
+      broadcast: { kind: 'telling-time', itemId: 'x', answerText: '3:15', display: {} },
+    }
+    const { container } = renderLive()
+    expect(container.querySelector('[data-component="arithmetic-observer-view"]')).toBeNull()
+    expect(screen.getByText('Problem 9 of 10')).toBeTruthy()
   })
 })

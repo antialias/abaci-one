@@ -1090,6 +1090,11 @@ export function initializeSocketServer(httpServer: HTTPServer) {
     // Session Observation: Broadcast practice state (from student's client),
     // relayed only from the kid's admitted screen: to `session:<id>`, and its
     // parts and tries to the stats feed (Phase 4c, session-room-access.ts)
+    const kindAnswerTextOf = (data: Record<string, unknown>): string => {
+      const broadcast = data.broadcast as { answerText?: unknown } | undefined
+      if (typeof broadcast?.answerText === 'string') return broadcast.answerText
+      return typeof data.studentAnswer === 'string' ? data.studentAnswer : ''
+    }
     registerPracticeStateRelay(socket, (data) => {
       // Forward practice state to VisionRecorder for metadata capture
       // Only processes if there's an active recording for this session
@@ -1098,7 +1103,8 @@ export function initializeSocketServer(httpServer: HTTPServer) {
         const practiceState: PracticeStateInput = {
           currentProblem,
           phase: data.phase as PracticeStateInput['phase'],
-          studentAnswer: data.studentAnswer as string,
+          // The kind's answer text (K5b); a kid tab on an older bundle sends only the top-level field
+          answerText: kindAnswerTextOf(data),
           isCorrect: data.isCorrect as boolean | null,
         }
         VisionRecorder.getInstance().onPracticeState(data.sessionId, practiceState)

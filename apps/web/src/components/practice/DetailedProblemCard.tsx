@@ -19,6 +19,7 @@ import type {
   SlotResult,
 } from '@/db/schema/session-plans'
 import type { PracticeLevel } from '@/db/schema/player-skill-mastery'
+import { tryAnswerTextOf } from '@/lib/curriculum/parts/browser-registry'
 import { css } from '../../../styled-system/css'
 import type { AutoPauseStats } from './autoPauseCalculator'
 import { formatMs, getAutoPauseExplanation } from './autoPauseCalculator'
@@ -55,23 +56,6 @@ function getPurposeLabel(purpose: ProblemSlot['purpose']): {
       return { label: 'Review', emoji: '📝', color: 'purple' }
     case 'challenge':
       return { label: 'Challenge', emoji: '⭐', color: 'orange' }
-  }
-}
-
-/**
- * Get display label for part type
- */
-function getPartTypeLabel(type: SessionPart['type']): string {
-  switch (type) {
-    case 'abacus':
-      return 'Use Abacus'
-    case 'visualization':
-      return 'Mental Math (Visualization)'
-    case 'linear':
-      return 'Linear Math'
-    default:
-      // A presentation this image does not know (practice-kinds K3: `type` is a string)
-      return type
   }
 }
 
@@ -642,7 +626,7 @@ function DetailedVerticalProblem({
                     color: isDark ? 'red.300' : 'red.700',
                   })}
                 >
-                  You said {result.studentAnswer}
+                  You said {tryAnswerTextOf(result)}
                 </span>
               )}
             </>
@@ -798,7 +782,7 @@ function DetailedLinearProblem({
                   color: isDark ? 'red.300' : 'red.700',
                 })}
               >
-                You said {result.studentAnswer}
+                You said {tryAnswerTextOf(result)}
               </span>
             )}
           </span>
