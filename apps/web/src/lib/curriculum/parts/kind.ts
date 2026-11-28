@@ -271,8 +271,8 @@ export interface PartKind<Content, State, Item, Part extends StoredPart = Stored
   itemFacts?(content: Content): Array<ItemFacts | null>
   /**
    * Why the planner chose each item (focus, review, a challenge…), in
-   * `items()` order, whether or not the item has facts to state (an
-   * arithmetic slot planned before its problem was made). For the song (K5b).
+   * `items()` order, whether or not the item has facts to state (one planned
+   * before its content was made). For the song (K5b).
    */
   itemPurposes?(content: Content): Array<string | undefined>
 }
