@@ -352,6 +352,31 @@ test.describe('glitch notes (A23 R2)', () => {
       await expect(watched.locator('[data-element="glitch-note-text"]')).toHaveText(
         (await shown.locator('[data-element="glitch-note-text"]').textContent()) ?? ''
       )
+      // The watcher's ✓/✕ and digit colour are the stored verdict, as the kid's
+      // screen shows it, never one worked out from the digits (K5b review 1)
+      const stored = direction === 'N1' ? 'incorrect' : 'correct'
+      const kidProblem = page.locator(
+        '[data-element="problem-container"] [data-component="vertical-problem"]'
+      )
+      const watchedProblem = watcher.locator(
+        '[data-component="arithmetic-observer-view"] [data-component="vertical-problem"]'
+      )
+      await expect(kidProblem).toHaveAttribute('data-status', stored)
+      await expect(watchedProblem).toHaveAttribute('data-status', stored)
+      const cellColour = (problem: typeof kidProblem) =>
+        problem
+          .locator('[data-element="answer-cell"]')
+          .first()
+          .evaluate((el) => {
+            const style = getComputedStyle(el)
+            return `${style.backgroundColor} ${style.color}`
+          })
+      // Both cells fade to the verdict's colour; once settled they match
+      await expect
+        .poll(async () => (await cellColour(watchedProblem)) === (await cellColour(kidProblem)), {
+          timeout: 5_000,
+        })
+        .toBe(true)
       await watcher.screenshot({ path: `${SHOTS}/a-${direction}-watcher.png` })
       await watcher.close()
       await shown.locator('[data-action="glitch-why"]').click()
