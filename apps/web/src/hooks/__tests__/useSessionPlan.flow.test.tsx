@@ -120,6 +120,32 @@ describe('recordTryOnce: one attempt, the outbox retries (A23.4)', () => {
     expect((second as TryNotSavedError).contention).toBe(false)
   })
 
+  it('a 2xx whose body cannot be read is a retryable network failure, not a terminal one', async () => {
+    // The connection drops after the headers: the resend is the same tryId, so it is safe
+    fetchMock.mockResolvedValueOnce(
+      new Response('{"plan": {"id": "pl', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    )
+
+    const error = await recordOnce().catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(TryNotSavedError)
+    expect((error as TryNotSavedError).failure).toBe('network')
+    expect((error as TryNotSavedError).retryable).toBe(true)
+    expect(sent('/sessions/plans/plan-1')).toHaveLength(1)
+  })
+
+  it('a 2xx reply with a malformed `try` reads as no stored try (D9)', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { plan: plan(), try: { tryId: 7 } }))
+
+    const reply = await recordOnce()
+
+    expect(reply.try).toBeNull()
+    expect(reply.plan).toEqual(plan())
+  })
+
   it('T1: a hung request is aborted at the deadline and fails as timeout', async () => {
     vi.useFakeTimers()
     fetchMock.mockImplementation(hangingFetch)
@@ -182,6 +208,24 @@ describe('the active plan waits for the outbox (A23.4)', () => {
     resetOutboxStore()
     await queryClient.refetchQueries({ queryKey: sessionPlanKeys.active('p1') })
     await waitFor(() => expect(result.current.data).toEqual(fetched))
+  })
+
+  it("per plan (A25 (23)): an old plan's undrained outbox does not hold the player's next session", async () => {
+    const old = plan({ id: 'plan-1', flowVersion: 7 })
+    const next = plan({ id: 'plan-2', flowVersion: 1 })
+    fetchMock.mockImplementation(async () => json(200, { plan: next }))
+    queryClient.setQueryData(sessionPlanKeys.active('p1'), old)
+    void outboxFor('plan-1').enqueue({
+      id: 't1',
+      type: 'try',
+      playerId: 'p1',
+      planId: 'plan-1',
+      body: {},
+    })
+    const { result } = renderHook(() => useActiveSessionPlan('p1'), { wrapper })
+
+    await queryClient.refetchQueries({ queryKey: sessionPlanKeys.active('p1') })
+    await waitFor(() => expect(result.current.data).toEqual(next))
   })
 })
 

@@ -1,51 +1,33 @@
 'use client'
 
 /**
- * A page's hold on a plan's outbox (A23.4): it attaches the record wire as the
- * outbox's transport, reads its state, and turns what the outbox says into the
- * catalogue's notes and rows (`glitches.ts`). The practice page and the
- * summary attach the same way; whichever holds the plan's outbox drains it.
- * Kind-blind: tries are sent as the envelopes the kind built.
+ * A page's view of a plan's outbox (A23.4, A25 (23)): it reads the outbox's
+ * state, hears what the tab's transport tells about the plan (a dropped
+ * try's note, its row's save state, the 403's modal, the resync), and queues
+ * tries and rows. It attaches nothing: the tab's transport
+ * (`outboxTransport.ts`) drains every plan's outbox whatever page is
+ * mounted, or none. Kind-blind: tries are sent as the envelopes the kind
+ * built.
  */
 
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import type { SessionStatus } from '@/db/schema/session-plans'
-import {
-  applyServerPlan,
-  doOverSubmission,
-  fetchPlanById,
-  firstOrRetrySubmission,
-  type RecordReply,
-  recordGlitchOnce,
-  recordTryOnce,
-  resyncPlanById,
-} from '@/hooks/useSessionPlan'
-import { BUILD_ID } from '@/lib/build-id'
+import { doOverSubmission, firstOrRetrySubmission, type RecordReply } from '@/hooks/useSessionPlan'
 import type { TrySubmission } from '@/lib/curriculum/record-try'
-import { mintGlitchRef } from '@/lib/glitch-ref'
-import type { GlitchSaveState, NoteCopyId } from './glitchCopy'
+import type { GlitchSaveState } from './glitchCopy'
+import type { DrainedBy, GlitchRecord } from './glitches'
+import { type OutboxSnapshot, outboxFor, type PendingTry } from './outbox'
 import {
-  type DrainedBy,
-  dropNeedsPlanStatus,
-  episodeGlitch,
-  type GlitchRecord,
-  glitchBodyOf,
-  glitchContextNow,
-  glitchOfDrop,
-  type NotePlacement,
-} from './glitches'
-import { type OutboxEntry, type OutboxSnapshot, outboxFor, type PendingTry } from './outbox'
+  registerOutboxScreen,
+  type ShownNote,
+  sendGlitchRow,
+  startOutboxTransport,
+  subscribeOutboxEvents,
+} from './outboxTransport'
 import type { TryRecord } from './sessionKind'
 import type { RecordRedoParams } from './types'
 
-/** A note on screen, with its row's save state (the Why panel's footer) */
-export interface ShownNote {
-  copy: NoteCopyId
-  placement: NotePlacement
-  ref: string
-  saveState: GlitchSaveState
-}
+export type { ShownNote }
 
 const EMPTY: OutboxSnapshot = {
   entries: [],
@@ -65,7 +47,11 @@ export function useOutboxSnapshot(planId: string | null): OutboxSnapshot {
   )
 }
 
-/** The tries a plan may not show yet, in submit order: landed in this tab, then pending */
+/**
+ * The tries a plan may not show yet, in submit order: settled in this tab
+ * (landed, or dropped and not yet resynced: projected as landed, so a drop
+ * never moves the screen, A25 (24)), then pending
+ */
 export function triesOf(snapshot: OutboxSnapshot) {
   return [
     ...snapshot.recentlyLanded.map((t) => ({ ...t, landed: true })),
@@ -91,17 +77,17 @@ function pendingTryOf(submission: TrySubmission): PendingTry {
 export interface UseSessionOutboxOptions {
   playerId: string
   planId: string | null
-  /** The page draining (the `try_lost_at_end` row) */
+  /** The page showing the plan (the `try_lost_at_end` row) */
   drainedBy: DrainedBy
   /** The screen's flow state, read when a drop is classed */
   screenFlowState?: () => string | null
-  /** A note to show (a drop the catalogue gives one: G5, G6, G7) */
+  /** A note to show (a drop the catalogue gives one: G5, G6, G7), told once the resync landed */
   onNote?: (note: ShownNote) => void
   /** The note's row reached the report, or could not (its footer) */
   onNoteSaveState?: (ref: string, state: GlitchSaveState) => void
   /** G8: the 403's modal, unchanged */
   onNotAuthorized?: () => void
-  /** The outbox drained after a drop, and the plan was fetched: re-show the server's item */
+  /** The outbox drained after a drop and the server's plan is applied: the screen may move */
   onResynced?: () => void
 }
 
@@ -117,8 +103,8 @@ export interface SessionOutbox {
 }
 
 /**
- * Attach the plan's outbox to the record wire and the catalogue. The latest
- * options are read when the outbox calls back, so a page can pass closures.
+ * Read the plan's outbox and hear its transport. The latest options are read
+ * when an event comes, so a page can pass closures.
  */
 export function useSessionOutbox(options: UseSessionOutboxOptions): SessionOutbox {
   const { playerId, planId } = options
@@ -127,89 +113,34 @@ export function useSessionOutbox(options: UseSessionOutboxOptions): SessionOutbo
   const optionsRef = useRef(options)
   optionsRef.current = options
 
-  const sendGlitch = useCallback(
-    (ref: string, glitch: GlitchRecord): Promise<boolean> => {
-      if (!planId) return Promise.resolve(false)
-      return outboxFor(planId)
-        .enqueue({
-          id: ref,
-          type: 'glitch',
-          playerId,
-          planId,
-          body: glitchBodyOf(ref, glitch, Date.now(), BUILD_ID),
-        })
-        .then((outcome) => outcome.landed)
-    },
-    [playerId, planId]
-  )
+  // The app's providers start the tab's transport over this same client; a
+  // page mounted without them (a test) starts it here. The same client is a no-op
+  useEffect(() => startOutboxTransport(queryClient), [queryClient])
 
   useEffect(() => {
     if (!planId) return
-    const outbox = outboxFor(planId)
-    const depth = () => outbox.getSnapshot().entries.length
-
-    /** A row and, if the catalogue gives one, its note; the footer follows the row. */
-    const record = (
-      glitch: GlitchRecord,
-      note: { copy: NoteCopyId; placement: NotePlacement } | null
-    ) => {
-      const ref = mintGlitchRef()
-      if (note) optionsRef.current.onNote?.({ ...note, ref, saveState: 'saving' })
-      void sendGlitch(ref, glitch).then((stored) =>
-        optionsRef.current.onNoteSaveState?.(ref, stored ? 'saved' : 'failed')
-      )
-    }
-
-    const onDropped = async (entry: OutboxEntry, error: unknown) => {
-      const current = optionsRef.current
-      let planStatus: SessionStatus | null = null
-      if (entry.type === 'try' && dropNeedsPlanStatus(error)) {
-        planStatus = (await fetchPlanById(entry.playerId, entry.planId))?.status ?? null
-      }
-      const outcome = glitchOfDrop(entry, error, {
-        planStatus,
-        screenFlowState: current.screenFlowState?.() ?? null,
-        drainedBy: current.drainedBy,
-        context: glitchContextNow(depth()),
-      })
-      if (outcome.kind === 'not_authorized') current.onNotAuthorized?.()
-      if (outcome.kind === 'glitch') record(outcome.glitch, outcome.note)
-    }
-
-    return outbox.attach({
-      async send(entry, signal) {
-        if (entry.type === 'glitch') {
-          return recordGlitchOnce({
-            playerId: entry.playerId,
-            planId: entry.planId,
-            body: entry.body,
-            signal,
-          })
-        }
-        const reply = await recordTryOnce({
-          playerId: entry.playerId,
-          planId: entry.planId,
-          submission: entry.body as TrySubmission,
-          signal,
-        })
-        // Each landed try's plan is applied as it lands; the last one wins (A23.4)
-        applyServerPlan(queryClient, reply.plan, entry.playerId)
-        return reply
-      },
-      onDropped(entry, error) {
-        void onDropped(entry, error)
-      },
-      onDrained() {
-        // The screen resyncs once no try is pending, not per refusal (A23.4)
-        void resyncPlanById(queryClient, playerId, planId).then(() =>
-          optionsRef.current.onResynced?.()
-        )
-      },
-      onEpisodeEnd(episode) {
-        record(episodeGlitch(episode, glitchContextNow(depth())), null)
-      },
+    const unregister = registerOutboxScreen(planId, {
+      drainedBy: optionsRef.current.drainedBy,
+      screenFlowState: () => optionsRef.current.screenFlowState?.() ?? null,
     })
-  }, [planId, playerId, queryClient, sendGlitch])
+    const unsubscribe = subscribeOutboxEvents(planId, (event) => {
+      const current = optionsRef.current
+      if (event.type === 'note') current.onNote?.(event.note)
+      if (event.type === 'note_save_state') current.onNoteSaveState?.(event.ref, event.saveState)
+      if (event.type === 'not_authorized') current.onNotAuthorized?.()
+      if (event.type === 'resynced') current.onResynced?.()
+    })
+    return () => {
+      unsubscribe()
+      unregister()
+    }
+  }, [planId])
+
+  const sendGlitch = useCallback(
+    (ref: string, glitch: GlitchRecord): Promise<boolean> =>
+      planId ? sendGlitchRow({ planId, playerId }, ref, glitch) : Promise.resolve(false),
+    [playerId, planId]
+  )
 
   const sendSubmission = useCallback(
     (submission: TrySubmission): Promise<RecordReply | null> => {

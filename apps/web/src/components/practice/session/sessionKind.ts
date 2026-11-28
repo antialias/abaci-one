@@ -157,8 +157,8 @@ export interface ItemViewProps<I, A extends TryClock, O, X extends EntryPhase<A>
   overlays: ReactNode
   /**
    * The shell's line under the problem (a glitch note, A23.1, or the hold
-   * line, G4): drawn under the item in place of its wrong-answer feedback
-   * line, which the note supersedes. Null when there is none.
+   * line, G4): drawn in its own slot under the item's feedback, never in
+   * its place (A25 (2)). Null when there is none.
    */
   note: ReactNode
   teacherControl?: ReceivedAbacusControl | null

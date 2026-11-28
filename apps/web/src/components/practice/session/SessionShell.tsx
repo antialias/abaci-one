@@ -63,6 +63,8 @@ import type {
 } from './types'
 import type { ShownNote } from './useOutboxState'
 import {
+  acceptsInput,
+  getActivePhase,
   type TryClock,
   tryResponseTime,
   useTryLifecycle,
@@ -328,15 +330,19 @@ function KindSession({
   const viewHandle = useRef<ItemViewHandle | null>(null)
   const slidePending = useRef(false)
 
-  // A server write failed and the plan was refetched (resyncRequest bumped):
-  // drop whatever is on screen and load the server's current problem. Loading
-  // re-reads activeItem even when its key has not changed.
+  // The outbox drained after a drop and the server's plan is applied
+  // (resyncRequest bumped). An item taking input stays as it is: a changed
+  // key was loaded by the lifecycle, and the same key keeps the digits typed
+  // (A25 (24)). Any other phase (a held try's feedback) is dropped and the
+  // server's current problem loaded; loading re-reads activeItem even when
+  // its key has not changed.
   const handledResyncRef = useRef(resyncRequest)
   useEffect(() => {
     if (resyncRequest === handledResyncRef.current) return
     handledResyncRef.current = resyncRequest
+    if (acceptsInput(getActivePhase(phase))) return
     clearToLoading()
-  }, [resyncRequest, clearToLoading])
+  }, [resyncRequest, clearToLoading, phase])
 
   // Notify parent of timing data changes for external timing display
   useEffect(() => {

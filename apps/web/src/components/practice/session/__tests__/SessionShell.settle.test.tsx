@@ -266,6 +266,9 @@ describe('SessionShell — the reply settles the feedback (A23.5)', () => {
     expect(s.status()).toBe('incorrect')
     expect(s.note()?.getAttribute('data-copy')).toBe('N1')
     expect(s.note()?.getAttribute('data-placement')).toBe('under')
+    // A25 (2): the note never replaces the feedback; it has its own slot under it
+    expect(s.q('[data-element="practice-feedback"]')).not.toBeNull()
+    expect(s.q('[data-element="session-note-slot"] [data-component="glitch-note"]')).not.toBeNull()
     expect(s.onGlitch).toHaveBeenCalledTimes(1)
     const [ref, glitch] = s.onGlitch.mock.calls[0]
     expect(ref).toBe(s.note()?.getAttribute('data-ref'))

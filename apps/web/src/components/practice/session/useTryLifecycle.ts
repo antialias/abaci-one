@@ -154,7 +154,7 @@ function isPausedPhase<P>(phase: TryPhase<P>): phase is PausedPhase<P> {
 }
 
 /** inputting, or a kind's entry phase: the phases that accept input */
-function acceptsInput(phase: { phase: string }): boolean {
+export function acceptsInput(phase: { phase: string }): boolean {
   return phase.phase === 'inputting' || (!OWN_PHASES.has(phase.phase) && phase.phase !== 'paused')
 }
 

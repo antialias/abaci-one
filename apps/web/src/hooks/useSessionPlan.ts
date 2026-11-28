@@ -8,7 +8,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { playerHasPendingTries } from '@/components/practice/session/outbox'
+import { planHasPendingTries } from '@/components/practice/session/outbox'
 import type {
   GameBreakSettings,
   SessionPlan,
@@ -192,6 +192,23 @@ export async function sendWriteOnce(
   send: (signal: AbortSignal) => Promise<Response>,
   signal?: AbortSignal
 ): Promise<Response> {
+  const { res } = await sendAndReadOnce(send, signal, async () => undefined)
+  return res
+}
+
+/**
+ * {@link sendWriteOnce}, and a 2xx's body read inside the same attempt, under
+ * the same deadline: a body that never arrives, or arrives cut, is a failed
+ * attempt like a dropped connection (`network`, or `timeout` at T1), so the
+ * outbox resends it, and the resend is safe (a duplicate `tryId` is answered
+ * from the stored row). A body read is not a refusal. A response that is not
+ * a 2xx comes back unread, for its error.
+ */
+export async function sendAndReadOnce<T>(
+  send: (signal: AbortSignal) => Promise<Response>,
+  signal: AbortSignal | undefined,
+  read: (res: Response) => Promise<T>
+): Promise<{ res: Response; data: T | undefined }> {
   const controller = new AbortController()
   let timedOut = false
   const deadline = setTimeout(() => {
@@ -208,7 +225,16 @@ export async function sendWriteOnce(
       )
       send(controller.signal).then(resolve, reject)
     })
-    if (res.status < 500) return res
+    if (res.status < 500) {
+      if (!res.ok) return { res, data: undefined }
+      const data = await new Promise<T>((resolve, reject) => {
+        controller.signal.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError'))
+        )
+        read(res).then(resolve, reject)
+      })
+      return { res, data }
+    }
     const body = await res.json().catch(() => ({}))
     throw new TryNotSavedError(
       new Error(body.error || `HTTP ${res.status}`),
@@ -473,7 +499,7 @@ export async function recordTryOnce({
   submission: TrySubmission
   signal?: AbortSignal
 }): Promise<RecordReply> {
-  const res = await sendWriteOnce(
+  const { res, data } = await sendAndReadOnce(
     (attemptSignal) =>
       api(`curriculum/${playerId}/sessions/plans/${planId}`, {
         method: 'PATCH',
@@ -481,11 +507,20 @@ export async function recordTryOnce({
         body: JSON.stringify({ action: 'record_try', result: submission }),
         signal: attemptSignal,
       }),
-    signal
+    signal,
+    (r) => r.json() as Promise<{ plan?: SessionPlan; try?: unknown }>
   )
   if (!res.ok) await throwTryWriteError(res, 'Failed to record try')
-  const data = await res.json()
-  return { plan: data.plan as SessionPlan, try: (data.try as RecordReply['try']) ?? null }
+  return { plan: data?.plan as SessionPlan, try: storedTryOf(data?.try) }
+}
+
+/** The reply's stored try, if it has the R1 shape; null from a server before R1 (D9) */
+function storedTryOf(value: unknown): RecordReply['try'] {
+  if (!value || typeof value !== 'object') return null
+  const t = value as Record<string, unknown>
+  return typeof t.tryId === 'string' && typeof t.isCorrect === 'boolean'
+    ? { tryId: t.tryId, isCorrect: t.isCorrect, outcome: String(t.outcome ?? '') }
+    : null
 }
 
 /**
@@ -504,7 +539,7 @@ export async function recordGlitchOnce({
   body: unknown
   signal?: AbortSignal
 }): Promise<{ id: string; ref: string; stored: boolean }> {
-  const res = await sendWriteOnce(
+  const { res, data } = await sendAndReadOnce(
     (attemptSignal) =>
       api(`curriculum/${playerId}/sessions/plans/${planId}/glitches`, {
         method: 'POST',
@@ -512,7 +547,8 @@ export async function recordGlitchOnce({
         body: JSON.stringify(body),
         signal: attemptSignal,
       }),
-    signal
+    signal,
+    (r) => r.json() as Promise<{ id: string; ref: string; stored: boolean }>
   )
   if (!res.ok) {
     const error = await res.json().catch(() => ({}))
@@ -522,7 +558,7 @@ export async function recordGlitchOnce({
       typeof error.code === 'string' ? error.code : undefined
     )
   }
-  return res.json()
+  return data as { id: string; ref: string; stored: boolean }
 }
 
 /** The envelope of a first or retry try, as the screen built it (K4). */
@@ -564,17 +600,22 @@ export function useActiveSessionPlan(playerId: string | null, initialData?: Sess
     queryFn: async () => {
       const key = sessionPlanKeys.active(playerId!)
       const fetched = await fetchActiveSessionPlan(playerId!)
-      // A23.4: while a try of this player is pending, a fetched plan cannot
-      // show it yet; keep the plan the replies wrote, and let the drain resync
-      if (playerHasPendingTries(playerId!) && queryClient.getQueryData(key) !== undefined) {
-        return queryClient.getQueryData<SessionPlan | null>(key) ?? null
-      }
+      // A23.4: while a try of the cached plan is pending, a read of that plan
+      // cannot show it yet; keep the plan the replies wrote, and let the drain
+      // resync. Per plan (A25 (23)): another plan's read is taken as it is
+      const cached = queryClient.getQueryData<SessionPlan | null>(key)
+      if (cached && fetched?.id === cached.id && planHasPendingTries(cached.id)) return cached
       return fetched
     },
     enabled: !!playerId,
-    // …and a focus refetch waits for the drain too
-    refetchOnWindowFocus: () =>
-      process.env.NODE_ENV === 'production' && !playerHasPendingTries(playerId ?? ''),
+    // …and a focus refetch waits for that plan's drain too
+    refetchOnWindowFocus: () => {
+      if (process.env.NODE_ENV !== 'production') return false
+      const cached = queryClient.getQueryData<SessionPlan | null>(
+        sessionPlanKeys.active(playerId ?? '')
+      )
+      return !(cached && planHasPendingTries(cached.id))
+    },
     // Use server-provided data as initial cache value
     // This prevents a loading flash on direct page loads while still allowing refetch
     initialData: initialData ?? undefined,

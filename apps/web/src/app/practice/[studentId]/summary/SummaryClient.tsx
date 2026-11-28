@@ -509,14 +509,9 @@ export function SummaryClient({
                         </div>
                       )}
 
-                      {/* R1: the session's glitches, for the grown-up */}
-                      {report && (
-                        <GlitchSummaryLine
-                          count={report.glitches.count}
-                          refs={report.glitches.refs}
-                          isDark={isDark}
-                        />
-                      )}
+                      {/* R1: the session's glitches, for the grown-up (absent from a
+                          pre-R1 server's report: the line reads it guarded, D9) */}
+                      {report && <GlitchSummaryLine glitches={report.glitches} isDark={isDark} />}
 
                       {/* Session Song Player — AI-generated celebration song */}
                       {songEnabled && session?.id && (

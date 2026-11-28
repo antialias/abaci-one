@@ -64,9 +64,10 @@ vi.mock('../../input/NumericKeypad', () => ({ NumericKeypad: () => null }))
 vi.mock('@/lib/curriculum/parts/arithmetic/browser/PracticeHelpOverlay', () => ({
   PracticeHelpOverlay: () => null,
 }))
+const keyboard = vi.hoisted(() => ({ physical: false }))
 vi.mock('../../input/useDeviceDetection', async (importActual) => ({
   ...(await importActual<typeof import('../../input/useDeviceDetection')>()),
-  useHasPhysicalKeyboard: () => false,
+  useHasPhysicalKeyboard: () => keyboard.physical,
 }))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
@@ -588,6 +589,89 @@ describe('SessionShell — advance after a try comes from the returned plan', ()
     expect(phases.filter((p) => p !== settledPhase)).toEqual([])
     observer.disconnect()
     s.page.unmount()
+  })
+
+  describe('A25 (24): a drop never moves the screen by itself', () => {
+    // Digits typed on a keyboard, so the test can see them kept or cleared
+    beforeEach(() => {
+      keyboard.physical = true
+    })
+    afterEach(() => {
+      keyboard.physical = false
+    })
+    const tryAt = (plan: SessionPlan, slot: number, extra: Partial<ProjectedTry> = {}) =>
+      ({
+        tryId: `00000000-0000-4000-9000-0000000000${String(slot).padStart(2, '0')}`,
+        partIndex: 0,
+        itemId: plan.parts[0].slots[slot].slotId,
+        round: 0,
+        mode: 'first_or_retry',
+        skipped: false,
+        answer: answerOf(plan, slot),
+        ...extra,
+      }) as ProjectedTry
+    const problemText = (page: ReturnType<typeof render>) =>
+      page.container.querySelector(
+        '[data-element="problem-container"] [data-component="vertical-problem"]'
+      )?.textContent ?? ''
+
+    /** The kid on slot 3 (slots 1 and 2 sent, not yet landed), a digit typed */
+    async function onSlotThreeTyping() {
+      const before = firstPass([true]) // the server's plan shows slot 1
+      const s = renderPage(before, heldWrite().promise)
+      await tick(0)
+      await act(async () => {
+        showPending([tryAt(before, 1), tryAt(before, 2)])
+      })
+      expect(s.phase()).toBe('inputting')
+      expect(s.shown()).toBe(answerOf(before, 3))
+      const blank = problemText(s.page)
+      await act(async () => {
+        fireEvent.keyDown(document, { key: '7' })
+      })
+      const typed = problemText(s.page)
+      expect(typed).not.toBe(blank)
+      return { before, s, typed }
+    }
+
+    it('slot 1 dropped: held as settled until the resync, the screen stays on slot 3 with its digits', async () => {
+      const { before, s, typed } = await onSlotThreeTyping()
+      await act(async () => {
+        showPending([tryAt(before, 1, { landed: true, dropped: true }), tryAt(before, 2)])
+      })
+      expect(s.shown()).toBe(answerOf(before, 3))
+      expect(problemText(s.page)).toBe(typed)
+      s.page.unmount()
+    })
+
+    it("the resync's plan names the item on screen: nothing moves and the digits typed stay", async () => {
+      const { before, s, typed } = await onSlotThreeTyping()
+      const server = firstPass([true, true, true]) // the server's plan shows slot 3
+      await act(async () => {
+        showPlan(server)
+        showPending([])
+        resync()
+      })
+      await tick(0)
+      expect(s.phase()).toBe('inputting')
+      expect(s.shown()).toBe(answerOf(before, 3))
+      expect(problemText(s.page)).toBe(typed)
+      s.page.unmount()
+    })
+
+    it("the resync's plan names another item: the screen moves there, once, fresh", async () => {
+      const { before, s, typed } = await onSlotThreeTyping()
+      await act(async () => {
+        showPlan({ ...before, rowVersion: (before.rowVersion ?? 0) + 1 }) // still slot 1
+        showPending([])
+        resync()
+      })
+      await tick(0)
+      expect(s.phase()).toBe('inputting')
+      expect(s.shown()).toBe(answerOf(before, 1))
+      expect(problemText(s.page)).not.toBe(typed)
+      s.page.unmount()
+    })
   })
 
   /** Tap part 1's dot for slot `slotIndex` (it has a recorded try). */

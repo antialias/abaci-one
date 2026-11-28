@@ -4,9 +4,10 @@
  * of the tab, not of the page. Replaces `writeQueue.ts`, which dropped every
  * write queued behind a failure.
  *
- * - **A module store keyed by plan** (`outboxFor(planId)`). The practice page
- *   leaves for the summary when the plan ends; the entries stay here and the
- *   page that attaches next (the summary) drains them.
+ * - **A module store keyed by plan** (`outboxFor(planId)`), with **one
+ *   transport for the tab** (`setOutboxTransport`, A25 (23)): the outbox
+ *   drains whatever page is mounted, or none. Pages only read its state and
+ *   offer Send now; no page attaches or detaches anything.
  * - **The head is in flight alone**; the next entry is sent only after the
  *   head's reply. A reply to try N acknowledges every try before it, so every
  *   screen a reply produces is reached with no try pending.
@@ -16,17 +17,21 @@
  *   short. The resend is safe: the server answers a duplicate `tryId` from
  *   the stored row before anything else.
  * - **Terminal** failures (every other 4xx) drop the entry alone, tell the
- *   attached page (`onDropped`) and send the next entry: the server judges each
- *   on its own. The page resyncs once no try is pending (`onDrained`).
+ *   transport (`onDropped`) and send the next entry: the server judges each
+ *   on its own. A dropped try stays in `droppedTries`, so the screen's
+ *   projection does not move for it; once no try is pending the transport
+ *   resyncs (`onDrained`) and, with the server's plan applied, clears them
+ *   (`resolveDrops`): a drop never moves the screen by itself (A25 (24)).
  * - **T2**: the head not landed 5 s after it was enqueued flips `delayed`
  *   (the pill, the hold line). One outage episode runs from that moment until
  *   no try is pending; it is reported once (`onEpisodeEnd`).
  * - Mirrored to `sessionStorage` (`abaci.outbox.<planId>`) on every change and
  *   deleted when empty: it survives a reload and dies with the tab.
  *
- * T2 and T3 are the only timers here (T1 is the transport's, per attempt), both
- * cleared when no page is attached. Kind-blind and React-free; React reads it
- * through `useOutboxState.ts`.
+ * T2 and T3 are the only timers here (T1 is the transport's, per attempt); T2
+ * is armed only while an entry waits, T3 only after a failure, and neither
+ * outlives the entries. Kind-blind and React-free; React reads it through
+ * `useOutboxState.ts`.
  */
 
 /** Why the head's last attempt failed, as the `save_delayed` row names it */
@@ -43,6 +48,8 @@ export interface PendingTry {
   skipped: boolean
   /** The answer sent (the glitch rows carry it) */
   answer: number | string | null
+  /** Dropped, and the server's plan not yet applied (`recentlyLanded` only) */
+  dropped?: boolean
 }
 
 export interface OutboxEntry {
@@ -74,7 +81,13 @@ export interface SaveDelayedEpisode {
   lastFailure: SaveFailure
 }
 
-/** What the attached page gives the outbox: the wire, and where to say what happened. */
+/** Whose outbox it is: the plan, and the player its entries are for */
+export interface OutboxOwner {
+  planId: string
+  playerId: string
+}
+
+/** The tab's wire, and where to say what happened (`outboxTransport.ts`). */
 export interface OutboxTransport {
   /**
    * Send one entry, once. Resolves to the reply; rejects with an error whose
@@ -84,10 +97,13 @@ export interface OutboxTransport {
   send(entry: OutboxEntry, signal: AbortSignal): Promise<unknown>
   /** A terminal failure dropped this entry */
   onDropped?(entry: OutboxEntry, error: unknown): void
-  /** No try is pending any more, and one was dropped since the last drain: resync */
-  onDrained?(): void
+  /**
+   * No try is pending any more, and one was dropped since the last drain:
+   * resync, then `resolveDrops()` with the server's plan applied
+   */
+  onDrained?(owner: OutboxOwner): void
   /** An outage episode ended */
-  onEpisodeEnd?(episode: SaveDelayedEpisode): void
+  onEpisodeEnd?(episode: SaveDelayedEpisode, owner: OutboxOwner): void
 }
 
 export interface OutboxSnapshot {
@@ -100,8 +116,11 @@ export interface OutboxSnapshot {
   /** A Send now attempt is in flight */
   sending: boolean
   /**
-   * Tries landed in this tab, newest last (at most {@link RECENT_LANDED}): with
-   * the pending ones, the tries a plan from the server may not show yet.
+   * Tries settled in this tab, in submit order: the landed ones (at most
+   * {@link RECENT_LANDED}) and, marked `dropped`, the ones dropped since the
+   * last resync. With the pending ones, the tries a plan from the server may
+   * not show yet: the screen projects past a dropped try as if it landed
+   * until the server's plan arrives, so a drop never moves it (A25 (24)).
    */
   recentlyLanded: readonly PendingTry[]
 }
@@ -114,8 +133,10 @@ export interface Outbox {
   ): Promise<EntryOutcome>
   /** Abort any attempt in flight, reset the backoff and send the head at once. */
   sendNow(): void
-  /** Attach a page's transport (one at a time; the latest wins). Returns the detach. */
-  attach(transport: OutboxTransport): () => void
+  /** The transport became available: send the head (and arm T2) if one waits. */
+  wake(): void
+  /** The resync applied the server's plan: the dropped tries stop counting. */
+  resolveDrops(): void
   subscribe(listener: () => void): () => void
   getSnapshot(): OutboxSnapshot
   /** Stop timers and listeners (tests; the store never disposes a live outbox) */
@@ -128,6 +149,14 @@ export const PILL_DELAY_MS = 5000
 export const BACKOFF_MS = [0, 1000, 2000, 4000, 8000, 16000, 30000] as const
 /** How many landed tries the snapshot remembers */
 export const RECENT_LANDED = 50
+
+/** The settled tries, the landed ones trimmed to the newest {@link RECENT_LANDED} */
+function keepRecent(settled: PendingTry[]): PendingTry[] {
+  let extra = settled.filter((t) => !t.dropped).length - RECENT_LANDED
+  if (extra <= 0) return settled
+  return settled.filter((t) => t.dropped || extra-- <= 0)
+}
+
 /** The sessionStorage key prefix */
 export const STORAGE_PREFIX = 'abaci.outbox.'
 /** A stored outbox older than this is deleted unread */
@@ -151,6 +180,8 @@ export interface CreateOutboxOptions {
   /** Mirror to this storage (sessionStorage in the browser); none in tests by default */
   storage?: Storage | null
   now?: () => number
+  /** The wire, or where to read it (the module store's tab-wide one); none holds the entries */
+  transport?: OutboxTransport | (() => OutboxTransport | null) | null
 }
 
 export function createOutbox(planId: string, options: CreateOutboxOptions = {}): Outbox {
@@ -161,8 +192,12 @@ export function createOutbox(planId: string, options: CreateOutboxOptions = {}):
   let entries: OutboxEntry[] = restore()
   const waiters = new Map<string, (outcome: EntryOutcome) => void>()
   const listeners = new Set<() => void>()
-  let transport: OutboxTransport | null = null
+  const transportOption = options.transport ?? null
+  const wire = (): OutboxTransport | null =>
+    typeof transportOption === 'function' ? transportOption() : transportOption
   let recentlyLanded: PendingTry[] = []
+  // The player of the entries (an outbox is one plan's, so one player's)
+  let playerId = entries[0]?.playerId ?? ''
 
   // The attempt in flight: its generation (a reply of an older one is ignored)
   let generation = 0
@@ -183,8 +218,6 @@ export function createOutbox(planId: string, options: CreateOutboxOptions = {}):
     firstEnqueuedAt: number
   } | null = null
   let droppedSinceDrain = false
-  // Drops that happened with no page attached, told to the next one
-  const untoldDrops: Array<{ entry: OutboxEntry; error: unknown }> = []
 
   let snapshot = makeSnapshot()
 
@@ -259,7 +292,7 @@ export function createOutbox(planId: string, options: CreateOutboxOptions = {}):
   /** Arm T2 for the head, if it is not armed for it already. */
   function armPillTimer() {
     const head = entries[0]
-    if (!head || !transport || episode) return
+    if (!head || !wire() || episode) return
     if (pillTimerFor === head.id) return
     clearPillTimer()
     const due = head.enqueuedAt + PILL_DELAY_MS - now()
@@ -281,15 +314,18 @@ export function createOutbox(planId: string, options: CreateOutboxOptions = {}):
       const ended = episode
       episode = null
       const resolvedAt = now()
-      transport?.onEpisodeEnd?.({
-        tries: ended.tryIds.size,
-        attempts: ended.attempts,
-        firstEnqueuedAt: ended.firstEnqueuedAt,
-        pillShownAt: ended.pillShownAt,
-        resolvedAfterMs: resolvedAt - ended.pillShownAt,
-        // A head that never failed and was only slow: no reply in time
-        lastFailure: lastFailure ?? 'timeout',
-      })
+      wire()?.onEpisodeEnd?.(
+        {
+          tries: ended.tryIds.size,
+          attempts: ended.attempts,
+          firstEnqueuedAt: ended.firstEnqueuedAt,
+          pillShownAt: ended.pillShownAt,
+          resolvedAfterMs: resolvedAt - ended.pillShownAt,
+          // A head that never failed and was only slow: no reply in time
+          lastFailure: lastFailure ?? 'timeout',
+        },
+        { planId, playerId }
+      )
       lastFailure = null
       // The pill goes with the episode
       changed()
@@ -298,7 +334,7 @@ export function createOutbox(planId: string, options: CreateOutboxOptions = {}):
     lastFailure = null
     if (droppedSinceDrain) {
       droppedSinceDrain = false
-      transport?.onDrained?.()
+      wire()?.onDrained?.({ planId, playerId })
     }
   }
 
@@ -310,16 +346,14 @@ export function createOutbox(planId: string, options: CreateOutboxOptions = {}):
     sending = false
     consecutiveFailures = 0
     clearPillTimer()
-    if (outcome.landed && head.try) {
-      recentlyLanded = [...recentlyLanded, head.try].slice(-RECENT_LANDED)
+    if (outcome.landed && head.try) recentlyLanded = keepRecent([...recentlyLanded, head.try])
+    if (!outcome.landed && head.type === 'try') {
+      droppedSinceDrain = true
+      if (head.try) recentlyLanded = [...recentlyLanded, { ...head.try, dropped: true }]
     }
-    if (!outcome.landed && head.type === 'try') droppedSinceDrain = true
     const waiter = waiters.get(head.id)
     waiters.delete(head.id)
-    if (!outcome.landed) {
-      if (transport?.onDropped) transport.onDropped(head, outcome.error)
-      else untoldDrops.push({ entry: head, error: outcome.error })
-    }
+    if (!outcome.landed) wire()?.onDropped?.(head, outcome.error)
     changed()
     waiter?.(outcome)
     afterSettled()
@@ -327,6 +361,7 @@ export function createOutbox(planId: string, options: CreateOutboxOptions = {}):
   }
 
   function pump() {
+    const transport = wire()
     if (!transport || inFlight || backoffTimer !== null) return
     const head = entries[0]
     if (!head) return
@@ -390,7 +425,7 @@ export function createOutbox(planId: string, options: CreateOutboxOptions = {}):
   if (typeof window !== 'undefined') window.addEventListener('online', cutBackoffShort)
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
 
-  return {
+  const outbox: Outbox = {
     planId,
     enqueue(input) {
       const entry: OutboxEntry = {
@@ -400,6 +435,7 @@ export function createOutbox(planId: string, options: CreateOutboxOptions = {}):
       }
       const outcome = new Promise<EntryOutcome>((resolve) => waiters.set(entry.id, resolve))
       entries = [...entries, entry]
+      playerId = entry.playerId
       if (episode && entry.type === 'try') episode.tryIds.add(entry.id)
       changed()
       pump()
@@ -416,22 +452,14 @@ export function createOutbox(planId: string, options: CreateOutboxOptions = {}):
       changed()
       pump()
     },
-    attach(next) {
-      transport = next
-      while (untoldDrops.length > 0 && next.onDropped) {
-        const drop = untoldDrops.shift()!
-        next.onDropped(drop.entry, drop.error)
-      }
-      if (inFlight === null) clearBackoff()
+    wake() {
       pump()
       armPillTimer()
-      return () => {
-        if (transport !== next) return
-        transport = null
-        // Unmounted: the timers stop; an attempt in flight finishes and is processed
-        clearBackoff()
-        clearPillTimer()
-      }
+    },
+    resolveDrops() {
+      if (!recentlyLanded.some((t) => t.dropped)) return
+      recentlyLanded = recentlyLanded.filter((t) => !t.dropped)
+      changed()
     },
     subscribe(listener) {
       listeners.add(listener)
@@ -449,6 +477,9 @@ export function createOutbox(planId: string, options: CreateOutboxOptions = {}):
         document.removeEventListener('visibilitychange', onVisibility)
     },
   }
+  // Restored entries go out as soon as there is a wire
+  outbox.wake()
+  return outbox
 }
 
 // ============================================================================
@@ -457,6 +488,33 @@ export function createOutbox(planId: string, options: CreateOutboxOptions = {}):
 
 const store = new Map<string, Outbox>()
 let swept = false
+// The tab's one transport (A25 (23)); entries wait while there is none
+let tabTransport: OutboxTransport | null = null
+
+/**
+ * Set the tab's transport (`outboxTransport.ts`, from the app's providers):
+ * every outbox restored from this tab's sessionStorage is opened, and each
+ * that holds entries starts sending.
+ */
+export function setOutboxTransport(transport: OutboxTransport | null) {
+  tabTransport = transport
+  if (!transport) return
+  const storage = browserStorage()
+  if (storage) {
+    for (const planId of storedPlanIds(storage)) outboxFor(planId)
+  }
+  for (const outbox of store.values()) outbox.wake()
+}
+
+/** The plans this tab's sessionStorage holds an outbox for */
+function storedPlanIds(storage: Storage): string[] {
+  const ids: string[] = []
+  for (let i = 0; i < storage.length; i++) {
+    const k = storage.key(i)
+    if (k?.startsWith(STORAGE_PREFIX)) ids.push(k.slice(STORAGE_PREFIX.length))
+  }
+  return ids
+}
 
 function browserStorage(): Storage | null {
   try {
@@ -493,7 +551,7 @@ export function outboxFor(planId: string): Outbox {
       swept = true
       sweepOldOutboxes(storage, Date.now())
     }
-    outbox = createOutbox(planId, { storage })
+    outbox = createOutbox(planId, { storage, transport: () => tabTransport })
     store.set(planId, outbox)
   }
   return outbox
@@ -504,14 +562,13 @@ export function hasPendingTries(planId: string): boolean {
   return (store.get(planId)?.getSnapshot().pendingTries ?? 0) > 0
 }
 
-/** Whether any outbox of this tab holds a try of this player (the active-plan query's gate). */
-export function playerHasPendingTries(playerId: string): boolean {
-  for (const outbox of store.values()) {
-    if (outbox.getSnapshot().entries.some((e) => e.type === 'try' && e.playerId === playerId)) {
-      return true
-    }
-  }
-  return false
+/**
+ * Whether this plan's outbox holds a try (A25 (23)): a read of the plan from
+ * before it lands would rewind the screen, so the active-plan query keeps the
+ * cached plan until it is empty. Per plan, so another session's is not held.
+ */
+export function planHasPendingTries(planId: string): boolean {
+  return (store.get(planId)?.getSnapshot().pendingTries ?? 0) > 0
 }
 
 /** Forget every outbox (tests). */
@@ -519,4 +576,5 @@ export function resetOutboxStore() {
   for (const outbox of store.values()) outbox.dispose()
   store.clear()
   swept = false
+  tabTransport = null
 }

@@ -1251,16 +1251,30 @@ export function ArithmeticItemView({
             </animated.div>
           </div>
 
-          {/* The shell's note (a glitch note, the hold line) supersedes the
-              feedback line; else the feedback message, only for incorrect */}
-          {note ??
-            (showFeedback && (
-              <PracticeFeedback
-                isCorrect={false}
-                correctAnswer={attempt.problem.answer}
-                showCorrectAnswer={showCorrectAnswerOnIncorrect}
-              />
-            ))}
+          {/* The feedback message, only for incorrect */}
+          {showFeedback && (
+            <PracticeFeedback
+              isCorrect={false}
+              correctAnswer={attempt.problem.answer}
+              showCorrectAnswer={showCorrectAnswerOnIncorrect}
+            />
+          )}
+          {/* The shell's note (a glitch note, the hold line), in its own slot
+              under the feedback: a note never replaces the feedback of the
+              item on screen (A25 (2)) */}
+          {note && (
+            <div
+              data-element="session-note-slot"
+              className={css({
+                display: 'flex',
+                justifyContent: 'center',
+                maxWidth: '100%',
+                marginTop: '8px',
+              })}
+            >
+              {note}
+            </div>
+          )}
         </div>
 
         {/* Abacus dock - flex sibling of problem-area for proper layout */}
