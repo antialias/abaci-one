@@ -10,9 +10,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import type React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { outboxFor, resetOutboxStore } from '@/components/practice/session/outbox'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import type { TrySubmission } from '@/lib/curriculum/record-try'
-import { outboxFor, resetOutboxStore } from '@/components/practice/session/outbox'
 import { sessionPlanKeys } from '@/lib/queryKeys'
 import {
   isQuietFlowEventFailure,

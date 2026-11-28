@@ -9,7 +9,17 @@
  * Kind-blind; the copy is `glitchCopy.ts`.
  */
 
-import { type ReactNode, useEffect, useId, useState } from 'react'
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import { createPortal } from 'react-dom'
+import { Z_INDEX } from '@/constants/zIndex'
 import { css, cx } from '../../../../styled-system/css'
 import { CloudIcon, RefreshIcon, SparkleIcon } from './GlitchIcons'
 import { GlitchWhy } from './GlitchWhy'
@@ -18,6 +28,41 @@ import type { NotePlacement } from './glitches'
 
 const INDIGO = '#4F46E5'
 const GREEN = '#16A34A'
+
+/** The gap between a note line and its Why panel */
+const PANEL_GAP = 10
+
+/**
+ * Where an anchor is on screen, while `active`: measured after each render
+ * and on resize or scroll (no timer). The notes' overlays are drawn in a
+ * portal, fixed to it, so the session area's clipping cannot cut them.
+ */
+function useAnchorRect(ref: RefObject<HTMLElement | null>, active: boolean) {
+  const [rect, setRect] = useState<DOMRect | null>(null)
+  useLayoutEffect(() => {
+    if (!active) return
+    const next = ref.current?.getBoundingClientRect() ?? null
+    setRect((was) =>
+      was && next && was.top === next.top && was.left === next.left && was.width === next.width
+        ? was
+        : next
+    )
+  })
+  useEffect(() => {
+    if (!active) {
+      setRect(null)
+      return
+    }
+    const measure = () => setRect(ref.current?.getBoundingClientRect() ?? null)
+    window.addEventListener('resize', measure)
+    window.addEventListener('scroll', measure, true)
+    return () => {
+      window.removeEventListener('resize', measure)
+      window.removeEventListener('scroll', measure, true)
+    }
+  }, [active, ref])
+  return rect
+}
 
 /** The pill every note line is drawn in */
 function lineClass(isDark: boolean) {
@@ -91,14 +136,28 @@ export function GlitchNote({
   // A new glitch closes the panel of the last one
   useEffect(() => setOpen(defaultOpen), [glitchRef, defaultOpen])
 
-  return (
+  const lineRef = useRef<HTMLDivElement | null>(null)
+  const lineRect = useAnchorRect(lineRef, open)
+  // Below the line (image 3), or above it when the screen has no room below
+  const panelRef = useRef<HTMLDivElement | null>(null)
+  const [panelHeight, setPanelHeight] = useState(0)
+  useLayoutEffect(() => {
+    if (open && panelRef.current) setPanelHeight(panelRef.current.offsetHeight)
+  })
+  const below =
+    !lineRect ||
+    typeof window === 'undefined' ||
+    lineRect.bottom + PANEL_GAP + panelHeight <= window.innerHeight ||
+    lineRect.top - PANEL_GAP - panelHeight < 0
+
+  const line = (
     <div
+      ref={lineRef}
       data-component="glitch-note"
       data-placement={placement}
       data-copy={copy}
       data-ref={glitchRef}
       className={css({
-        position: 'relative',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -139,25 +198,64 @@ export function GlitchNote({
           {WHY_LINK}
         </button>
       </NoteLine>
-      {open && (
-        <div
-          className={css({
-            position: 'absolute',
-            top: 'calc(100% + 10px)',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 30,
-          })}
-        >
-          <GlitchWhy
-            id={panelId}
-            copy={copy}
-            glitchRef={glitchRef}
-            saveState={saveState}
-            isDark={isDark}
-          />
-        </div>
-      )}
+      {open &&
+        lineRect &&
+        createPortal(
+          <div
+            ref={panelRef}
+            data-element="glitch-why-layer"
+            style={{
+              position: 'fixed',
+              left: lineRect.left + lineRect.width / 2,
+              top: below ? lineRect.bottom + PANEL_GAP : lineRect.top - PANEL_GAP - panelHeight,
+              transform: 'translateX(-50%)',
+              zIndex: Z_INDEX.POPOVER,
+            }}
+          >
+            <GlitchWhy
+              id={panelId}
+              copy={copy}
+              glitchRef={glitchRef}
+              saveState={saveState}
+              isDark={isDark}
+              caret={below ? 'up' : 'down'}
+            />
+          </div>,
+          document.body
+        )}
+    </div>
+  )
+  return placement === 'top' ? <GlitchTopLayer>{line}</GlitchTopLayer> : line
+}
+
+/**
+ * The top line (image 5): fixed over the top edge of the session area, so
+ * the bars above it (the HUD, a focus banner) cannot cover it. A zero-height
+ * anchor marks where the session area starts.
+ */
+function GlitchTopLayer({ children }: { children: ReactNode }) {
+  const anchorRef = useRef<HTMLDivElement | null>(null)
+  const rect = useAnchorRect(anchorRef, true)
+  return (
+    <div ref={anchorRef} data-element="glitch-top-anchor" style={{ height: 0 }}>
+      {rect &&
+        createPortal(
+          <div
+            data-element="glitch-top-layer"
+            style={{
+              position: 'fixed',
+              // Straddling the edge, as image 5 sits on the HUD's border
+              top: Math.max(0, rect.top - 20),
+              left: rect.left + rect.width / 2,
+              transform: 'translateX(-50%)',
+              maxWidth: 'calc(100vw - 2rem)',
+              zIndex: Z_INDEX.POPOVER,
+            }}
+          >
+            {children}
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

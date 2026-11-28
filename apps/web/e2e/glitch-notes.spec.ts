@@ -336,7 +336,8 @@ test.describe('glitch notes (A23 R2)', () => {
       const ref = (await shown.getAttribute('data-ref')) ?? ''
       expect(ref).toMatch(/^GL-/)
       await shown.locator('[data-action="glitch-why"]').click()
-      const why = shown.locator('[data-component="glitch-why"]')
+      // The panel is drawn in a portal, fixed to the note
+      const why = page.locator(`[data-component="glitch-why"][data-ref="${ref}"]`)
       await expect(why.locator('[data-element="glitch-why-title"]')).toHaveText('What happened')
       await expect(why.locator('[data-element="glitch-why-body"]')).toContainText(
         "The server's check is the one that counts."
@@ -561,12 +562,12 @@ test.describe('glitch notes (A23 R2)', () => {
     const shown = note(page, 'N1')
     await expect(shown).toBeVisible({ timeout: 10_000 })
     await shown.locator('[data-action="glitch-why"]').click()
-    await expect(shown.locator('[data-element="glitch-why-footer"]')).toHaveAttribute(
+    await expect(page.locator('[data-element="glitch-why-footer"]')).toHaveAttribute(
       'data-state',
       'failed',
       { timeout: 10_000 }
     )
-    await expect(shown.locator('[data-element="glitch-why-footer"]')).toHaveText(
+    await expect(page.locator('[data-element="glitch-why-footer"]')).toHaveText(
       "Couldn't be saved. Copy the reference."
     )
     // No retry of a 404: still one request a while later

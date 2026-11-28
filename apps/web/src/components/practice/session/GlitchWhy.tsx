@@ -28,6 +28,8 @@ export interface GlitchWhyProps {
   /** The panel's id, for the Why link's `aria-controls` */
   id?: string
   isDark?: boolean
+  /** Where the note is: the caret points up at it (the panel below) or down (above) */
+  caret?: 'up' | 'down'
 }
 
 /** Put the reference on the clipboard; without the clipboard API, select its text. */
@@ -50,7 +52,16 @@ async function copyRef(ref: string, refNode: HTMLElement | null): Promise<boolea
   return false
 }
 
-export function GlitchWhy({ copy, glitchRef, saveState, id, isDark = false }: GlitchWhyProps) {
+const CARET_BORDER = (isDark: boolean) => (isDark ? '#334155' : '#E2E8F0')
+
+export function GlitchWhy({
+  copy,
+  glitchRef,
+  saveState,
+  id,
+  isDark = false,
+  caret = 'up',
+}: GlitchWhyProps) {
   const refNode = useRef<HTMLSpanElement | null>(null)
   const [copied, setCopied] = useState(false)
   // W6: the button reads `Copied` for 2 s after a tap (the copy lock's own
@@ -92,22 +103,35 @@ export function GlitchWhy({ copy, glitchRef, saveState, id, isDark = false }: Gl
         boxShadow: '0 10px 30px rgba(15, 23, 42, 0.12)',
         textAlign: 'left',
         whiteSpace: 'normal',
-        // The caret, pointing up at the note
-        _before: {
-          content: '""',
+      })}
+      data-caret={caret}
+    >
+      <span
+        aria-hidden
+        className={css({
           position: 'absolute',
-          top: '-7px',
           left: '50%',
           width: '12px',
           height: '12px',
           transform: 'translateX(-50%) rotate(45deg)',
+          border: '1px solid',
+          borderColor: 'transparent',
+        })}
+        style={{
           backgroundColor: isDark ? '#0F172A' : 'white',
-          borderTop: '1px solid',
-          borderLeft: '1px solid',
-          borderColor: isDark ? '#334155' : '#E2E8F0',
-        },
-      })}
-    >
+          ...(caret === 'up'
+            ? {
+                top: '-7px',
+                borderTopColor: CARET_BORDER(isDark),
+                borderLeftColor: CARET_BORDER(isDark),
+              }
+            : {
+                bottom: '-7px',
+                borderBottomColor: CARET_BORDER(isDark),
+                borderRightColor: CARET_BORDER(isDark),
+              }),
+        }}
+      />
       <div
         data-element="glitch-why-title"
         className={css({

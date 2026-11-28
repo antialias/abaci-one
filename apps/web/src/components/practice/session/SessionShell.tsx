@@ -1162,18 +1162,10 @@ function KindSession({
   const ItemView = kind.ItemView
   return (
     <>
-      {/* The top line (image 5): at the top of the session area */}
+      {/* The top line (image 5): over the top edge of the session area */}
       {note?.placement === 'top' && !isBrowseModeProp && (
-        <div
-          data-element="glitch-note-top"
-          className={css({
-            display: 'flex',
-            justifyContent: 'center',
-            position: 'relative',
-            zIndex: 20,
-            marginBottom: '0.5rem',
-          })}
-        >
+        // Drawn fixed over the session area's top edge (GlitchNote's top layer)
+        <div data-element="glitch-note-top" className={css({ height: 0 })}>
           <GlitchNote
             copy={note.copy}
             glitchRef={note.ref}
