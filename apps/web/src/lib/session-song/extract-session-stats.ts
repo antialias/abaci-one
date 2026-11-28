@@ -344,7 +344,8 @@ function displaySkill(skillId: string): string {
 
 /**
  * Each planned item by id (its kind's `items()`), with its part and the
- * planner's purpose for it (`itemFacts`); a later duplicate id wins.
+ * planner's purpose for it (`itemPurposes`, also for a slot planned before
+ * its problem was made); a later duplicate id wins.
  */
 function itemLookup(plan: SessionPlan) {
   const byId = new Map<string, { part: SessionPart; purpose?: ProblemSlot['purpose'] }>()
@@ -352,10 +353,10 @@ function itemLookup(plan: SessionPlan) {
   for (const part of plan.parts) {
     const kind = findPartKind(part)
     const items = partItemsOf(part)
-    const facts = kind?.itemFacts?.(kind.contentOf(part)) ?? []
+    const purposes = kind?.itemPurposes?.(kind.contentOf(part)) ?? []
     items.forEach((item, index) => {
       if (item.itemId) {
-        const purpose = facts[index]?.purpose as ProblemSlot['purpose'] | undefined
+        const purpose = purposes[index] as ProblemSlot['purpose'] | undefined
         byId.set(item.itemId, { part, purpose })
       }
     })

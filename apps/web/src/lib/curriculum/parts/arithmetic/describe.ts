@@ -93,6 +93,11 @@ export function arithmeticTryStory(
   }
 }
 
+/** Each slot's purpose, in slot order (the kind's `itemPurposes`), with or without a problem. */
+export function arithmeticItemPurposes(slots: readonly ProblemSlot[]): Array<string | undefined> {
+  return slots.map((slot) => slot?.purpose)
+}
+
 /**
  * Each slot's facts, in slot order (the kind's `itemFacts`): its problem's
  * terms and answer, and its purpose; null for a slot without a problem whose

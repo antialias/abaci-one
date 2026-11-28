@@ -366,6 +366,18 @@ describe('extractSessionStats — core fields', () => {
     expect(moment.skills).toContain('+6 = +10 - 4')
     expect(moment.strategySteps[0]).toContain('9 + 6 = 15')
     expect(stats.practiceDrama.skillSpotlights[0].skill).toBe('+6 = +10 - 4')
+    expect(moment.purpose).toBe('challenge')
+
+    // A slot planned before its problem was made (older sessions): the try
+    // carries the problem; the slot's purpose still reaches the moment
+    const { problem: _none, ...problemLessSlot } = dramaticPlan.parts[0].slots[0]
+    const olderPlan = {
+      ...dramaticPlan,
+      parts: [{ ...dramaticPlan.parts[0], slots: [problemLessSlot] }],
+    } as unknown as SessionPlan
+    const older = extractSessionStats(olderPlan, minimalPlayer, [])
+    expect(older.practiceDrama.problemMoments).toEqual(stats.practiceDrama.problemMoments)
+    expect(older.practiceDrama.problemMoments[0].purpose).toBe('challenge')
   })
 })
 

@@ -269,6 +269,12 @@ export interface PartKind<Content, State, Item, Part extends StoredPart = Stored
    * (K5b). Absent: the kind's items are not listed there.
    */
   itemFacts?(content: Content): Array<ItemFacts | null>
+  /**
+   * Why the planner chose each item (focus, review, a challenge…), in
+   * `items()` order, whether or not the item has facts to state (an
+   * arithmetic slot planned before its problem was made). For the song (K5b).
+   */
+  itemPurposes?(content: Content): Array<string | undefined>
 }
 
 /** Any registered kind, as structure holds it. */

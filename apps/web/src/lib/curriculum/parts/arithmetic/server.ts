@@ -12,7 +12,12 @@
 
 import type { SessionPart, SlotResult, TryEvidence } from '@/db/schema/session-plans'
 import type { KindTry, KindTryRecord, PartKind, Presentation } from '../kind'
-import { arithmeticItemFacts, arithmeticTryStory, formatProblemExpression } from './describe'
+import {
+  arithmeticItemFacts,
+  arithmeticItemPurposes,
+  arithmeticTryStory,
+  formatProblemExpression,
+} from './describe'
 import { arithmeticPresentationOf, arithmeticPresentations } from './presentations'
 import {
   type ArithmeticContent,
@@ -158,6 +163,7 @@ export const arithmeticKind: PartKind<
 
   // The share card's and the observer's facts per slot (K5b)
   itemFacts: arithmeticItemFacts,
+  itemPurposes: arithmeticItemPurposes,
 
   // The stored payload is `{ kind: 'arithmetic' }`: the snapshot stays at top
   // level (K6, K14), and the in-memory payload lifts it
