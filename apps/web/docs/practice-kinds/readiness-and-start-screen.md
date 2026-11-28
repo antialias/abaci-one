@@ -1,157 +1,267 @@
-# Readiness, levels and the start screen (proposal)
+# The practice plan, readiness and the start screen (proposal)
 
-Status: **proposal, 2026-11-28. Not agreed, nothing built.** Once agreed it becomes amendment A28 of
-`plan-of-record.md` and replaces the parts of §1.3, §5 and K6–K8 it contradicts (listed at the end).
+Status: **proposal, second draft, 2026-11-28. Not agreed, nothing built.** Once agreed it becomes
+amendment A28 of `plan-of-record.md` and replaces the parts of §1.3, §5 and K6–K8 it contradicts
+(listed in §11).
 
-The owner's direction (2026-11-28): each kind has an entry rule shaped like the equations one; a kind's
-own results make that kind harder and nothing else; a kind that becomes ready turns itself on.
+## The owner's direction
 
-## 1. Three questions every kind answers
+- Each kind has an entry rule shaped like the equations one. A kind's own results make that kind
+  harder and nothing else.
+- "The practice plan configuration stays with the kid: we keep using what was set until the teacher
+  changes it."
+- We align on how parts are added and removed, how a part's proportion of the practice time is
+  expressed, and exactly how a part is configured when it needs special configuration.
+- The start screen stays simple when the plan is simple and grows when the plan is complex. It may
+  take more of the screen.
 
-For one kid, today, each kind answers three questions. The session builder and the start screen ask
-the same ones and show the same answers.
+The first draft had the app choose each day's kinds (take turns, turn on by itself, fade out). That
+is withdrawn. **The app never changes a kid's plan. It works out what it can and offers.**
 
-| Question | Answer | Where it shows |
+## 1. The practice plan
+
+One plan per kid, saved with the kid, used for every session until a grown-up changes it.
+
+- **Parts, in order.** Each part is one kind of practice: Abacus, Visualize, Equations, Read the
+  abacus, Flash, and later the others.
+- **Each part has a share of the practice time** (§4), **may have a game after it** (§5), and **may
+  have its own settings** (§6).
+- **Every part runs in every session.**
+- **The order is fixed**: on the abacus first, then in the head, then number sentences. Inside each
+  of those, the main kind comes first. There is no reordering.
+- A kid's plan today is their current settings, read as a plan: Abacus ×2, Visualize ×1 becomes two
+  parts with shares 2 and 1. Nothing changes for anyone until a grown-up changes something.
+
+## 2. What the app works out
+
+For one kid, each kind answers three questions from the kid's recorded tries. The answers are worked
+out fresh each time, so a rule can change and every kid's standing follows.
+
+| Question | Answer | What it does |
 |---|---|---|
-| **Can they do it yet?** | yes, or "not yet" with the reason and how far along | start screen row; the plan's trace |
-| **At what level?** | a step on the kind's own ladder, in plain words | start screen row; summary |
-| **Do they still need it?** | practising, or "mastered: back now and then" | start screen row |
+| **Can they do it yet?** | yes, or "not yet" with the reason and how far along | decides whether the kind can be added, and makes the "is ready" offer |
+| **At what level?** | a step on the kind's own ladder | sets the difficulty inside the part (§7) |
+| **Do they still need it?** | practising, or "looks mastered" | makes the "looks mastered" offer |
 
-All three are worked out from the kid's recorded tries each time a session is built. Nothing new is
-stored about the kid, so a rule can be changed and every kid's standing follows at once.
+None of the three changes the plan.
 
-## 2. Can they do it yet (entry)
+### Entry rules
 
-| Kind | Opens when | Its problems use |
+| Kind | Can be added when | Its problems use |
 |---|---|---|
 | Abacus | always | today's rule |
-| Visualization | today's rule (a grown-up marks a skill ready for it) | unchanged |
+| Visualize | today's rule (a grown-up marks a skill ready for it) | unchanged |
 | Equations | today's entry rule | unchanged |
 | **Read the abacus** | always | columns from its level |
-| **Flash** | by the test Equations already uses, so it opens when Equations does (a skill is practised enough, known well, and right 80 % of the last 15 times; the first group of skills has to pass) | only the skills that pass |
+| **Flash** | the kid has skills that pass the test Equations already uses | only those skills |
 | Set the abacus (sketch) | always; needs the camera | columns from its level |
 | Friends of 5 and 10 (sketch) | the kid is learning a complement skill | those facts |
 | Listening (sketch) | Flash has reached level 3 | the Flash skills |
 
-**Per skill, never one bar for the kid.** Checked on the real kids (last 60 days, first tries):
-Sonia is at 79 % in Visualization and Fern at 75 %. A rule of "80 % in Visualization" would lock both
-out, the same mistake as the first equations gate. Sessions aim at weak skills on purpose, so the
-average is low while many single skills are solid. The equations test is per skill and was tuned on
-these kids (September: 27 skills for Sonia, 9 for Fern; not re-run today). Flash reuses it as it is:
-one test, two kinds, no second set of numbers to tune.
+**Per skill, never one bar for the kid.** Checked on the real kids (last 60 days, first tries): one
+is at 79 % in Visualize and the other at 75 %. A rule of "80 % in Visualize" would lock both out, the
+same mistake as the first equations gate. Sessions aim at weak skills on purpose, so the average is
+low while many single skills are solid. Flash reuses the equations test as it is: one test, two
+kinds, no second set of numbers to tune.
 
 **Tested on real kids before it is switched on.** Each rule is a pure function of a kid's history.
-Before a kind is turned on, the rule is run over every real kid and the owner sees who gets what.
+Before a kind is released, its rule is run over every real kid and the owner sees who would be
+offered what.
 
-## 3. At what level (a kind's own ladder)
+A kind that is not ready cannot be added, as Equations cannot today. The screen says why and how far
+along the kid is.
+
+## 3. Adding and removing
+
+**Adding.** The plan ends with a **+ Add** tile. It lists every kind not in the plan:
+
+- A ready kind has one line saying what it is and an **Add** button.
+- A kind that is not ready says why, and how far along the kid is. It has no button.
+
+A new part arrives with its kind's starting time (2 minutes for the short drills) and goes into its
+place in the order.
+
+**Removing.** The **×** on a part removes it, as today. The last part cannot be removed.
+
+**Offers.** The app proposes; a grown-up decides. One offer shows at a time, on the start screen
+before anything is opened:
+
+- **"Flash is ready"**: Add to plan / Not yet. "Not yet" puts the offer away for five sessions. A
+  second "Not yet" puts it away for good. The kind stays in the + Add list either way.
+- **"Read the abacus looks mastered"** (the top level held for three sessions): Remove from plan /
+  Keep. "Keep" puts the offer away for good.
+
+Today's "Turn on number sentences" banner becomes the first kind of offer, and moves from inside the
+settings to the start screen.
+
+## 4. Share of the practice time
+
+- **The session length is chosen as today**: 5, 10, 15 or 20 minutes, saved with the kid.
+- **Each part shows its minutes at that length.** A part's width in the plan follows its minutes.
+- **Changing a part's time**: tap the part; its panel has **−** and **+**, one minute a press.
+  **A minute moves between this part and the longest other part.** The session length does not
+  change.
+- **The same rule covers adding and removing**: a new part's minutes come from the longest other
+  part, and a removed part's minutes go back to it.
+- **Changing the session length keeps the shares.** Every part's minutes follow.
+- **A part is never shorter than 2 minutes.** If a session is too short to give every part 2
+  minutes, the smallest parts sit out at that length, shown dimmed with "too short at 10 min", and
+  return when the length does. The plan itself is not changed.
+
+Underneath, a share is a plain number and a part's time is its share of the total, which is how
+today's ×1 and ×2 already work.
+
+## 5. Games
+
+- A game falls **between two parts** when the first is marked "game after". There is none after the
+  last part, as today.
+- **A part added beside its relative joins it with no game between**: Read the abacus beside
+  Abacus, Flash beside Visualize. More parts do not mean more games. This is the owner's
+  half-and-half decision for Equations, used everywhere.
+- Tapping the gap between two parts adds or removes a game there.
+- The Game Breaks card (on or off, length, which game) is unchanged.
+
+## 6. A part's own settings
+
+Tapping a part opens **that part's panel** directly under the plan. Tapping it again closes it. The
+panel always has, in this order:
+
+1. The kind's name and one sentence on what it is.
+2. **Time**: the − and + of §4.
+3. **The kind's own settings**, only if it has any.
+
+| Part | Its own settings |
+|---|---|
+| Abacus | Problem mix, order and problem length (today's controls, moved here) |
+| Visualize | the same three |
+| Equations | **Abacus**: Automatic, With the abacus, Without it, Half-and-half; then the same three |
+| Read the abacus | Level, with Easier and Harder |
+| Flash | Level, with Easier and Harder |
+
+Problem mix, order and problem length stay one setting shared by Abacus, Visualize and Equations, as
+today; the panel says so. They do not apply to Flash or Read the abacus.
+
+Each kind brings its own settings panel and its own check of what may be saved. A new kind adds
+nothing to the dialog itself.
+
+## 7. Levels
 
 A kind lists its levels in order. One shared rule moves a kid along any ladder:
 
 - **Up** when 9 of the last 10 first tries at this level were right.
 - **Down** when 5 or fewer of the last 10 were right.
-- The level changes **between sessions**, never inside a part (a part's problems are chosen before it
-  starts).
+- The level changes **between sessions**, never inside a part.
 - **Placement, not a climb from zero.** A kind starts a kid where their other practice already puts
   them. Read the abacus starts at the widest number the kid works with.
-- A grown-up can nudge it: **Easier / Harder** on the start screen.
+- A grown-up's **Easier / Harder** is saved with the part, and the ladder carries on from there.
 - Every try records the level it was asked at, so the level is read from the tries.
 
 | Kind | Ladder |
 |---|---|
 | Read the abacus | 1, 2, 3, 4 columns; then a glimpse: the picture hides after 2 s, then 1 s |
-| Flash | how many numbers (2 → 3 → 5 → 7) and how fast (1.5 s → 1.0 s → 0.7 s per number). Which facts appear comes from the kid's skills, not the ladder |
+| Flash | how many numbers (2 → 3 → 5 → 7) and how fast (1.5 s → 1.0 s → 0.7 s per number). Which facts appear comes from the kid's skills |
 | Set the abacus (sketch) | 1 to 4 columns, then against a clock |
 | Friends (sketch) | no clock → 5 s → 3 s |
 | Listening (sketch) | Flash's ladder, spoken |
 
-Results stay inside the kind: they are recorded and shown, and the main skill model does not read them.
+The level adapting by itself is the one thing here that moves without a grown-up. It is the same
+kind of thing as today's problem difficulty following the kid's skills. **To confirm with the
+owner.** The alternative is a level that stays where it was set, with an offer to move it.
 
-## 4. Do they still need it (fading out)
+Results stay inside the kind: they are recorded and shown, and the main skill model does not read
+them.
 
-A kid who passes a ladder's top level has **mastered** that kind. It stops taking turns and comes
-back for one short review about every fifth session. If the review goes badly it returns to regular
-practice. Flash and Listening have long ladders and do not fade. Friends fades when the complement
-skills are mastered in the main skill model.
+## 8. The start screen
 
-## 5. What goes into today's session
+Pictures: `design/start-screen/` (drawn over screenshots of today's dialog).
 
-The session keeps today's rhythm and today's length: **three practice blocks, a game after each,
-then the song.** A block is one family of kinds:
+| Picture | State |
+|---|---|
+| `1-start.png` | First open, a three-part plan, and one offer |
+| `2-settings.png` | Settings open, the same plan |
+| `3-part.png` | Equations tapped: time, the abacus choice, the problem settings |
+| `4-add.png` | + Add tapped: what can be added, and what cannot yet and why |
+| `5-bigger-plan.png` | A five-part plan in a wider dialog, Flash tapped |
+| `6-start-bigger-plan.png` | First open with the five-part plan |
 
-| Block | Main kind | Extra kinds |
-|---|---|---|
-| On the abacus | Abacus | Read the abacus, Set the abacus, Friends |
-| In your head | Visualization | Flash, Listening |
-| Number sentences | Equations | (with the abacus / without it / half-and-half) |
+**First open.** Length, problems and games in one row; the plan as a strip, one pill per part; at
+most one offer; Let's Go. A grown-up with nothing to change taps once.
 
-1. **A block has two seats when it is at least 5 minutes long** (15- and 20-minute sessions),
-   otherwise one. Both real kids practise 20 minutes almost every time.
-2. **The main kind keeps the first seat.** Nothing the kids do today is dropped.
-3. **The extra kinds take turns for the second seat**, least recently practised first. The two kinds
-   run back to back with a short "Next: Flash" screen and **no game between them**: the half-and-half
-   equations choice, used for every block.
-4. With one seat (short sessions) the main kind and the extras alternate, session by session.
-5. **One new thing at a time.** At most one never-practised kind per session.
-6. The second seat is short: 2 minutes, about ten quick problems. It comes out of that block's main
-   kind. At 20 minutes: Abacus about 4½ min + Read the abacus 2; Visualization 4½ + Flash 2;
-   Equations 6½.
+**Settings open.** Three things: the length, the plan, the games. That is less than today, because
+problem mix, order and length have moved into the parts they belong to.
 
-A beginner has only the first block. Read the abacus takes its second seat from day one.
+**It grows only by what is in the plan and what is tapped.**
 
-## 6. Turning on by itself
+- More parts: a longer strip and a longer plan line.
+- A tapped part: its panel.
+- On an iPad or a laptop the dialog is 360 px wide for up to three parts and widens with each extra
+  part, up to about 720 px, so the plan stays on one line. In a wide dialog a panel sets its
+  settings side by side.
+- On a phone the dialog fills the screen as today, and a long plan wraps at its game marks.
 
-- A kind is **automatic** until a grown-up says otherwise: on from the day the kid is ready.
-- The first session shows it marked **New** on the start screen, and the kid's first part of it opens
-  with a how-to card.
-- A grown-up's **Off** sticks. So does turning it back on.
-- A level-up is told to the kid at the end of the part. A level-down is not announced to the kid; the
-  grown-up sees it on the start screen and the summary.
+## 9. What a session does with the plan
 
-## 7. The start screen
+1. Minutes: each part's share of the session length, never under 2 minutes (§4).
+2. A part whose kind cannot run today (for example the camera is missing) sits out. The start screen
+   says so before the session starts.
+3. Each part's kind chooses its problems at the kid's level.
+4. A game follows a part only where the plan says so.
+5. The plan of each session keeps the trace: every part, its minutes, its level, and anything that
+   sat out and why. The same readout is offered over MCP per kid.
 
-Concepts: `design/start-screen/` (drawn over screenshots of today's dialog; the dialog keeps its
-width, its top card, its other settings and its Let's Go button).
+## 10. Interfaces (to be completed in A28)
 
-- **Nothing to decide by default** (`1-start.png`). The summary card shows the minutes, the problem
-  count and the game length as today. Under them, a strip shows today's session: one pill per block
-  with each kind's emoji and problem count, and a small game controller between the pills. Then
-  "New today: Flash" and "Next time: Friends of 5 and 10" when there is something to say.
-- **Session settings** (`2-settings.png`). PRACTICE MODES becomes PRACTICE: one row per block, in
-  order, with a "game" divider between them. A row is the block's name and a bar of today's kinds,
-  drawn as today's segments are (emoji, name, count badge, the x that turns it off). Under a bar,
-  one quiet line names the block's other kinds: "Next time: …", "Mastered: …", "Not yet: …".
-- **A kind's own note** opens from its segment or its name, the way the equations lock note opens
-  today:
-  - what the kind is, in one sentence, with its on/off switch;
-  - its level in plain words, with **Easier** and **Harder** (`3-flash.png`);
-  - for Equations, the abacus choice: Automatic, With the abacus, Without it, Half-and-half
-    (`4-equations.png`);
-  - for a kind that is not open yet, why, how far along, and "See what's needed"
-    (`5-beginner.png`).
-- No separate list of kinds and no new screen: everything hangs off the three rows.
-- Still to settle when it is built: the dialog is 360 px wide, the concepts drew it a little wider,
-  so the quiet line may wrap; a segment's width should follow its minutes.
+```ts
+// Saved with the kid, inside player_session_preferences.config.
+interface PracticePlan { parts: PlanPart[] }      // in session order
 
-## 8. Where an agent looks
+interface PlanPart {
+  id: string              // stable inside the plan
+  kind: string            // 'arithmetic' | 'read_abacus' | …
+  presentation: string    // 'abacus' | 'visualization' | 'linear' | 'flash' | 'static' | …
+  share: number           // > 0; minutes = share / Σ shares × durationMinutes
+  gameAfter: boolean      // ignored on the last part
+  settings?: unknown      // the kind's own, checked by the kind
+}
+```
 
-The plan of each session keeps the trace: every kind's answer to the three questions and why it was
-in or out today. The same readout is offered over MCP per kid.
+- **No migration.** A kid without `plan` gets one derived from `partWeights` each time it is read
+  (weight 0 = not in the plan, `share` = the weight, `gameAfter` true). It is written on the first
+  change.
+- **A kind adds, per presentation**: its family (abacus, head, sentences), its starting minutes, its
+  standing for a kid (`ready`, `not-yet` with reason and progress, `looks-mastered`), its level and
+  ladder, and optionally a settings schema with defaults (server) and a settings panel (browser).
+- **`GET /api/curriculum/:playerId/offers`** returns, for every kind: name, emoji, family, the one
+  sentence, whether it is in the plan, standing, level, starting minutes, and whether it has
+  settings. The start screen draws from this alone.
+- **A stored session part gains `gameAfter`.** A stored part without it means true, which is today.
+- Half-and-half Equations is one plan part that becomes two session parts with no game between.
 
-## 9. What this changes in the plan of record
+## 11. What this changes in the plan of record
 
-- §1.3 rotation over a cap of three parts → blocks with seats (the cap stays three **blocks**).
-- §7 Q3 "a new kind is off until turned on" → automatic.
+- §1.3: `selectOffers`, rotation over the cap and `maxParts: 3` go. The composer takes the kid's
+  plan. `minPartMinutes: 2` stays.
+- §5 S5: an offer's weight becomes the plan part's share.
+- §7 Q3 stands as decided: a new kind is off until a grown-up adds it.
+- R5: a game no longer follows every change of part; it follows a part marked `gameAfter`.
+- K6b: the start screen draws the plan and the + Add list from `/offers`, not chips.
 - K7 and K8 swap: Read the abacus is built first, Flash second.
-- `Offer` gains the family, the level, the progress toward ready and the standing; the stored part
-  gains its block, so the flow machine knows where the games go.
 - Unchanged: one recorder, the server as the only judge, the kind folders, the three registries.
 
-## 10. Order of work, once agreed
+## 12. Order of work, once agreed
 
-1. Write this up as A28 with the interfaces; one independent review.
-2. The builder of sessions: blocks, seats, the three answers (server), with today's sessions
-   byte-identical while no new kind is on.
-3. The start screen, from the accepted mockups.
+1. Write this up as A28 with the interfaces complete; one independent review.
+2. Server: the saved plan, minutes by share, `gameAfter` in the session flow, `/offers`, the trace.
+   Sessions for a plan of today's three kinds stay byte-identical.
+3. The start screen, from the accepted pictures.
 4. Read the abacus, with the shared ladder rule.
 5. Flash.
 6. Set the abacus, Friends, Listening: each with its own short spec first.
+
+## 13. Decided here, for the owner to overturn
+
+- A minute moves to and from the longest other part.
+- No part under 2 minutes; the smallest sit out when a session is too short.
+- No reordering.
+- A kind that is not ready cannot be added.
+- "Not yet" twice puts an offer away for good.
