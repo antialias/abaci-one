@@ -159,6 +159,27 @@ describe('useSessionBroadcast — position from the plan (Phase 5b)', () => {
     })
   })
 
+  it('still sends the top-level fields a watcher on the previous bundle reads (A26)', () => {
+    const shown = {
+      ...kidState({ partIndex: 0, itemId: 'p0s1', doOver: false, round: 0 }),
+      phase: 'feedback' as const,
+      studentAnswer: '2',
+      isCorrect: false,
+      complexity: { totalCost: 3, stepCount: 2, targetSkillName: '+1' },
+    }
+    const { kid } = renderKid(shown)
+    const last = emitted<PracticeStateEvent>(kid, 'practice-state').at(-1)
+    expect(last).toMatchObject({
+      currentProblem: shown.currentProblem,
+      phase: 'feedback',
+      studentAnswer: '2',
+      isCorrect: false,
+      purpose: 'review',
+      complexity: shown.complexity,
+      timing: { startedAt: 1000 },
+    })
+  })
+
   it("mirrors the kid's glitch note and hold line to the watcher, and re-sends when they change", () => {
     const shown = kidState({ partIndex: 0, itemId: 'p0s2', doOver: false, round: 0 })
     const { hook, kid } = renderKid(shown)
