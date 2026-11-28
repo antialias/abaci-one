@@ -13,7 +13,12 @@ import { useMemo, useState } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { useSessionReport } from '@/hooks/useSessionReport'
-import { type TryCell, triesBeforeCell, tryCellsOf } from '@/lib/curriculum/parts/browser-registry'
+import {
+  type TryCell,
+  triesBeforeCell,
+  tryCellEquationOf,
+  tryCellsOf,
+} from '@/lib/curriculum/parts/browser-registry'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import { css } from '../../../styled-system/css'
 import { AttemptHistoryPanel, type ResultWithGlobalIndex } from './AttemptHistoryPanel'
@@ -96,6 +101,9 @@ export function BrowseModeView({
     if (!currentCell) return undefined
     return calculateAutoPauseInfo(triesBeforeCell(plan, currentCell)).stats
   }, [plan, currentCell])
+
+  // The planned item's equation (its answer heads the attempt history)
+  const plannedEquation = currentCell ? tryCellEquationOf({ slot: currentCell.slot }) : null
 
   // Is this the current practice problem?
   const isCurrentPractice = browseIndex === currentPracticeIndex
@@ -254,10 +262,10 @@ export function BrowseModeView({
       )}
 
       {/* Attempt History Panel - show all attempts with edit options */}
-      {allResults.length > 0 && currentCell.slot.problem && (
+      {allResults.length > 0 && plannedEquation && (
         <AttemptHistoryPanel
           results={allResults}
-          correctAnswer={currentCell.slot.problem.answer}
+          correctAnswer={plannedEquation.answer}
           isDark={isDark}
           studentId={studentId}
           planId={plan.id}

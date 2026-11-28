@@ -15,10 +15,9 @@ import {
   arithmeticRetryRoundSize,
   arithmeticSlotOf,
   arithmeticSlotOfProblem,
-  arithmeticTransitionView,
   arithmeticTryCount,
 } from '../arithmetic/session-view'
-import { observerDotsOf, observerPositionOf } from '../browser-registry'
+import { observerDotsOf, observerPositionOf, tryCellEquationOf } from '../browser-registry'
 
 function slot(p: number, i: number): ProblemSlot {
   return {
@@ -168,18 +167,15 @@ describe('arithmetic session view', () => {
     expect(arithmeticTryCount({ parts, results }, 0, 'p0s1')).toBe(2)
     expect(arithmeticTryCount({ parts, results }, 0, 'p0s2')).toBe(0)
   })
+})
 
-  it('names each presentation for the transition screen', () => {
-    expect(arithmeticTransitionView({ type: 'abacus' })).toEqual({
-      kind: 'arithmetic',
-      label: 'Abacus',
-      emoji: '🧮',
-      presentation: 'abacus',
-    })
-    expect(arithmeticTransitionView({ type: 'visualization' }).label).toBe('Visualization')
-    expect(arithmeticTransitionView({ type: 'linear' })).toMatchObject({
-      label: 'Equations',
-      emoji: '✏️',
-    })
+describe("a grid cell's equation (the try panels, through the registry)", () => {
+  it("is the shown try's problem, else the planned one, else none", () => {
+    const planned = { ...slot(0, 0), problem: { terms: [5, -2, 3], answer: 6 } } as ProblemSlot
+    expect(tryCellEquationOf({ slot: planned })).toEqual({ expression: '5 − 2 + 3', answer: 6 })
+    const shown = { problem: { terms: [7, 1], answer: 8 } } as SlotResult
+    expect(tryCellEquationOf({ slot: planned, shown })).toEqual({ expression: '7 + 1', answer: 8 })
+    const { problem: _none, ...problemLess } = planned
+    expect(tryCellEquationOf({ slot: problemLess as ProblemSlot })).toBeNull()
   })
 })

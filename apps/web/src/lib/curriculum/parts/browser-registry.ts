@@ -198,6 +198,23 @@ export function triesBeforeCell(
   return triesBeforeItem(plan, cell)
 }
 
+/**
+ * A grid cell's item as an equation line (the problem popover): the shown
+ * try's problem, else the planned one; null when the cell has none.
+ */
+export function tryCellEquationOf(
+  cell: Pick<TryCell, 'slot'> & { shown?: TryCell['shown'] }
+): { expression: string; answer: number } | null {
+  const problem = cell.shown?.problem ?? cell.slot.problem
+  if (!problem) return null
+  return {
+    expression: problem.terms
+      .map((t, i) => (i === 0 ? String(t) : t < 0 ? ` − ${Math.abs(t)}` : ` + ${t}`))
+      .join(''),
+    answer: problem.answer,
+  }
+}
+
 /** The problem slots of a part the session summary lists; none for another kind's part. */
 export function summarySlotsOf(part: SessionPart | undefined): readonly ProblemSlot[] {
   return arithmeticSlotsOf(part)

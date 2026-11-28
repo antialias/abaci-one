@@ -22,6 +22,7 @@ import {
   type TryCellStatus,
   triesBeforeCell,
   tryAnswerTextOf,
+  tryCellEquationOf,
   tryCellsOf,
 } from '@/lib/curriculum/parts/browser-registry'
 import type { SessionReport } from '@/lib/curriculum/session-report'
@@ -88,12 +89,11 @@ function CompactProblemItem({
   isDark: boolean
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void
 }) {
-  const { slot, number: problemNumber, status } = cell
+  const { number: problemNumber, status } = cell
   const result = cell.shown ?? undefined
   // Green / red only for a verdict the report counts
   const verdict = isCounted(status) ? result : undefined
-  const problem = result?.problem ?? slot.problem
-  if (!problem) return null
+  if (!tryCellEquationOf(cell)) return null
 
   return (
     <button
@@ -216,7 +216,7 @@ function ProblemDetailPopover({
 }) {
   const popoverRef = useRef<HTMLDivElement>(null)
   const { slot, part, result, problemNumber } = info
-  const problem = result?.problem ?? slot.problem
+  const equation = tryCellEquationOf({ slot, shown: result })
   // Green / red only for a verdict the report counts; a try that counts nowhere is neutral
   const verdict = isCounted(info.status) ? result : undefined
   const uncountedNote = STATUS_TITLE[info.status]
@@ -253,7 +253,7 @@ function ProblemDetailPopover({
     return () => document.removeEventListener('keydown', handleEscape)
   }, [onClose])
 
-  if (!problem) return null
+  if (!equation) return null
 
   return (
     <div
@@ -373,10 +373,7 @@ function ProblemDetailPopover({
           >
             {/* Show problem as equation */}
             <span className={css({ color: isDark ? 'gray.200' : 'gray.800' })}>
-              {problem.terms
-                .map((t, i) => (i === 0 ? String(t) : t < 0 ? ` − ${Math.abs(t)}` : ` + ${t}`))
-                .join('')}{' '}
-              ={' '}
+              {equation.expression} ={' '}
             </span>
             <span
               className={css({
@@ -393,7 +390,7 @@ function ProblemDetailPopover({
                     : 'gray.900',
               })}
             >
-              {problem.answer}
+              {equation.answer}
             </span>
           </div>
 
