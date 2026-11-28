@@ -419,10 +419,18 @@ function KindSession({
   // what is on screen
   // The note and the hold line, mirrored for the watcher (K5b, A23.10 Q3)
   const watchedNote = note
-    ? { copy: note.copy, ref: note.ref, placement: note.placement, saveState: note.saveState }
+    ? {
+        copy: note.copy,
+        ref: note.ref,
+        placement: note.placement,
+        saveState: note.saveState,
+        ...(note.itemNumber != null ? { itemNumber: note.itemNumber } : {}),
+      }
     : null
   const watchedHold = holding && outboxDelayed
-  const noteKey = note ? `${note.copy}:${note.ref}:${note.placement}:${note.saveState}` : ''
+  const noteKey = note
+    ? `${note.copy}:${note.ref}:${note.placement}:${note.saveState}:${note.itemNumber ?? ''}`
+    : ''
 
   useEffect(() => {
     if (!onBroadcastStateChange) return

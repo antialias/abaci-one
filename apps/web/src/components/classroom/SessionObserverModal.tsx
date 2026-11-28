@@ -39,13 +39,13 @@ import {
 import { css } from '../../../styled-system/css'
 import { ObserverDebugPanel } from '../debug/ObserverDebugPanel'
 import { AbacusDock } from '../practice/input/AbacusDock'
-import { GlitchHoldLine, GlitchNote } from '../practice/session/GlitchNote'
 import { LiveResultsPanel } from '../practice/LiveResultsPanel'
 import { LiveSessionReportInline } from '../practice/LiveSessionReportModal'
 import { MobileResultsSummary } from '../practice/MobileResultsSummary'
 import { ObserverTransitionView } from '../practice/ObserverTransitionView'
 import { SessionPlanOverview } from '../practice/SessionPlanOverview'
 import { SessionProgressIndicator } from '../practice/SessionProgressIndicator'
+import { GlitchHoldLine, GlitchNote } from '../practice/session/GlitchNote'
 import { ObserverVisionFeed } from '../vision/ObserverVisionFeed'
 import { ProblemVideoPlayer } from '../vision/ProblemVideoPlayer'
 import { GameBreakSpectatorView } from './GameBreakSpectatorView'
@@ -1307,6 +1307,7 @@ export function SessionObserverView({
                           copy={state.note.copy}
                           glitchRef={state.note.ref}
                           saveState={state.note.saveState}
+                          itemNumber={state.note.itemNumber}
                           isDark={isDark}
                         />
                       ) : null

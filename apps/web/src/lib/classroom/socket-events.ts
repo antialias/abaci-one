@@ -266,6 +266,8 @@ export interface BroadcastNote {
   ref: string
   placement: 'under' | 'top'
   saveState: 'saving' | 'saved' | 'failed'
+  /** A late correction's problem number (N1L, N2L, #296); absent on time */
+  itemNumber?: number
 }
 
 /** An item of a part, as structure names it (§1.2: `itemId` is today's `slotId`). */

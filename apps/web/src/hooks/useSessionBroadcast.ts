@@ -412,6 +412,7 @@ export function useSessionBroadcast(
     state?.note?.ref,
     state?.note?.saveState,
     state?.note?.placement,
+    state?.note?.itemNumber,
     state?.holding,
   ])
 

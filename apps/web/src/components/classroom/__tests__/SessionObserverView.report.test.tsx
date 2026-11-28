@@ -6,6 +6,7 @@
 
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { noteText } from '@/components/practice/session/glitchCopy'
 import type { SessionEndedEvent } from '@/lib/classroom/socket-events'
 import { observedResultsFromReport } from '@/lib/curriculum/observer-report'
 import type { SessionReport } from '@/lib/curriculum/session-report'
@@ -489,6 +490,17 @@ describe('SessionObserverView: live, with a broadcast state', () => {
     expect(note?.getAttribute('data-ref')).toBe('G-7Q2')
     // The watcher has no sub-nav to pin a top note to: every note is under
     expect(note?.getAttribute('data-placement')).toBe('under')
+  })
+
+  it("names the problem of a late correction, as the kid's screen does (#296)", () => {
+    practicing()
+    observer.state = {
+      ...live(),
+      note: { copy: 'N2', ref: 'G-8', placement: 'under', saveState: 'saved', itemNumber: 4 },
+    }
+    const { container } = renderLive()
+    const note = container.querySelector('[data-component="glitch-note"]')
+    expect(note?.textContent).toContain(noteText('N2', 4))
   })
 
   it("shows the kid's hold line in place of a note", () => {
