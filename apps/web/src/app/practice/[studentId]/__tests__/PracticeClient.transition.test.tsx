@@ -6,6 +6,8 @@
  *   parts as their kinds show them;
  * - the HUD's counts come from the session report alone;
  * - a do-over write names its item;
+ * - an answer resolves to the server's reply, or null for a dropped write
+ *   only (the outbox, A23.4);
  * - the abacus notice sits right before its part: on the transition screen
  *   when no break follows, after the break otherwise, before the session
  *   mounts (plan §8 A19).
@@ -15,6 +17,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { type ReactNode, useLayoutEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionHudData } from '@/components/practice'
+import { resetOutboxStore } from '@/components/practice/session/outbox'
+import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { RecordRedoParams } from '@/components/practice/session/types'
 import type { Player } from '@/db/schema/players'
 import type {
@@ -42,8 +46,8 @@ const h = vi.hoisted(() => ({
   // One entry per commit of ActiveSession: its plan's flowState and whether
   // the transition overlay was in the DOM at that commit
   commits: [] as Array<{ flowState: string; overlay: boolean }>,
-  recordRedo: vi.fn(),
-  recordResult: vi.fn((_v: unknown) => new Promise(() => {})),
+  doOver: vi.fn(),
+  recordTry: vi.fn((_v: unknown): Promise<unknown> => new Promise(() => {})),
   sendPartTransition: vi.fn(),
   sendPartTransitionComplete: vi.fn(),
   sendProblemMarker: vi.fn(),
@@ -140,7 +144,8 @@ vi.mock('@/hooks/useSessionReport', () => ({
 }))
 vi.mock('@/hooks/useSessionSongTrigger', () => ({ useSessionSongTrigger: () => {} }))
 vi.mock('@/hooks/useUserId', () => ({ useUserId: () => ({ data: h.viewerId }) }))
-vi.mock('@/hooks/useSessionPlan', () => {
+vi.mock('@/hooks/useSessionPlan', async (importActual) => {
+  const actual = await importActual<typeof import('@/hooks/useSessionPlan')>()
   const mutation = () => ({
     mutate: vi.fn(),
     mutateAsync: vi.fn(() => new Promise(() => {})),
@@ -148,15 +153,23 @@ vi.mock('@/hooks/useSessionPlan', () => {
   })
   return {
     isQuietFlowEventFailure: () => true,
-    isQuietTryWriteFailure: () => true,
+    // The outbox's wire: the envelopes are the real ones, the sends are stubs
+    firstOrRetrySubmission: actual.firstOrRetrySubmission,
+    doOverSubmission: (p: Parameters<typeof actual.doOverSubmission>[0]) => {
+      h.doOver(p)
+      return actual.doOverSubmission(p)
+    },
+    recordTryOnce: (args: unknown) => h.recordTry(args),
+    recordGlitchOnce: () => Promise.resolve({ ok: true }),
+    applyServerPlan: () => {},
+    fetchPlanById: () => Promise.resolve(null),
+    resyncPlanById: () => Promise.resolve(),
     sessionPlanKeys: { active: (id: string) => ['active', id] },
     useActiveSessionPlan: () => ({ data: h.plan }),
     useAcknowledgeGameBreakResults: mutation,
     useCompletePartTransition: mutation,
     useEndSessionEarly: mutation,
     useFinishGameBreak: mutation,
-    useRecordRedoResult: () => ({ ...mutation(), mutateAsync: h.recordRedo }),
-    useRecordSlotResult: () => ({ ...mutation(), mutateAsync: h.recordResult }),
     useStartGameBreak: mutation,
   }
 })
@@ -476,7 +489,8 @@ describe('PracticeClient — a do-over names its item', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     h.report = undefined
-    h.recordRedo.mockResolvedValue(null)
+    resetOutboxStore()
+    h.recordTry.mockImplementation(() => Promise.resolve({ plan: h.plan, try: null }))
   })
 
   it('sends the write the session builds, with itemId and slotId = itemId, and marks it', async () => {
@@ -495,13 +509,19 @@ describe('PracticeClient — a do-over names its item', () => {
       originalWasCorrect: false,
     })
     const { onRecordRedo } = h.activeProps as {
-      onRecordRedo: (p: RecordRedoParams) => Promise<SessionPlan | null>
+      onRecordRedo: (p: RecordRedoParams) => Promise<RecordReply | null>
     }
     await act(async () => {
       await onRecordRedo(write)
     })
-    expect(h.recordRedo).toHaveBeenCalledTimes(1)
-    const sent = h.recordRedo.mock.calls[0][0] as RecordRedoParams
+    expect(h.doOver).toHaveBeenCalledTimes(1)
+    expect(h.recordTry).toHaveBeenCalledTimes(1)
+    expect((h.recordTry.mock.calls[0][0] as { submission: unknown }).submission).toMatchObject({
+      mode: 'do_over',
+      partIndex: 0,
+      itemId: 'fx-p0s1',
+    })
+    const sent = h.doOver.mock.calls[0][0] as RecordRedoParams
     expect(sent.redoContext).toEqual({
       itemId: 'fx-p0s1',
       originalPartIndex: 0,
@@ -520,8 +540,8 @@ describe('PracticeClient — a do-over names its item', () => {
   })
 })
 
-describe('PracticeClient — an answer resolves to the plan the server returned (K5a-3a)', () => {
-  type OnAnswer = (r: unknown) => Promise<SessionPlan | null>
+describe('PracticeClient — an answer resolves to the server reply (K5a-3c R2)', () => {
+  type OnAnswer = (r: unknown) => Promise<RecordReply | null>
   const answerOf = (n: number) => ({
     tryId: `try-${n}`,
     partIndex: 0,
@@ -541,48 +561,60 @@ describe('PracticeClient — an answer resolves to the plan the server returned 
   beforeEach(() => {
     vi.clearAllMocks()
     h.report = undefined
+    resetOutboxStore()
   })
 
-  it('resolves to the plan the write returned', async () => {
+  it('resolves to { plan, try } the write returned', async () => {
     const fixture = liveMidPartOneSession()
-    const returned = { ...fixture.plan, rowVersion: 99 }
-    h.recordResult.mockImplementationOnce(() => Promise.resolve(returned))
+    const reply = {
+      plan: { ...fixture.plan, rowVersion: 99 },
+      try: { tryId: 'try-1', isCorrect: true, outcome: 'answered' },
+    }
+    h.recordTry.mockImplementationOnce(() => Promise.resolve(reply))
     renderPage(fixture.plan)
     const { onAnswer } = h.activeProps as { onAnswer: OnAnswer }
-    let resolved: SessionPlan | null | undefined
+    let resolved: RecordReply | null | undefined
     await act(async () => {
       resolved = await onAnswer(answerOf(1))
     })
-    expect(resolved).toBe(returned)
+    expect(resolved).toBe(reply)
+    expect((h.recordTry.mock.calls[0][0] as { submission: unknown }).submission).toMatchObject({
+      mode: 'first_or_retry',
+      partIndex: 0,
+      tryId: 'try-1',
+    })
   })
 
-  it('resolves null when the write fails, and null for the write dropped behind it', async () => {
+  it('resolves null for a dropped write only: the write behind it is still sent', async () => {
     const fixture = liveMidPartOneSession()
+    const second = {
+      plan: fixture.plan,
+      try: { tryId: 'try-2', isCorrect: true, outcome: 'answered' },
+    }
     let fail: (e: Error) => void = () => {}
-    h.recordResult
+    h.recordTry
       .mockImplementationOnce(
         () =>
           new Promise((_, reject) => {
             fail = reject
           })
       )
-      .mockImplementationOnce(() => Promise.resolve(fixture.plan))
+      .mockImplementationOnce(() => Promise.resolve(second))
     renderPage(fixture.plan)
     const { onAnswer } = h.activeProps as { onAnswer: OnAnswer }
-    let first: SessionPlan | null | undefined
-    let second: SessionPlan | null | undefined
+    let a: RecordReply | null | undefined
+    let b: RecordReply | null | undefined
     await act(async () => {
-      const a = onAnswer(answerOf(1))
-      const b = onAnswer(answerOf(2)) // queued behind the first
-      // The queue starts the first write on its own turn
-      await vi.waitFor(() => expect(h.recordResult).toHaveBeenCalledTimes(1))
-      fail(new Error('boom'))
-      first = await a
-      second = await b
+      const pa = onAnswer(answerOf(1))
+      const pb = onAnswer(answerOf(2)) // behind the first; the head is in flight alone
+      await vi.waitFor(() => expect(h.recordTry).toHaveBeenCalledTimes(1))
+      // A refusal (not retryable): the outbox drops it alone
+      fail(new Error('refused'))
+      a = await pa
+      b = await pb
     })
-    expect(first).toBeNull()
-    expect(second).toBeNull()
-    // The dropped write never ran
-    expect(h.recordResult).toHaveBeenCalledTimes(1)
+    expect(a).toBeNull()
+    expect(b).toBe(second)
+    expect(h.recordTry).toHaveBeenCalledTimes(2)
   })
 })

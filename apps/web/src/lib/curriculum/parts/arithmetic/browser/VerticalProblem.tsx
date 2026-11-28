@@ -20,6 +20,11 @@ interface VerticalProblemProps {
   correctAnswer?: number
   /** Whether to reveal correct answer when completed + incorrect */
   showCorrectAnswerOnIncorrect?: boolean
+  /**
+   * The verdict to draw when completed (the server's, once settled, A23.5);
+   * without it, the answer is compared with `correctAnswer`
+   */
+  verdict?: 'correct' | 'incorrect'
   /** Size variant */
   size?: 'normal' | 'large'
   /** Index of the term currently being helped with (shows arrow indicator) */
@@ -62,6 +67,7 @@ export function VerticalProblem({
   isCompleted = false,
   correctAnswer,
   showCorrectAnswerOnIncorrect = true,
+  verdict,
   size = 'normal',
   currentHelpTermIndex,
   needHelpTermIndex,
@@ -100,10 +106,13 @@ export function VerticalProblem({
 
   // Use numeric comparison so "09" equals 9
   const numericUserAnswer = parseInt(userAnswer, 10)
+  const answeredRight = verdict
+    ? verdict === 'correct'
+    : correctAnswer !== undefined && numericUserAnswer === correctAnswer
   const isCorrect =
-    isCompleted && correctAnswer !== undefined && numericUserAnswer === correctAnswer
+    isCompleted && (verdict !== undefined || correctAnswer !== undefined) && answeredRight
   const isIncorrect =
-    isCompleted && correctAnswer !== undefined && numericUserAnswer !== correctAnswer
+    isCompleted && (verdict !== undefined || correctAnswer !== undefined) && !answeredRight
 
   const fontSize = size === 'large' ? '2rem' : '1.5rem'
   const cellWidth = size === 'large' ? '1.8rem' : '1.4rem'

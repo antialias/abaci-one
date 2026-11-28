@@ -5,6 +5,7 @@
  * folder's kind-blind gate does not read its mock slots).
  */
 
+import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { StudentInfo } from '@/components/practice/session/types'
 import type {
   GeneratedProblem,
@@ -246,7 +247,7 @@ export function createMockSessionPlanWithProblems(config: {
 export const defaultHandlers = {
   onAnswer: async (
     result: Omit<SlotResult, 'timestamp' | 'partNumber'>
-  ): Promise<SessionPlan | null> => {
+  ): Promise<RecordReply | null> => {
     console.log('Answer recorded:', result)
     // No server here: the screen hands off to the plan it has
     return null

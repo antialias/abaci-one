@@ -22,7 +22,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RetryItem, SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import { applyFlowEvent } from '@/lib/curriculum/session-flow'
 import { liveMidPartOneSession, tenProblemSession } from '@/test/fixtures/session-report'
+import type { ProjectedTry } from '../advance'
 import { SessionShell } from '../SessionShell'
+import type { RecordReply } from '../sessionKind'
 import type { ActiveRedo, RecordRedoParams } from '../types'
 
 vi.mock('@/contexts/MyAbacusContext', () => ({
@@ -62,9 +64,10 @@ vi.mock('../../input/NumericKeypad', () => ({ NumericKeypad: () => null }))
 vi.mock('@/lib/curriculum/parts/arithmetic/browser/PracticeHelpOverlay', () => ({
   PracticeHelpOverlay: () => null,
 }))
+const keyboard = vi.hoisted(() => ({ physical: false }))
 vi.mock('../../input/useDeviceDetection', async (importActual) => ({
   ...(await importActual<typeof import('../../input/useDeviceDetection')>()),
-  useHasPhysicalKeyboard: () => false,
+  useHasPhysicalKeyboard: () => keyboard.physical,
 }))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
@@ -152,6 +155,7 @@ function inRetryRound(): SessionPlan {
 // ---------------------------------------------------------------------------
 
 let showPlan: (plan: SessionPlan) => void = () => {}
+let showPending: (tries: ProjectedTry[]) => void = () => {}
 let tapDot: (redo: ActiveRedo) => void = () => {}
 let resync: () => void = () => {}
 
@@ -161,13 +165,16 @@ function Page({
   onRecordRedo,
 }: {
   initial: SessionPlan
-  onAnswer: (r: unknown) => Promise<SessionPlan | null>
-  onRecordRedo?: (p: RecordRedoParams) => Promise<SessionPlan | null>
+  onAnswer: (r: unknown) => Promise<RecordReply | null>
+  onRecordRedo?: (p: RecordRedoParams) => Promise<RecordReply | null>
 }) {
   const [plan, setPlan] = useState(initial)
   const [redoState, setRedoState] = useState<ActiveRedo | null>(null)
   const [resyncRequest, setResyncRequest] = useState(0)
+  // The outbox's tries, as the page passes them (A23.4)
+  const [pendingTries, setPendingTries] = useState<ProjectedTry[]>([])
   showPlan = setPlan
+  showPending = setPendingTries
   tapDot = setRedoState
   resync = () => setResyncRequest((n) => n + 1)
   return (
@@ -180,24 +187,31 @@ function Page({
       onRecordRedo={onRecordRedo}
       onRedoComplete={() => setRedoState(null)}
       resyncRequest={resyncRequest}
+      pendingTries={pendingTries}
       debug
     />
   )
 }
 
-/** A write the test resolves when it chooses. */
+/**
+ * A write the test resolves when it chooses: with the plan the server returned
+ * (a reply with no verdict: the screen's stands) or null (the outbox dropped it).
+ */
 function heldWrite() {
-  let resolve: (plan: SessionPlan | null) => void = () => {}
-  const promise = new Promise<SessionPlan | null>((r) => {
-    resolve = r
+  let settle: (reply: RecordReply | null) => void = () => {}
+  const promise = new Promise<RecordReply | null>((r) => {
+    settle = r
   })
-  return { promise, resolve }
+  return {
+    promise,
+    resolve: (plan: SessionPlan | null) => settle(plan ? { plan, try: null } : null),
+  }
 }
 
 function renderPage(
   initial: SessionPlan,
-  write: Promise<SessionPlan | null>,
-  onRecordRedo?: (p: RecordRedoParams) => Promise<SessionPlan | null>
+  write: Promise<RecordReply | null>,
+  onRecordRedo?: (p: RecordRedoParams) => Promise<RecordReply | null>
 ) {
   const onAnswer = vi.fn((_r: unknown) => write)
   const client = new QueryClient()
@@ -422,7 +436,38 @@ describe('SessionShell — advance after a try comes from the returned plan', ()
     s.page.unmount()
   })
 
-  it('a failed write resolves null: the screen resyncs to the server, and derives nothing', async () => {
+  it('G6: a refused do-over resolves null: the redo completes and the screen returns to where it was', async () => {
+    const before = liveMidPartOneSession().plan
+    const redoWrite = heldWrite()
+    const onRecordRedo = vi.fn((_p: RecordRedoParams) => redoWrite.promise)
+    const s = renderPage(before, heldWrite().promise, onRecordRedo)
+    await tick(0)
+    const practice = s.shown()
+    const tapped = before.parts[0].slots[1]
+    const original = before.results.find((r) => r.slotId === tapped.slotId)!
+    await act(async () => {
+      tapDot({
+        isActive: true,
+        partIndex: 0,
+        itemId: tapped.slotId,
+        linearIndex: 1,
+        originalResult: original,
+      })
+    })
+    await submit(s.page, true)
+    // The outbox dropped it (the server refused it; the page shows N4)
+    await act(async () => {
+      redoWrite.resolve(null)
+    })
+    // No plan to read a return from: handed off to what the plan shows
+    await tick(500)
+    expect(s.phase()).toBe('inputting')
+    expect(s.shown()).toBe(practice)
+    expect(s.page.container.querySelector('[data-element="redo-mode-banner"]')).toBeNull()
+    s.page.unmount()
+  })
+
+  it('a dropped write resolves null: the screen resyncs to the server, and derives nothing', async () => {
     const before = inRetryRound()
     const write = heldWrite()
     const s = renderPage(before, write.promise)
@@ -434,9 +479,9 @@ describe('SessionShell — advance after a try comes from the returned plan', ()
     observer.observe(s.page.container, { attributes: true, subtree: true })
 
     await submit(s.page, true)
-    // The write failed: the page refetched the server's plan (which never
-    // took the try: still on slot 1's retry), bumped the resync, and the
-    // answer resolves null
+    // The outbox dropped the write: once no try was pending, the page
+    // refetched the server's plan (which never took the try: still on slot
+    // 1's retry), bumped the resync, and the answer resolves null
     await act(async () => {
       showPlan({ ...before, rowVersion: (before.rowVersion ?? 0) + 1 })
       resync()
@@ -491,6 +536,142 @@ describe('SessionShell — advance after a try comes from the returned plan', ()
     expect(s.phase()).toBe('inputting')
     expect(s.shown()).toBe(answerOf(after, 2))
     s.page.unmount()
+  })
+
+  it('a delayed write lands later: the screen has moved on, and the reply moves nothing', async () => {
+    const before = firstPass([true]) // mid-part: slot 1, first round
+    const write = heldWrite()
+    const s = renderPage(before, write.promise)
+    await tick(0)
+    expect(s.shown()).toBe(answerOf(before, 1))
+    const phases: Array<string | null> = []
+
+    await submit(s.page, true)
+    const sentTry = s.onAnswer.mock.calls[0][0] as { tryId: string }
+    const pending: ProjectedTry = {
+      tryId: sentTry.tryId,
+      partIndex: 0,
+      itemId: before.parts[0].slots[1].slotId,
+      round: 0,
+      mode: 'first_or_retry',
+      skipped: false,
+      answer: answerOf(before, 1),
+    }
+    // The outbox holds the try; the screen advances optimistically
+    await act(async () => {
+      showPending([pending])
+    })
+    await tick(500)
+    expect(s.phase()).toBe('transitioning')
+    expect(s.shown()).toBe(answerOf(before, 2))
+    // (the slide's spring rests on real time, which these fake timers do not
+    // move: the screen stays mid-slide, on the next item)
+    await tick(2000)
+    expect(s.shown()).toBe(answerOf(before, 2))
+    const settledPhase = s.phase()
+
+    // Ten seconds on, the reply lands: the outbox moves the try to landed and
+    // the page shows the server's plan, which names the item already shown
+    const observer = new MutationObserver(() => phases.push(s.phase()))
+    observer.observe(s.page.container, { attributes: true, subtree: true })
+    await tick(10_000)
+    const after = serverAfter(before, 1, true, 0)
+    await act(async () => {
+      write.resolve(after)
+      showPending([{ ...pending, landed: true }])
+      showPlan(after)
+    })
+    await tick(2000)
+
+    expect(s.phase()).toBe(settledPhase)
+    expect(s.shown()).toBe(answerOf(after, 2))
+    // Nothing reloaded or slid again: the kid's screen did not move
+    expect(phases.filter((p) => p !== settledPhase)).toEqual([])
+    observer.disconnect()
+    s.page.unmount()
+  })
+
+  describe('A25 (24): a drop never moves the screen by itself', () => {
+    // Digits typed on a keyboard, so the test can see them kept or cleared
+    beforeEach(() => {
+      keyboard.physical = true
+    })
+    afterEach(() => {
+      keyboard.physical = false
+    })
+    const tryAt = (plan: SessionPlan, slot: number, extra: Partial<ProjectedTry> = {}) =>
+      ({
+        tryId: `00000000-0000-4000-9000-0000000000${String(slot).padStart(2, '0')}`,
+        partIndex: 0,
+        itemId: plan.parts[0].slots[slot].slotId,
+        round: 0,
+        mode: 'first_or_retry',
+        skipped: false,
+        answer: answerOf(plan, slot),
+        ...extra,
+      }) as ProjectedTry
+    const problemText = (page: ReturnType<typeof render>) =>
+      page.container.querySelector(
+        '[data-element="problem-container"] [data-component="vertical-problem"]'
+      )?.textContent ?? ''
+
+    /** The kid on slot 3 (slots 1 and 2 sent, not yet landed), a digit typed */
+    async function onSlotThreeTyping() {
+      const before = firstPass([true]) // the server's plan shows slot 1
+      const s = renderPage(before, heldWrite().promise)
+      await tick(0)
+      await act(async () => {
+        showPending([tryAt(before, 1), tryAt(before, 2)])
+      })
+      expect(s.phase()).toBe('inputting')
+      expect(s.shown()).toBe(answerOf(before, 3))
+      const blank = problemText(s.page)
+      await act(async () => {
+        fireEvent.keyDown(document, { key: '7' })
+      })
+      const typed = problemText(s.page)
+      expect(typed).not.toBe(blank)
+      return { before, s, typed }
+    }
+
+    it('slot 1 dropped: held as settled until the resync, the screen stays on slot 3 with its digits', async () => {
+      const { before, s, typed } = await onSlotThreeTyping()
+      await act(async () => {
+        showPending([tryAt(before, 1, { landed: true, dropped: true }), tryAt(before, 2)])
+      })
+      expect(s.shown()).toBe(answerOf(before, 3))
+      expect(problemText(s.page)).toBe(typed)
+      s.page.unmount()
+    })
+
+    it("the resync's plan names the item on screen: nothing moves and the digits typed stay", async () => {
+      const { before, s, typed } = await onSlotThreeTyping()
+      const server = firstPass([true, true, true]) // the server's plan shows slot 3
+      await act(async () => {
+        showPlan(server)
+        showPending([])
+        resync()
+      })
+      await tick(0)
+      expect(s.phase()).toBe('inputting')
+      expect(s.shown()).toBe(answerOf(before, 3))
+      expect(problemText(s.page)).toBe(typed)
+      s.page.unmount()
+    })
+
+    it("the resync's plan names another item: the screen moves there, once, fresh", async () => {
+      const { before, s, typed } = await onSlotThreeTyping()
+      await act(async () => {
+        showPlan({ ...before, rowVersion: (before.rowVersion ?? 0) + 1 }) // still slot 1
+        showPending([])
+        resync()
+      })
+      await tick(0)
+      expect(s.phase()).toBe('inputting')
+      expect(s.shown()).toBe(answerOf(before, 1))
+      expect(problemText(s.page)).not.toBe(typed)
+      s.page.unmount()
+    })
   })
 
   /** Tap part 1's dot for slot `slotIndex` (it has a recorded try). */

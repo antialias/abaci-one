@@ -4,6 +4,7 @@ import { AbacusStatic } from '@soroban/abacus-react'
 import type { Meta, StoryObj } from '@storybook/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import type { RecordReply } from '@/components/practice/session/sessionKind'
 import { MyAbacusProvider, useMyAbacus } from '@/contexts/MyAbacusContext'
 import { ThemeProvider } from '@/contexts/ThemeContext'
 import type {
@@ -248,7 +249,7 @@ function createMockSessionPlan(config: {
 const defaultHandlers = {
   onAnswer: async (
     result: Omit<SlotResult, 'timestamp' | 'partNumber'>
-  ): Promise<SessionPlan | null> => {
+  ): Promise<RecordReply | null> => {
     console.log('Answer recorded:', result)
     // No server here: the screen hands off to the plan it has
     return null
@@ -472,7 +473,7 @@ function InteractiveDemo() {
   const [results, setResults] = useState<SlotResult[]>([])
 
   const handleAnswer = useCallback(
-    async (result: Omit<SlotResult, 'timestamp' | 'partNumber'>): Promise<SessionPlan | null> => {
+    async (result: Omit<SlotResult, 'timestamp' | 'partNumber'>): Promise<RecordReply | null> => {
       const fullResult: SlotResult = {
         ...result,
         partNumber: (plan.currentPartIndex + 1) as 1 | 2 | 3,

@@ -5,7 +5,7 @@ import { HydrationBoundary, QueryClientProvider, type DehydratedState } from '@t
 import { SessionProvider } from 'next-auth/react'
 import { NextIntlClientProvider } from 'next-intl'
 import dynamic from 'next/dynamic'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { ToastProvider } from '@/components/common/ToastContext'
 import { AudioManagerProvider } from '@/contexts/AudioManagerContext'
 import { DeploymentInfoProvider } from '@tidepool/debug-panel'
@@ -19,6 +19,7 @@ import { ThemeProvider } from '@/contexts/ThemeContext'
 import { UserProfileProvider } from '@/contexts/UserProfileContext'
 import { VisualDebugProvider } from '@/contexts/VisualDebugContext'
 import type { Locale } from '@/i18n/messages'
+import { startOutboxTransport } from '@/components/practice/session/outboxTransport'
 import { createQueryClient } from '@/lib/queryClient'
 import { AbacusSettingsSync } from './AbacusSettingsSync'
 import { HeartbeatTracker } from './HeartbeatTracker'
@@ -80,6 +81,8 @@ export function ClientProviders({
 }: ClientProvidersProps) {
   // Create a stable QueryClient instance that persists across renders
   const [queryClient] = useState(() => createQueryClient())
+  // The practice outbox drains on any page of the tab, over this client (A25 (23))
+  useEffect(() => startOutboxTransport(queryClient), [queryClient])
 
   return (
     <SessionProvider>

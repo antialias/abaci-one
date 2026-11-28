@@ -703,7 +703,9 @@ test.describe('retry / do-over attribution', () => {
     })
   }
 
-  test('a save that fails twice tells the kid plainly, resyncs, and the session goes on', async ({
+  // A23.7 (g): the "That one didn't save" modal is gone; the outbox keeps
+  // sending, the pill shows while it waits, and the save lands on a later attempt
+  test('a save that keeps failing is resent until it lands: the pill shows and clears, the session goes on', async ({
     page,
     request,
   }) => {
@@ -711,13 +713,18 @@ test.describe('retry / do-over attribution', () => {
     const plan = await startSession(request, playerId)
     await openSession(page, playerId)
 
-    // Fail the second record write and its one resend
+    // Fail every attempt of the second record write until the pill has shown
     let recordCount = 0
+    let failing = true
+    const tryIds: string[] = []
     await page.route(`**/sessions/plans/${plan.id}`, async (route) => {
       const req = route.request()
-      if (req.method() === 'PATCH' && writeOf(JSON.parse(req.postData() ?? '{}')) === 'try') {
+      const body = JSON.parse(req.postData() ?? '{}')
+      if (req.method() === 'PATCH' && writeOf(body) === 'try') {
         recordCount++
-        if (recordCount === 2 || recordCount === 3) return route.abort('failed')
+        const tryId = body.result?.tryId
+        if (!tryIds.includes(tryId)) tryIds.push(tryId)
+        if (failing && tryId === tryIds[1]) return route.abort('failed')
       }
       return route.continue()
     })
@@ -726,19 +733,25 @@ test.describe('retry / do-over attribution', () => {
     const failedShown = await shownProblem(page)
     await typeCorrect(page, failedShown)
 
-    // The screen resyncs to the problem the server is on: slot 1, unsaved
+    // The kid goes on at once; the pill shows once the save has waited 5 s
+    const pill = page.locator('[data-component="outbox-pill"]')
+    await expect(pill).toBeVisible({ timeout: 8_000 })
+    expect(recordCount).toBeGreaterThanOrEqual(3)
+    await page.screenshot({ path: `${SHOTS}/s5-double-failure-pill.png` })
+    failing = false
+    // The next backoff attempt lands (no Send now): the pill clears
+    await expect(pill).toHaveCount(0, { timeout: 40_000 })
     await expect
-      .poll(async () => sameProblem(await shownProblem(page), slotProblem(plan, 0, 1)), {
-        timeout: 20_000,
-      })
-      .toBe(true)
-    expect(recordCount).toBe(3)
-    const shown = await toasts(page)
-    expect(shown.length).toBeGreaterThan(0)
-    for (const text of shown) expect(text).not.toMatch(/fetch|inject|error|failed|\d{3}/i)
-    await page.screenshot({ path: `${SHOTS}/s5-double-failure-after.png` })
+      .poll(async () => cursorOf(await getPlan(request, playerId, plan.id)))
+      .toBeGreaterThanOrEqual(2)
+    await expect(page.locator('[role="alertdialog"], [role="dialog"]')).toHaveCount(0)
+    expect(await toasts(page)).toEqual([])
 
-    for (let i = 1; i < plan.parts[0].slots.length; i++) {
+    for (
+      let i = cursorOf(await getPlan(request, playerId, plan.id));
+      i < plan.parts[0].slots.length;
+      i++
+    ) {
       const r = await answer(page, plan.id, true)
       expect(r.status).toBe(200)
     }
@@ -748,6 +761,7 @@ test.describe('retry / do-over attribution', () => {
     const end = await getPlan(request, playerId, plan.id)
     const part1 = end.results.filter((r) => r.partNumber === 1)
     expect(part1.map((r) => r.slotId)).toEqual(plan.parts[0].slots.map((s) => s.slotId))
+    expect(new Set(part1.map((r) => r.tryId)).size).toBe(part1.length)
   })
 
   test('a stale tab answering an old problem resyncs quietly (409, no toast)', async ({
@@ -783,6 +797,12 @@ test.describe('retry / do-over attribution', () => {
         timeout: 20_000,
       })
       .toBe(true)
+    // A23.7 (f): a refused answer for an item the server moved past says so, at the top
+    if (status === 409) {
+      await expect(
+        stale.locator('[data-component="glitch-note"][data-copy="N3"][data-placement="top"]')
+      ).toBeVisible({ timeout: 10_000 })
+    }
     await stale.screenshot({ path: `${SHOTS}/s5-stale-tab-after.png` })
     expect(await toasts(stale)).toEqual([])
     const server = await getPlan(request, playerId, plan.id)

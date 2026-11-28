@@ -1,10 +1,10 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PageWithNav } from '@/components/PageWithNav'
 // Direct imports instead of barrel to reduce compilation scope
 import { AllProblemsSection } from '@/components/practice/AllProblemsSection'
@@ -53,6 +53,8 @@ const VisionRecordingPlayer = dynamic(
 
 import { useToast } from '@/components/common/ToastContext'
 import { GuestProgressBanner, recordGuestSession } from '@/components/GuestProgressBanner'
+import { GlitchSummaryLine } from '@/components/practice/session/GlitchSummaryLine'
+import { useSessionOutbox } from '@/components/practice/session/useOutboxState'
 import {
   SessionModeBannerProvider,
   useSessionModeBanner,
@@ -82,7 +84,7 @@ import type { SessionReport } from '@/lib/curriculum/session-report'
 import { countUnresolvedFlagged } from '@/lib/curriculum/timing/effective-time'
 import type { PaceAssessment } from '@/lib/curriculum/timing/pace-estimation'
 import { api } from '@/lib/queryClient'
-import { attachmentKeys } from '@/lib/queryKeys'
+import { attachmentKeys, sessionReportKeys } from '@/lib/queryKeys'
 import type { SessionAttachmentResponse } from '@/types/attachments'
 import { css } from '../../../../../styled-system/css'
 import { pickSummaryReport } from './summaryReport'
@@ -276,6 +278,28 @@ export function SummaryClient({
     session && viewerId ? { playerId: studentId, planId: session.id, viewerId } : null
   )
   const report = pickSummaryReport(session?.id ?? null, initialReport, liveReport)
+
+  // The summary drains what the session left in its outbox (A23.4): an entry
+  // the ended plan refuses is a `try_lost_at_end` row the line below names.
+  // A glitch write does not push the report, so once the outbox is empty the
+  // report is fetched again.
+  const queryClient = useQueryClient()
+  const summaryOutbox = useSessionOutbox({
+    playerId: studentId,
+    planId: session?.id ?? null,
+    drainedBy: 'summary',
+  })
+  const outboxDepth = summaryOutbox.snapshot.entries.length
+  const outboxHeldEntries = useRef(false)
+  useEffect(() => {
+    if (outboxDepth > 0) {
+      outboxHeldEntries.current = true
+      return
+    }
+    if (!outboxHeldEntries.current || !session?.id) return
+    outboxHeldEntries.current = false
+    void queryClient.invalidateQueries({ queryKey: sessionReportKeys.plan(session.id) })
+  }, [outboxDepth, session?.id, queryClient])
 
   // The report's outcome, never `completedAt`: an abandoned row may have none
   const isInProgress = report?.outcome === 'in_progress'
@@ -484,6 +508,10 @@ export function SummaryClient({
                           />
                         </div>
                       )}
+
+                      {/* R1: the session's glitches, for the grown-up (absent from a
+                          pre-R1 server's report: the line reads it guarded, D9) */}
+                      {report && <GlitchSummaryLine glitches={report.glitches} isDark={isDark} />}
 
                       {/* Session Song Player — AI-generated celebration song */}
                       {songEnabled && session?.id && (

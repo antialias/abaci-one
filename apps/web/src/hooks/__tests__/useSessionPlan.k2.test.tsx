@@ -1,30 +1,22 @@
 /**
- * Practice-kinds client contract (plan of record §3.3, §4 K2 and K4, R14): the
- * two status codes K2 changes resync quietly, and from K4 every try is sent
- * as `record_try` with the envelope and no verdict (the server is the only
- * judge, amendments A1 and A15).
+ * Practice-kinds client contract (plan of record §3.3, §4 K2 and K4, R14,
+ * K5a-3c R2): the two status codes K2 changes map to the errors the outbox
+ * classes (a refused do-over drops alone, `unknown_kind` is retried, A23.4),
+ * and from K4 every try is sent as `record_try` with the envelope and no
+ * verdict (the server is the only judge, amendments A1 and A15).
  */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook } from '@testing-library/react'
-import type React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionPlan, SlotResult, SlotResultSubmission } from '@/db/schema/session-plans'
 import type { TrySubmission } from '@/lib/curriculum/record-try'
 import {
-  isQuietTryWriteFailure,
+  doOverSubmission,
+  firstOrRetrySubmission,
+  recordTryOnce,
   SlotMismatchClientError,
   UnknownKindClientError,
-  useRecordRedoResult,
-  useRecordSlotResult,
-  useRecordTry,
 } from '../useSessionPlan'
 
-let queryClient: QueryClient
 let fetchMock: ReturnType<typeof vi.fn>
-
-const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-)
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -55,46 +47,47 @@ const answer = {
 } as SlotResultSubmission & { tryId: string }
 
 beforeEach(() => {
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   fetchMock = vi.fn()
   global.fetch = fetchMock as unknown as typeof fetch
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
-describe('K2: the status codes R14 changes are quiet', () => {
-  it('a do-over of a divulged answer: 409 SLOT_MISMATCH, quiet, and the plan refetched', async () => {
-    fetchMock
-      .mockResolvedValueOnce(json(409, { code: 'SLOT_MISMATCH', error: 'Answer is for slot p0s0' }))
-      .mockResolvedValue(json(200, { plan: { id: 'plan-1' } }))
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
-    const { result } = renderHook(() => useRecordRedoResult(), { wrapper })
+const redo = {
+  result: answer as Omit<SlotResult, 'timestamp' | 'partNumber'> & { tryId: string },
+  redoContext: {
+    itemId: 'p0s0',
+    originalPartIndex: 0,
+    originalSlotIndex: 0,
+    originalWasCorrect: false,
+  },
+}
 
-    const error = await result.current
-      .mutateAsync({
-        playerId: 'p1',
-        planId: 'plan-1',
-        result: answer as Omit<SlotResult, 'timestamp' | 'partNumber'> & { tryId: string },
-        redoContext: {
-          itemId: 'p0s0',
-          originalPartIndex: 0,
-          originalSlotIndex: 0,
-          originalWasCorrect: false,
-        },
-      })
-      .catch((e: unknown) => e)
+describe('K2: the status codes R14 changes', () => {
+  it('a do-over of a divulged answer: 409 SLOT_MISMATCH with its reason, sent once', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json(409, { code: 'SLOT_MISMATCH', reason: 'divulged', error: 'Answer is for slot p0s0' })
+    )
+
+    const error = await recordTryOnce({
+      playerId: 'p1',
+      planId: 'plan-1',
+      submission: doOverSubmission(redo),
+    }).catch((e: unknown) => e)
 
     expect(error).toBeInstanceOf(SlotMismatchClientError)
-    expect(isQuietTryWriteFailure(error)).toBe(true)
-    expect(invalidate).toHaveBeenCalled()
+    expect((error as SlotMismatchClientError).reason).toBe('divulged')
+    expect((error as SlotMismatchClientError).status).toBe(409)
+    // Terminal: the outbox drops it alone (not retryable)
+    expect((error as { retryable?: boolean }).retryable).not.toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(console.error).not.toHaveBeenCalled()
   })
 
-  it('a try for a kind the server does not know: 409 unknown_kind, quiet', async () => {
-    fetchMock
-      .mockResolvedValueOnce(json(409, { code: 'unknown_kind', error: 'Unknown part kind zzz' }))
-      .mockResolvedValue(json(200, { plan: { id: 'plan-1' } }))
-    const { result } = renderHook(() => useRecordTry(), { wrapper })
+  it('a try for a kind the server does not know: 409 unknown_kind, retryable', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json(409, { code: 'unknown_kind', error: 'Unknown part kind zzz' })
+    )
     const submission: TrySubmission = {
       tryId: answer.tryId!,
       partIndex: 0,
@@ -107,35 +100,32 @@ describe('K2: the status codes R14 changes are quiet', () => {
       help: { hadHelp: false, incorrectAttempts: 0 },
     }
 
-    const error = await result.current
-      .mutateAsync({ playerId: 'p1', planId: 'plan-1', submission })
-      .catch((e: unknown) => e)
+    const error = await recordTryOnce({ playerId: 'p1', planId: 'plan-1', submission }).catch(
+      (e: unknown) => e
+    )
 
     expect(error).toBeInstanceOf(UnknownKindClientError)
-    expect(isQuietTryWriteFailure(error)).toBe(true)
+    // A rollout's old pod: the outbox keeps it and retries (G3)
+    expect((error as UnknownKindClientError).retryable).toBe(true)
+    expect((error as UnknownKindClientError).failure).toBe('unknown_kind')
     expect(sentBodies()[0]).toEqual({ action: 'record_try', result: submission })
     expect(console.error).not.toHaveBeenCalled()
   })
 })
 
 describe('K4: every try is sent as record_try, with no verdict', () => {
-  it('a first try: the envelope with its round, and the plan read from a reply with a verdict', async () => {
+  it('a first try: the envelope with its round, and the reply read as { plan, try }', async () => {
     const stored = { id: 'plan-1', flowState: 'practicing' } as SessionPlan
-    fetchMock.mockResolvedValueOnce(
-      json(200, {
-        plan: stored,
-        try: { tryId: answer.tryId, isCorrect: true, outcome: 'answered' },
-      })
-    )
-    const { result } = renderHook(() => useRecordSlotResult(), { wrapper })
+    const verdict = { tryId: answer.tryId, isCorrect: true, outcome: 'answered' }
+    fetchMock.mockResolvedValueOnce(json(200, { plan: stored, try: verdict }))
 
-    const landed = await result.current.mutateAsync({
+    const reply = await recordTryOnce({
       playerId: 'p1',
       planId: 'plan-1',
-      result: { ...answer, partIndex: 0 },
+      submission: firstOrRetrySubmission({ ...answer, partIndex: 0, tryId: answer.tryId! }),
     })
 
-    expect(landed).toEqual(stored)
+    expect(reply).toEqual({ plan: stored, try: verdict })
     expect(sentBodies()).toEqual([
       {
         action: 'record_try',
@@ -157,9 +147,18 @@ describe('K4: every try is sent as record_try, with no verdict', () => {
     expect(JSON.stringify(sentBodies())).not.toContain('isCorrect')
   })
 
+  it('a reply without a verdict (an older server) reads try: null', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { plan: { id: 'plan-1' } }))
+    const reply = await recordTryOnce({
+      playerId: 'p1',
+      planId: 'plan-1',
+      submission: firstOrRetrySubmission({ ...answer, partIndex: 0, tryId: answer.tryId! }),
+    })
+    expect(reply.try).toBeNull()
+  })
+
   it('a retry names its round; a skip is sent with outcome skipped and no answer', async () => {
     fetchMock.mockResolvedValue(json(200, { plan: { id: 'plan-1' } }))
-    const { result } = renderHook(() => useRecordSlotResult(), { wrapper })
     const skip = {
       ...answer,
       epochNumber: 1,
@@ -168,9 +167,14 @@ describe('K4: every try is sent as record_try, with no verdict', () => {
       helpTrigger: 'manual' as const,
       outcome: 'skipped' as const,
       partIndex: 0,
+      tryId: answer.tryId!,
     }
 
-    await result.current.mutateAsync({ playerId: 'p1', planId: 'plan-1', result: skip })
+    await recordTryOnce({
+      playerId: 'p1',
+      planId: 'plan-1',
+      submission: firstOrRetrySubmission(skip),
+    })
 
     const [body] = sentBodies()
     expect(body.action).toBe('record_try')
@@ -186,21 +190,22 @@ describe('K4: every try is sent as record_try, with no verdict', () => {
 
   it('a do-over: mode do_over, its item and part from the redo context, no round', async () => {
     fetchMock.mockResolvedValueOnce(json(200, { plan: { id: 'plan-1' } }))
-    const { result } = renderHook(() => useRecordRedoResult(), { wrapper })
 
-    await result.current.mutateAsync({
+    await recordTryOnce({
       playerId: 'p1',
       planId: 'plan-1',
-      result: { ...answer, slotId: 'p1s2', slotIndex: 2 } as Omit<
-        SlotResult,
-        'timestamp' | 'partNumber'
-      > & { tryId: string },
-      redoContext: {
-        itemId: 'p1s2',
-        originalPartIndex: 1,
-        originalSlotIndex: 2,
-        originalWasCorrect: false,
-      },
+      submission: doOverSubmission({
+        result: { ...answer, slotId: 'p1s2', slotIndex: 2 } as Omit<
+          SlotResult,
+          'timestamp' | 'partNumber'
+        > & { tryId: string },
+        redoContext: {
+          itemId: 'p1s2',
+          originalPartIndex: 1,
+          originalSlotIndex: 2,
+          originalWasCorrect: false,
+        },
+      }),
     })
 
     const [body] = sentBodies()

@@ -115,7 +115,7 @@ export type LifecyclePhase<A, O, X extends EntryPhase<A> = never> =
   | X
   | { phase: 'submitting'; attempt: A }
   | { phase: 'showingFeedback'; attempt: A; result: TryResult }
-  | { phase: 'transitioning'; outgoing: O; incoming: A }
+  | { phase: 'transitioning'; outgoing: O; incoming: A; outgoingTryId?: string }
   | { phase: 'complete' }
 
 /** Session paused - remembers what phase to return to */
@@ -154,7 +154,7 @@ function isPausedPhase<P>(phase: TryPhase<P>): phase is PausedPhase<P> {
 }
 
 /** inputting, or a kind's entry phase: the phases that accept input */
-function acceptsInput(phase: { phase: string }): boolean {
+export function acceptsInput(phase: { phase: string }): boolean {
   return phase.phase === 'inputting' || (!OWN_PHASES.has(phase.phase) && phase.phase !== 'paused')
 }
 
@@ -281,6 +281,11 @@ export interface TryItemKind<I, A extends TryClock, O> {
   attemptOf(item: I): A
   /** The snapshot of an attempt animating out after its feedback */
   outgoingOf(attempt: A, result: TryResult): O
+  /**
+   * The snapshot with the server's verdict (A23.5): the slide-off follows the
+   * settled result. Without it a settle leaves the snapshot as it is.
+   */
+  settleOutgoing?(outgoing: O, result: TryResult): O
 }
 
 /** The try's phase state, shared by the lifecycle and a kind's entry hook. */
@@ -349,6 +354,13 @@ export interface UseTryLifecycleReturn<I, A, O, X extends EntryPhase<A>> {
   startSubmit: () => void
   /** Handle submit result (submitting → showingFeedback) */
   completeSubmit: (result: TryResult) => void
+  /**
+   * The server's verdict for try `tryId` (A23.5): rewrites `result` in
+   * `showingFeedback`, and the outgoing snapshot's in `transitioning`, when
+   * the try is that phase's; a no-op elsewhere. One value then drives the
+   * feedback, the ✓/✕, the answer box and the slide-off.
+   */
+  settleSubmit: (tryId: string, result: TryResult) => void
   /**
    * Start transition to the next item (showingFeedback → transitioning);
    * `next` names it from the attempt animating out.
@@ -529,8 +541,34 @@ export function useTryLifecycle<I, A extends TryClock, O, X extends EntryPhase<A
         const outgoing = kindRef.current.outgoingOf(current.attempt, current.result)
         const incoming = kindRef.current.attemptOf(next(current.attempt))
 
-        return { phase: 'transitioning', outgoing, incoming }
+        return {
+          phase: 'transitioning',
+          outgoing,
+          incoming,
+          outgoingTryId: current.attempt.tryId,
+        }
       })
+    },
+    [setPhase]
+  )
+
+  const settleSubmit = useCallback(
+    (tryId: string, result: TryResult) => {
+      setPhase((prev) =>
+        transformActivePhase<Active>(prev, (active) => {
+          const current = ownPhaseOf<A, O>(active)
+          if (current?.phase === 'showingFeedback') {
+            if (current.attempt.tryId !== tryId || current.result === result) return null
+            return { ...current, result }
+          }
+          if (current?.phase === 'transitioning') {
+            const settle = kindRef.current.settleOutgoing
+            if (current.outgoingTryId !== tryId || !settle) return null
+            return { ...current, outgoing: settle(current.outgoing, result) }
+          }
+          return null
+        })
+      )
     },
     [setPhase]
   )
@@ -655,6 +693,7 @@ export function useTryLifecycle<I, A extends TryClock, O, X extends EntryPhase<A
     load,
     startSubmit,
     completeSubmit,
+    settleSubmit,
     startTransition,
     completeTransition,
     clearToLoading,
