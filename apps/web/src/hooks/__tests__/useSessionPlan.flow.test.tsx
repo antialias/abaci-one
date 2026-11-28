@@ -7,11 +7,12 @@
  * under T1 too; a flow event with a stale token refetches.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook } from '@testing-library/react'
+import { renderHook, waitFor } from '@testing-library/react'
 import type React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import type { TrySubmission } from '@/lib/curriculum/record-try'
+import { outboxFor, resetOutboxStore } from '@/components/practice/session/outbox'
 import { sessionPlanKeys } from '@/lib/queryKeys'
 import {
   isQuietFlowEventFailure,
@@ -19,6 +20,7 @@ import {
   recordTryOnce,
   StaleFlowVersionClientError,
   TryNotSavedError,
+  useActiveSessionPlan,
   useCompletePartTransition,
   WRITE_DEADLINE_MS,
 } from '../useSessionPlan'
@@ -154,6 +156,32 @@ describe('recordTryOnce: one attempt, the outbox retries (A23.4)', () => {
     expect((error as TryNotSavedError).failure).toBe('network')
     // No deadline is left armed
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('the active plan waits for the outbox (A23.4)', () => {
+  afterEach(() => {
+    resetOutboxStore()
+  })
+
+  it('a refetch while a try is pending keeps the plan the replies wrote; after the drain it takes the fetch', async () => {
+    const held = plan({ flowVersion: 7 })
+    const fetched = plan({ flowVersion: 3 }) // a read from before the pending try
+    fetchMock.mockImplementation(async () => json(200, { plan: fetched }))
+    queryClient.setQueryData(sessionPlanKeys.active('p1'), held)
+    const outbox = outboxFor('plan-1') // no page attached: the try stays pending
+    void outbox.enqueue({ id: 't1', type: 'try', playerId: 'p1', planId: 'plan-1', body: {} })
+    const { result } = renderHook(() => useActiveSessionPlan('p1'), { wrapper })
+
+    await queryClient.refetchQueries({ queryKey: sessionPlanKeys.active('p1') })
+    expect(fetchMock).toHaveBeenCalled()
+    expect(queryClient.getQueryData(sessionPlanKeys.active('p1'))).toBe(held)
+    expect(result.current.data).toBe(held)
+
+    // Drained: the next read is taken as it is
+    resetOutboxStore()
+    await queryClient.refetchQueries({ queryKey: sessionPlanKeys.active('p1') })
+    await waitFor(() => expect(result.current.data).toEqual(fetched))
   })
 })
 

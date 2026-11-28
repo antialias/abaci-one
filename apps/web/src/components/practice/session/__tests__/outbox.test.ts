@@ -126,6 +126,30 @@ describe('order: the head is in flight alone', () => {
     outbox.dispose()
   })
 
+  it("a glitch entry's 404 drops it alone: one request, the try behind it sent, no resync", async () => {
+    const outbox = createOutbox('plan-1')
+    const w = wire()
+    outbox.attach(w.transport)
+    const glitch = outbox.enqueue({
+      id: 'GL-7K2Q',
+      type: 'glitch',
+      playerId: 'kid-1',
+      planId: 'plan-1',
+      body: { ref: 'GL-7K2Q' },
+    })
+    void outbox.enqueue(tryEntry(1))
+    await flush()
+    w.last().fail(Object.assign(new Error('not found'), { status: 404 }))
+    expect((await glitch).landed).toBe(false)
+    await flush()
+    expect(w.attempts.map((x) => x.entry.id)).toEqual(['GL-7K2Q', 'try-1'])
+    w.last().land()
+    await flush()
+    // A dropped glitch row is not a dropped try: nothing to resync
+    expect(w.transport.onDrained).not.toHaveBeenCalled()
+    outbox.dispose()
+  })
+
   it('no drop, no resync', async () => {
     const outbox = createOutbox('plan-1')
     const w = wire()
@@ -227,6 +251,22 @@ describe('T2: the pill and the outage episode', () => {
       resolvedAfterMs: 3000,
       lastFailure: 'timeout',
     })
+    outbox.dispose()
+  })
+
+  it('a blip resent at 0 s and answered at once shows nothing', async () => {
+    const outbox = createOutbox('plan-1')
+    const w = wire()
+    outbox.attach(w.transport)
+    void outbox.enqueue(tryEntry(1))
+    await flush()
+    w.last().fail(retryable('network'))
+    await flush()
+    expect(w.attempts).toHaveLength(2)
+    w.last().land()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(outbox.getSnapshot().delayed).toBe(false)
+    expect(w.transport.onEpisodeEnd).not.toHaveBeenCalled()
     outbox.dispose()
   })
 
