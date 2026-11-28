@@ -30,6 +30,8 @@ export interface GlitchWhyProps {
   isDark?: boolean
   /** Where the note is: the caret points up at it (the panel below) or down (above) */
   caret?: 'up' | 'down'
+  /** The caret's distance from the panel's left edge (centred when absent) */
+  caretX?: number
 }
 
 /** Put the reference on the clipboard; without the clipboard API, select its text. */
@@ -61,6 +63,7 @@ export function GlitchWhy({
   id,
   isDark = false,
   caret = 'up',
+  caretX,
 }: GlitchWhyProps) {
   const refNode = useRef<HTMLSpanElement | null>(null)
   const [copied, setCopied] = useState(false)
@@ -94,8 +97,9 @@ export function GlitchWhy({
       data-ref={glitchRef}
       className={css({
         position: 'relative',
-        width: 'min(340px, calc(100vw - 2rem))',
-        padding: '18px 20px 16px',
+        // Image 3 (A25 (18)): 318 px at the images' 1180 px framing
+        width: 'min(318px, calc(100vw - 1rem))',
+        padding: '14px 16px 12px',
         borderRadius: '12px',
         border: '1px solid',
         borderColor: isDark ? '#334155' : '#E2E8F0',
@@ -119,6 +123,7 @@ export function GlitchWhy({
         })}
         style={{
           backgroundColor: isDark ? '#0F172A' : 'white',
+          ...(caretX === undefined ? {} : { left: caretX }),
           ...(caret === 'up'
             ? {
                 top: '-7px',
@@ -135,10 +140,10 @@ export function GlitchWhy({
       <div
         data-element="glitch-why-title"
         className={css({
-          fontSize: '17px',
+          fontSize: '14px',
           fontWeight: '600',
           color: isDark ? '#F1F5F9' : '#0F172A',
-          marginBottom: '8px',
+          marginBottom: '6px',
         })}
       >
         {WHY_TITLE}
@@ -146,8 +151,8 @@ export function GlitchWhy({
       <p
         data-element="glitch-why-body"
         className={css({
-          fontSize: '15px',
-          lineHeight: '1.6',
+          fontSize: '12px',
+          lineHeight: '1.55',
           color: isDark ? '#CBD5E1' : '#475569',
           margin: 0,
         })}
@@ -158,15 +163,15 @@ export function GlitchWhy({
         className={css({
           display: 'flex',
           alignItems: 'center',
-          gap: '12px',
-          marginTop: '14px',
+          gap: '10px',
+          marginTop: '10px',
         })}
       >
         <span
           data-element="glitch-why-ref"
           className={css({
             fontFamily: 'mono',
-            fontSize: '15px',
+            fontSize: '12px',
             color: isDark ? '#94A3B8' : '#64748B',
             userSelect: 'all',
           })}
@@ -180,8 +185,8 @@ export function GlitchWhy({
           data-copied={copied || undefined}
           onClick={handleCopy}
           className={css({
-            padding: '4px 14px',
-            fontSize: '14px',
+            padding: '3px 10px',
+            fontSize: '12px',
             fontWeight: '500',
             color: isDark ? '#A5B4FC' : '#4F46E5',
             backgroundColor: isDark ? 'transparent' : 'white',
@@ -201,8 +206,8 @@ export function GlitchWhy({
         data-state={saveState}
         aria-live="polite"
         className={css({
-          marginTop: '14px',
-          fontSize: '14px',
+          marginTop: '10px',
+          fontSize: '11.5px',
           color: isDark ? '#94A3B8' : '#64748B',
         })}
       >

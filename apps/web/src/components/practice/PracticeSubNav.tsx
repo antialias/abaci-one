@@ -3,7 +3,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import Link from 'next/link'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { EnrollChildModal } from '@/components/classroom/EnrollChildModal'
 import { FamilyCodeDisplay } from '@/components/family'
 import { PlayerStuffModal } from '@/components/my-stuff/PlayerStuffModal'
@@ -31,6 +31,7 @@ import {
   type SessionProgressIndicatorProps,
 } from './SessionProgressIndicator'
 import { OutboxPill } from './session/OutboxPill'
+import { usePillInRow } from './session/usePillInRow'
 import { ACTION_DEFINITIONS } from './studentActions'
 
 /**
@@ -325,6 +326,22 @@ export function PracticeSubNav({
   // Mini "My Stuff" modal — summoned from the student-context popover. State
   // lives here (outside the popover) so the modal survives the popover closing.
   const [showStuffModal, setShowStuffModal] = useState(false)
+  // The save pill sits by the time pill when the row has room, else on its
+  // own row just under it (A25 (22))
+  const hudRef = useRef<HTMLDivElement | null>(null)
+  const pillRef = useRef<HTMLDivElement | null>(null)
+  const outbox = sessionHud?.outbox && sessionHud.onSendNow ? sessionHud.outbox : null
+  const pillInRow = usePillInRow(hudRef, pillRef, (outbox?.count ?? 0) > 0)
+  const pill = outbox && sessionHud?.onSendNow && (
+    <div ref={pillRef} data-element="outbox-pill-slot" className={css({ flexShrink: 0 })}>
+      <OutboxPill
+        count={outbox.count}
+        sending={outbox.sending}
+        onSendNow={sessionHud.onSendNow}
+        isDark={isDark}
+      />
+    </div>
+  )
 
   // Stakeholder data for relationship popover
   const { data: stakeholdersData } = useStudentStakeholders(student.id)
@@ -1234,6 +1251,7 @@ export function PracticeSubNav({
         {/* Session HUD - takes full remaining width when in active session */}
         {sessionHud && !isOnGameBreak && (
           <div
+            ref={hudRef}
             data-section="session-hud"
             className={css({
               flex: 1,
@@ -1487,14 +1505,7 @@ export function PracticeSubNav({
             </div>
 
             {/* The save pill, by the time pill (image 4) */}
-            {sessionHud.outbox && sessionHud.onSendNow && (
-              <OutboxPill
-                count={sessionHud.outbox.count}
-                sending={sessionHud.outbox.sending}
-                onSendNow={sessionHud.onSendNow}
-                isDark={isDark}
-              />
-            )}
+            {pillInRow && pill}
 
             {/* Session Mood Indicator - unified timing + health display (its
                 "N left" is the report's progress, so it waits for the report) */}
@@ -1539,6 +1550,20 @@ export function PracticeSubNav({
           />
         )}
       </div>
+
+      {/* The save pill's own row, when the student row has no room for it */}
+      {!pillInRow && pill && !isOnGameBreak && (
+        <div
+          data-element="outbox-pill-row"
+          className={css({
+            display: 'flex',
+            justifyContent: 'center',
+            padding: '0 0.75rem 0.5rem',
+          })}
+        >
+          {pill}
+        </div>
+      )}
 
       {/* Focus skill banner - shown during active sessions (not game breaks) */}
       {showFocusBanner && (

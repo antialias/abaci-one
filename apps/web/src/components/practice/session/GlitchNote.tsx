@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * A glitch note (images 1, 2, 5; A23.1, A23.5): one 40 px line sized to its
+ * A glitch note (images 1, 2, 5; A23.1, A23.5): one 34 px line sized to its
  * text, a line icon, the locked copy and an underlined `Why?` that opens the
  * Why panel (image 3). No red, no modal, no warning icon, smaller than the
  * problem. Under the problem (`under`) or at the top of the session area
@@ -64,32 +64,57 @@ function useAnchorRect(ref: RefObject<HTMLElement | null>, active: boolean) {
   return rect
 }
 
-/** The pill every note line is drawn in */
-function lineClass(isDark: boolean) {
+/**
+ * The pill every note line is drawn in. Sized to the approved images at their
+ * own framing (1180 px, A25 (18)): 34 px tall with 11 px text under the
+ * problem (image 1), 37 px with 12.5 px text for the top line (image 5).
+ */
+function lineClass(isDark: boolean, top: boolean) {
   return css({
     display: 'inline-flex',
     alignItems: 'center',
-    gap: '10px',
-    height: '40px',
+    gap: '8px',
     maxWidth: '100%',
-    paddingX: '18px',
-    borderRadius: '9999px',
+    borderRadius: '18px',
     border: '1px solid',
     borderColor: isDark ? '#3730A3' : '#C7D2FE',
     backgroundColor: isDark ? '#1E1B4B' : '#EEF2FF',
     color: isDark ? '#E2E8F0' : '#334155',
-    fontSize: '15px',
-    lineHeight: '1.2',
-    whiteSpace: 'nowrap',
+    lineHeight: '1.3',
+    // A narrow screen wraps the locked copy rather than cut it
+    whiteSpace: 'normal',
+    textAlign: 'left',
     animation: 'fadeIn 0.2s ease-out',
     _motionReduce: { animation: 'none' },
+    ...(top
+      ? { minHeight: '37px', paddingX: '16px', paddingY: '6px', fontSize: '12.5px' }
+      : { minHeight: '34px', paddingX: '10px', paddingY: '6px', fontSize: '11px' }),
   })
+}
+
+/**
+ * Bring a note into view when it appears, if something hides it: the session
+ * area clips (`overflow: hidden`), and a tall problem can push the line past
+ * it. `block: 'nearest'` scrolls the least; no timer.
+ */
+function revealIfHidden(el: HTMLElement | null) {
+  if (!el || typeof window === 'undefined' || !el.scrollIntoView) return
+  const r = el.getBoundingClientRect()
+  if (r.width === 0 && r.height === 0) return
+  let hidden = r.top < 0 || r.bottom > window.innerHeight
+  for (let a = el.parentElement; a && !hidden; a = a.parentElement) {
+    if (getComputedStyle(a).overflowY === 'visible') continue
+    const box = a.getBoundingClientRect()
+    hidden = r.top < box.top || r.bottom > box.bottom
+  }
+  if (hidden) el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 
 function NoteLine({
   icon,
   iconColor,
   isDark,
+  top = false,
   children,
   className,
   ...data
@@ -97,11 +122,12 @@ function NoteLine({
   icon: ReactNode
   iconColor: string
   isDark: boolean
+  top?: boolean
   children: ReactNode
   className?: string
 } & Record<`data-${string}`, string | undefined>) {
   return (
-    <div className={cx(lineClass(isDark), className)} role="status" {...data}>
+    <div className={cx(lineClass(isDark, top), className)} role="status" {...data}>
       <span
         className={css({ display: 'inline-flex', flexShrink: 0 })}
         style={{ color: isDark && iconColor === INDIGO ? '#A5B4FC' : iconColor }}
@@ -138,17 +164,23 @@ export function GlitchNote({
 
   const lineRef = useRef<HTMLDivElement | null>(null)
   const lineRect = useAnchorRect(lineRef, open)
-  // Below the line (image 3), or above it when the screen has no room below
+  // A note that appears is seen (A25 (19))
+  useEffect(() => revealIfHidden(lineRef.current), [glitchRef])
+  // The panel's size, measured before paint (the first, unmeasured placement
+  // is redrawn before the screen shows it)
   const panelRef = useRef<HTMLDivElement | null>(null)
-  const [panelHeight, setPanelHeight] = useState(0)
+  const [panelSize, setPanelSize] = useState({ width: 0, height: 0 })
   useLayoutEffect(() => {
-    if (open && panelRef.current) setPanelHeight(panelRef.current.offsetHeight)
+    const el = panelRef.current
+    if (!open || !el) return
+    const next = { width: el.offsetWidth, height: el.offsetHeight }
+    setPanelSize((was) => (was.width === next.width && was.height === next.height ? was : next))
   })
-  const below =
-    !lineRect ||
-    typeof window === 'undefined' ||
-    lineRect.bottom + PANEL_GAP + panelHeight <= window.innerHeight ||
-    lineRect.top - PANEL_GAP - panelHeight < 0
+  const place = (() => {
+    if (!lineRect) return null
+    const { area, avoid } = panelArea()
+    return panelPlacement(lineRect, panelSize, area, avoid)
+  })()
 
   const line = (
     <div
@@ -168,12 +200,10 @@ export function GlitchNote({
         icon={copy === 'N2' ? <SparkleIcon /> : <RefreshIcon />}
         iconColor={copy === 'N2' ? GREEN : INDIGO}
         isDark={isDark}
+        top={placement === 'top'}
         data-element="glitch-note-line"
       >
-        <span
-          data-element="glitch-note-text"
-          className={css({ overflow: 'hidden', textOverflow: 'ellipsis' })}
-        >
+        <span data-element="glitch-note-text" className={css({ minWidth: 0 })}>
           {NOTE_COPY[copy]}
         </span>
         <button
@@ -199,16 +229,16 @@ export function GlitchNote({
         </button>
       </NoteLine>
       {open &&
-        lineRect &&
+        place &&
         createPortal(
           <div
             ref={panelRef}
             data-element="glitch-why-layer"
+            data-side={place.side}
             style={{
               position: 'fixed',
-              left: lineRect.left + lineRect.width / 2,
-              top: below ? lineRect.bottom + PANEL_GAP : lineRect.top - PANEL_GAP - panelHeight,
-              transform: 'translateX(-50%)',
+              left: place.left,
+              top: place.top,
               zIndex: Z_INDEX.POPOVER,
             }}
           >
@@ -218,7 +248,8 @@ export function GlitchNote({
               glitchRef={glitchRef}
               saveState={saveState}
               isDark={isDark}
-              caret={below ? 'up' : 'down'}
+              caret={place.side === 'below' ? 'up' : 'down'}
+              caretX={place.caretX}
             />
           </div>,
           document.body
@@ -228,42 +259,131 @@ export function GlitchNote({
   return placement === 'top' ? <GlitchTopLayer>{line}</GlitchTopLayer> : line
 }
 
+/** The screen's margin the Why panel keeps */
+const EDGE = 8
+
+/** A box on screen */
+export interface Box {
+  top: number
+  bottom: number
+  left: number
+  right: number
+}
+
 /**
- * The top line (image 5): fixed over the top edge of the session area, so
- * the bars above it (the HUD, a focus banner) cannot cover it. A zero-height
- * anchor marks where the session area starts.
+ * Where the Why panel goes (A23.5, A25 (20)): below its note as image 3
+ * draws it when it fits, else above when that fits, else on the side with
+ * more room. It fits a side when it stays inside `area` (the screen under
+ * the student row) and clear of the floating chrome in `avoid` (the abacus
+ * button); it never leaves the screen, and its caret stays on the note.
+ */
+export function panelPlacement(
+  line: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'width'>,
+  panel: { width: number; height: number },
+  area: Box,
+  avoid: Box[] = []
+): { side: 'below' | 'above'; top: number; left: number; caretX: number } {
+  const centre = line.left + line.width / 2
+  const left = Math.max(
+    area.left + EDGE,
+    Math.min(centre - panel.width / 2, area.right - EDGE - panel.width)
+  )
+  const right = left + panel.width
+  // Each side's room: up to the area's edge or the first chrome in the way
+  let floor = area.bottom - EDGE
+  let ceiling = area.top + EDGE
+  for (const box of avoid) {
+    if (box.right <= left || box.left >= right) continue
+    if (box.top >= line.bottom) floor = Math.min(floor, box.top - EDGE)
+    if (box.bottom <= line.top) ceiling = Math.max(ceiling, box.bottom + EDGE)
+  }
+  const roomBelow = floor - (line.bottom + PANEL_GAP)
+  const roomAbove = line.top - PANEL_GAP - ceiling
+  const side =
+    panel.height <= roomBelow || (panel.height > roomAbove && roomBelow >= roomAbove)
+      ? 'below'
+      : 'above'
+  const wanted = side === 'below' ? line.bottom + PANEL_GAP : line.top - PANEL_GAP - panel.height
+  const top = Math.max(area.top + EDGE, Math.min(wanted, area.bottom - EDGE - panel.height))
+  const caretX = Math.max(16, Math.min(centre - left, panel.width - 16))
+  return { side, top, left, caretX }
+}
+
+/** Floating chrome the Why panel keeps clear of: the abacus button */
+const FLOATING_CHROME_SELECTOR = '[data-component="my-abacus"]'
+
+/** The screen below the student row, and the floating chrome in it */
+function panelArea(): { area: Box; avoid: Box[] } {
+  const chrome = document.querySelector(CHROME_SELECTOR)?.getBoundingClientRect()
+  const area = {
+    top: Math.max(0, chrome?.bottom ?? 0),
+    bottom: window.innerHeight,
+    left: 0,
+    right: window.innerWidth,
+  }
+  const avoid = Array.from(document.querySelectorAll(FLOATING_CHROME_SELECTOR))
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0)
+  return { area, avoid }
+}
+
+/** The sticky chrome above the session area: the student row and its focus strip */
+const CHROME_SELECTOR = '[data-component="practice-sub-nav"]'
+
+/** The top line's distance below the chrome (image 5) */
+const TOP_GAP = 12
+
+/**
+ * The top line (image 5, A25 (21)): centred at the top of the session area,
+ * just below the student row's focus strip. The page's session area starts
+ * under that strip (its fixed top is an estimate), so the line is drawn in a
+ * fixed layer at whichever is lower, the area's top or the chrome's bottom;
+ * it covers no chrome and the area's clipping cannot cut it.
  */
 function GlitchTopLayer({ children }: { children: ReactNode }) {
   const anchorRef = useRef<HTMLDivElement | null>(null)
-  const rect = useAnchorRect(anchorRef, true)
+  const anchor = useAnchorRect(anchorRef, true)
+  const [chromeBottom, setChromeBottom] = useState(0)
+  useLayoutEffect(() => {
+    const bottom = document.querySelector(CHROME_SELECTOR)?.getBoundingClientRect().bottom ?? 0
+    setChromeBottom((was) => (was === bottom ? was : bottom))
+  })
   return (
-    <div ref={anchorRef} data-element="glitch-top-anchor" style={{ height: 0 }}>
-      {rect &&
+    <>
+      <div ref={anchorRef} data-element="glitch-top-anchor" />
+      {anchor &&
         createPortal(
           <div
             data-element="glitch-top-layer"
             style={{
               position: 'fixed',
-              // Straddling the edge, as image 5 sits on the HUD's border
-              top: Math.max(0, rect.top - 20),
-              left: rect.left + rect.width / 2,
-              transform: 'translateX(-50%)',
-              maxWidth: 'calc(100vw - 2rem)',
+              top: Math.max(anchor.top, chromeBottom) + TOP_GAP,
+              // The session area's width, so the line keeps its one row
+              left: Math.max(0, anchor.left),
+              width: Math.min(anchor.width, window.innerWidth),
+              display: 'flex',
+              justifyContent: 'center',
+              paddingInline: 8,
+              boxSizing: 'border-box',
+              pointerEvents: 'none',
               zIndex: Z_INDEX.POPOVER,
             }}
           >
-            {children}
+            <div style={{ pointerEvents: 'auto', maxWidth: '100%' }}>{children}</div>
           </div>,
           document.body
         )}
-    </div>
+    </>
   )
 }
 
 /** G4: the hold line under the feedback, while a step the server decides waits for its save */
 export function GlitchHoldLine({ isDark = false }: { isDark?: boolean }) {
+  const ref = useRef<HTMLDivElement | null>(null)
+  useEffect(() => revealIfHidden(ref.current), [])
   return (
     <div
+      ref={ref}
       data-component="glitch-hold-line"
       className={css({ display: 'flex', justifyContent: 'center', maxWidth: '100%' })}
     >

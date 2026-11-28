@@ -1,9 +1,10 @@
 'use client'
 
 /**
- * The save pill (image 4, A23.1 G3): in the student row by the time pill,
- * once an answer has waited 5 s to be saved (T2). Counts the answers not
- * saved yet; `Send now` aborts the attempt in flight and sends again at once
+ * The save pill (image 4, A23.1 G3), 32 px tall as drawn: in the student row
+ * by the time pill, or on its own row just under it when the row has no
+ * room (A25 (22)); once an answer has waited 5 s to be saved (T2). Counts
+ * the answers not saved yet; `Send now` aborts the attempt in flight and sends again at once
  * (A23.8(3)), reading `Sending…` until the reply. No Why: the action is the
  * pill. Kind-blind; the copy is `glitchCopy.ts`.
  */
@@ -32,15 +33,15 @@ export function OutboxPill({ count, sending, onSendNow, isDark = false }: Outbox
       className={css({
         display: 'inline-flex',
         alignItems: 'center',
-        gap: '10px',
-        height: '40px',
-        paddingX: '16px',
+        gap: '8px',
+        height: '32px',
+        paddingX: '12px',
         borderRadius: '9999px',
         border: '1px solid',
         borderColor: isDark ? '#3730A3' : '#C7D2FE',
         backgroundColor: isDark ? '#1E1B4B' : '#EEF2FF',
         color: isDark ? '#E2E8F0' : '#334155',
-        fontSize: '15px',
+        fontSize: '12px',
         whiteSpace: 'nowrap',
         flexShrink: 0,
         animation: 'fadeIn 0.2s ease-out',
@@ -58,7 +59,7 @@ export function OutboxPill({ count, sending, onSendNow, isDark = false }: Outbox
         aria-hidden
         className={css({
           width: '1px',
-          height: '18px',
+          height: '14px',
           backgroundColor: isDark ? '#4338CA' : '#C7D2FE',
         })}
       />
