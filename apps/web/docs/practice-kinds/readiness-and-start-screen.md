@@ -28,7 +28,7 @@ stored about the kid, so a rule can be changed and every kid's standing follows 
 | Visualization | today's rule (a grown-up marks a skill ready for it) | unchanged |
 | Equations | today's entry rule | unchanged |
 | **Read the abacus** | always | columns from its level |
-| **Flash** | the kid has skills that pass the test Equations already uses (practised enough, known well, 80 % of the last 15) | only those skills |
+| **Flash** | by the test Equations already uses, so it opens when Equations does (a skill is practised enough, known well, and right 80 % of the last 15 times; the first group of skills has to pass) | only the skills that pass |
 | Set the abacus (sketch) | always; needs the camera | columns from its level |
 | Friends of 5 and 10 (sketch) | the kid is learning a complement skill | those facts |
 | Listening (sketch) | Flash has reached level 3 | the Flash skills |
@@ -109,19 +109,28 @@ A beginner has only the first block. Read the abacus takes its second seat from 
 
 ## 7. The start screen
 
-- **Nothing to decide by default.** The screen shows today's session as three blocks with their kinds
-  and minutes, the games between them, anything new, and Start.
-- **"Next time"** names the kinds waiting their turn.
-- **Change** opens the list of kinds by block. Each row shows its state in one line and an on/off switch:
-  - Today · Level 3: 3 numbers, 1.2 s each
-  - Next time
-  - New
-  - Not yet: needs 5 skills solid in Visualization (3 of 5)
-  - Mastered: back now and then
-  - Off
-- A row opens for one sentence on what the kind is, **Easier / Harder**, and for Equations the abacus
-  choice (Automatic, With the abacus, Without it, Half-and-half).
-- The time line says "+ up to N min of games".
+Concepts: `design/start-screen/` (drawn over screenshots of today's dialog; the dialog keeps its
+width, its top card, its other settings and its Let's Go button).
+
+- **Nothing to decide by default** (`1-start.png`). The summary card shows the minutes, the problem
+  count and the game length as today. Under them, a strip shows today's session: one pill per block
+  with each kind's emoji and problem count, and a small game controller between the pills. Then
+  "New today: Flash" and "Next time: Friends of 5 and 10" when there is something to say.
+- **Session settings** (`2-settings.png`). PRACTICE MODES becomes PRACTICE: one row per block, in
+  order, with a "game" divider between them. A row is the block's name and a bar of today's kinds,
+  drawn as today's segments are (emoji, name, count badge, the x that turns it off). Under a bar,
+  one quiet line names the block's other kinds: "Next time: …", "Mastered: …", "Not yet: …".
+- **A kind's own note** opens from its segment or its name, the way the equations lock note opens
+  today:
+  - what the kind is, in one sentence, with its on/off switch;
+  - its level in plain words, with **Easier** and **Harder** (`3-flash.png`);
+  - for Equations, the abacus choice: Automatic, With the abacus, Without it, Half-and-half
+    (`4-equations.png`);
+  - for a kind that is not open yet, why, how far along, and "See what's needed"
+    (`5-beginner.png`).
+- No separate list of kinds and no new screen: everything hangs off the three rows.
+- Still to settle when it is built: the dialog is 360 px wide, the concepts drew it a little wider,
+  so the quiet line may wrap; a segment's width should follow its minutes.
 
 ## 8. Where an agent looks
 
