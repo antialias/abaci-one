@@ -189,7 +189,7 @@ Pictures: `design/start-screen/` (drawn over screenshots of today's dialog).
 
 The pictures are concepts, not screenshots. Three drawing slips to ignore: in picture 5 Linear is
 drawn narrower than Visualize though both are 5 minutes; pictures 3 and 4 show the dialog a little
-wider than 360 px; in picture 4 part of the Listening line is in italics.
+wider than it will be; in picture 4 part of the Listening line is in italics.
 
 **First open.** Length, problems and games in one row; the plan as a strip, one pill per part; at
 most one offer; Let's Go. A grown-up with nothing to change taps once.
@@ -201,7 +201,8 @@ problem mix, order and length have moved into the parts they belong to.
 
 - More parts: a longer strip and a longer plan line.
 - A tapped part: its panel.
-- On an iPad or a laptop the dialog is 360 px wide for up to three parts and widens with each extra
+- On an iPad or a laptop the dialog is 400 px wide for up to three parts (40 more than today, so three
+  parts, two games and + Add fit on one line) and widens with each extra
   part, up to about 720 px, so the plan stays on one line. In a wide dialog a panel sets its
   settings side by side.
 - On a phone the dialog fills the screen as today, and a long plan wraps at its game marks.
