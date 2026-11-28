@@ -17,17 +17,14 @@
  * Client-safe: no drizzle, no server imports.
  */
 
-import { isValidPracticeTypeId } from '@/constants/practiceTypes'
 import { getSlotRetryStatus, sameProblem } from '@/db/schema/session-plan-helpers'
 import { partStateOf } from '@/db/schema/session-plan-normalize'
 import type {
   GeneratedProblem,
   ProblemSlot,
   SessionPart,
-  SessionPartType,
   SessionPlan,
 } from '@/db/schema/session-plans'
-import { arithmeticPresentationOf, arithmeticPresentations } from './presentations'
 import type { ArithmeticState } from './state'
 
 /** The plan fields this module reads (position through `partStateOf`). */
@@ -159,39 +156,5 @@ export function arithmeticDotsPosition(plan: ArithmeticViewPlan): ArithmeticDots
     results: plan.results,
     currentPartIndex: plan.currentPartIndex,
     currentSlotIndex: cursorOf(plan, plan.currentPartIndex),
-  }
-}
-
-/** How the transition screen shows an arithmetic part. */
-export interface ArithmeticTransitionView {
-  kind: 'arithmetic'
-  label: string
-  emoji: string
-  /**
-   * The arithmetic presentation, which picks the screen's message; absent
-   * for one this image does not register (the screen's plain headline)
-   */
-  presentation?: SessionPartType
-}
-
-/**
- * Label and emoji from the part's presentation (`presentationOf`'s id:
- * `presentation`, else `type`; `presentations.ts`).
- *
- * Whether the abacus comes or goes is not here: the owner resolved A10
- * (§8 A19), and the notice reads each part's `needsPhysicalAbacus` through
- * the registry (`lib/curriculum/abacus-notice.ts`), so a ramp equations part
- * prompts for the abacus.
- */
-export function arithmeticTransitionView(
-  part: Pick<SessionPart, 'type'> & Partial<Pick<SessionPart, 'presentation'>>
-): ArithmeticTransitionView {
-  const id = arithmeticPresentationOf(part)
-  const presentation = arithmeticPresentations.get(id)
-  return {
-    kind: 'arithmetic',
-    label: presentation?.label ?? id,
-    emoji: presentation?.emoji ?? '⭐',
-    ...(presentation && isValidPracticeTypeId(id) ? { presentation: id } : {}),
   }
 }

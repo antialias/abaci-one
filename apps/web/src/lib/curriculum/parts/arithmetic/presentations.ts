@@ -5,7 +5,7 @@
  *
  * Registered here so K3 adds them to `arithmeticKind.presentations` without
  * reopening the file (R15). The part transition screen shows the label and
- * emoji (`arithmeticTransitionView` reads them). `needsPhysicalAbacus` is
+ * emoji. `needsPhysicalAbacus` is
  * §1.1's: linear follows the part's `useAbacus` (the ramp), and the abacus
  * notice reads it (`abacus-notice.ts`; A10 resolved by the owner, §8 A19).
  *
