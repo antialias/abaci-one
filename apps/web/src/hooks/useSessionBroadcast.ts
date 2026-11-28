@@ -18,13 +18,15 @@ import type {
   SessionResumedEvent,
   VisionFrameEvent,
 } from '@/lib/classroom/socket-events'
+import { kindBroadcastFromScreen } from '@/lib/curriculum/parts/browser-registry'
+import type { StoredPart } from '@/lib/curriculum/parts/kind'
 import { createSocket } from '@/lib/socket'
 
 /**
  * What the kid's screen broadcasts: the live problem and answer from
  * `ActiveSession` (sub-second state the server does not have), and the
  * position fields observers read, which the page computes from the server's
- * plan (`arithmeticObserverPosition`, Phase 5b), never from copies the screen
+ * plan (`observerPositionOf`, Phase 5b), never from copies the screen
  * keeps.
  */
 export interface BroadcastPracticeState extends BroadcastState {
@@ -199,6 +201,8 @@ export function useSessionBroadcast(
       return
     }
 
+    // The screen's own state, without the plan's position (which rides at the top)
+    const { position, ...onScreen } = currentState
     const event: PracticeStateEvent = {
       sessionId,
       currentProblem: currentState.currentProblem,
@@ -212,13 +216,17 @@ export function useSessionBroadcast(
       purpose: currentState.purpose,
       complexity: currentState.complexity,
       // Position: from the server's plan and the item on screen (Phase 5b)
-      ...currentState.position,
+      ...position,
+      // The item as its kind broadcasts it, and the kid's glitch note (K5b)
+      broadcast: kindBroadcastFromScreen((position.sessionParts ?? []) as StoredPart[], onScreen),
+      note: currentState.note ?? null,
+      holding: currentState.holding ?? false,
     }
 
     socketRef.current.emit('practice-state', event)
     console.log('[SessionBroadcast] Emitted practice-state:', {
       phase: currentState.phase,
-      answer: currentState.studentAnswer,
+      answer: event.broadcast?.answerText,
       isCorrect: currentState.isCorrect,
     })
   }, [sessionId])
@@ -401,6 +409,10 @@ export function useSessionBroadcast(
     state?.purpose, // Purpose change
     state?.item.itemId, // Another item (a do-over of a problem with the same answer)
     state?.item.doOver,
+    state?.note?.ref,
+    state?.note?.saveState,
+    state?.note?.placement,
+    state?.holding,
   ])
 
   // Broadcast part transition to observers

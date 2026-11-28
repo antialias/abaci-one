@@ -14,6 +14,7 @@ import type { InterludeProps, SessionKind } from '@/components/practice/session/
 import type {
   ActiveRedo,
   BroadcastComplexity,
+  BroadcastState,
   RecordRedoParams,
 } from '@/components/practice/session/types'
 import { sameProblem } from '@/db/schema/session-plan-helpers'
@@ -102,6 +103,41 @@ function complexityOf(slot: ProblemSlot | undefined): BroadcastComplexity | unde
     totalCost: trace?.totalComplexityCost,
     stepCount: trace?.steps?.length,
     targetSkillName: extractTargetSkillName(slot) ?? undefined,
+  }
+}
+
+const PURPOSES = new Set(['focus', 'reinforce', 'review', 'challenge'])
+const PHASES = new Set(['problem', 'feedback', 'tutorial'])
+
+/**
+ * Arithmetic's broadcast body as an observer received it (K5b): the
+ * `KindBroadcast`'s `display`, which is `broadcastOf`'s `BroadcastState`, or
+ * the top-level fields an older kid screen sends, which are the same fields.
+ * Null when the problem cannot be drawn from it.
+ */
+export function observedStateOf(display: unknown): BroadcastState | null {
+  if (!display || typeof display !== 'object') return null
+  const d = display as Record<string, unknown>
+  const problem = d.currentProblem as { terms?: unknown; answer?: unknown } | undefined
+  if (
+    !problem ||
+    !Array.isArray(problem.terms) ||
+    !problem.terms.every((t) => typeof t === 'number') ||
+    typeof problem.answer !== 'number'
+  ) {
+    return null
+  }
+  const item = d.item as BroadcastState['item'] | undefined
+  return {
+    currentProblem: { terms: problem.terms as number[], answer: problem.answer },
+    slotId: typeof d.slotId === 'string' ? d.slotId : '',
+    phase: PHASES.has(d.phase as string) ? (d.phase as BroadcastState['phase']) : 'problem',
+    studentAnswer: typeof d.studentAnswer === 'string' ? d.studentAnswer : '',
+    isCorrect: typeof d.isCorrect === 'boolean' ? d.isCorrect : null,
+    startedAt: typeof d.startedAt === 'number' ? d.startedAt : 0,
+    purpose: PURPOSES.has(d.purpose as string) ? (d.purpose as BroadcastState['purpose']) : 'focus',
+    complexity: (d.complexity as BroadcastComplexity | undefined) ?? undefined,
+    item: item ?? { partIndex: 0, itemId: '', doOver: false, round: 0 },
   }
 }
 
@@ -216,6 +252,11 @@ export const arithmeticSessionKind: SessionKind<
       },
     }
   },
+
+  observedStateOf: observedStateOf,
+
+  // The mirror has a column per digit of the answer (as the kid's dock)
+  mirrorColumnsOf: (state) => String(Math.abs(state.currentProblem.answer)).length,
 
   ItemView: ArithmeticItemView,
   ObserverView: ArithmeticObserverView,

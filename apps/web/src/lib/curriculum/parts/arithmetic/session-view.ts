@@ -27,7 +27,6 @@ import type {
   SessionPartType,
   SessionPlan,
 } from '@/db/schema/session-plans'
-import type { ObserverPosition, PracticeItemRef } from '@/lib/classroom/socket-events'
 import { arithmeticPresentationOf, arithmeticPresentations } from './presentations'
 import type { ArithmeticState } from './state'
 
@@ -36,12 +35,6 @@ export type ArithmeticViewPlan = Pick<
   SessionPlan,
   'id' | 'parts' | 'currentPartIndex' | 'partStates' | 'results'
 >
-
-/** The item on the kid's screen, as the session screens name it. */
-export interface OnScreenItem extends PracticeItemRef {
-  /** A do-over of an earlier item (tapped on its dot), not the item the plan expects */
-  doOver: boolean
-}
 
 function slotsOf(part: SessionPart | undefined): readonly ProblemSlot[] {
   return part?.slots ?? []
@@ -166,24 +159,6 @@ export function arithmeticDotsPosition(plan: ArithmeticViewPlan): ArithmeticDots
     results: plan.results,
     currentPartIndex: plan.currentPartIndex,
     currentSlotIndex: cursorOf(plan, plan.currentPartIndex),
-  }
-}
-
-/**
- * The position fields of a `practice-state` broadcast, from the server's plan
- * and the item on the kid's screen: the plan's parts and tries (the observer's
- * dots and its try list, the stats feed) and `currentItem`, the item on screen
- * (a do-over's own item, else the one the plan expects), by which observers
- * place the current dot (`arithmeticObserverDotsOf`).
- */
-export function arithmeticObserverPosition(
-  plan: ArithmeticViewPlan,
-  item: OnScreenItem | null
-): ObserverPosition {
-  return {
-    sessionParts: plan.parts,
-    slotResults: plan.results,
-    ...(item ? { currentItem: { partIndex: item.partIndex, itemId: item.itemId } } : {}),
   }
 }
 

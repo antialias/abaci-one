@@ -1,6 +1,6 @@
 /**
  * Phase 5b: the kid's page broadcasts the plan's parts and tries and the item
- * on screen (`arithmeticObserverPosition`), and the part kinds' `{ kind,
+ * on screen (`observerPositionOf`), and the part kinds' `{ kind,
  * label, emoji }` for a transition. The observer places its current dot by
  * `currentItem` (§10 P6b1-13: the legacy position fields are gone): these
  * send what the page sends and feed it to the observer hook.
@@ -10,10 +10,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { partTransitionViewOf } from '@/components/practice/PartTransitionScreen'
 import type { ProblemSlot, SessionPart } from '@/db/schema/session-plans'
 import type { PartTransitionEvent, PracticeStateEvent } from '@/lib/classroom/socket-events'
-import {
-  type ArithmeticViewPlan,
-  arithmeticObserverPosition,
-} from '@/lib/curriculum/parts/arithmetic/session-view'
+import type { ArithmeticViewPlan } from '@/lib/curriculum/parts/arithmetic/session-view'
+import { observerPositionOf } from '@/lib/curriculum/parts/browser-registry'
 import { type BroadcastPracticeState, useSessionBroadcast } from '../useSessionBroadcast'
 import { useSessionObserver } from '../useSessionObserver'
 
@@ -93,7 +91,7 @@ function kidState(item: BroadcastPracticeState['item']): BroadcastPracticeState 
     startedAt: 1000,
     purpose: 'review',
     item,
-    position: arithmeticObserverPosition(plan, item),
+    position: observerPositionOf(plan, item),
   }
 }
 
@@ -146,6 +144,10 @@ describe('useSessionBroadcast — position from the plan (Phase 5b)', () => {
     ]) {
       expect(last).not.toHaveProperty(field)
     }
+    // The item as its kind broadcasts it (K5b): the screen's body, not the plan again
+    expect(last.broadcast).toMatchObject({ kind: 'arithmetic', itemId: 'p0s2', answerText: '' })
+    expect(last.broadcast?.display).not.toHaveProperty('position')
+    expect(last).toMatchObject({ note: null, holding: false })
 
     const { hook, observer } = renderObserver()
     act(() => observer.handlers.get('practice-state')?.(last))
@@ -153,8 +155,34 @@ describe('useSessionBroadcast — position from the plan (Phase 5b)', () => {
       currentItem: { partIndex: 0, itemId: 'p0s2' },
       currentPartIndex: 0,
       currentSlotIndex: 2,
-      currentProblem: { terms: [2, 1], answer: 3 },
+      broadcast: { kind: 'arithmetic', display: { currentProblem: { terms: [2, 1], answer: 3 } } },
     })
+  })
+
+  it("mirrors the kid's glitch note and hold line to the watcher, and re-sends when they change", () => {
+    const shown = kidState({ partIndex: 0, itemId: 'p0s2', doOver: false, round: 0 })
+    const { hook, kid } = renderKid(shown)
+    const note = { copy: 'N1', ref: 'G-1', placement: 'under', saveState: 'saving' } as const
+    hook.rerender({ s: { ...shown, phase: 'feedback', note } })
+    hook.rerender({ s: { ...shown, phase: 'feedback', note: { ...note, saveState: 'saved' } } })
+    hook.rerender({ s: { ...shown, phase: 'feedback', note: null, holding: true } })
+    const sent = emitted<PracticeStateEvent>(kid, 'practice-state')
+    // What the watcher was told, in order (a connect may send the same state twice)
+    const told = sent
+      .map((e) => [e.note?.saveState ?? null, e.holding])
+      .filter((t, i, all) => i === 0 || JSON.stringify(t) !== JSON.stringify(all[i - 1]))
+    expect(told).toEqual([
+      [null, false],
+      ['saving', false],
+      ['saved', false],
+      [null, true],
+    ])
+
+    const { hook: watcher, observer } = renderObserver()
+    act(() => observer.handlers.get('practice-state')?.(sent.at(-2)))
+    expect(watcher.result.current.state).toMatchObject({ note: { ...note, saveState: 'saved' } })
+    act(() => observer.handlers.get('practice-state')?.(sent.at(-1)))
+    expect(watcher.result.current.state).toMatchObject({ note: null, holding: true })
   })
 
   it('re-sends when a do-over of an item with the same problem replaces the screen', () => {
@@ -163,7 +191,7 @@ describe('useSessionBroadcast — position from the plan (Phase 5b)', () => {
     kid.emit.mockClear()
     // Same answer and phase, another item: a do-over of p0s2 itself
     const redo = { ...live, item: { ...live.item, doOver: true } }
-    redo.position = arithmeticObserverPosition(plan, redo.item)
+    redo.position = observerPositionOf(plan, redo.item)
     hook.rerender({ s: redo })
     expect(emitted<PracticeStateEvent>(kid, 'practice-state')).toHaveLength(1)
   })
@@ -181,10 +209,9 @@ describe('useSessionBroadcast — position from the plan (Phase 5b)', () => {
 
   it('a broadcast without currentItem (a kid screen older than Phase 5b) shows no current dot', () => {
     const { hook, observer } = renderObserver()
-    const { currentItem: _none, ...old } = arithmeticObserverPosition(plan, {
+    const { currentItem: _none, ...old } = observerPositionOf(plan, {
       partIndex: 0,
       itemId: 'p0s2',
-      doOver: false,
     })
     act(() =>
       observer.handlers.get('practice-state')?.({

@@ -1,5 +1,6 @@
 'use client'
 
+import type { KindBroadcast } from '@/lib/classroom/socket-events'
 import { useCallback, useState } from 'react'
 import { useVisualDebugSafe } from '@/contexts/VisualDebugContext'
 import { css } from '../../../styled-system/css'
@@ -19,10 +20,10 @@ interface BroadcastDebugPanelProps {
   recordingId: string | null
   /** Current broadcast state (stringified for display) */
   broadcastState: {
-    currentProblem?: { terms: number[]; answer: number }
     phase?: string
-    studentAnswer?: string
     isCorrect?: boolean | null
+    /** The item as its kind broadcasts it (K5b): kind, item and the answer as typed */
+    broadcast?: KindBroadcast
     /** The item on screen, as observers are told it */
     currentItem?: { partIndex: number; itemId: string }
   } | null
@@ -63,11 +64,9 @@ export function BroadcastDebugPanel({
     },
     broadcastState: broadcastState
       ? {
-          problem: broadcastState.currentProblem
-            ? `${broadcastState.currentProblem.terms.join(' + ')} = ${broadcastState.currentProblem.answer}`
-            : null,
+          kind: broadcastState.broadcast?.kind ?? null,
           phase: broadcastState.phase ?? null,
-          studentAnswer: broadcastState.studentAnswer ?? '',
+          answerText: broadcastState.broadcast?.answerText ?? '',
           isCorrect: broadcastState.isCorrect ?? null,
           item: broadcastState.currentItem
             ? `part ${broadcastState.currentItem.partIndex}, item ${broadcastState.currentItem.itemId}`
@@ -263,7 +262,7 @@ export function BroadcastDebugPanel({
                     ? `Part ${broadcastState.currentItem.partIndex + 1}, ${broadcastState.currentItem.itemId}`
                     : '—'}
                 </div>
-                <div>Answer: "{broadcastState.studentAnswer ?? ''}"</div>
+                <div>Answer: "{broadcastState.broadcast?.answerText ?? ''}"</div>
                 {broadcastState.isCorrect !== null && broadcastState.isCorrect !== undefined && (
                   <div
                     style={{

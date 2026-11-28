@@ -7,19 +7,18 @@
 
 import { describe, expect, it } from 'vitest'
 import type { ProblemSlot, SessionPart, SlotResult } from '@/db/schema/session-plans'
-import { arithmeticObserverDotsOf } from '../arithmetic/result-view'
 import {
   type ArithmeticViewPlan,
   arithmeticCursorLinearIndex,
   arithmeticDotsPosition,
   arithmeticItemNumber,
-  arithmeticObserverPosition,
   arithmeticRetryRoundSize,
   arithmeticSlotOf,
   arithmeticSlotOfProblem,
   arithmeticTransitionView,
   arithmeticTryCount,
 } from '../arithmetic/session-view'
+import { observerDotsOf, observerPositionOf } from '../browser-registry'
 
 function slot(p: number, i: number): ProblemSlot {
   return {
@@ -88,17 +87,16 @@ describe('arithmetic session view', () => {
 
   it('sends the plan and the item on screen; the observer places its dot by the item', () => {
     const results = [result(1, 0, true)]
-    const position = arithmeticObserverPosition(plan({ results }), {
+    const position = observerPositionOf(plan({ results }), {
       partIndex: 1,
       itemId: 'p1s2',
-      doOver: false,
     })
     expect(position).toEqual({
       sessionParts: parts,
       slotResults: results,
       currentItem: { partIndex: 1, itemId: 'p1s2' },
     })
-    expect(arithmeticObserverDotsOf(position)).toEqual({
+    expect(observerDotsOf(position)).toEqual({
       sessionParts: parts,
       slotResults: results,
       currentPartIndex: 1,
@@ -107,13 +105,12 @@ describe('arithmetic session view', () => {
   })
 
   it('shows a do-over at its own slot; the DVR number stays the cursor', () => {
-    const position = arithmeticObserverPosition(plan(), {
+    const position = observerPositionOf(plan(), {
       partIndex: 0,
       itemId: 'p0s1',
-      doOver: true,
     })
     expect(position.currentItem).toEqual({ partIndex: 0, itemId: 'p0s1' })
-    expect(arithmeticObserverDotsOf(position)).toMatchObject({
+    expect(observerDotsOf(position)).toMatchObject({
       currentPartIndex: 0,
       currentSlotIndex: 1,
     })
@@ -121,12 +118,11 @@ describe('arithmetic session view', () => {
   })
 
   it('no current dot for an item the parts do not have', () => {
-    const position = arithmeticObserverPosition(plan(), {
+    const position = observerPositionOf(plan(), {
       partIndex: 1,
       itemId: 'nope',
-      doOver: false,
     })
-    expect(arithmeticObserverDotsOf(position)).not.toHaveProperty('currentSlotIndex')
+    expect(observerDotsOf(position)).not.toHaveProperty('currentSlotIndex')
   })
 
   it('during a retry round: the kid keeps the parked cursor, the observer shows the retry item', () => {
@@ -149,23 +145,22 @@ describe('arithmetic session view', () => {
     } as unknown as Partial<ArithmeticViewPlan>)
     expect(arithmeticRetryRoundSize(retrying, 0)).toBe(2)
     expect(arithmeticRetryRoundSize(retrying, 1)).toBe(0)
-    const position = arithmeticObserverPosition(retrying, {
+    const position = observerPositionOf(retrying, {
       partIndex: 0,
       itemId: 'p0s0',
-      doOver: false,
     })
     // the kid's dots and the DVR number: the cursor, parked at the part's end
     expect(arithmeticDotsPosition(retrying).currentSlotIndex).toBe(3)
     expect(arithmeticCursorLinearIndex(retrying) + 1).toBe(4)
     // the observer's current dot: the retry item on the kid's screen (§10 P6b1-13)
-    expect(arithmeticObserverDotsOf(position)).toMatchObject({
+    expect(observerDotsOf(position)).toMatchObject({
       currentPartIndex: 0,
       currentSlotIndex: 0,
     })
   })
 
   it('omits currentItem with nothing on screen', () => {
-    expect(arithmeticObserverPosition(plan(), null)).not.toHaveProperty('currentItem')
+    expect(observerPositionOf(plan(), null)).not.toHaveProperty('currentItem')
   })
 
   it('counts the tries an item already has', () => {
