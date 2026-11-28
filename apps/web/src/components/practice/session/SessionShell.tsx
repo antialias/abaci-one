@@ -427,7 +427,15 @@ function KindSession({
         ...(note.itemNumber != null ? { itemNumber: note.itemNumber } : {}),
       }
     : null
-  const watchedHold = holding && outboxDelayed
+  // A page that opened with a held step pending (a reload, A23.4) holds on
+  // the hold line until it lands; a live hold keeps its feedback on screen
+  const holdOnOpen =
+    projection.held !== null &&
+    !holding &&
+    !(redoState?.isActive ?? false) &&
+    (phase.phase === 'inputting' || phase.phase === 'loading')
+  // The watcher sees the hold line whenever the kid's screen draws it
+  const watchedHold = (holding && outboxDelayed) || (holdOnOpen && !isBrowseModeProp)
   const noteKey = note
     ? `${note.copy}:${note.ref}:${note.placement}:${note.saveState}:${note.itemNumber ?? ''}`
     : ''
@@ -1086,14 +1094,6 @@ function KindSession({
 
   const currentPart = plan.parts[plan.currentPartIndex]
   const isLoading = !currentPart || !attempt
-  // A page that opened with a held step pending (a reload, A23.4) holds on
-  // the hold line until it lands; a live hold keeps its feedback on screen
-  const holdOnOpen =
-    projection.held !== null &&
-    !holding &&
-    !isInRedoMode &&
-    (phase.phase === 'inputting' || phase.phase === 'loading')
-
   // The line under the problem: the hold line while a held step's save is
   // late (G4, with the pill), else the note
   const underNote: ReactNode =
