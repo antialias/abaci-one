@@ -77,6 +77,11 @@ vi.mock('../../input/useDeviceDetection', async (importActual) => ({
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
 
+/** The note's line, without its Why link */
+function noteLine(s: { note: () => Element | null }): string | null | undefined {
+  return s.note()?.querySelector('[data-element="glitch-note-text"]')?.textContent
+}
+
 const template = tenProblemSession().plan.results[0]
 
 /** A recorded try row for part 1's slot `slotIndex`, as the recorder stamps it. */
@@ -318,6 +323,8 @@ describe('SessionShell — the reply settles the feedback (A23.5)', () => {
     })
     expect(s.status()).toBe('correct')
     expect(s.note()?.getAttribute('data-copy')).toBe('N2')
+    // On time, the lock's own line: the problem is still on screen
+    expect(noteLine(s)).toBe('You were right! Our screen slipped up.')
     expect(s.onGlitch.mock.calls[0][1]).toMatchObject({
       kind: 'verdict_corrected',
       detail: { shown: false, stored: true, slidBeforeReply: false },
@@ -347,6 +354,9 @@ describe('SessionShell — the reply settles the feedback (A23.5)', () => {
     })
     expect(s.shown()).toBe(answerOf(before, 2))
     expect(s.note()?.getAttribute('data-copy')).toBe('N1')
+    // Late, the note names the problem it corrects (N1L): problem 2, the
+    // number its dot and "Redoing Problem #2" show, not the one on screen
+    expect(noteLine(s)).toBe("Our mistake: problem 2 isn't right after all.")
     expect(s.onGlitch.mock.calls[0][1]).toMatchObject({
       detail: { shown: true, stored: false, slidBeforeReply: true },
     })
@@ -355,6 +365,26 @@ describe('SessionShell — the reply settles the feedback (A23.5)', () => {
       '[data-element="practice-feedback"][data-correct]'
     )
     if (slideOff) expect(slideOff.getAttribute('data-correct')).toBe('false')
+    s.page.unmount()
+  })
+
+  it('optimistic: a late G2 names its problem (N2L)', async () => {
+    const before = firstPass([true])
+    const write = heldWrite()
+    const s = renderShell(before, write.promise)
+    await tick(0)
+    await submit(s.page, false)
+    await tick(1500)
+    expect(s.phase()).toBe('transitioning')
+
+    await act(async () => {
+      write.settle(replyOf(serverAfter(before, 1, true, 0), s.tryId(), true))
+    })
+    expect(s.note()?.getAttribute('data-copy')).toBe('N2')
+    expect(noteLine(s)).toBe('You were right on problem 2! Our screen slipped up.')
+    expect(s.onGlitch.mock.calls[0][1]).toMatchObject({
+      detail: { shown: false, stored: true, slidBeforeReply: true },
+    })
     s.page.unmount()
   })
 

@@ -49,6 +49,8 @@ export interface ShownNote {
   placement: NotePlacement
   ref: string
   saveState: GlitchSaveState
+  /** A late correction's problem number (N1L, N2L); absent on time */
+  itemNumber?: number
 }
 
 /** What a plan's outbox tells the page showing it */

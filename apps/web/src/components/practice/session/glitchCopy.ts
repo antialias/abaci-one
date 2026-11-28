@@ -23,6 +23,23 @@ export const NOTE_COPY = {
 
 export type NoteCopyId = keyof typeof NOTE_COPY
 
+/**
+ * N1L, N2L: a correction that lands after the screen has moved on names the
+ * problem it corrects (owner, 2026-11-28); `n` is the problem's number in the
+ * dots. On time, N1 and N2 stand as they are.
+ */
+export const LATE_NOTE_COPY = {
+  N1L: (n: number) => `Our mistake: problem ${n} isn't right after all.`,
+  N2L: (n: number) => `You were right on problem ${n}! Our screen slipped up.`,
+} as const
+
+/** A note's line: the late form when it names a problem, else the lock's own. */
+export function noteText(copy: NoteCopyId, itemNumber?: number | null): string {
+  if (itemNumber != null && copy === 'N1') return LATE_NOTE_COPY.N1L(itemNumber)
+  if (itemNumber != null && copy === 'N2') return LATE_NOTE_COPY.N2L(itemNumber)
+  return NOTE_COPY[copy]
+}
+
 /** G4: the hold line under the feedback; no Why */
 export const HOLD_LINE = 'Saving that one before the next step…'
 

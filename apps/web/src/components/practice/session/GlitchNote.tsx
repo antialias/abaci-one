@@ -23,7 +23,7 @@ import { Z_INDEX } from '@/constants/zIndex'
 import { css, cx } from '../../../../styled-system/css'
 import { CloudIcon, RefreshIcon, SparkleIcon } from './GlitchIcons'
 import { GlitchWhy } from './GlitchWhy'
-import { type GlitchSaveState, HOLD_LINE, NOTE_COPY, type NoteCopyId, WHY_LINK } from './glitchCopy'
+import { type GlitchSaveState, HOLD_LINE, type NoteCopyId, noteText, WHY_LINK } from './glitchCopy'
 import type { NotePlacement } from './glitches'
 
 const INDIGO = '#4F46E5'
@@ -144,6 +144,8 @@ export interface GlitchNoteProps {
   glitchRef: string
   saveState: GlitchSaveState
   placement?: NotePlacement
+  /** A late correction's problem number: the line names it (N1L, N2L) */
+  itemNumber?: number
   isDark?: boolean
   /** Open the Why panel at first (stories, screenshots) */
   defaultOpen?: boolean
@@ -154,6 +156,7 @@ export function GlitchNote({
   glitchRef,
   saveState,
   placement = 'under',
+  itemNumber,
   isDark = false,
   defaultOpen = false,
 }: GlitchNoteProps) {
@@ -204,7 +207,7 @@ export function GlitchNote({
         data-element="glitch-note-line"
       >
         <span data-element="glitch-note-text" className={css({ minWidth: 0 })}>
-          {NOTE_COPY[copy]}
+          {noteText(copy, itemNumber)}
         </span>
         <button
           type="button"

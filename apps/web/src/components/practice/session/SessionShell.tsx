@@ -20,7 +20,11 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTheme } from '@/contexts/ThemeContext'
 import type { SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import type { ReceivedAbacusControl } from '@/hooks/useSessionBroadcast'
-import { browserKindOf, cursorDotsIndexOf } from '@/lib/curriculum/parts/browser-registry'
+import {
+  browserKindOf,
+  cursorDotsIndexOf,
+  itemNumberOf,
+} from '@/lib/curriculum/parts/browser-registry'
 import { partItemAfter, partItemOf } from '@/lib/curriculum/parts/registry'
 import { mintGlitchRef } from '@/lib/glitch-ref'
 import { css } from '../../../../styled-system/css'
@@ -627,11 +631,17 @@ function KindSession({
           : f
       )
       settleSubmit(ctx.attemptTryId, verdict)
+      // Late (the screen has moved on), the note names the problem it
+      // corrects (N1L, N2L); on time it is the try's own problem's note
+      const itemNumber = slidBeforeReply
+        ? itemNumberOf(plan, ctx.pending.partIndex, ctx.pending.itemId)
+        : null
       setNote({
         copy: correctionNoteCopy(ctx.shownCorrect),
         placement: 'under',
         ref,
         saveState: 'saving',
+        ...(itemNumber != null ? { itemNumber } : {}),
       })
       const glitch = correctionGlitch({
         try: ctx.pending,
@@ -647,7 +657,7 @@ function KindSession({
       )
       return { stored, agreed: false }
     },
-    [kind, settleSubmit, onGlitch, pendingTries.length]
+    [kind, plan, settleSubmit, onGlitch, pendingTries.length]
   )
 
   // Round interlude state - the screen between retry rounds
@@ -1072,6 +1082,7 @@ function KindSession({
         copy={note.copy}
         glitchRef={note.ref}
         saveState={note.saveState}
+        itemNumber={note.itemNumber}
         isDark={isDark}
       />
     ) : null
