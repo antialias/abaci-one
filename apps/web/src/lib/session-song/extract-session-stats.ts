@@ -6,7 +6,7 @@
  * material instead of vague achievement summaries.
  */
 
-import { PRACTICE_TYPES } from '@/constants/practiceTypes'
+import { getPracticeType, isValidPracticeTypeId } from '@/constants/practiceTypes'
 import type { GameResult } from '@/db/schema/game-results'
 import { retryRoundOfRow } from '@/db/schema/legacy-try-fields'
 import type { Player } from '@/db/schema/players'
@@ -15,14 +15,15 @@ import { distinctBreakResults } from '@/db/schema/session-plan-normalize'
 import type {
   BreakRecord,
   GameBreakEndReason,
-  GeneratedProblem,
   ProblemSlot,
   SessionPart,
   SessionPlan,
   SlotResult,
 } from '@/db/schema/session-plans'
 import type { GameResultsReport } from '@/lib/arcade/game-sdk/types'
-import { describeTry } from '@/lib/curriculum/parts/registry'
+import type { AnyPartKind, KindTryRecord, TryStory } from '@/lib/curriculum/parts/kind'
+import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
+import { describeTry, findPartKind, partItemsOf } from '@/lib/curriculum/parts/registry'
 import { type SessionReport, sessionBreaksOf } from '@/lib/curriculum/session-report'
 import { getSkillDisplayName } from '@/utils/skillSearch'
 
@@ -294,9 +295,34 @@ function findBestCorrectStreak(results: Array<{ isCorrect: boolean }>): {
   return { length: best, startIndex: bestStart, endIndex: bestEnd }
 }
 
-function getPartTypeLabel(partType: string): string {
-  const found = PRACTICE_TYPES.find((t) => t.id === partType)
-  return found?.label ?? partType
+/**
+ * A part's name in the song: its presentation (through the registry), in
+ * the practice-type copy the song has always used ("Use Abacus",
+ * "Visualize", "Linear"); a presentation without that copy, by its
+ * registry label (an unregistered one, by its id).
+ */
+function partLabelOf(part: SessionPart): { id: string; label: string } {
+  const { id, label } = partPresentationLabelOf(part)
+  return { id, label: isValidPracticeTypeId(id) ? getPracticeType(id).label : label }
+}
+
+/** A stored try as its kind reads it, as `describeTry` builds it. */
+function tryRecordOf(kind: AnyPartKind, row: SlotResult): KindTryRecord {
+  return { result: row, outcome: row.outcome ?? 'answered', payload: kind.payloadOf(row) }
+}
+
+/** The skills a try is evidence of, through its part's kind; none for an unknown kind. */
+function evidenceSkillsOf(part: SessionPart | undefined, row: SlotResult): string[] {
+  const kind = part ? findPartKind(part) : undefined
+  if (!part || !kind) return []
+  return kind.evidenceOf(part, tryRecordOf(kind, row))?.skills ?? []
+}
+
+/** The song's story of a try, through its part's kind; null when it has none. */
+function tryStoryOf(part: SessionPart | undefined, row: SlotResult): TryStory | null {
+  const kind = part ? findPartKind(part) : undefined
+  if (!part || !kind?.storyOf) return null
+  return kind.storyOf(part, tryRecordOf(kind, row))
 }
 
 function computeAge(birthday: string | null | undefined): number | undefined {
@@ -316,52 +342,24 @@ function displaySkill(skillId: string): string {
   return getSkillDisplayName(skillId).replace(/\s+/g, ' ').trim()
 }
 
-function getProblemSkillIds(problem: GeneratedProblem, resultSkills: string[] = []): string[] {
-  return uniqueStrings([
-    ...(resultSkills ?? []),
-    ...(problem.skillsRequired ?? []),
-    ...(problem.generationTrace?.allSkills ?? []),
-    ...(problem.generationTrace?.steps?.flatMap((step) => step.skillsUsed ?? []) ?? []),
-  ])
-}
+/**
+ * Each planned item by id (its kind's `items()`), with its part and the
+ * planner's purpose for it (`itemFacts`); a later duplicate id wins.
+ */
+function itemLookup(plan: SessionPlan) {
+  const byId = new Map<string, { part: SessionPart; purpose?: ProblemSlot['purpose'] }>()
 
-function getStrategySteps(problem: GeneratedProblem): string[] {
-  const trace = problem.generationTrace
-  if (!trace?.steps?.length) {
-    return uniqueStrings(
-      (problem.skillsRequired ?? []).map((skill) => `Used ${displaySkill(skill)}`),
-      3
-    )
-  }
-
-  const stepNotes = trace.steps
-    .filter((step) => step.skillsUsed?.length)
-    .map((step) => {
-      const skills = uniqueStrings(step.skillsUsed.map(displaySkill), 3).join(', ')
-      return `${step.operation} using ${skills}`
-    })
-
-  return uniqueStrings(stepNotes, 4)
-}
-
-function slotLookup(plan: SessionPlan) {
-  const byId = new Map<
-    string,
-    {
-      slot: ProblemSlot
-      part: SessionPart
-      partIndex: number
-      slotIndex: number
-    }
-  >()
-
-  plan.parts.forEach((part, partIndex) => {
-    part.slots.forEach((slot, slotIndex) => {
-      if (slot.slotId) {
-        byId.set(slot.slotId, { slot, part, partIndex, slotIndex })
+  for (const part of plan.parts) {
+    const kind = findPartKind(part)
+    const items = partItemsOf(part)
+    const facts = kind?.itemFacts?.(kind.contentOf(part)) ?? []
+    items.forEach((item, index) => {
+      if (item.itemId) {
+        const purpose = facts[index]?.purpose as ProblemSlot['purpose'] | undefined
+        byId.set(item.itemId, { part, purpose })
       }
     })
-  })
+  }
 
   return byId
 }
@@ -375,7 +373,6 @@ interface ProblemAttemptSummary {
   resultIndex: number
   partType: string
   purpose?: ProblemSlot['purpose']
-  problem: GeneratedProblem
   problemText: string
   answer: number
   studentAnswers: number[]
@@ -383,8 +380,8 @@ interface ProblemAttemptSummary {
   incorrectAttempts: number
   isCorrect: boolean
   outcome: SongProblemMoment['outcome']
+  /** The row's shared help flag, or a help tag the kind reported on any try */
   hadHelp: boolean
-  usedOnScreenAbacus: boolean
   responseTimeMs: number
   totalResponseTimeMs: number
   complexityCost?: number
@@ -395,7 +392,7 @@ interface ProblemAttemptSummary {
 }
 
 function summarizeProblemAttempts(plan: SessionPlan): ProblemAttemptSummary[] {
-  const lookup = slotLookup(plan)
+  const lookup = itemLookup(plan)
   const groups = new Map<string, Array<{ result: SlotResult; resultIndex: number }>>()
 
   plan.results.forEach((result, resultIndex) => {
@@ -409,15 +406,18 @@ function summarizeProblemAttempts(plan: SessionPlan): ProblemAttemptSummary[] {
 
   for (const [slotId, group] of groups) {
     const final = group[group.length - 1]
-    if (!final?.result?.problem) continue
+    if (!final?.result) continue
 
     const finalResult = final.result
-    const problem = finalResult.problem
     const slotMeta = lookup.get(slotId)
-    const partType =
-      slotMeta?.part.type ??
-      plan.parts[(finalResult.partNumber ?? 1) - 1]?.type ??
-      String(finalResult.partNumber ?? 'practice')
+    const part = slotMeta?.part ?? plan.parts[(finalResult.partNumber ?? 1) - 1]
+    // A try its part's kind tells no story of (no problem on the row, a kind
+    // without `storyOf`, a part this image does not know or the plan lacks)
+    // makes no moment
+    const story = tryStoryOf(part, finalResult)
+    if (!part || !story) continue
+    const stories = group.map(({ result }) => tryStoryOf(part, result))
+    const partType = partLabelOf(part).label
 
     const perResultAttemptCounts = group.map(({ result }) =>
       Math.max(1, (result.incorrectAttempts ?? 0) + (result.isCorrect ? 1 : 0))
@@ -428,10 +428,10 @@ function summarizeProblemAttempts(plan: SessionPlan): ProblemAttemptSummary[] {
       ...group.map(({ result }) => result.incorrectAttempts ?? 0),
       attempts - (finalResult.isCorrect ? 1 : 0)
     )
-    const skillIds = getProblemSkillIds(
-      problem,
-      group.flatMap(({ result }) => result.skillsExercised ?? [])
-    )
+    const skillIds = uniqueStrings([
+      ...group.flatMap(({ result }) => evidenceSkillsOf(part, result)),
+      ...story.itemSkills,
+    ])
     // A row's retry round as `epochNumber` read it: 0 outside a retry round, so
     // nearly every problem has one (only rows from before the retry system
     // have none); kept as it was (§10 P6a-3)
@@ -444,15 +444,11 @@ function summarizeProblemAttempts(plan: SessionPlan): ProblemAttemptSummary[] {
     summaries.push({
       slotId,
       resultIndex: final.resultIndex,
-      partType: getPartTypeLabel(partType),
-      purpose: slotMeta?.slot.purpose,
-      problem,
-      problemText: describeTry(
-        slotMeta?.part ?? plan.parts[(finalResult.partNumber ?? 1) - 1],
-        finalResult
-      ),
-      answer: problem.answer,
-      studentAnswers: uniqueNumbers(group.map(({ result }) => result.studentAnswer)),
+      partType,
+      purpose: slotMeta?.purpose,
+      problemText: describeTry(part, finalResult),
+      answer: story.answer,
+      studentAnswers: uniqueNumbers(stories.map((s) => s?.kidAnswer)),
       attempts,
       incorrectAttempts,
       isCorrect: finalResult.isCorrect,
@@ -461,14 +457,15 @@ function summarizeProblemAttempts(plan: SessionPlan): ProblemAttemptSummary[] {
           ? 'eventually_correct'
           : 'correct'
         : 'incorrect',
-      hadHelp: group.some(({ result }) => result.hadHelp),
-      usedOnScreenAbacus: group.some(({ result }) => result.usedOnScreenAbacus),
+      hadHelp:
+        group.some(({ result }) => result.hadHelp) ||
+        stories.some((s) => (s?.helpTags.length ?? 0) > 0),
       responseTimeMs: finalResult.responseTimeMs ?? 0,
       totalResponseTimeMs,
-      complexityCost: problem.generationTrace?.totalComplexityCost,
+      complexityCost: story.complexity,
       skillIds,
       skillLabels: skillIds.map(displaySkill),
-      strategySteps: getStrategySteps(problem),
+      strategySteps: story.strategySteps,
       retryEpochs,
     })
   }
@@ -489,7 +486,7 @@ function scoreProblemMoment(summary: ProblemAttemptSummary, responseMedian?: num
 
   if (summary.outcome === 'eventually_correct') score += 10
   if (summary.outcome === 'incorrect' && summary.incorrectAttempts > 0) score += 7
-  if (summary.hadHelp || summary.usedOnScreenAbacus) score += 5
+  if (summary.hadHelp) score += 5
   if (summary.attempts >= 3) score += 3
   if ((summary.complexityCost ?? 0) >= 5) score += 4
   else if ((summary.complexityCost ?? 0) >= 3) score += 2
@@ -506,7 +503,7 @@ function kindForSummary(
   responseMedian?: number
 ): SongProblemMomentKind {
   if (summary.outcome === 'eventually_correct') return 'comeback'
-  if (summary.hadHelp || summary.usedOnScreenAbacus) return 'help_breakthrough'
+  if (summary.hadHelp) return 'help_breakthrough'
   if (responseMedian && summary.responseTimeMs > responseMedian * 1.6) return 'slow_burn'
   return 'hard_problem'
 }
@@ -688,7 +685,7 @@ function buildSessionArcs(
 ): string[] {
   const arcs: string[] = []
   const comeback = summaries.find((s) => s.outcome === 'eventually_correct')
-  const helpCount = summaries.filter((s) => s.hadHelp || s.usedOnScreenAbacus).length
+  const helpCount = summaries.filter((s) => s.hadHelp).length
   const hard = [...summaries].sort((a, b) => (b.complexityCost ?? 0) - (a.complexityCost ?? 0))[0]
 
   if (comeback) {
@@ -723,7 +720,7 @@ function buildStoryAngle(
   const comeback = summaries.find((s) => s.outcome === 'eventually_correct')
   if (comeback) return `the ${comeback.problemText} comeback`
 
-  const helped = summaries.find((s) => s.hadHelp || s.usedOnScreenAbacus)
+  const helped = summaries.find((s) => s.hadHelp)
   if (helped) return `the strategy unlock on ${helped.problemText}`
 
   if (bestCorrectStreak >= 4) return `the ${bestCorrectStreak}-in-a-row run`
@@ -761,8 +758,7 @@ function getCurrentSessionAttemptStats(plan: SessionPlan) {
 
   return {
     totalIncorrectAttempts: summaries.reduce((sum, summary) => sum + summary.incorrectAttempts, 0),
-    helpMoments: summaries.filter((summary) => summary.hadHelp || summary.usedOnScreenAbacus)
-      .length,
+    helpMoments: summaries.filter((summary) => summary.hadHelp).length,
     retryMoments: summaries.filter((summary) => summary.attempts > 1).length,
     averageResponseSeconds:
       responseTimes.length > 0
@@ -814,12 +810,13 @@ export function extractSessionStats(
   }
   const bestCorrectStreak = getBestCorrectStreak(plan.results)
 
-  const partTypeIds = [...new Set(plan.parts.map((p) => p.type))]
-  const partTypeLabels = partTypeIds.map(getPartTypeLabel)
+  const partTypeLabels = [
+    ...new Map(plan.parts.map(partLabelOf).map(({ id, label }) => [id, label])).values(),
+  ]
 
   const skillNames = new Set<string>()
   for (const result of plan.results) {
-    for (const skill of result.skillsExercised ?? []) {
+    for (const skill of evidenceSkillsOf(plan.parts[(result.partNumber ?? 1) - 1], result)) {
       skillNames.add(displaySkill(skill))
     }
   }

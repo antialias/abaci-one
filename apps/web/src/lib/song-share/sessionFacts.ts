@@ -7,8 +7,11 @@
  *
  * These are pure helpers over a session plan's `parts` and a session song's
  * `promptInput.currentSession` — safe to call from server components, route
- * handlers, and `next/og` images.
+ * handlers, and `next/og` images. A part's problems are read through its
+ * kind (`items()`, `itemFacts`; practice-kinds K5b), never its slots.
  */
+
+import { partItemFactsOf } from '@/lib/curriculum/observer-report'
 
 /**
  * Subset of a stored `SongPromptInput.currentSession` (the song's snapshot).
@@ -48,17 +51,13 @@ export function formatSkill(skill: string): string {
     .trim()
 }
 
-/** Extract sample problems from session plan `parts`. */
+/** Extract sample problems from session plan `parts`, through each part's kind. */
 export function extractProblems(parts: unknown): SessionProblem[] {
   if (!Array.isArray(parts)) return []
   const problems: SessionProblem[] = []
   for (const part of parts) {
-    if (part?.slots && Array.isArray(part.slots)) {
-      for (const slot of part.slots) {
-        if (slot?.problem?.terms && slot.problem.answer != null) {
-          problems.push({ terms: slot.problem.terms, answer: slot.problem.answer })
-        }
-      }
+    for (const { facts } of partItemFactsOf(part)) {
+      if (facts) problems.push({ terms: facts.operands, answer: facts.answer })
     }
   }
   return problems

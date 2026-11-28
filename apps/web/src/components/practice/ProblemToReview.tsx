@@ -19,7 +19,7 @@
 import { useState } from 'react'
 import { css } from '../../../styled-system/css'
 import type { SkillBktResult } from '@/lib/curriculum/bkt'
-import { AnnotatedProblem } from './AnnotatedProblem'
+import { TryReviewProblem } from '@/lib/curriculum/parts/browser-registry'
 import { calculateAutoPauseInfo, formatMs } from './autoPauseCalculator'
 import { getPurposeColors, getPurposeConfig } from './purposeExplanations'
 import {
@@ -301,7 +301,7 @@ export function ProblemToReview({
           padding: '0.75rem 1rem',
         })}
       >
-        {/* The problem - uses AnnotatedProblem for unified collapsed/expanded display */}
+        {/* The problem - the part's kind's review view (arithmetic: AnnotatedProblem) for unified collapsed/expanded display */}
         <div
           className={css({
             display: 'flex',
@@ -311,16 +311,13 @@ export function ProblemToReview({
         >
           {/* Problem display - vertical stack or linear sentence per part format,
               annotated when expanded (vertical only) */}
-          <AnnotatedProblem
-            terms={generatedProblem.terms}
-            answer={generatedProblem.answer}
-            studentAnswer={result.studentAnswer}
-            isCorrect={result.isCorrect}
-            trace={generatedProblem.generationTrace}
+          <TryReviewProblem
+            part={part}
+            slot={slot}
+            result={result}
             skillMasteries={skillMasteries}
             expanded={isExpanded}
             isDark={isDark}
-            format={part.format}
           />
 
           {/* Collapsed mode: show weak skills summary next to problem */}

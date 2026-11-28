@@ -1,11 +1,11 @@
 /**
  * Message pools for part transition screens
  *
- * Messages are organized by transition type and randomly selected
- * to keep daily practice sessions feeling fresh.
+ * Messages are organized by transition type, keyed by the (from, to)
+ * presentation ids (practice-kinds K5b), and randomly selected to keep daily
+ * practice sessions feeling fresh. A transition into a presentation no pool
+ * names gets the generic headline.
  */
-
-import type { SessionPartType } from '@/db/schema/session-plans'
 
 // ============================================================================
 // Types
@@ -77,72 +77,60 @@ const ABACUS_TO_LINEAR_MESSAGES: TransitionMessage[] = [
 // Message Selection
 // ============================================================================
 
-/**
- * Get the transition type based on previous and next part types
- */
-export function getTransitionType(
-  previousPartType: SessionPartType | null,
-  nextPartType: SessionPartType
-): TransitionType {
-  if (previousPartType === null) {
-    // Session start
-    switch (nextPartType) {
-      case 'abacus':
-        return 'start-to-abacus'
-      case 'visualization':
-        return 'start-to-visualization'
-      case 'linear':
-        return 'start-to-linear'
-    }
-  }
+/** The pools, by `${from ?? 'start'}-to-${to}` presentation ids */
+const MESSAGE_POOLS: Record<TransitionType, TransitionMessage[]> = {
+  'start-to-abacus': START_TO_ABACUS_MESSAGES,
+  'abacus-to-visualization': ABACUS_TO_VISUALIZATION_MESSAGES,
+  'visualization-to-linear': VISUALIZATION_TO_LINEAR_MESSAGES,
+  'start-to-visualization': START_TO_VISUALIZATION_MESSAGES,
+  'start-to-linear': START_TO_LINEAR_MESSAGES,
+  'abacus-to-linear': ABACUS_TO_LINEAR_MESSAGES,
+}
 
-  if (previousPartType === 'abacus' && nextPartType === 'visualization') {
-    return 'abacus-to-visualization'
-  }
-  if (previousPartType === 'visualization' && nextPartType === 'linear') {
-    return 'visualization-to-linear'
-  }
-  if (previousPartType === 'abacus' && nextPartType === 'linear') {
-    return 'abacus-to-linear'
-  }
+/** A pair with no pool between presentations the pools know (shouldn't happen in normal flow) */
+const KNOWN_PAIR_FALLBACK: TransitionType = 'visualization-to-linear'
 
-  // Fallback (shouldn't happen in normal flow)
-  return 'visualization-to-linear'
+// Every key has `-to-`, so no prototype property can match
+function isTransitionType(key: string): key is TransitionType {
+  return key in MESSAGE_POOLS
+}
+
+/** Whether any pool is a transition into this presentation */
+function poolsKnow(presentation: string): boolean {
+  return Object.keys(MESSAGE_POOLS).some((key) => key.endsWith(`-to-${presentation}`))
 }
 
 /**
- * Get the message pool for a transition type
+ * The transition type for a (from, to) pair of presentation ids: its pool's
+ * key; a pair between presentations the pools know that has no pool of its
+ * own falls back to visualization-to-linear (as before K5b); null when no
+ * pool is a transition into `nextPartType` (the generic headline).
  */
-function getMessagePool(transitionType: TransitionType): TransitionMessage[] {
-  switch (transitionType) {
-    case 'start-to-abacus':
-      return START_TO_ABACUS_MESSAGES
-    case 'abacus-to-visualization':
-      return ABACUS_TO_VISUALIZATION_MESSAGES
-    case 'visualization-to-linear':
-      return VISUALIZATION_TO_LINEAR_MESSAGES
-    case 'start-to-visualization':
-      return START_TO_VISUALIZATION_MESSAGES
-    case 'start-to-linear':
-      return START_TO_LINEAR_MESSAGES
-    case 'abacus-to-linear':
-      return ABACUS_TO_LINEAR_MESSAGES
-  }
+export function getTransitionType(
+  previousPartType: string | null,
+  nextPartType: string
+): TransitionType | null {
+  const key = `${previousPartType ?? 'start'}-to-${nextPartType}`
+  if (isTransitionType(key)) return key
+  return poolsKnow(nextPartType) ? KNOWN_PAIR_FALLBACK : null
 }
 
 /**
  * Select a random message for a transition
  *
  * Uses a simple random selection. For a deterministic selection
- * (e.g., based on session ID), pass a seed.
+ * (e.g., based on session ID), pass a seed. A presentation no pool knows
+ * gets the generic headline, naming the part by `nextLabel`.
  */
 export function selectTransitionMessage(
-  previousPartType: SessionPartType | null,
-  nextPartType: SessionPartType,
-  seed?: number
+  previousPartType: string | null,
+  nextPartType: string,
+  seed?: number,
+  nextLabel?: string
 ): TransitionMessage {
   const transitionType = getTransitionType(previousPartType, nextPartType)
-  const pool = getMessagePool(transitionType)
+  if (!transitionType) return { headline: 'Next Up!', subtitle: nextLabel ?? nextPartType }
+  const pool = MESSAGE_POOLS[transitionType]
 
   // Use seed if provided, otherwise random
   const index =

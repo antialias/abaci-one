@@ -12,7 +12,7 @@
 
 import type { SessionPart, SlotResult, TryEvidence } from '@/db/schema/session-plans'
 import type { KindTry, KindTryRecord, PartKind, Presentation } from '../kind'
-import { formatProblemExpression } from './describe'
+import { arithmeticItemFacts, arithmeticTryStory, formatProblemExpression } from './describe'
 import { arithmeticPresentationOf, arithmeticPresentations } from './presentations'
 import {
   type ArithmeticContent,
@@ -146,6 +146,18 @@ export const arithmeticKind: PartKind<
     if (!problem || !Array.isArray(problem.terms)) return 'a problem'
     return formatProblemExpression(problem.terms, problem.answer)
   },
+
+  // The song's story of a try (K5b): the problem the row answered, the kid's
+  // stored answer, the on-screen abacus as a help tag
+  storyOf: (_part, t) =>
+    arithmeticTryStory(
+      t.payload.problem as SlotResult['problem'] | undefined,
+      t.result,
+      t.payload.usedOnScreenAbacus
+    ),
+
+  // The share card's and the observer's facts per slot (K5b)
+  itemFacts: arithmeticItemFacts,
 
   // The stored payload is `{ kind: 'arithmetic' }`: the snapshot stays at top
   // level (K6, K14), and the in-memory payload lifts it
