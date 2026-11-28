@@ -14,9 +14,11 @@ import {
   END_EARLY_WAIT,
   endEarlyText,
   HOLD_LINE,
+  LATE_NOTE_COPY,
   NOT_AUTHORIZED_BODY,
   NOT_AUTHORIZED_TITLE,
   NOTE_COPY,
+  noteText,
   PILL_SEND_NOW,
   PILL_SENDING,
   pillText,
@@ -39,7 +41,7 @@ function lockRows(): Record<string, string[]> {
   const rows: Record<string, string[]> = {}
   for (const line of doc.slice(start, end).split('\n')) {
     const cells = line.split('|').map((c) => c.trim())
-    if (cells.length < 4 || !/^[A-Z]\d$/.test(cells[1])) continue
+    if (cells.length < 4 || !/^[A-Z]\d[A-Z]?$/.test(cells[1])) continue
     rows[cells[1]] = [
       ...cells
         .slice(3)
@@ -59,7 +61,9 @@ describe('glitch copy = the A23.9 lock', () => {
         'E1',
         'M1',
         'N1',
+        'N1L',
         'N2',
+        'N2L',
         'N3',
         'N4',
         'N5',
@@ -82,6 +86,18 @@ describe('glitch copy = the A23.9 lock', () => {
     for (const id of ['N1', 'N2', 'N3', 'N4', 'N5'] as const) {
       expect([NOTE_COPY[id], WHY_LINK]).toEqual(lock[id])
     }
+  })
+
+  it('N1L, N2L: a late correction names its problem, then its Why link', () => {
+    const [n1l, why1] = lock.N1L
+    const [n2l, why2] = lock.N2L
+    expect([LATE_NOTE_COPY.N1L(7), why1]).toEqual([n1l.replace('{n}', '7'), WHY_LINK])
+    expect([LATE_NOTE_COPY.N2L(7), why2]).toEqual([n2l.replace('{n}', '7'), WHY_LINK])
+    expect(noteText('N1', 3)).toBe("Our mistake: problem 3 isn't right after all.")
+    expect(noteText('N2', 3)).toBe('You were right on problem 3! Our screen slipped up.')
+    // On time (no number) the lock's own lines stand
+    expect(noteText('N1')).toBe(NOTE_COPY.N1)
+    expect(noteText('N2', null)).toBe(NOTE_COPY.N2)
   })
 
   it('N6: the hold line, no link', () => {

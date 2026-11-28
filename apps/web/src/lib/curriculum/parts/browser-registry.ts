@@ -9,7 +9,7 @@
 import type { AnySessionKind } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { arithmeticSessionKind } from './arithmetic/browser'
-import { arithmeticCursorLinearIndex } from './arithmetic/session-view'
+import { arithmeticCursorLinearIndex, arithmeticItemNumber } from './arithmetic/session-view'
 import type { StoredPart } from './kind'
 import { kindIdOf } from './registry'
 
@@ -30,4 +30,12 @@ export function browserKindOf(
  */
 export function cursorDotsIndexOf(plan: SessionPlan): number {
   return arithmeticCursorLinearIndex(plan)
+}
+
+/**
+ * An item's number on screen (the dots' number, "Redoing Problem #N"); null
+ * when part `partIndex` has no such item. Arithmetic's dots today, as above.
+ */
+export function itemNumberOf(plan: SessionPlan, partIndex: number, itemId: string): number | null {
+  return arithmeticItemNumber(plan.parts, partIndex, itemId)
 }
