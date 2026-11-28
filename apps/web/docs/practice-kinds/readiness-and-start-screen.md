@@ -1,12 +1,15 @@
-# The practice plan, readiness and the start screen (proposal)
+# The practice plan, readiness and the start screen
 
-Status: **proposal, second draft, 2026-11-28. Not agreed, nothing built.** Once agreed it becomes
-amendment A28 of `plan-of-record.md` and replaces the parts of §1.3, §5 and K6–K8 it contradicts
-(listed in §11).
+Status: **agreed by the owner, 2026-11-28** ("I'm ready to start building against this"). It is
+written into `plan-of-record.md` as amendment A28, which carries the interfaces and replaces the
+parts of §1.3, §5 and K6–K8 this contradicts (listed in §11). Where the two differ, A28 decides.
+
+**Names (owner, 2026-11-28).** The three kinds a kid has today are **Abacus, Visualize and Linear**.
+"Equations" is not a name in the app.
 
 ## The owner's direction
 
-- Each kind has an entry rule shaped like the equations one. A kind's own results make that kind
+- Each kind has an entry rule shaped like Linear's. A kind's own results make that kind
   harder and nothing else.
 - "The practice plan configuration stays with the kid: we keep using what was set until the teacher
   changes it."
@@ -22,12 +25,12 @@ is withdrawn. **The app never changes a kid's plan. It works out what it can and
 
 One plan per kid, saved with the kid, used for every session until a grown-up changes it.
 
-- **Parts, in order.** Each part is one kind of practice: Abacus, Visualize, Equations, Read the
+- **Parts, in order.** Each part is one kind of practice: Abacus, Visualize, Linear, Read the
   abacus, Flash, and later the others.
 - **Each part has a share of the practice time** (§4), **may have a game after it** (§5), and **may
   have its own settings** (§6).
 - **Every part runs in every session.**
-- **The order is fixed**: on the abacus first, then in the head, then number sentences. Inside each
+- **The order is fixed**: on the abacus first, then in the head, then Linear. Inside each
   of those, the main kind comes first. There is no reordering.
 - A kid's plan today is their current settings, read as a plan: Abacus ×2, Visualize ×1 becomes two
   parts with shares 2 and 1. Nothing changes for anyone until a grown-up changes something.
@@ -51,24 +54,24 @@ None of the three changes the plan.
 |---|---|---|
 | Abacus | always | today's rule |
 | Visualize | today's rule (a grown-up marks a skill ready for it) | unchanged |
-| Equations | today's entry rule | unchanged |
+| Linear | today's entry rule | unchanged |
 | **Read the abacus** | always | columns from its level |
-| **Flash** | the kid has skills that pass the test Equations already uses | only those skills |
+| **Flash** | the kid has skills that pass the test Linear already uses | only those skills |
 | Set the abacus (sketch) | always; needs the camera | columns from its level |
 | Friends of 5 and 10 (sketch) | the kid is learning a complement skill | those facts |
 | Listening (sketch) | Flash has reached level 3 | the Flash skills |
 
 **Per skill, never one bar for the kid.** Checked on the real kids (last 60 days, first tries): one
 is at 79 % in Visualize and the other at 75 %. A rule of "80 % in Visualize" would lock both out, the
-same mistake as the first equations gate. Sessions aim at weak skills on purpose, so the average is
-low while many single skills are solid. Flash reuses the equations test as it is: one test, two
+same mistake as the first Linear gate. Sessions aim at weak skills on purpose, so the average is
+low while many single skills are solid. Flash reuses Linear's test as it is: one test, two
 kinds, no second set of numbers to tune.
 
 **Tested on real kids before it is switched on.** Each rule is a pure function of a kid's history.
 Before a kind is released, its rule is run over every real kid and the owner sees who would be
 offered what.
 
-A kind that is not ready cannot be added, as Equations cannot today. The screen says why and how far
+A kind that is not ready cannot be added, as Linear cannot today. The screen says why and how far
 along the kid is.
 
 ## 3. Adding and removing
@@ -117,7 +120,7 @@ today's ×1 and ×2 already work.
   last part, as today.
 - **A part added beside its relative joins it with no game between**: Read the abacus beside
   Abacus, Flash beside Visualize. More parts do not mean more games. This is the owner's
-  half-and-half decision for Equations, used everywhere.
+  half-and-half decision for Linear, used everywhere.
 - Tapping the gap between two parts adds or removes a game there.
 - The Game Breaks card (on or off, length, which game) is unchanged.
 
@@ -134,11 +137,11 @@ panel always has, in this order:
 |---|---|
 | Abacus | Problem mix, order and problem length (today's controls, moved here) |
 | Visualize | the same three |
-| Equations | **Abacus**: Automatic, With the abacus, Without it, Half-and-half; then the same three |
+| Linear | **Abacus**: Automatic, With the abacus, Without it, Half-and-half; then the same three |
 | Read the abacus | Level, with Easier and Harder |
 | Flash | Level, with Easier and Harder |
 
-Problem mix, order and problem length stay one setting shared by Abacus, Visualize and Equations, as
+Problem mix, order and problem length stay one setting shared by Abacus, Visualize and Linear, as
 today; the panel says so. They do not apply to Flash or Read the abacus.
 
 Each kind brings its own settings panel and its own check of what may be saved. A new kind adds
@@ -165,8 +168,8 @@ A kind lists its levels in order. One shared rule moves a kid along any ladder:
 | Listening (sketch) | Flash's ladder, spoken |
 
 The level adapting by itself is the one thing here that moves without a grown-up. It is the same
-kind of thing as today's problem difficulty following the kid's skills. **To confirm with the
-owner.** The alternative is a level that stays where it was set, with an offer to move it.
+kind of thing as today's problem difficulty following the kid's skills. **Confirmed by the owner,
+2026-11-28.**
 
 Results stay inside the kind: they are recorded and shown, and the main skill model does not read
 them.
@@ -177,12 +180,16 @@ Pictures: `design/start-screen/` (drawn over screenshots of today's dialog).
 
 | Picture | State |
 |---|---|
-| `1-start.png` | First open, a three-part plan, and one offer |
-| `2-settings.png` | Settings open, the same plan |
-| `3-part.png` | Equations tapped: time, the abacus choice, the problem settings |
-| `4-add.png` | + Add tapped: what can be added, and what cannot yet and why |
-| `5-bigger-plan.png` | A five-part plan in a wider dialog, Flash tapped |
-| `6-start-bigger-plan.png` | First open with the five-part plan |
+| `1-start.jpg` | First open, a three-part plan, and one offer |
+| `2-settings.jpg` | Settings open, the same plan |
+| `3-part.jpg` | Linear tapped: time, the abacus choice, the problem settings |
+| `4-add.jpg` | + Add tapped: what can be added, and what cannot yet and why |
+| `5-bigger-plan.jpg` | A five-part plan in a wider dialog, Flash tapped |
+| `6-start-bigger-plan.jpg` | First open with the five-part plan |
+
+The pictures are concepts, not screenshots. Three drawing slips to ignore: in picture 5 Linear is
+drawn narrower than Visualize though both are 5 minutes; pictures 3 and 4 show the dialog a little
+wider than 360 px; in picture 4 part of the Listening line is in italics.
 
 **First open.** Length, problems and games in one row; the plan as a strip, one pill per part; at
 most one offer; Let's Go. A grown-up with nothing to change taps once.
@@ -235,7 +242,7 @@ interface PlanPart {
   sentence, whether it is in the plan, standing, level, starting minutes, and whether it has
   settings. The start screen draws from this alone.
 - **A stored session part gains `gameAfter`.** A stored part without it means true, which is today.
-- Half-and-half Equations is one plan part that becomes two session parts with no game between.
+- Half-and-half Linear is one plan part that becomes two session parts with no game between.
 
 ## 11. What this changes in the plan of record
 
@@ -258,7 +265,7 @@ interface PlanPart {
 5. Flash.
 6. Set the abacus, Friends, Listening: each with its own short spec first.
 
-## 13. Decided here, for the owner to overturn
+## 13. Small rules, accepted by the owner 2026-11-28
 
 - A minute moves to and from the longest other part.
 - No part under 2 minutes; the smallest sit out when a session is too short.
