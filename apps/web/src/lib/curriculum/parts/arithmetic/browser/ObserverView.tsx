@@ -27,14 +27,20 @@ export function ArithmeticObserverView({
   itemRef,
   note,
 }: ArithmeticObserverViewProps) {
+  // The verdict the kid's screen shows (the server's once settled, A23.5),
+  // never one this screen works out: until the kid's screen sends one, the
+  // answer is drawn as typed, unjudged
+  const verdict = state.isCorrect === null ? undefined : state.isCorrect ? 'correct' : 'incorrect'
+  const judged = state.phase === 'feedback' && verdict !== undefined
   const problem =
     presentation === 'linear' ? (
       <LinearProblem
         terms={state.currentProblem.terms}
         userAnswer={state.studentAnswer}
         isFocused={state.phase === 'problem'}
-        isCompleted={state.phase === 'feedback'}
+        isCompleted={judged}
         correctAnswer={state.currentProblem.answer}
+        verdict={verdict}
         isDark={isDark}
       />
     ) : (
@@ -42,8 +48,9 @@ export function ArithmeticObserverView({
         terms={state.currentProblem.terms}
         userAnswer={state.studentAnswer}
         isFocused={state.phase === 'problem'}
-        isCompleted={state.phase === 'feedback'}
+        isCompleted={judged}
         correctAnswer={state.currentProblem.answer}
+        verdict={verdict}
         size="large"
       />
     )
@@ -83,9 +90,9 @@ export function ArithmeticObserverView({
       </div>
 
       {/* Feedback message */}
-      {state.studentAnswer && state.phase === 'feedback' && (
+      {state.studentAnswer && judged && (
         <PracticeFeedback
-          isCorrect={state.isCorrect ?? false}
+          isCorrect={verdict === 'correct'}
           correctAnswer={state.currentProblem.answer}
         />
       )}
