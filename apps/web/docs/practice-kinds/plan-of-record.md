@@ -159,6 +159,8 @@ export type RetryRoundItem<Item> = Item & { round: number; retryIndex: number | 
 
 The stored field names (`slotIndex`, `retry.currentEpoch`, `pendingRetries[].slotId`, `redeemedSlots`) are an **encoding**, documented as such; the API speaks `index`, `round`, `queue`. Renaming the encoding is a separate decision with a normalizer and a release gap; nothing here needs it. `arithmeticKind` becomes `{ ...retryRoundsCursor(slotsAsItems, { snapshot: slotSnapshot }), … }`; `arithmetic-kind.test.ts` and the golden replay (`src/test/part-kind-golden-replay.test.ts`) prove identity.
 
+> **Superseded by A28** (A28.1–A28.3, A28.7): the plan is stored with the kid; no `ComposerPolicy`, `selectOffers`, `LastPracticed`, cap or rotation. Kept as history.
+
 Composer:
 
 ```ts
@@ -181,7 +183,11 @@ export function compose(offers: Offer[], request: OfferRequest, last: LastPracti
 
 Today's behaviour, reproduced exactly: offers come in kind-registration order then the kind's own order (arithmetic: abacus, visualization, linear, as `part-gating.ts:44`); an offer is kept iff `enabled[key]` and `eligible`; `weight` normalized over kept offers (`session-planner.ts:550-553`); minutes = `budget × normalizedWeight`, where `budget = durationMinutes` under `breaks: 'outside'`; `plan()` derives `itemCount = overrideItemsPerPart ?? max(2, floor(minutes·60 / secondsPerItem))` from its own offer (`:594-598` today, arithmetic's pace; R8); no reorder. `maxParts: 3` keeps the break count at today's two (§7 Q2, decided).
 
+> **Superseded by A28** (A28.12): no cap, no rotation; every part in the plan runs.
+
 **Over the cap: rotation (S5).** When more offers are on and eligible than `maxParts`, `selectOffers` keeps the `maxParts` **least recently practiced** and saves the rest for next time: never practiced sorts first, then oldest `lastPracticedAt`; ties (never-practiced together, or practiced in the same session) break by offer order (kind-registration order then the kind's own order, the same order that already decides part order). Weight is never a tie-break: the adult's weight means minutes, not priority. Kept offers keep their offer order and share the budget by weight as before. The host computes `LastPracticed` from the student's recent plans (`completedAt ?? startedAt` of the latest plan whose `parts[]` has a part with that key and at least one try in it; a pre-K6 part's key is its `type`); the composer is given it, not the DB. With three or fewer chips on, `selectOffers` keeps them all and the plan is today's (golden plan). The saved offers go to `skipped[]` with `reason: 'over-cap'`, so the summary's skipped-parts line reads "Visualize: saved for next time (3 parts per session)" through `skipped-parts.ts` with no new reader. **What the adult sees (K6b):** `/offers` returns the offers, `lastPracticedAt` per key and the policy; the modal runs the same pure `selectOffers` and, when any offer is over the cap, shows under the chips "Today: Abacus, Flash, Linear · Next time: Visualize"; an over-cap chip stays lit with a small "next time" badge, never greyed (it is on, and it will run). The order of "next time" is the rotation's. The tie-break and the rotation are pinned in `compose()`'s unit tests. `NoEligiblePartsError` when nothing is kept (`:546-548`). The trace is stored additively as `summary.composition` (the `summary` JSON column, `session-plans.ts:651`; there is no plan-level generation trace today, `GenerationTrace` is per problem, `:133-146`) and is what the ledger's `plan.decided` event will carry (`L/docs/...:96`).
+
+> **Superseded by A28** (A28.4): a game follows a part only where the plan says `gameAfter`; the length still excludes games.
 
 Why breaks must be in the budget at all: the flow machine runs a break after **every** part transition when breaks are enabled (`session-flow.ts:226-255`), each up to `GameBreakSettings.maxDurationMinutes` (default 5, `session-plans.ts:466-470`); today `durationMinutes` is spent on practice only (`session-planner.ts:595`) and nothing in the planner or the time estimates counts a break minute, so a 12-minute three-part session is 12 + up to 10 minutes and the fixed shape is the only bound. Five parts would make that 12 + 20 (R5).
 
@@ -444,6 +450,7 @@ Order and why it differs from the brief's list: K0 closes the two coexistence ho
 | K3 | 1 | Contract widening, shared cursor, kind-blind report and slim SQL (additive `presentation`) |
 | K4 | 2 | K4a: conformance suite, import gates, preset rename, `record_try` honours `round`. K4b (one release later): client on `record_try` |
 | K5 | 6 | Browser split: extract hooks in place; move arithmetic views; the shell in three (K5a-3a advance from the returned plan, replacing the submit poll, §7 Q1; K5a-3b the shell and arithmetic's views (as built: A22); K5a-3c honest glitch notes, two releases, A23); readers c (A21) |
+| | | **A28 re-scopes K6 as K6a (server) + K6b (start screen) and swaps K7/K8: Read the abacus is K7, flash is K8 (A28.10).** |
 | K6 | 2 | Planner registry (server-only), composer with offers and rotation over the cap, break-aware budget, preferences and wire widened, `/offers`, modal chips with "today / next time", dev route one-kind starter |
 | K7 | 1 | Proof: flash anzan |
 | K8 | 1 | Proof: read the abacus |
@@ -510,16 +517,22 @@ The split is four PRs because K5a as first drafted deleted `ActiveSession.tsx` (
 
 - **Scope (K6a).** `parts/planner-registry.ts` (`import 'server-only'`) and `parts/arithmetic/planner.ts` (`PartPlanner`, S1); `lib/curriculum/compose/{compose,select,policy,trace}.ts` (pure, shared); `generateSessionPlan` becomes the host: `loadContext` per registered planner in one `Promise.all` (arithmetic's absorbs today's loads, `session-planner.ts:293-308`, BKT and comfort), `offer()` from every planner, `LastPracticed` from the student's recent plans, `selectOffers` + `compose()` with the plan's break minutes and the policy, then `planner.plan()` per spec, writes `summary.composition` (with `skipped[].reason: 'over-cap'`, S5). The body's `enabled` is preferred when present, else `enabledParts`; `partTimeWeights` widens to `Record<string, number>` (`plans/route.ts:97, 179`, `useSessionPlan.ts:213`, S10). Arithmetic's `offer` absorbs `resolveEnabledPartTypes` (`part-gating.ts`), the linear readiness explanation and the ramp (`:461-487, 676`), comfort by mode, constraints by presentation (`:641-650`), `secondsPerItem` from the pace assessment; its `plan` absorbs `buildSessionPart`/`buildSessionPartAsync`, `createSlot`, `intelligentShuffle`, term counts and the item count (`:594-598, 766-1110, 949, 2172-2540`) into `parts/arithmetic/plan.ts`, with `lib/curriculum/config/*` under `parts/arithmetic/config/` (R7). `partNumber` 1..n. Flag `practice_composer` config → `ComposerPolicy` (default `{ minPartMinutes: 2, maxParts: 3, breaks: 'outside', order: 'offered' }` reproduces today, R5). The three-key validation in `plans/route.ts:149-156` moves into the composer (R8). `time-estimation.ts:134` takes `Presentation.timeMultiplier` (R7). MCP `start_practice_session` takes `enabled` (`tools.ts:760-797`). New `GET /api/curriculum/[playerId]/offers` returns the student's offers (eligibility, reasons, labels, keys), `lastPracticedAt` per key and the policy, for the modal and MCP. MCP `start_practice_session` sends `enabled` paired with `enabled_parts` (S3). Dev route: `?kind=&presentation=` builds a one-part plan through `kind.plan` (R4).
 - **Scope (A19 (4), the abacus for equations).** The setup offers Automatic (today's ramp, default), With the abacus, Without, and Half and half: two back-to-back equations parts, with then without, a "Put your abacus away" switch screen between them (the abacus notice on a no-break gap, `abacusNoticeOnTransition`) and no game break. Needs a per-gap break choice (today one plan-wide `gameBreakSettings.enabled`, which the flow machine and the abacus notice read through the one `breaksEnabled`, `session-plan-helpers.ts`) and lifting the one-part-per-mode cap (`linear-gate.ts`, `linearPartUsesAbacus`'s comment).
+> **Superseded by A28** (A28.10 K6a/K6b, A28.11): no chips, no `selectOffers` in the browser; the strip, + Add list and one offer card.
+
 - **Scope (K6b).** The start-practice modal renders chips from `/offers` grouped by kind, falling back to the three static chips on 404 (R17); it runs `selectOffers` on the enabled set and, when any chip is over the cap, shows "Today: … · Next time: …" under the chips with a "next time" badge on each saved chip (S5; §1.3 has the rule); the request body carries `enabled` **and** the projected `enabledParts` **and** `partTimeWeights` for one release (S3); `partWeights` becomes `Record<string, number>` in `player-session-preferences.ts:11` and `StartPracticeModalContext.tsx:341-353` (today's three keys are a valid value; a new key defaults 0 = off, §7 Q3), `kindPreferences` added (R8); `EnabledParts` → `enabled: Record<string, boolean>`; `LinearLockNote`/`LinearGraduationBanner` text from the linear offer's `reason`; `StartButton`, `PlanReview`, `PracticePreview`, `skipped-parts.ts`, `DurationSelector`, `SessionConfigSummary` from `summary.parts[].label` and the offers; `PracticeConfigClient` weights from the registry; the modal's time estimate shows "+ up to N min of games" when breaks are on (R5: makes today's meaning of the length honest without changing it).
 - **Acceptance.** **Golden plan:** for every seeded profile × each of the 7 non-empty `enabledParts` subsets × `linear_readiness.enabled` on/off, with `Math.random` mocked by `SeededRandom` (`session-targeting-trace.test.ts:87-93`) **and `Date.now` frozen with `vi.setSystemTime`** (not fake timers: the `setTimeout(0)` yield at `session-planner.ts:1093` would stall), profiles seeded against the frozen clock (`lib/seed/helpers.ts:72` stamps relative to now; `findSkillsNeedingReview` reads the clock at `:2332`), the composed plan's **today-fields projection** (parts' `type`, order, `estimatedMinutes`, slot count, per-slot `purpose`/`constraints`/`complexityBounds`, `useAbacus`, `skippedParts[].type/reason`, `summary.parts[].type/problemCount`) equals a snapshot recorded from `generateSessionPlan` at `c12abd87f` before K6 lands; the new fields (`kind`, `presentation`, `composition`, `label`, `emoji`, `itemCount`) are asserted separately (R6). `compose()`/`selectOffers` unit tests: weights normalize, minutes sum to the budget, over the cap the least recently practiced are kept (never-practiced first, then oldest, ties by offer order; weight never decides), the saved ones are `skipped[]` `'over-cap'` and traced, four chips on across four sessions rotate every chip in, three or fewer chips keep all (S5), `breaks: 'inside'` subtracts `(parts − 1) × breakMinutes`, `NoEligiblePartsError` when nothing is kept, the trace names every offer. `/offers` for a seeded profile matches the modal's locks today. A K6 body with `enabled` and a K5-shaped body with only `enabledParts` produce the same plan; a body with both and a contradiction uses `enabled` (S3). `time-estimation` returns a number for an unknown presentation.
 - **Rollback.** K5 image reads the paired `enabledParts`/`partTimeWeights` (S3) and `partWeights` with three keys (a fourth key, if an owner has set one, is ignored by it: the plan it makes has three parts, which is the K5 image's behaviour anyway); ignores `summary.composition`; plans it wrote have no `presentation` on parts, which K6 derives. **Rollout window.** None for today's settings.
 - **Owner hand test.** The modal looks the same for an existing student; the plan is the same; the summary shows the same parts; turn a fourth chip on: the modal says which three run today and which is next time, the summary lists the saved one, the next session rotates it in; MCP `start_practice_session` works with and without `enabled`; `?kind=arithmetic&presentation=linear` on the dev route starts a one-part linear session.
+
+> **Order superseded by A28** (A28.10): flash is now K8, after Read the abacus; standing and ladder per A28.7–A28.8.
 
 ### K7 — Proof 1: flash anzan (a presentation of arithmetic)
 
 - **Scope.** Folder `parts/arithmetic/presentations/flash-anzan/` + one line in `parts/arithmetic/presentations.ts` + one line in `parts/arithmetic/browser.tsx`. Flag `practice_kinds.flash_anzan` (default off) gates the offer's eligibility. §5.1 specifies it. **Zero files outside the folder and the two lines**: the weight key is a `partWeights` key (K6b widened it), `perTermMs` lives in `kindPreferences.arithmetic.flashAnzan` (K6b), eligibility is the offer's (K6a), the dashboard chip comes from the registry (K1b), the time estimate from `timeMultiplier` (K6a), the admin weight from the registry (K6b) (R8).
 - **Acceptance.** The conformance suite for arithmetic passes with the presentation added and a flash-anzan fixture plan; the folder gate shows no edit outside the folder and the registry lines (the PR's file list is the proof); e2e: a one-part flash-anzan session via the dev route completes, the report, summary, share link, observer and MCP show it with the presentation's label; a rollback to K6 renders the session's summary (unknown presentation → own mode, label falls back to the id).
 - **Owner hand test.** Turn the flag on for one student; a session with abacus → flash anzan → linear, two breaks, a song.
+
+> **Order superseded by A28** (A28.10): Read the abacus is now K7, built with the shared ladder (A28.8).
 
 ### K8 — Proof 2: Read the abacus (a kind)
 
@@ -571,7 +584,7 @@ Both proofs are the test of decisions K1–K11: each PR's file list is its evide
 12. **Song prompt and validator** read `studentAnswers` and `partType` (`extract-session-stats.ts:461, 557`; `prompt-generator.ts:127`; `composition-plan-validation.ts`). `describe` lines replace them; `session-song-report.test.ts` and `composition-plan-validation.test.ts` pin the prompt text.
 13. **Journey simulator** answers through the recorders (`JourneyRunner.ts`); K2 repoints it; the BKT validation snapshots (`journey-simulator/__snapshots__`) must not move.
 14. **An existing poll, named (R12).** `resolveSubmitAdvanceWithWait` (`ActiveSession.tsx:1318-1395`, from `15343f1cf`, 2026-02-24) polls every 50 ms for up to 500 ms (`:1347-1348`) after a **retry-round** submit. What it waits for: `resolvePracticeTransitionTarget` (`:1251-1298`) can derive a first-round next item from `plan.parts` synchronously (`:1264-1273`), but a retry round's next item comes from the server's retry queue, so it reads `latestActiveProblemRef`/`latestCurrentProblemInfoRef` (`:1277-1278`), refs that update only after React re-renders with the plan the mutation put in the query cache. The server has already answered (`await onAnswer`, `:1527`); the poll waits for a **render cycle**, and gives up to `'state-handoff'` at 500 ms. The architectural replacement: the mutation's resolved value **is** the new plan (`useSessionPlan.ts:646-648`), so the shell computes `kind.expectedItem(contentOf(part), partStateOf(returnedPlan, partIndex))` from it directly, the same pure call the server made; no ref, no render wait, no timer. This is a behaviour change (today's 500 ms give-up path disappears); the owner decided it (§7 Q1, yes). K5a-1 and K5a-2 leave the poll in place, named; K5a-3a removes it (A21). No other timer is added or moved; the write queue (`PracticeClient.tsx:361-377`) and the 503 resend rule are unchanged; the two UI pacing timers (feedback 500/1500 ms, help delay 4 s) stay.
-15. **Break time is unbounded by the rhythm** (R5): a break follows every part transition when breaks are on (`session-flow.ts:226-255`), so the composer's `maxParts: 3` (§7 Q2, decided) is what keeps break time at today's two × `maxDurationMinutes`. If the owner lifts the cap without choosing `breaks: 'inside'`, a 12-minute five-part session is 12 + up to 20 minutes; the trace records the break minutes assumed so the summary can say so.
+15. **Break time is unbounded by the rhythm** (R5): a break follows every part transition when breaks are on (`session-flow.ts:226-255`), so the composer's `maxParts: 3` (§7 Q2, decided) is what keeps break time at today's two × `maxDurationMinutes`. If the owner lifts the cap without choosing `breaks: 'inside'`, a 12-minute five-part session is 12 + up to 20 minutes; the trace records the break minutes assumed so the summary can say so. **Superseded by A28** (A28.4: `gameAfter` per gap; no cap).
 16. **Widening `partWeights`** (K6b) touches stored preferences read by `StartPracticeModalContext.tsx:341` with a three-key default; a K5 image reading a four-key value ignores the fourth. The widening is additive JSON; no migration.
 17. **The ledger adapter** (§3.4) depends on amendments to the ledger plan that are filed, not built, here; until they land the ledger ingests arithmetic tries only. Not a blocker for any phase.
 
@@ -580,13 +593,13 @@ Both proofs are the test of decisions K1–K11: each PR's file list is its evide
 **Decided 2026-11-27: the owner took all eight as recommended** ("Yes go with your recommendations"). Each line below keeps the question and its recommendation, which is now the decision.
 
 1. **The submit poll (§6.14).** After a retry-round answer today the screen polls for up to half a second for the next problem to appear. Shall the new shell replace that with reading the next problem straight from the server's reply, which it already has in hand? **Recommend yes:** no timer, no half-second stall, the same function the server used to decide. This is the only behaviour change in the browser split. The alternative is to carry the poll into the shell, which puts a timer in generic code under a rule that forbids new ones.
-2. **Does the session length include game breaks?** Today it does not: 12 minutes means 12 minutes of practice plus up to two 5-minute games, and only the fixed three-part shape bounds that. With more kinds there could be more parts and more breaks. **Recommend: keep today's meaning and keep three parts the default cap**, so every existing adult's setting means what it meant and today's plans are identical; show "+ up to N min of games" in the modal so the total is honest. Lifting the cap, or making the length include breaks, is one policy field each, when you want it.
+2. **Does the session length include game breaks?** Today it does not: 12 minutes means 12 minutes of practice plus up to two 5-minute games, and only the fixed three-part shape bounds that. With more kinds there could be more parts and more breaks. **Recommend: keep today's meaning and keep three parts the default cap**, so every existing adult's setting means what it meant and today's plans are identical; show "+ up to N min of games" in the modal so the total is honest. Lifting the cap, or making the length include breaks, is one policy field each, when you want it. **Part superseded by A28** (A28.4, A28.12): the length still excludes games; the "+ up to N min of games" line is not shown, marks per gap instead.
 3. **Are new kinds and presentations on by default for existing students?** **Recommend off** (weight 0): the adult turns a chip on per student; the first flash-anzan or read-the-abacus session is a deliberate choice and today's plans stay identical.
 4. **Should flash anzan count toward visualization mastery?** **Recommend not yet:** give it its own mode for the first sessions, look at the per-mode chart beside visualization, then decide; the change is one line (`masteryMode`) and applies to all history with no backfill.
 5. **Retiring the legacy writes** (the top-level arithmetic fields on each row, the `record`/`record_redo` actions, `enabledParts`). **Recommend: not scheduled at all.** Each stays until you say, after a bundle-age window you choose (a week of no old-bundle traffic, say). The top-level fields in particular are what every open old tab reads; dropping them in a phase would have broken those tabs and silently frozen mastery for new rows (R1).
 6. **Flash anzan interrupted by a pause.** **Recommend:** resume replays the whole sequence and the try records how many replays; nothing else changes (its own mode means no mastery effect to argue about).
 7. **Read the abacus evidence.** **Recommend:** record place-value skill tags under its own mode rather than nothing, so the data exists when a readiness rule for reading is wanted; nothing consults them until then.
-8. **How should the start modal show offers?** **Recommend:** one flat row of chips grouped under small kind headings (Arithmetic: Abacus, Visualize, Linear, Flash; Read the abacus), an ineligible chip greyed with its reason on tap, replacing the two linear notes with the same words.
+8. **How should the start modal show offers?** **Recommend:** one flat row of chips grouped under small kind headings (Arithmetic: Abacus, Visualize, Linear, Flash; Read the abacus), an ineligible chip greyed with its reason on tap, replacing the two linear notes with the same words. **Superseded by A28** (A28.11): the plan strip, the + Add list and one offer card; no chips.
 
 Decided on evidence, so never asked: composer policy defaults (today's shape, §1.3); retry rounds and do-overs apply to every presentation through the shared cursor, a kind that wants none uses `maxRounds: 0`. Rev. 3 adds no question: S5 (a fourth chip under the cap) is resolved inside Q2 and Q3 by rotation (§1.3), and S1 (the planner registry) on evidence.
 
@@ -600,7 +613,7 @@ Decided on evidence, so never asked: composer policy defaults (today's shape, §
 | R2 | accepted (blocker) | `partStatesPatch` (`session-plan-normalize.ts:261-276`) calls `partKindOf(next)` at `:271`, which throws for an unknown kind (`registry.ts:30-34`); called from `TRY_RECORDED` (`session-flow.ts:530`); `partStateOf` (`:229-234`) also throws; no `partStates` written at plan creation. | New phase K0 before K1: `findPartKind`, no entry and no throw; `partStateOf` returns `undefined`. Conformance cases "finish the part before an unknown-kind part" and "end early from inside one" in K0, folded into K4. §3.3 K7/K8 row names K0 as the rollback floor. |
 | R3 | accepted | The report crosses the wire (`plans/[planId]/report/route.ts`, `observe/[token]/report/route.ts`); `SessionHero.tsx:55-56` reads `part.type` from it. | K3: `presentation` added beside `type` on report rows; the snapshot gains a field. §2 row and §3.1 updated. |
 | R4 | accepted | `plan` is not on today's contract (`kind.ts:61-89`) and first appears in K6a; the dev route rewrites slots at `debug/practice-session/route.ts:190-194`. | The `?kind=&presentation=` starter moves to K6a; K4 keeps the preset rename, the suite, the gates and the `record_try` switch. |
-| R5 | accepted | A break follows every transition when enabled (`session-flow.ts:226-255`), up to `maxDurationMinutes` (default 5, `session-plans.ts:466-470`); `durationMinutes` is split over practice parts only (`session-planner.ts:595`) and no break minute is counted in the planner or any estimate (grep `maxDurationMinutes`: only arcade games, the socket server and the debug route). | §1.3 `ComposerPolicy` gains `maxParts: 3` default and `breaks: 'outside' \| 'inside'`; `compose()` takes the plan's break minutes; the trace records them. K8 and §6.15 state today's meaning. §7 Q2 asks whether the length includes breaks, with a recommendation. K6b shows "+ up to N min of games". |
+| R5 | accepted | A break follows every transition when enabled (`session-flow.ts:226-255`), up to `maxDurationMinutes` (default 5, `session-plans.ts:466-470`); `durationMinutes` is split over practice parts only (`session-planner.ts:595`) and no break minute is counted in the planner or any estimate (grep `maxDurationMinutes`: only arcade games, the socket server and the debug route). | §1.3 `ComposerPolicy` gains `maxParts: 3` default and `breaks: 'outside' \| 'inside'`; `compose()` takes the plan's break minutes; the trace records them. K8 and §6.15 state today's meaning. §7 Q2 asks whether the length includes breaks, with a recommendation. K6b shows "+ up to N min of games". **Superseded by A28** (A28.4). |
 | R6 | accepted | `findSkillsNeedingReview` reads `Date.now()` (`session-planner.ts:2332`); seeds stamp relative to now (`lib/seed/helpers.ts:72`); `setTimeout(0)` yield at `:1093`; `problemGenerator.ts` calls `Math.random` on 8 lines and stamps `Date.now()` into ids (`:488`). | K6 golden plan: `vi.setSystemTime`, seeds against the frozen clock, today-fields projection compared, new fields asserted separately. `rng` dropped from `plan()`; kinds use `Math.random`, mocked in tests (§1.3). |
 | R7 | accepted | Second grep pass (`/tmp/pk-readers2.txt`): 25 files, including `ContinueSessionCard.tsx:19-28`, `SessionPausedModal.tsx:26-35`, `time-estimation.ts:129-136` (`undefined` multiplier → `NaN`), `plans/route.ts:149-156`, `player-session-preferences.ts:11`, `StartPracticeModalContext.tsx:341-353` (at `components/practice/`, not `start-practice-modal/`: path corrected), `DashboardClient.tsx:885`, `PracticeConfigClient.tsx:23-28`, `lib/tasks/session-plan.ts:15, 99`, `lib/tasks/events.ts:551, 556`, `app/api/mcp/route.ts:284`, the `SlotResult` re-export files, eleven stories. | Eleven **R7** rows added to §2; `time-estimation.ts` and the preferences schema in K6; `DashboardClient.tsx:885` in K1b; stories move with their subjects in K5a-2. |
 | R8 | accepted | Flash anzan needed a weight key (`player-session-preferences.ts:11`), a home for `perTermMs`, the three-key validation (`plans/route.ts:149-156`), `DashboardClient.tsx:885`, `time-estimation.ts:134`, `PracticeConfigClient.tsx`; read the abacus also the composer's `itemCount` from arithmetic's pace (`:594-598`) and `avgTimePerProblemSeconds`. | K6b widens `partWeights` to `Record<string, number>` and adds `kindPreferences`; the validation moves into the composer; the dashboard iterates the registry (K1b); `Offer.secondsPerItem` and `plan()` own the item count; `Presentation.timeMultiplier`. §5 "Must not touch" lists each file; zero exceptions remain. |
@@ -624,7 +637,7 @@ Decided on evidence, so never asked: composer policy defaults (today's shape, §
 | S2 | accepted | `toBktEvidence` begins `if (!Array.isArray(raw.skillsExercised)) return null` (`evidence-query.ts:111-112`; the function signature is `:108-111`, the guard `:112`). A read-abacus row has `evidence` and no `skillsExercised`. | K0 pins both guards (the `:111` pin is being added to the K0 PR now); K1b changes both; the agreement fixture gains a row with `evidence` and no `skillsExercised`. |
 | S3 | accepted | K5 image reads `enabledParts`/`partTimeWeights` from the body (`plans/route.ts:96-97`, `lib/tasks/session-plan.ts:15, 99`), defaults a missing `enabledParts` to all three on (`session-planner.ts:269-273`), never reads `enabled`; MCP the same (`app/api/mcp/route.ts:284`). | §3.3 K6 row and K6a/K6b: the K6 bundle sends `enabled` **and** the projected `enabledParts` **and** `partTimeWeights`; the server prefers `enabled`; MCP pairs `enabled` with `enabled_parts`; acceptance covers both bodies. |
 | S4 | accepted | A skip stores `studentAnswer: problem.answer, hadHelp: true, helpTrigger: 'manual'` (`ActiveSession.tsx:1699-1707`); `DetailedProblemCard.tsx:642` shows "You said {studentAnswer}"; those readers move in K5b; old bundles read it forever (K14). | §3.1: the legacy projection is frozen with its quirks; skipped and timeout rows are written at top level exactly as `handleSkip` does today, whatever the body shape; fixture (3) asserts byte-identical top-level fields across both bodies; §3.3 K4 row says so. |
-| S5 | accepted | Weights come from the adult (`StartPracticeModalContext.tsx:341, 629-630` → `partTimeWeights`, `plans/route.ts:179`); flash anzan's default weight is 0 and ties with visualization are normal; rev. 2 dropped "lowest-weight" with the reason in the trace only. | Resolved inside Q2 (cap 3) and Q3 (off until turned on), no reopening: **rotation**. `selectOffers` (pure, shared) keeps the `maxParts` least recently practiced (never-practiced first, then oldest `lastPracticedAt`, ties by offer order; weight never decides); the rest are `skipped[]` `'over-cap'` ("saved for next time") on the summary; the modal runs the same function and shows "Today: … · Next time: …" with a badge on each saved chip, none greyed. The host derives `LastPracticed` from recent plans (`parts[]` key + at least one try; a pre-K6 part's key is its `type`); `summary.parts[]` gains `key`. Pinned in `compose()` tests. §1.3, K6a, K6b. |
+| S5 | accepted | Weights come from the adult (`StartPracticeModalContext.tsx:341, 629-630` → `partTimeWeights`, `plans/route.ts:179`); flash anzan's default weight is 0 and ties with visualization are normal; rev. 2 dropped "lowest-weight" with the reason in the trace only. | Resolved inside Q2 (cap 3) and Q3 (off until turned on), no reopening: **rotation**. `selectOffers` (pure, shared) keeps the `maxParts` least recently practiced (never-practiced first, then oldest `lastPracticedAt`, ties by offer order; weight never decides); the rest are `skipped[]` `'over-cap'` ("saved for next time") on the summary; the modal runs the same function and shows "Today: … · Next time: …" with a badge on each saved chip, none greyed. The host derives `LastPracticed` from recent plans (`parts[]` key + at least one try; a pre-K6 part's key is its `type`); `summary.parts[]` gains `key`. Pinned in `compose()` tests. §1.3, K6a, K6b. **Superseded by A28** (A28.1–A28.3: shares on the stored plan; no rotation). |
 | S6 | accepted | §1.3 orders offers by kind registration then the kind's order, so `read_abacus` is always last. | K8 tests `arithmetic (abacus) → arithmetic (linear) → read_abacus`; interleaving is named as its own later decision. |
 | S7 | accepted | `PracticeClient.handleAnswer` resolves `void` from an async IIFE that consumes `updatedPlan` (`PracticeClient.tsx:424-457`); the mutation resolves to the plan (`useSessionPlan.ts:645`); `ActiveSession` awaits `onAnswer` for its side effect (`:1527`). | K5a-3 names the one wire-neutral change: `handleAnswer` returns the plan the write resolved to, `null` when dropped (shell resyncs). Acceptance reworded: advance exactly the kept feedback delay, no further tick. |
 | S8 | accepted | §1.3 line 148 still picked `'match'` after R9 removed it. | `'match'` → `'roundsRemaining'` in the cursor's `Pick`. |
@@ -858,3 +871,347 @@ Retired: the modal `That one didn't save` / `No problem, let's keep going!`.
 | Q2 | The hold line (N6) is not drawn. Show it, or let the pill alone explain a frozen feedback at a part's end? | **Show it.** On a phone the pill is out of the kid's eye line; one line under the feedback, no Why, same type as the notes. |
 | Q3 | Should the observer's screen show the notes too (a parent watching on another device sees "Our mistake…" when the kid does)? | **Not in K5a-3c.** The observer already sees the corrected ✓/✕ through the re-emitted broadcast; its note is K5b's, when the observer moves onto `KindBroadcast`. |
 
+
+### Amendments (A28: the practice plan, readiness and the start screen, 2026-11-28)
+
+| # | Amendment | Why | Where |
+|---|---|---|---|
+| A28 | **The practice plan is saved with the kid and used until a grown-up changes it; the app offers and never changes it.** The product document [`readiness-and-start-screen.md`](readiness-and-start-screen.md) (agreed by the owner 2026-11-28; sections 1–9 and 13 are fixed) is made buildable below: storage, the wire, minutes, games, `/offers`, the kind contract's additions, the shared ladder, the trace, and the four phases K6a → K6b → K7 (Read the abacus) → K8 (Flash). It **replaces** §1.3's composer policy, `selectOffers` and the rotation (S5), `maxParts` and §7 Q2's cap, R5's break-per-transition budget, §7 Q8 and K6b's chips, and swaps K7 and K8; each passage carries a one-line pointer here. Every code claim re-read at `7f88bd254` (main as of the K5a-3c merge). | The owner's direction: the plan stays with the kid; the app works out what it can and offers. The first draft's day-by-day choosing (rotation over a cap) is withdrawn. | §1.3, §4 K6–K8, §5, §7 Q2/Q8, §8 S5/R5; this section. |
+
+#### A28.0 Names, families, standing rules (fixed by the owner)
+
+Names: **Abacus, Visualize, Linear** (never "Equations"). The three registered labels change to match: `arithmetic/presentations.ts:36` `'Visualization'` → `'Visualize'`, `:46-47` `'Equations'`/`✏️` → `'Linear'`/`📝` (the emoji `constants/practiceTypes.ts:42` already uses). Where those labels show today (the transition screen through `arithmeticTransitionView`, A13; `skipped-parts.ts:8-12`; `session-planner.ts:589-593`; `admin/practice-config/PracticeConfigClient.tsx:24-25`, which already says `Linear`) they now read the registered label, so the kid's transition screen says "Visualize" and "Linear": a visible change, the owner's naming decision. `constants/practiceTypes.ts` keeps "Use Abacus" for the dashboard's own copy (A14 (7)).
+
+Standing rules (A26): fix forward, no rollback engineering; a tab open on the previous bundle keeps working against the new server; a new wire field ships server first, client next; the server is the only judge; no polling or sleep. Each phase is one PR.
+
+#### A28.1 Storage: `plan` inside the preferences
+
+```ts
+// db/schema/player-session-preferences.ts (additive; no migration, JSON column)
+export interface PracticePlan { parts: PlanPart[] }           // canonical order (A28.2); one part per (kind, presentation)
+export interface PlanPart {
+  kind: string                 // 'arithmetic' | 'read_abacus' | …
+  presentation: string         // 'abacus' | 'visualization' | 'linear' | 'flash_anzan' | 'static' | …
+  share: number                // > 0; minutes = durationMinutes × share / Σ shares (A28.3)
+  gameAfter: boolean           // a game follows this part when breaks are on; ignored on the last part
+  settings?: unknown           // the kind's own (A28.7); absent = the kind's defaults
+}
+export interface OfferPutAway { at: string; times: 1 | 2 }    // ISO time of the last "Not yet"/"Keep"; 2 = for good
+export interface PlayerSessionPreferencesConfig {
+  …                            // every field as today (:8-30)
+  plan?: PracticePlan          // absent = derived from partWeights at every read (below)
+  offersPutAway?: Record<string, OfferPutAway>                 // key `${kind}:${presentation}:${'ready' | 'mastered'}`
+}
+```
+
+- **Key.** A plan part is identified by `${kind}:${presentation}` (`planKey`); the Add list offers only kinds not in the plan, so a key is unique in a plan, and no `id` field is needed (the product document's §10 `id` is dropped). Half-and-half Linear is still one part (`arithmetic:linear`).
+- **Derived when absent** (`lib/curriculum/plan/practice-plan.ts`, pure, shared): `planFromWeights(partWeights)` → one part per key with weight > 0, in canonical order, `share` = the weight, `gameAfter: true`, no `settings`. The derivation is at read time, in the three places a plan is read: `GET …/session-preferences` (returns `plan` filled in), `GET …/offers`, and `generateSessionPlan` when neither the body nor the stored row has one (MCP, A28.2). Nothing writes it until a change.
+- **Written on first change.** The K6b screen saves the whole preferences object as today (`StartPracticeModalContext.tsx:583-598`, through `PUT …/session-preferences`, debounced 1 s, `StartPracticeModal.tsx:107-161`), with `plan` **and** `partWeights` projected from it: `weightsFromPlan(plan)` = `{ abacus, visualization, linear }` with each key's `share` when its part is in the plan, else 0. The three keys stay typed as today (`:11`); the projection is what an old tab's modal reads (`StartPracticeModalContext.tsx:340-341`), and a fractional share after a ± press shows there as "×12.33" for the rollout window only.
+- **The PUT merges.** Today it replaces the row with the body (`session-preferences/route.ts:73-83`), so the modal's save already drops `sessionSongEnabled`/`sessionSongGenre` (the modal's config omits them, `StartPracticeModalContext.tsx:583-598`; the Settings tab spreads them, `SettingsTab.tsx:92-97`): a standing bug. K6a makes the PUT `{ ...stored, ...body.preferences }` (one level deep; a key the body carries wins, a key it omits is kept). **An old tab's save (no `plan`) therefore never touches a stored plan**, and the song fields survive the modal. An old tab that turns Linear on writes `partWeights.linear: 1` beside an unchanged `plan`; its own start request carries the change (next bullet); the new screen shows the stored plan next time. The window is short and the rule is one line; nothing reconciles the two.
+- **An old tab's start request** (`enabledParts`, `partTimeWeights`, `plans/route.ts:93-105`) builds its session from a plan derived from the body: `planFromLegacy(enabledParts ?? all three on, partTimeWeights ?? PART_TIME_WEIGHTS)` (`session-planner.ts:249-253`; `slot-distribution.ts:66-70`), `gameAfter: true`, no settings (Linear = Automatic). It reads no stored plan and writes none. Its session is today's byte for byte (A28.3).
+- **Precedence in `generateSessionPlan`:** `options.plan` (the K6b body, MCP's override) → derived from `options.enabledParts`/`partTimeWeights` when either is present (an old tab, MCP's `enabled_parts`) → the stored `plan` → derived from the stored `partWeights` → `planFromWeights(DEFAULT_SESSION_PREFERENCES.partWeights)`.
+
+#### A28.2 The wire at Start, and what the server does with a plan
+
+The K6b screen sends, at Start, **the plan it is showing**, not a reference to the stored one:
+
+```ts
+// POST /api/curriculum/[playerId]/sessions/plans (K6a accepts; K6b sends). Additive to today's body (plans/route.ts:93-105).
+interface StartBody {
+  durationMinutes: number
+  plan: PracticePlan                           // the draft on screen; the session is built from this alone
+  purposeTimeWeights?, shufflePurposes?, comfortAdjustment?   // arithmetic's shared settings, as today
+  gameBreakSettings?, sessionMode?, problemGenerationMode?    // as today
+  // enabledParts / partTimeWeights: not sent by K6b; accepted from older tabs (A28.1)
+}
+```
+
+- **No race with the debounced save.** The session never reads the preferences row for the plan when the body has one; Start also flushes the pending save (`flushPendingPreferences`, `StartPracticeModal.tsx:150-161`), so the stored plan normally matches, but the session does not depend on it. A failed save shows "Save failed" (today's indicator) and the session still runs on what was on screen.
+- **`generateSessionPlan(options)`** gains `plan?: PracticePlan` (`GenerateSessionPlanOptions`, `session-planner.ts:115-131`; `SessionPlanInput`, `tasks/session-plan.ts:12-25`). The host: `canonicalize(plan)` (order, A28.2a; unknown keys dropped and traced; a part whose kind's flag is off is dropped with reason `off`) → `loadContext` per registered planner in one `Promise.all` → `standing(ctx, presentation)` per part (a `not-yet` part sits out, reason as today's `SkippedPartReason`) → `allotMinutes` (A28.3: `too-short` sit-outs) → `planner.plan(spec, ctx, request)` per remaining part, in order, each returning one or more session parts (`partNumber` 1..n across the whole session) → `summary.composition` (A28.9). Nothing left to run → `NoEligiblePartsError(satOut)` → 400 `NO_ELIGIBLE_PARTS`, replacing the three-key check at `plans/route.ts:149-156` (which goes).
+- **Canonical order (A28.2a).** Families in order `abacus` → `head` → `sentences`; inside a family the arithmetic presentation first, then kinds in `parts/registry.ts` order, then each kind's presentation order. The server sorts what it is sent; the screen never lets a part out of order. Today's three sort as today (`part-gating.ts:42`).
+- **Stored session part** (`db/schema/session-plans.ts:26-55`, `:62-68`; `parts/kind.ts` `StoredPart`): gains `gameAfter?: boolean` (A28.4). Arithmetic parts keep `type, format, useAbacus, slots` and gain `presentation` (= `type`), the first writer, as A14 (1) foresaw.
+- **MCP `start_practice_session`** (`lib/mcp/tools.ts:817-890`, `app/api/mcp/route.ts:284-299`): `enabled_parts` absent → the kid's stored plan (derived when absent); present → `planFromLegacy(enabled_parts, PART_TIME_WEIGHTS)` as today. **Behaviour change, named:** today a call without `enabled_parts` runs all three parts (`tools.ts:841-845`); it now runs the kid's plan, which is what the owner asked for ("used until a grown-up changes it"). The tool's description says so.
+- **Dev route** `?kind=&presentation=` (K6a, R4): a one-part `PracticePlan` through the same host.
+
+#### A28.3 Minutes
+
+`lib/curriculum/plan/minutes.ts`, pure, shared by the host and the screen:
+
+```ts
+export const FLOOR_MINUTES = 2
+export interface Allotment { key: string; share: number; minutes: number }           // minutes unrounded
+export interface SatOut { key: string; reason: 'too-short' }
+export function allotMinutes(parts: readonly { key: string; share: number }[], durationMinutes: number, floor = FLOOR_MINUTES):
+  { running: Allotment[]; satOut: SatOut[] }
+// running = parts; loop: minutes_i = durationMinutes × share_i / Σ_running share.
+//   If every minutes_i ≥ floor, or one part remains: stop.
+//   Else drop the part with the smallest minutes (ties: the later in plan order) into satOut and repeat.
+export function displayMinutes(minutes: number): number   // Math.round, what the row stores
+```
+
+- **Share → time.** Minutes are fractional and flow into the item count unrounded: `itemCount = overrideItemsPerPart ?? max(2, floor(minutes × 60 / secondsPerItem))`, today's `session-planner.ts:575-578`; `estimatedMinutes = Math.round(minutes)`, today's `:921`/`:1084`. The screen shows `displayMinutes` on each tile, the same number the row will store; the rounded tiles may sum to one more or less than the length (three equal parts at 20 → 7+7+7), as the stored rows already may. One rule, no largest-remainder.
+- **Today reproduced.** For a plan derived from today's weights, `running` in order with `minutes_i = durationMinutes × w_i / Σw` is exactly `:530-533` and `:545`, `:575`; the golden plan (K6a acceptance) proves it at 10, 15 and 20 minutes for every subset.
+- **Where the floor and today differ, and the choice.** Today has no floor (`:575` splits any length by weight). At **5 minutes** any plan whose smallest share is under 0.4 of the total puts a part under 2 minutes: the default 2/1 gives 3.33 + 1.67, so Visualize sits out and Abacus runs 5 minutes with no game; 2/1/1 gives 2.5 + 1.25 + 1.25, so Linear then Visualize sit out. At 10 minutes and above the three defaults never fall under 2 (10 × 1/5 = 2). **The floor wins, everywhere, from K6a**: the owner accepted it twice (document §4, §13), 5 minutes is the one length it touches, and the summary already has the line for a part that sat out (`skipped-parts.ts:21-23`, through `summary.skippedParts`, with the new reason text `too short at 5 min`). The golden plan asserts byte identity at 10/15/20 for every subset and at 5 for single-part plans, and pins the new 5-minute shape in a separate, named snapshot the PR shows the owner. Free and Starter tiers are capped at 10 minutes (`lib/tier-limits.ts:24-30`), so no tier is limited to the length that changes.
+- **The ± rule** (`practice-plan.ts`): `moveMinute(plan, key, direction, durationMinutes)`: first `normalizeToMinutes(plan, durationMinutes)` (every `share` := its unrounded minutes, so Σ shares = the length; a no-op when already so), then move 1.0 between this part and the **longest other part** (ties: the earlier in order). `+` is disabled when the longest other part would fall under `FLOOR_MINUTES`; `−` when this part would. Changing the length leaves shares alone, so every part scales (§4: "keeps the shares").
+- **Add and remove** (`addPart`, `removePart`): a new part takes `min(startingMinutes, longestOther − FLOOR_MINUTES)` minutes from the longest other part (after `normalizeToMinutes`); when that is `≤ 0` the Add button is disabled with `Too short at {n} min` (A28.11 copy C34). A removed part's minutes go back to the longest other part. A new part can therefore arrive under 2 minutes (5-minute session, Abacus 3 + Flash 2, add Read the abacus → 1 minute): it is in the plan, dimmed `too short at 5 min`, and sits out until the length grows. The plan itself is not changed by sitting out.
+- **Starting minutes:** arithmetic's three presentations 5; `read_abacus` 2; `flash_anzan` 2 (document §3: "2 minutes for the short drills").
+
+#### A28.4 Games: `gameAfter`
+
+- **Stored:** `StoredPart.gameAfter?: boolean` on every session part the host writes (copied from the plan part; half-and-half's first session part is `false`, A28.7). **Absent means true**, which is today: a break after every transition when breaks are on.
+- **One predicate** in `db/schema/session-plan-helpers.ts` beside `breaksEnabled` (`:105-107`): `breakAfterPart(plan, partIndex) = breaksEnabled(plan) && (plan.parts[partIndex]?.gameAfter ?? true) && partIndex < plan.parts.length − 1`. The flow machine's `PART_TRANSITION_COMPLETED` (`session-flow.ts:220-250`, the `breaksEnabled` read at `:241`) becomes `breakAfterPart(plan, plan.currentPartIndex − 1)` (the index has already moved to the next part by then; `BREAK_STARTED` records `afterPartIndex: currentPartIndex − 1` at `:283`, the same gap). The abacus notice's `abacusNoticeOnTransition` (`abacus-notice.ts:60-64`) reads `breakAfterPart(plan, partIndex − 1)` so a no-game gap carries the notice on the transition screen and a game gap defers it to `AbacusNoticeGate` (A19 (3)); `abacusNoticeAfterBreak` is unchanged (it reads the recorded break).
+- The Game Breaks card (`GameBreakSettings.tsx`) is unchanged: on/off, length, selection, game. Off means no game anywhere, whatever the plan's marks.
+
+#### A28.5 `GET /api/curriculum/[playerId]/offers`
+
+Auth `view` (as `session-preferences`, `route.ts:28-32`). One read: the stored preferences (plan derived when absent), every registered planner's `loadContext` in one `Promise.all` (the same loads `generateSessionPlan` makes, `session-planner.ts:274-298`, so a standing shown is the standing the session will use), the put-away counts.
+
+```ts
+// app/api/curriculum/[playerId]/offers/route.ts → lib/curriculum/plan/offers.ts (server-only)
+export type Family = 'abacus' | 'head' | 'sentences'
+export type Standing =
+  | { state: 'ready' }
+  | { state: 'not-yet'; reason: string; progress?: { done: number; of: number } }   // reason: the locked sentence (A28.11 C40–C44)
+  | { state: 'looks-mastered'; detail: string }                                     // C46
+export interface LevelInfo { level: number; of: number; label: string }             // "3 numbers, 1 second each"; null for a kind without a ladder
+export interface KindOffer {
+  key: string                      // `${kind}:${presentation}`
+  kind: string; presentation: string
+  name: string; emoji: string      // the registered label/emoji (A28.0)
+  family: Family
+  sentence: string                 // the one sentence (C20–C24)
+  inPlan: boolean
+  standing: Standing
+  level: LevelInfo | null
+  startingMinutes: number
+  hasSettings: boolean             // a settings panel exists (arithmetic: true; read_abacus, flash_anzan: true for the level; a kind with neither: false)
+  secondsPerItem: number | null    // the kind's pace for the "~N problems" estimate; null = arithmetic (the screen keeps today's per-mode estimate)
+}
+export type Offer =
+  | { type: 'ready'; key: string }                   // a ready kind not in the plan, not put away
+  | { type: 'mastered'; key: string }                // a looks-mastered part in the plan, not put away
+export interface OffersResponse {
+  plan: PracticePlan                                 // canonical; derived when the row has none
+  durationMinutes: number
+  kinds: KindOffer[]                                 // every (kind, presentation) whose flag is on, in canonical order
+  offer: Offer | null                                // at most one: the first 'ready' in canonical order, else the first 'mastered'
+}
+```
+
+- Standing per presentation (arithmetic's planner, A28.7): `abacus` always ready; `visualization` ready iff `hasVisualSkills` (`session-planner.ts:514`; `part-gating.ts:48-51`); `linear` as `part-gating.ts:53-66` (flag off: rides on `hasVisualSkills`; flag on: `readyCount > 0`, else `vetoed` when `readyBeforeVetoCount > 0`, else `not-ready`), with `progress` from `getLinearReadinessState` (`linear-readiness.ts:238-282`: the frontier's `solidCount` of `total`, the fields `LinearLockNote.tsx:31` prints) and the words of `LinearLockNote.tsx:27, 31`. A kind without a planner `standing` is ready.
+- **The screen draws from this alone** (document §10) plus the preferences for the length, games and arithmetic's shared settings. `useLinearReadiness` leaves the modal (`StartPracticeModal.tsx:101-102, 180`) and stays for the dashboard's Number sentences panel.
+- **MCP:** the same body through `get_practice_plan` (A28.9).
+
+#### A28.6 Offers put away
+
+- **Stored** in the preferences: `offersPutAway[`${key}:${type}`] = { at, times }` (A28.1). "Not yet" on a `ready` offer: `times` 1 → 2; "Keep" on a `mastered` offer: `times: 2` at once (for good). Written through the same `PUT …/session-preferences` the screen already uses (merged, so a concurrent old-tab save cannot drop it).
+- **Five sessions** = five of the kid's session plans with `status = 'completed'` and `completedAt > at` (`count(*)` on `session_plans`, one query in `/offers`). An offer with `times: 1` returns when the count reaches 5; `times: 2` never returns. A kind added to the plan has no `ready` offer whatever the record says; a part removed has no `mastered` one.
+- **Linear's "Not yet" no longer vetoes.** Today the banner's Not yet writes a per-category veto (`graduation-banner-not-yet`, through `POST …/linear-veto`), which turns Linear's standing to `vetoed`; from K6b it only puts the offer away, so Linear stays `ready` and in the + Add list (document §3: "stays in the + Add list either way"). The veto route and the Number sentences panel's per-category veto (`NumberSentencesPanel.tsx:171`) are unchanged.
+
+#### A28.7 The kind contract's additions
+
+```ts
+// parts/kind.ts — Presentation (:98-116) gains, per presentation:
+export interface Presentation<Part extends StoredPart = StoredPart, S = unknown> {
+  …                                   // id, label, emoji, masteryMode, axes, needsPhysicalAbacus, autoPause, timeMultiplier as today
+  family: Family                      // 'abacus' | 'head' | 'sentences' (A28.2a)
+  sentence: string                    // C20–C24
+  startingMinutes: number             // A28.3
+  settings?: { defaults: S; parse(value: unknown): S | null }   // the kind's own check of what may be saved (document §6); null = refused, the server keeps defaults
+}
+export interface StoredPart { kind?: string; partNumber: number; presentation?: string; estimatedMinutes?: number; gameAfter?: boolean }
+
+// parts/planner-registry.ts (server-only; S1) — replaces §1.3's PartPlanner.offer
+export interface PartPlanner<Ctx, Part extends StoredPart = StoredPart> {
+  readonly kind: string
+  loadContext(playerId: string, now: Date): Promise<Ctx>
+  standing(ctx: Ctx, presentation: string, settings: unknown): Standing          // pure over ctx; the readiness and mastered rules
+  level?(ctx: Ctx, presentation: string, settings: unknown): LevelInfo | null    // kinds with a ladder (A28.8); absent = no ladder
+  secondsPerItem?(ctx: Ctx, presentation: string): number                        // the estimate's pace; absent = arithmetic's own
+  plan(spec: PlanSpec, ctx: Ctx, request: PlanRequest): Promise<Part[]>          // one plan part → one or more session parts
+}
+export interface PlanSpec { part: PlanPart; firstPartNumber: number; minutes: number; level: LevelInfo | null }   // minutes unrounded
+export interface PlanRequest { durationMinutes: number; purposeTimeWeights?: …; shufflePurposes?: boolean; comfortAdjustment?: number; overrideItemsPerPart?: number; problemGenerationMode?; sessionMode? }   // today's options, opaque to kinds that do not read them
+
+// parts/browser-registry.ts — per presentation, optional:
+export interface SettingsPanelProps<S> { part: PlanPart & { settings: S }; setSettings(next: S): void; offer: KindOffer; wide: boolean }
+settingsPanelOf(kind: string, presentation: string): ComponentType<SettingsPanelProps<unknown>> | undefined
+```
+
+- **Arithmetic's shared settings stay the top-level preference fields** `purposeWeights`, `shufflePurposes`, `problemLengthPreference` (`player-session-preferences.ts:12-13, 10`) and the wire's `purposeTimeWeights`, `shufflePurposes`, `comfortAdjustment` (`plans/route.ts:98-99`, `:180-185`; `StartPracticeModalContext.tsx:840-870`). `ArithmeticSettingsPanel` (`parts/arithmetic/browser/settings/`) renders, for `linear` only, the Abacus choice, then `PurposeDistributionBar` and `ProblemLengthSelector` (moved there as files, reading the modal context as today) under the line C33.
+- **Linear's Abacus choice.** Stored shape: `settings: { abacus: 'automatic' | 'with' | 'without' | 'half' }`, default `automatic`; `parse` refuses anything else. `plan()` for `linear`: `automatic` → one session part with `useAbacus: linearUsesAbacus` (today's ramp: `linearPartUsesAbacus(linearGateByCategory)`, `linear-gate.ts:147-155`, applied at `session-planner.ts:656`); `with` → `useAbacus: true`; `without` → `useAbacus: false`; `half` → **two session parts** from the one plan part, the first `useAbacus: true, gameAfter: false`, the second `useAbacus: false, gameAfter: part.gameAfter`, each with half the minutes (`minutes / 2`, unrounded) and its own item count, the same constraints and purposes. The gap between them carries the abacus notice (`put_away`) on the transition screen, since no game follows (A28.4): that is the "Put your abacus away" switch screen of A19 (4), with nothing new to build. The one-part-per-mode comment on `linearPartUsesAbacus` (`linear-gate.ts:141-145`) is rewritten; the ramp's per-category gate is unchanged and read only by `automatic`.
+- **Standing** absorbs `resolveEnabledPartTypes` (`part-gating.ts:30-70`, deleted; its test moves to `parts/arithmetic/__tests__/standing.test.ts` with its cases kept), `explainLinearReadiness` and the ramp (`session-planner.ts:441-467`), computed once in arithmetic's `loadContext`. Flash's standing (K8): ready iff `explainLinearReadiness(...).readyBeforeVetoSkillIds.size > 0`, the test Linear already uses, before vetoes (a veto is a "not yet to number sentences", not to Flash), computed whatever the `linear_readiness.enabled` bit says (the bit gates Linear's legacy coupling only); its problems use only those skills. §5.1's `hasVisualSkills` eligibility is superseded.
+- **Read the abacus** (K7): standing always `ready` unless `looks-mastered` (A28.8); no settings beyond the level.
+
+#### A28.8 The shared ladder (built in K7, with Read the abacus, not in K6)
+
+```ts
+// parts/ladder.ts (pure, shared)
+export interface LadderRule { window: 10; up: 9; down: 5 }                     // one rule for every kind
+export interface LevelTry { sessionId: string; level: number; correct: boolean }   // first tries only, counted (A5), answered; in time order
+export function levelFrom(tries: readonly LevelTry[], start: number, steps: number, rule = LADDER): number
+//   level = start; for each session in order (grouped by sessionId): after its last try, w = the last `window` tries at `level`
+//   among every try up to that point; if w.length === window: ≥ up right → level + 1 (max steps); ≤ down right → level − 1 (min 1).
+//   Between sessions only: the level a session ran at is fixed before it starts.
+export function heldTop(sessionsAtLevel: readonly number[], steps: number): boolean   // the last three sessions with this kind all at `steps`
+```
+
+- **Placement** is each kind's `placement(ctx)`: Read the abacus starts at `min(4, digits of the largest answer in the practising set)` (§5.2's range); Flash at the lowest level whose count is ≥ the kid's Visualize term minimum (`getTermCountRange('visualization').min`, `slot-distribution.ts:112-117`) at 1.5 s.
+- **A nudge is stored with the part:** `settings.level = { level: number; at: string }` (Easier = current − 1, Harder = current + 1, clamped; `at` = now). The ladder then starts at `level` and folds only the tries after `at`; no nudge → placement and every try. The screen shows the level `/offers` computed (`KindOffer.level`), and a nudge updates it locally by one until the next read.
+- **A try records its level** in its kind payload (`payload.level`, beside the item snapshot, §1.3 `StoredTry.payload`), so the ladder reads tries alone and a row stands alone; the part's content also carries `level`. The planner's `level()` reads the kid's tries of this kind through the kind's own history query (its `loadContext`), never the skill model (document §7: results stay inside the kind).
+- **Looks mastered** = `heldTop` over the last three completed sessions that ran a part of this kind → `standing: 'looks-mastered'`, the `mastered` offer (C45–C48). A grown-up's Keep puts it away for good (A28.6).
+- **Ladders:** Read the abacus, 6 steps: 1, 2, 3, 4 columns; 4 columns hidden after 2 s; after 1 s (labels C51). Flash, 9 steps, `(numbers, seconds each)`: (2, 1.5), (3, 1.5), (3, 1.0), (5, 1.5), (5, 1.0), (7, 1.5), (7, 1.0), (5, 0.7), (7, 0.7) — level 3 is picture 5's "3 numbers, 1 second each" (labels C52). `perTermMs` on the part (§5.1) comes from the level, not from `kindPreferences`, which is not added.
+
+#### A28.9 The trace and the MCP readout
+
+```ts
+// summary.composition (the name §3.1 reserved; additive on the summary JSON column)
+export interface PlanTrace {
+  version: 1
+  source: 'body' | 'legacy-body' | 'stored' | 'derived' | 'mcp' | 'debug'   // where the plan came from (A28.1 precedence)
+  durationMinutes: number; floorMinutes: number
+  plan: PracticePlan                                                      // as received, canonicalized
+  parts: { key: string; share: number; minutes: number; estimatedMinutes: number; gameAfter: boolean; level: LevelInfo | null; settings: unknown; sessionParts: number[] }[]   // sessionParts = partNumbers this plan part became
+  satOut: { key: string; reason: 'too-short' | 'not-ready' | 'vetoed' | 'no-visual-skills' | 'off' | 'unknown'; detail?: string }[]
+  standing: Record<string, Standing>                                      // every plan key at plan time
+}
+```
+
+`summary.skippedParts` keeps being written for arithmetic's three (`type` + `reason`, `session-plans.ts:207-210`) and gains `key`; `SkippedPartReason` gains `'too-short' | 'off'` with copy in `skipped-parts.ts:14-18`. The trace is what the ledger's `plan.decided` carries (§3.4, unchanged).
+
+**MCP `get_practice_plan(player_id, sessions = 5)`** (new, `lib/mcp/tools.ts`): `{ offers: OffersResponse, recent: { sessionId, date, trace: PlanTrace | null }[] }` (the last `sessions` completed plans, `trace` null for a plan from before K6a). With it an agent sees the plan, each kind's standing and level, the put-aways, and why each recent session was what it was. `get_active_session` gains `trace`. The description names the floor and the sit-out reasons.
+
+#### A28.10 Phases
+
+**K6a — server (one PR).**
+- *Scope.* `db/schema/player-session-preferences.ts` (`plan`, `offersPutAway`); `lib/curriculum/plan/{practice-plan,minutes,trace,offers}.ts` (new; `offers.ts` server-only; the rest pure, shared; takes the place of the never-built `lib/curriculum/compose/`, whose entry in the kind-blind name gate (A16 (3)) is renamed); `parts/kind.ts` (`Presentation` additions, `StoredPart.gameAfter`); `parts/planner-registry.ts` + `parts/arithmetic/planner.ts` (`loadContext` absorbing `session-planner.ts:274-298` and the BKT/comfort/readiness/ramp block `:300-487`; `standing`; `plan` absorbing `buildSessionPartAsync`, `createSlot`, the constraints by presentation `:604-612`, the ramp `:656`, into `parts/arithmetic/plan.ts`, with `lib/curriculum/config/*` under `parts/arithmetic/config/`, R7); `parts/arithmetic/presentations.ts` (labels, family, sentence, startingMinutes, linear's settings); `session-planner.ts` (`generateSessionPlan` becomes the host of A28.2; the slot-structure loops `:544-598` and the part loop `:595-675` go); `session-plan-helpers.ts` (`breakAfterPart`), `session-flow.ts:241`, `abacus-notice.ts:62`; `session-preferences/route.ts` (merge; derived `plan` on GET); `plans/route.ts` (`plan` accepted; `:149-156` gone); `offers/route.ts` (new); `tasks/session-plan.ts`; `mcp/tools.ts` + `app/api/mcp/route.ts` (`start_practice_session`, `get_practice_plan`, `get_active_session.trace`); `skipped-parts.ts`; `debug/practice-session/route.ts` (one-kind starter); `linear-gate.ts:141-145` comment.
+- *Deleted.* `lib/curriculum/part-gating.ts` (→ standing); the three-key validation; `EnabledParts` as a planner input type (kept only as the legacy body's shape in `plans/route.ts` and MCP); from the plan of record: `selectOffers`, `LastPracticed`, rotation, `skipped[].reason: 'over-cap'`, `ComposerPolicy.maxParts`/`breaks`/`order`, the `practice_composer` flag, `OfferRequest.enabled/weights`, `Offer.weight/eligible/key`, `kindPreferences`.
+- *Acceptance.* **Golden plan** (as §4 K6 acceptance, re-scoped): every seeded profile × the 7 non-empty subsets of today's three keys (as `enabledParts` bodies **and** as the equivalent `plan` bodies) × `linear_readiness.enabled` on/off × durations {10, 15, 20}, `Math.random` and `Date.now` pinned as there; the today-fields projection equals a snapshot recorded from `generateSessionPlan` at the parent of the K6a commit; the same at 5 minutes for the three single-part subsets; the 5-minute multi-part subsets in a second snapshot, `golden-plan-5min-floor`, recorded by K6a and listed in the PR. `minutes.test.ts`: shares → unrounded minutes; floor; the tie (later part sits out); a single part never sits out; `moveMinute` disabled at the floor; `addPart`/`removePart`; length change keeps shares. `practice-plan.test.ts`: `planFromWeights`/`weightsFromPlan` round-trip for today's defaults; canonical order for a mixed plan; `gameAfter` on insert beside a relative (A28.11) and on remove. Flow: `gameAfter: false` → `PART_TRANSITION_COMPLETED` goes to `practicing`; absent → `break_pending` (today); `abacusNoticeOnTransition` shows `put_away` on a no-game gap with breaks on. Half-and-half: one plan part → two session parts (`useAbacus` true/false, `gameAfter` false then the part's, minutes halved, `partNumber` consecutive), the golden replay's cursor and report unchanged by it. Prefs route: a body without `plan` keeps the stored one and the song fields; with `plan` replaces it. `/offers` for the three seeded students of `/tmp/modal-shots/notes.md`: Beginner → Linear `not-yet` with `progress {1, 6}` and the frontier sentence; Advanced → Linear `ready`, not in plan, `offer: { type: 'ready', key: 'arithmetic:linear' }`; the same student with Linear in the plan → `offer: null`. Put-away: `times: 1` hides until five completed plans after `at`; `times: 2` for good. MCP: no `enabled_parts` → the stored plan; `enabled_parts` → derived; `get_practice_plan` returns the trace of a K6a session and `null` for an older one. The kind-folder gate lists `planner-registry.ts`'s three importers (`generateSessionPlan`'s module, `offers/route.ts`, the dev route).
+- *Flags.* None new. `linear_readiness.enabled` keeps gating Linear's standing as today.
+- *Owner hand test.* An existing student's session at 10 minutes is the same; MCP start without parts runs the stored plan.
+
+**K6b — the start screen (one PR, after K6a is deployed).** A28.11 is the spec.
+- *Scope.* `components/practice/start-screen/` (new): `SummaryRow`, `PlanStrip`, `PartTile`, `GameMark`, `AddTile`, `AddList`, `PartPanel`, `OfferCard`, `usePlanDraft` (the pure plan edits of A28.3, bound to state and the debounced save); `StartPracticeModalContext.tsx` (loses `rawPartWeights`/`partWeights`/`enabledParts`/`partTimeWeights`/`linearLocked`/`applyLinearLock`, gains `draft: PracticePlan`, `offers: OffersResponse`, `setPlan`; `generatePlanParams` sends `plan`); `StartPracticeModal.tsx` (reads `/offers`, drops `useLinearReadiness`; the width rule); `parts/arithmetic/browser/settings/{ArithmeticSettingsPanel,AbacusChoice}.tsx` with `PurposeDistributionBar.tsx` and `MaxTermsSelector.tsx` moved in as files; `parts/browser-registry.ts` (`settingsPanelOf`); `StartButton`, `PlanReview`, `PracticePreview` read `summary.parts[].type` through the registry's label (unchanged otherwise).
+- *Deleted.* `start-practice-modal/PracticeModesSelector.tsx` (+ stories), `ProportionBar.tsx`, `LinearGraduationBanner.tsx`, `LinearLockNote.tsx`, `SessionConfigSummary.tsx`; `isLinearLocked`'s modal use; the modal's `POST …/linear-veto` call. Kept: `DurationSelector`, `GameBreakSettings` (+ presets, custom config), `SessionFocusInfo`, `PlanIndicator`, `TimingDataNotice`, `ErrorDisplay`, `StartButton`.
+- *Acceptance.* `usePlanDraft.test.ts` (fake timers): the six edits save once each after 1 s with `plan` and the projected `partWeights`; Start flushes. Stories, one per picture (`Practice/StartScreen/1-start` … `6-start-bigger-plan`), rendered from a fixture `OffersResponse` and compared by eye to `design/start-screen/`. e2e `start-practice-modal.spec.ts` rewritten on the three seeded students: Beginner (strip Abacus + Visualize; + Add lists Linear as not-yet with "1 of 6 there"); Advanced (card "Linear is ready"; Add to plan → the Linear tile at 5 min and the card gone; reload → the plan persists; Not yet → the card gone, Linear still in + Add); middle (tap Linear → panel with the four Abacus buttons; Half-and-half → Let's Go → the session has two linear parts, "Put your abacus away" between them and no game). Phone (390 px): full screen, the five-part strip wraps after the second game mark. The old dialog's body (captured as `e2e/retry-redo-attribution.spec.ts` captures try bodies, A12 (8)) still starts a session against the K6b server (a K6a route test, kept).
+- *Flags.* None: the old components are deleted in the same PR; the owner's hand test is on the PR's preview before merge.
+
+**K7 — Read the abacus (was K8; one PR, after K6b).** Folder `parts/read-abacus/` + one line in each of the three registries + `parts/ladder.ts` (A28.8, shared) + `components/practice/start-screen/LevelPanel.tsx` (shared: `LEVEL n OF m`, Easier/Harder, the label, C50) which the kind's settings panel renders. §5.2 stands for content, judge, evidence, views, with: presentation `family: 'abacus'`, `startingMinutes: 2`, `sentence` C22, ladder A28.8, `payload.level`. Flag `practice_kinds.read_abacus` (default off): off → absent from `/offers`, a stored plan part of it sits out `off`. Acceptance as §4 K8 plus: `ladder.test.ts` (up at 9/10, not at 8/10; down at 5/10, not 6/10; a window under 10 never moves; between sessions only; the nudge's `at` cut); placement from the practising set; `heldTop`; a session at level 2 writes `payload.level: 2` on every try; the start screen shows `LEVEL 2 OF 6` and Harder bumps the stored `settings.level`.
+
+**K8 — Flash (was K7; one PR, after K7).** §5.1 stands with A28.7's standing and A28.8's ladder (`perTermMs` from the level); `family: 'head'`, `startingMinutes: 2`, `sentence` C23. Flag `practice_kinds.flash_anzan`. Acceptance as §4 K7 plus the standing test on the seeded profiles (Beginner not-yet with the frontier line; Advanced ready) and the ladder at level 3 = 3 numbers at 1.0 s.
+
+**Release order:** K6a, then K6b, then K7, then K8; each flag turned on only after its deploy has settled (§6.9: an old tab shown a part of an unknown kind crashes; a plan only contains such a part after a grown-up adds it on the new screen, so an open old tab never meets one mid-session).
+
+#### A28.11 The start screen (K6b spec)
+
+**Pictures** (`design/start-screen/`, the agreed six; read "Equations" there as Linear): `1-start.jpg` first open, three parts, one offer; `2-settings.jpg` settings open; `3-part.jpg` Linear's panel; `4-add.jpg` the + Add list; `5-bigger-plan.jpg` five parts, Flash's panel, the wide dialog; `6-start-bigger-plan.jpg` first open with five parts and a mastered offer.
+
+**Component inventory** (top to bottom; unchanged components in italics):
+
+| Component | Picture | Draws | Reads / writes |
+|---|---|---|---|
+| *`SessionFocusInfo`*, *`PlanIndicator`* | all | the focus card, the tier pill | unchanged |
+| `SummaryRow` (replaces `SessionConfigSummary`) | 1, 6 | `20 min • ~84 problems • 🎮 5m ▼` then the **strip** in its small form (emoji + `10m` per tile, `🎮` between parts whose gap has a game); tap opens settings | `durationMinutes`, the estimate (A28.5 `secondsPerItem`), `draft`, `gameBreakEnabled/Minutes` |
+| `OfferCard` | 1, 6 | one card: C10–C13 (ready) or C14–C17 (mastered) | `offers.offer`; Add to plan → `addPart`; Remove → `removePart`; Not yet/Keep → `offersPutAway` |
+| *`TimingDataNotice`*, *`ErrorDisplay`*, *`StartButton`* | all | unchanged | — |
+| Settings header | 2–5 | `SESSION SETTINGS` `Saving…/Saved/Save failed` `▲ Collapse` | unchanged |
+| *`DurationSelector`* | 2–5 | `DURATION` 5/10/15/20 with `~N` | unchanged |
+| `PlanStrip` | 2–5 | `PRACTICE PLAN`; `PartTile` per part, `GameMark` per gap, `AddTile` last; C30 under | `draft`; tile tap toggles its `PartPanel`; `×` → `removePart` (hidden on a sole part); mark tap → `gameAfter` |
+| `PartTile` | 2–5 | `×`, emoji, name, `10 min`; dimmed with C31/C32 when sitting out; selected = blue ring | `allotMinutes`, `standing` |
+| `GameMark` | 2–6 | `🎮` at full opacity when `gameAfter` (and breaks on), 30 % when not; hidden when breaks are off | `gameAfter` |
+| `AddTile` → `AddList` | 4 | `+ Add`; the list C35–C44 | `offers.kinds` not in plan |
+| `PartPanel` | 3, 5 | caret under the tapped tile; name + sentence; `TIME − n min +`; then the kind's panel | `settingsPanelOf`; `moveMinute` |
+| `ArithmeticSettingsPanel` | 3 | `ABACUS` four buttons + C26 (linear only); `PROBLEM MIX`, `ORDER`, `PROBLEM LENGTH` as today; C33 | `settings.abacus`; the shared prefs |
+| `LevelPanel` (K7) | 5 | `LEVEL 3 OF 9`, Easier/Harder, label, C50 | `settings.level` |
+| *`GameBreakSettings`* | 2, 4, 5 | unchanged | unchanged |
+
+**Copy lock** (every visible string; `{…}` are substitutions; strings not listed here are today's, unchanged, per `/tmp/modal-shots/notes.md` "Every visible string"):
+
+| Id | Where | Text |
+|---|---|---|
+| C1 | summary row | `{n}` `min` `•` `~{n}` `problems` `•` `🎮` `{n}m` / `off` `▼` (today's, minus the per-mode counts, which the strip replaces) |
+| C2 | summary strip tile | `{emoji} {n}m` |
+| C3 | section label | `PRACTICE PLAN` |
+| C4 | tile | `{name}` over `{n} min` (`Read the abacus` wraps to two lines) |
+| C5 | tile remove | `×`, aria `Remove {name}` |
+| C6 | game mark aria | `Game after {name}: on` / `…: off` |
+| C7 | add tile | `+` over `Add` |
+| C10 | offer, ready, title | `{emoji} {name} is ready` |
+| C11 | offer, ready, body | `{sentence}` (picture 1's "A new kind of practice: …" is not used; one sentence per kind, C20–C24) |
+| C12 | offer, ready, buttons | `Add to plan` · `Not yet` |
+| C14 | offer, mastered, title | `{emoji} {name} looks mastered` |
+| C15 | offer, mastered, body | `At the top level for three sessions in a row.` |
+| C16 | offer, mastered, buttons | `Remove from plan` · `Keep` |
+| C20 | sentence, Abacus | `Problems on the abacus, column by column.` |
+| C21 | sentence, Visualize | `The same problems, picturing the beads in your head.` |
+| C22 | sentence, Read the abacus | `See a number on the abacus and type it.` |
+| C23 | sentence, Flash | `Numbers flash one at a time. Add them in your head, then type the total.` |
+| C24 | sentence, Linear | `Number sentences, like 45 + 27 = ?` |
+| C25 | panel, time | `TIME` · `−` · `{n} min` · `+` |
+| C26 | panel, Linear abacus | `ABACUS` · `Automatic` · `With the abacus` · `Without it` · `Half-and-half` · hint `Automatic: the abacus for new skills, put away once they are solid.` |
+| C27 | panel, Linear hint, other choices | `With the abacus: every number sentence on the abacus.` / `Without it: every number sentence in your head.` / `Half-and-half: first with the abacus, then without, no game between.` |
+| C30 | under the strip | `Tap a part to change it.` |
+| C31 | dimmed tile, too short | `too short at {n} min` |
+| C32 | dimmed tile, not ready | `not ready yet` / `you said 'not yet'` / `no visual skills yet` (today's `SKIP_REASONS`) |
+| C33 | arithmetic panel, last line | `Shared with {the other arithmetic parts in the plan, joined by " and "}.`; omitted when this is the only arithmetic part |
+| C34 | add list, disabled Add | `Too short at {n} min` in place of the button |
+| C35 | add list, title | `Add a part` |
+| C36 | add list, row | `{emoji}` `{name}` / `{sentence}` · button `Add` |
+| C37 | add list, not-yet row | `🔒` `{name}` / `Not yet: {reason}` (no button) |
+| C38 | add list, empty | `Every part is in the plan.` |
+| C40 | not-yet reason, Visualize | `no skill is marked ready for it yet.` |
+| C41 | not-yet reason, Linear (frontier) | `opens when {frontier.name} are practiced and mastered. {done} of {of} there.` (`LinearLockNote.tsx:31`'s words) |
+| C42 | not-yet reason, Linear (vetoed) | `you said 'not yet' for {category names}.` (`:27`) |
+| C43 | not-yet reason, Linear (flag off) | as C40 |
+| C44 | not-yet reason, Flash | as C41 |
+| C45 | mastered detail (`Standing.detail`) | `At the top level for three sessions in a row.` |
+| C50 | level panel | `LEVEL {n} OF {m}` · `Easier` · `Harder` · `{label}` · `Moves up by itself after 9 right out of 10.` |
+| C51 | level labels, Read the abacus | `1 column` · `2 columns` · `3 columns` · `4 columns` · `4 columns, hidden after 2 seconds` · `4 columns, hidden after 1 second` |
+| C52 | level labels, Flash | `{k} numbers, {s} seconds each` (`1 second` at 1.0; `1.5 seconds`; `0.7 seconds`) |
+
+Retired copy: `PRACTICE MODES`, `×2`, `Ready for number sentences`, `Turn on number sentences`, `Number sentences unlock when…`, `See what's needed` (the dashboard panel keeps its own), `Number sentences are not available yet.`, the collapsed summary's `🧮 32 🧠 12 📝 12`.
+
+**Sizing.** On a viewport ≥ 480 px wide and > 700 px tall (today's media query, `StartPracticeModal.tsx` `@media (max-width: 480px), (max-height: 700px)`): width `min(720, 360 + 120 × max(0, parts − 3))` px, so 360 for up to three parts, 480 for four, 600 for five, 720 from six; the strip is one line: tiles `flex: 1 1 0` with `min-width: 64px`, marks 24 px, the add tile 44 px, gaps 8 px (the numbers are this amendment's, measured to fit; the pictures are not pixel-faithful); seven or more parts wrap as a phone does. A panel is `wide` at ≥ 600 px: its sections sit in two columns (picture 5: Time | Level; Linear: Abacus | Problem mix, Order, Length). Below the breakpoint the dialog fills the screen as today, and the strip wraps **only at game marks**: each run of parts with no game between is one `inline-flex` group with `white-space: nowrap`, and groups wrap. The settings panel's 620 px `max-height` (`StartPracticeModal.tsx:544`) is lifted on the wide dialog so a panel never scrolls inside the dialog; the dialog itself scrolls as today.
+
+**What becomes of today's pieces.** `PracticeModesSelector` + `ProportionBar` → deleted (the strip is the plan; weights are shares). `LinearGraduationBanner` → deleted (the `ready` offer card). `LinearLockNote` → deleted (the not-yet row, C37/C41–C42, same words; "See what's needed" stays on the dashboard panel only). `PurposeDistributionBar` → moved into `ArithmeticSettingsPanel` unchanged. `MaxTermsSelector` (`ProblemLengthSelector`) → moved likewise, its readout line unchanged. `SessionConfigSummary` → `SummaryRow`. `DurationSelector`, `GameBreakSettings` and the rest → unchanged.
+
+**Game marks on insert and remove** (`practice-plan.ts`, pure; pinned in K6a): inserting part P at its canonical index: if a part of P's family precedes it, that part's `gameAfter` becomes `false` and P takes the value it had; else if one follows, P gets `false`; else P gets `true`. Removing P with a predecessor: the predecessor's `gameAfter` becomes P's. So Read the abacus added beside Abacus joins it with no game, and the game that followed Abacus now follows Read the abacus.
+
+#### A28.12 What A28 supersedes (pointer added at each passage; the text stands as history)
+
+| Passage | Was | Now |
+|---|---|---|
+| §0 K8, §1.3 "Composer" block and "Today's behaviour, reproduced exactly" | offers, `ComposerPolicy` (`minPartMinutes`, `maxParts`, `breaks`, `order`), `selectOffers`, `compose`, `LastPracticed` | the plan (A28.1–A28.3); `minPartMinutes` is `FLOOR_MINUTES`; no cap, no rotation, no policy flag |
+| §1.3 "Over the cap: rotation (S5)" and §8 S5 | rotation, "Today / Next time" | gone: every part runs in every session |
+| §1.3 "Why breaks must be in the budget", §6.15, §8 R5, §7 Q2 | a break after every transition, bounded by the cap | `gameAfter` per gap (A28.4); the length still excludes games (Q2's first half stands); "+ up to N min of games" is not shown |
+| §1.3 `PartPlanner.offer`, `Offer`, `OfferRequest` | eligibility + weight per offer | `standing`, `level`, `plan` over a `PlanPart` (A28.7) |
+| §3.1 "Preferences (K6b)" `kindPreferences`; §5.1 `perTermMs` from `kindPreferences` | a per-kind settings bag | `PlanPart.settings`, checked by the kind (A28.7); Flash's pace from its level (A28.8) |
+| §4 K6 (table row, scope, acceptance, hand test) | composer, chips, rotation | A28.10 K6a/K6b |
+| §4 K7 / K8 and §5 order | flash first | Read the abacus first (A28.10) |
+| §5.1 Offer: `hasVisualSkills` | | Flash opens by Linear's test (A28.7) |
+| §7 Q8 | chips under kind headings | the strip, the + Add list, one offer (A28.11) |
+| §3.3 K6 row | `enabled` + `enabledParts` + `partTimeWeights` paired (S3) | `plan` sent, legacy body accepted (A28.2); A26 ended the pairing |
+| §2 rows marked K6 for `StartPracticeModalContext`, `player-session-preferences.ts:11` | `partWeights: Record<string, number>` | `plan`; `partWeights` keeps three keys as a projection (A28.1) |
+
+#### Decided in A28 (where the document was silent or the code contradicted it)
+
+1. **The 2-minute floor applies at 5 minutes to today's plans**, where today has no floor (A28.3); byte identity holds at 10/15/20 and the 5-minute change is pinned in its own snapshot.
+2. **`PlanPart` has no `id`**; the key `kind:presentation` is unique in a plan.
+3. **Shares become unrounded minutes at the first ± press** (`normalizeToMinutes`); display and stored minutes are `Math.round`, as today's `estimatedMinutes`; no largest-remainder.
+4. **A minute moves only from a part that keeps 2**; `+`/`−` disable at the floor; a new part gets `min(starting, longest − 2)` and the Add is disabled with C34 when that is 0. A new part may arrive dimmed under 2 at a short length.
+5. **The preferences PUT merges**, which also fixes the modal dropping the song fields; an old tab's save never touches `plan`.
+6. **An old tab's start request derives its plan from its body** and reads no stored plan.
+7. **MCP `start_practice_session` without `enabled_parts` runs the stored plan** (today: all three).
+8. **"Not yet" on the Linear offer no longer vetoes**; it puts the offer away. The veto stays a dashboard action.
+9. **Put-away counting** is completed plans after the put-away time, in the preferences, not a table.
+10. **One offer shows: the first `ready` in canonical order, else the first `mastered`.**
+11. **Flash's standing uses the entry test before vetoes and regardless of the `linear_readiness.enabled` bit**; §5.1's `hasVisualSkills` is gone.
+12. **The transition screen says "Visualize" and "Linear"** once the registered labels change (A28.0).
+13. **Half-and-half** = two session parts of half the minutes each, the first `gameAfter: false`; the existing abacus notice is the switch screen; no per-gap break UI beyond the marks.
+14. **The ladder's window must be full (10 tries at the level) before it moves**; a nudge resets the fold to tries after it.
+15. **`perTermMs` comes from Flash's level**, not a preference; `kindPreferences` is not added.
+16. **The offer card's body is the kind's one sentence** (picture 1's "A new kind of practice:" framing is not used).
+17. **The dialog's width rule and the strip's pixel sizes are this amendment's**, not the pictures', which are mockups drawn wider than 720.
+18. **No flag for K6a or K6b**; the old dialog's components are deleted in K6b; kinds keep their own flags.
+19. **"~N problems" keeps today's per-mode estimate for arithmetic** and uses `secondsPerItem` from `/offers` for other kinds.
+20. **A kind that cannot run today (camera)** has no field yet: no kind in these phases can be unable to run; Set the abacus adds it with its own spec.
