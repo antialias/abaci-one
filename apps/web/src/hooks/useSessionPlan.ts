@@ -8,6 +8,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { playerHasPendingTries } from '@/components/practice/session/outbox'
 import type {
   GameBreakSettings,
   SessionPlan,
@@ -77,9 +78,16 @@ export class NoEligiblePartsClientError extends Error {
 /**
  * Error thrown when a recorded answer was for a different problem than the one
  * the server expects next (409 SLOT_MISMATCH): the client's plan is stale.
+ * `reason` and `expectedSlotId` are the 409's (K2): the glitch row names them.
  */
 export class SlotMismatchClientError extends Error {
-  constructor(message: string) {
+  readonly status = 409
+  readonly code = 'SLOT_MISMATCH'
+  constructor(
+    message: string,
+    public readonly reason?: string,
+    public readonly expectedSlotId: string | null = null
+  ) {
     super(message)
     this.name = 'SlotMismatchClientError'
   }
@@ -88,10 +96,11 @@ export class SlotMismatchClientError extends Error {
 /**
  * A try was sent while the session's next step is a part transition or a break
  * (409 `not_practicing`, Phase 3c). Nothing was recorded. `plan` is the
- * server's plan from the reply; the mutation applies it to the cache, and the
- * screen renders the transition or break from it. Nothing for the kid to read.
+ * server's plan from the reply. Terminal for the outbox (A23.1 G5).
  */
 export class NotPracticingClientError extends Error {
+  readonly status = 409
+  readonly code = 'not_practicing'
   constructor(public readonly plan: SessionPlan) {
     super(`Session is in ${plan.flowState}, not practicing`)
     this.name = 'NotPracticingClientError'
@@ -100,14 +109,35 @@ export class NotPracticingClientError extends Error {
 
 /**
  * A try for a part whose kind the server does not know (409 `unknown_kind`,
- * practice-kinds K2, R14): a newer image's part read by an older one. Nothing
- * was recorded; the mutation has refetched the plan. Not the kid's fault, so
- * nothing for the kid to read.
+ * practice-kinds K2, R14): a newer image's part read by an older one, during a
+ * rollout. Nothing was recorded. Retryable (A23.1 G3): it clears when a new
+ * pod answers.
  */
 export class UnknownKindClientError extends Error {
+  readonly status = 409
+  readonly code = 'unknown_kind'
+  readonly retryable = true
+  readonly failure = 'unknown_kind' as const
   constructor(message: string) {
     super(message)
     this.name = 'UnknownKindClientError'
+  }
+}
+
+/**
+ * Any other refusal of a try write (a 4xx the outbox does not retry: 400
+ * `MALFORMED_TRY`/`MALFORMED_DO_OVER`, 403, 404, 409 `INVALID_FLOW_TRANSITION`,
+ * …). Terminal: the outbox drops the entry and the catalogue classes it
+ * (`session/glitches.ts`).
+ */
+export class TryRejectedError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code: string | undefined
+  ) {
+    super(message)
+    this.name = 'TryRejectedError'
   }
 }
 
@@ -123,58 +153,111 @@ export class StaleFlowVersionClientError extends Error {
   }
 }
 
+/** Why a write attempt failed in a way worth a resend (the `save_delayed` row's `lastFailure`) */
+export type WriteFailure = 'timeout' | 'network' | 'http_5xx' | 'contention'
+
 /**
- * A write failed twice (network error or 5xx, then the same on its one
- * resend). The plan has been refetched; show the kid a plain message, never
- * the technical cause (which goes to the console). `contention` is set when the
- * last failure was 503 `write_contention` (other writers kept winning the row):
- * the screen resyncs to the refetched plan with no message at all (§3.3).
+ * A write that got no answer the server stands behind: a network error, the
+ * 15 s deadline (T1), or a 5xx (`contention` when it was 503
+ * `write_contention`). Retryable: the outbox resends it on its backoff (a
+ * try's `tryId`, and a flow event's version token, make a resend safe). The
+ * cause goes to the console, never to the kid.
  */
 export class TryNotSavedError extends Error {
+  readonly retryable = true
   constructor(
-    public readonly failure: unknown,
-    public readonly contention = false
+    public readonly cause: unknown,
+    public readonly failure: WriteFailure
   ) {
-    super(failure instanceof Error ? failure.message : String(failure))
+    super(cause instanceof Error ? cause.message : String(cause))
     this.name = 'TryNotSavedError'
+  }
+
+  /** The last failure was 503 `write_contention` (other writers kept winning the row) */
+  get contention(): boolean {
+    return this.failure === 'contention'
+  }
+}
+
+/** T1: a write attempt with no reply this long is a dead connection (A23.4) */
+export const WRITE_DEADLINE_MS = 15_000
+
+/**
+ * Send one write attempt under the T1 deadline: a hung socket rejects as
+ * `timeout` instead of waiting forever. `signal` (the outbox's Send now)
+ * aborts it too. Resolves to the response for anything below 500; a network
+ * error, the deadline or a 5xx throws a retryable `TryNotSavedError`.
+ */
+export async function sendWriteOnce(
+  send: (signal: AbortSignal) => Promise<Response>,
+  signal?: AbortSignal
+): Promise<Response> {
+  const controller = new AbortController()
+  let timedOut = false
+  const deadline = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, WRITE_DEADLINE_MS)
+  const onAbort = () => controller.abort()
+  signal?.addEventListener('abort', onAbort)
+  try {
+    const res = await new Promise<Response>((resolve, reject) => {
+      // A fetch that ignores its signal still yields to the deadline
+      controller.signal.addEventListener('abort', () =>
+        reject(new DOMException('Aborted', 'AbortError'))
+      )
+      send(controller.signal).then(resolve, reject)
+    })
+    if (res.status < 500) return res
+    const body = await res.json().catch(() => ({}))
+    throw new TryNotSavedError(
+      new Error(body.error || `HTTP ${res.status}`),
+      res.status === 503 && body.code === 'write_contention' ? 'contention' : 'http_5xx'
+    )
+  } catch (error) {
+    if (error instanceof TryNotSavedError) throw error
+    throw new TryNotSavedError(error, timedOut ? 'timeout' : 'network')
+  } finally {
+    clearTimeout(deadline)
+    signal?.removeEventListener('abort', onAbort)
   }
 }
 
 /**
- * Send a write; on a network error or a 5xx, send the same request once more,
- * immediately (no timer). A second failure throws TryNotSavedError. 4xx answers
- * are returned as they are.
+ * Send a write; on a retryable failure (network error, the T1 deadline or a
+ * 5xx), send the same request once more, immediately (no timer). A second
+ * failure throws it. 4xx answers are returned as they are. Flow events use it
+ * (A23.6: they do not go through the outbox, G9); a try goes through the
+ * outbox, one attempt at a time (`recordTryOnce`).
  *
- * Safe for a try because its body carries the `tryId`: the server records a try
- * id once, so a resend after a lost reply is a no-op. Safe for a flow event
- * because its body carries `expectedFlowVersion`: if the first send committed,
- * the resend is stale and is either the no-op of an event that changes nothing
- * from the fresh state or a 409 `STALE_FLOW_VERSION`, which refetches.
+ * Safe for a flow event because its body carries `expectedFlowVersion`: if the
+ * first send committed, the resend is stale and is either the no-op of an
+ * event that changes nothing from the fresh state or a 409
+ * `STALE_FLOW_VERSION`, which refetches.
  */
-async function sendTryWrite(send: () => Promise<Response>): Promise<Response> {
-  let lastFailure: unknown
-  let contention = false
+async function sendTryWrite(send: (signal: AbortSignal) => Promise<Response>): Promise<Response> {
+  let lastFailure: TryNotSavedError | null = null
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await send()
-      if (res.status < 500) return res
-      const body = await res.json().catch(() => ({}))
-      lastFailure = new Error(body.error || `HTTP ${res.status}`)
-      contention = res.status === 503 && body.code === 'write_contention'
-    } catch (networkError) {
-      lastFailure = networkError
-      contention = false
+      return await sendWriteOnce(send)
+    } catch (error) {
+      if (!(error instanceof TryNotSavedError)) throw error
+      lastFailure = error
     }
-    console.warn(`[sessionPlan] write failed (attempt ${attempt + 1} of 2):`, lastFailure)
+    console.warn(`[sessionPlan] write failed (attempt ${attempt + 1} of 2):`, lastFailure.cause)
   }
-  throw new TryNotSavedError(lastFailure, contention)
+  throw lastFailure
 }
 
-/** Throw the client error a failed try write maps to (4xx after sendTryWrite). */
+/** Throw the client error a failed try write maps to (4xx after one attempt). */
 async function throwTryWriteError(res: Response, fallback: string): Promise<never> {
   const error = await res.json().catch(() => ({}))
   if (res.status === 409 && error.code === 'SLOT_MISMATCH') {
-    throw new SlotMismatchClientError(error.error || 'Answer was for a different problem')
+    throw new SlotMismatchClientError(
+      error.error || 'Answer was for a different problem',
+      typeof error.reason === 'string' ? error.reason : undefined,
+      typeof error.expectedSlotId === 'string' ? error.expectedSlotId : null
+    )
   }
   if (res.status === 409 && error.code === 'not_practicing' && error.plan) {
     throw new NotPracticingClientError(error.plan as SessionPlan)
@@ -184,24 +267,10 @@ async function throwTryWriteError(res: Response, fallback: string): Promise<neve
       error.error || 'Answer was for a part this server cannot record'
     )
   }
-  throw new Error(error.error || fallback)
-}
-
-/**
- * Whether a failed try write needs no word to the kid: the screen resyncs to
- * the server's plan (already applied or refetched by the mutation) and that is
- * the whole story. A stale answer (409 `SLOT_MISMATCH`, which since K2 includes
- * a do-over of an answer already divulged), a try while a transition or break
- * owns the next step (409 `not_practicing`), a try for a part of a kind the
- * server does not know (409 `unknown_kind`, K2), and a try the server could
- * not write for contention after its one resend (503).
- */
-export function isQuietTryWriteFailure(err: unknown): boolean {
-  return (
-    err instanceof SlotMismatchClientError ||
-    err instanceof NotPracticingClientError ||
-    err instanceof UnknownKindClientError ||
-    (err instanceof TryNotSavedError && err.contention)
+  throw new TryRejectedError(
+    error.error || fallback,
+    res.status,
+    typeof error.code === 'string' ? error.code : undefined
   )
 }
 
@@ -339,11 +408,12 @@ async function applySessionFlowEvent({
   expectedFlowVersion?: number
 }): Promise<SessionPlan> {
   // Resent once on a network error or 5xx; the version token makes that safe
-  const res = await sendTryWrite(() =>
+  const res = await sendTryWrite((signal) =>
     api(`curriculum/${playerId}/sessions/plans/${planId}/flow-events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ event, expectedFlowVersion }),
+      signal,
     })
   )
   if (!res.ok) {
@@ -376,30 +446,105 @@ export interface RedoContext {
 }
 
 /**
- * Record a try in the envelope (`record_try`, practice-kinds §1.3, K4): every
- * try the client sends, a first try, a retry and a do-over. Resent once on a
- * network error or 5xx (same `tryId`). The server answers 409 `unknown_kind`
- * for a part it does not know.
+ * The reply to a recorded try (A11, A23.5): the plan after it, and the try as
+ * the server stored it, with the verdict the screen settles on. `try` is null
+ * only from a server before K5a-3c R1.
  */
-async function recordTryWrite({
+export interface RecordReply {
+  plan: SessionPlan
+  try: { tryId: string; isCorrect: boolean; outcome: string } | null
+}
+
+/**
+ * Record a try in the envelope (`record_try`, practice-kinds §1.3, K4): every
+ * try the client sends, a first try, a retry and a do-over. One attempt under
+ * the T1 deadline; the outbox retries (A23.4). Resolves to the reply, the plan
+ * and the verdict the server stored (A11, A23.5); a refusal throws the wire's
+ * error (`throwTryWriteError`).
+ */
+export async function recordTryOnce({
   playerId,
   planId,
   submission,
+  signal,
 }: {
   playerId: string
   planId: string
   submission: TrySubmission
-}): Promise<SessionPlan> {
-  const res = await sendTryWrite(() =>
-    api(`curriculum/${playerId}/sessions/plans/${planId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'record_try', result: submission }),
-    })
+  signal?: AbortSignal
+}): Promise<RecordReply> {
+  const res = await sendWriteOnce(
+    (attemptSignal) =>
+      api(`curriculum/${playerId}/sessions/plans/${planId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'record_try', result: submission }),
+        signal: attemptSignal,
+      }),
+    signal
   )
   if (!res.ok) await throwTryWriteError(res, 'Failed to record try')
   const data = await res.json()
-  return data.plan
+  return { plan: data.plan as SessionPlan, try: (data.try as RecordReply['try']) ?? null }
+}
+
+/**
+ * Write one glitch row (A23.3), one attempt under T1. A 4xx is terminal (a
+ * 404 is an R2 bundle on a pre-R1 server: the entry drops, the footer says
+ * so); a network error, the deadline or a 5xx is retryable.
+ */
+export async function recordGlitchOnce({
+  playerId,
+  planId,
+  body,
+  signal,
+}: {
+  playerId: string
+  planId: string
+  body: unknown
+  signal?: AbortSignal
+}): Promise<{ id: string; ref: string; stored: boolean }> {
+  const res = await sendWriteOnce(
+    (attemptSignal) =>
+      api(`curriculum/${playerId}/sessions/plans/${planId}/glitches`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: attemptSignal,
+      }),
+    signal
+  )
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}))
+    throw new TryRejectedError(
+      error.error || 'Failed to record glitch',
+      res.status,
+      typeof error.code === 'string' ? error.code : undefined
+    )
+  }
+  return res.json()
+}
+
+/** The envelope of a first or retry try, as the screen built it (K4). */
+export function firstOrRetrySubmission(
+  result: SlotResultSubmission & { partIndex: number; tryId: string }
+): TrySubmission {
+  return envelopeOfScreenTry(result, { mode: 'first_or_retry', partIndex: result.partIndex })
+}
+
+/** The envelope of a do-over: its item and part from the redo context (Phase 5b, K4). */
+export function doOverSubmission({
+  result,
+  redoContext,
+}: {
+  result: Omit<SlotResult, 'timestamp' | 'partNumber'> & { tryId: string }
+  redoContext: RedoContext
+}): TrySubmission {
+  return envelopeOfScreenTry(result, {
+    mode: 'do_over',
+    partIndex: redoContext.originalPartIndex,
+    itemId: redoContext.itemId,
+  })
 }
 
 // ============================================================================
@@ -413,10 +558,23 @@ async function recordTryWrite({
  * @param initialData - Optional initial data from server-side props (avoids loading state on direct page load)
  */
 export function useActiveSessionPlan(playerId: string | null, initialData?: SessionPlan | null) {
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: sessionPlanKeys.active(playerId ?? ''),
-    queryFn: () => fetchActiveSessionPlan(playerId!),
+    queryFn: async () => {
+      const key = sessionPlanKeys.active(playerId!)
+      const fetched = await fetchActiveSessionPlan(playerId!)
+      // A23.4: while a try of this player is pending, a fetched plan cannot
+      // show it yet; keep the plan the replies wrote, and let the drain resync
+      if (playerHasPendingTries(playerId!) && queryClient.getQueryData(key) !== undefined) {
+        return queryClient.getQueryData<SessionPlan | null>(key) ?? null
+      }
+      return fetched
+    },
     enabled: !!playerId,
+    // …and a focus refetch waits for the drain too
+    refetchOnWindowFocus: () =>
+      process.env.NODE_ENV === 'production' && !playerHasPendingTries(playerId ?? ''),
     // Use server-provided data as initial cache value
     // This prevents a loading flash on direct page loads while still allowing refetch
     initialData: initialData ?? undefined,
@@ -551,38 +709,29 @@ export function useStartSessionPlan() {
 }
 
 /** Refetch a session plan after a failed write (active + detail queries). */
-function refetchPlan(queryClient: QueryClient, playerId: string, planId: string) {
+export function refetchPlan(queryClient: QueryClient, playerId: string, planId: string) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: sessionPlanKeys.active(playerId) }),
     queryClient.invalidateQueries({ queryKey: sessionPlanKeys.detail(planId) }),
   ])
 }
 
-/**
- * After a failed try write the screen is ahead of the server. A 409
- * `not_practicing` carries the server's plan: apply it. Anything else:
- * refetch. Returned so the mutation settles (and mutateAsync rejects) only once
- * the cache holds the server's plan; the write queue holds the next answer
- * until then.
- */
-function resyncAfterTryWriteError(
-  queryClient: QueryClient,
-  err: Error,
-  playerId: string,
-  planId: string
-) {
-  if (err instanceof NotPracticingClientError) {
-    queryClient.setQueryData(sessionPlanKeys.active(playerId), err.plan)
-    queryClient.setQueryData(sessionPlanKeys.detail(planId), err.plan)
-    return Promise.resolve()
-  }
-  return refetchPlan(queryClient, playerId, planId)
-}
-
-/** Apply a flow event's reply: the server's plan, into both caches. */
-function applyFlowEventPlan(queryClient: QueryClient, plan: SessionPlan, playerId: string) {
+/** Apply a server reply's plan (a flow event's, a try's), into both caches. */
+export function applyServerPlan(queryClient: QueryClient, plan: SessionPlan, playerId: string) {
   queryClient.setQueryData(sessionPlanKeys.active(playerId), plan)
   queryClient.setQueryData(sessionPlanKeys.detail(plan.id), plan)
+}
+
+/** The plan as the server holds it now, by id, without touching the caches; null on any failure. */
+export async function fetchPlanById(playerId: string, planId: string): Promise<SessionPlan | null> {
+  try {
+    const res = await api(`curriculum/${playerId}/sessions/plans/${planId}`)
+    if (!res.ok) return null
+    const data = await res.json()
+    return (data.plan as SessionPlan | undefined) ?? null
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -590,13 +739,13 @@ function applyFlowEventPlan(queryClient: QueryClient, plan: SessionPlan, playerI
  * player's active plan (an adult ended it, say), which the active query would
  * answer with null. Written into both caches; on failure both are refetched.
  */
-async function resyncPlanById(queryClient: QueryClient, playerId: string, planId: string) {
+export async function resyncPlanById(queryClient: QueryClient, playerId: string, planId: string) {
   try {
     const res = await api(`curriculum/${playerId}/sessions/plans/${planId}`)
     if (res.ok) {
       const data = await res.json()
       if (data.plan) {
-        applyFlowEventPlan(queryClient, data.plan as SessionPlan, playerId)
+        applyServerPlan(queryClient, data.plan as SessionPlan, playerId)
         return data.plan as SessionPlan
       }
     }
@@ -646,69 +795,6 @@ async function onFlowEventError(
   if (fresh && (fresh.status !== 'in_progress' || !from.includes(fresh.flowState))) {
     quietFlowEventFailures.add(err)
   }
-}
-
-/**
- * Hook: Record a slot result (answer submitted): a first try or a retry,
- * sent as `record_try` (K4)
- */
-export function useRecordSlotResult() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({
-      playerId,
-      planId,
-      result,
-    }: {
-      playerId: string
-      planId: string
-      /** The part of the problem answered and the try's id: the envelope names both */
-      result: SlotResultSubmission & { partIndex: number; tryId: string }
-    }) =>
-      recordTryWrite({
-        playerId,
-        planId,
-        submission: envelopeOfScreenTry(result, {
-          mode: 'first_or_retry',
-          partIndex: result.partIndex,
-        }),
-      }),
-    onSuccess: (plan, { playerId }) => {
-      queryClient.setQueryData(sessionPlanKeys.active(playerId), plan)
-      queryClient.setQueryData(sessionPlanKeys.detail(plan.id), plan)
-    },
-    // Any failed write leaves the screen ahead of the server: resync.
-    onError: (err, { playerId, planId }) => {
-      if (!isQuietTryWriteFailure(err)) {
-        console.error('Failed to record slot result:', err.message)
-      }
-      return resyncAfterTryWriteError(queryClient, err, playerId, planId)
-    },
-  })
-}
-
-/**
- * Hook: Record a try in the envelope (`record_try`, practice-kinds §1.3), as
- * the kind's shell will (K5). Today's screen goes through
- * `useRecordSlotResult` / `useRecordRedoResult`, which send the same action.
- */
-export function useRecordTry() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: recordTryWrite,
-    onSuccess: (plan, { playerId }) => {
-      queryClient.setQueryData(sessionPlanKeys.active(playerId), plan)
-      queryClient.setQueryData(sessionPlanKeys.detail(plan.id), plan)
-    },
-    onError: (err, { playerId, planId }) => {
-      if (!isQuietTryWriteFailure(err)) {
-        console.error('Failed to record try:', err.message)
-      }
-      return resyncAfterTryWriteError(queryClient, err, playerId, planId)
-    },
-  })
 }
 
 /**
@@ -763,7 +849,7 @@ export function useCompletePartTransition() {
         expectedFlowVersion,
         event: { type: 'PART_TRANSITION_COMPLETED', shouldRunBreak },
       }),
-    onSuccess: (plan, { playerId }) => applyFlowEventPlan(queryClient, plan, playerId),
+    onSuccess: (plan, { playerId }) => applyServerPlan(queryClient, plan, playerId),
     onError: (err, { playerId, planId }) =>
       onFlowEventError(
         queryClient,
@@ -806,7 +892,7 @@ export function useFinishGameBreak() {
           results: breakResults ?? null,
         },
       }),
-    onSuccess: (plan, { playerId }) => applyFlowEventPlan(queryClient, plan, playerId),
+    onSuccess: (plan, { playerId }) => applyServerPlan(queryClient, plan, playerId),
     onError: (err, { playerId, planId }) =>
       onFlowEventError(
         queryClient,
@@ -843,7 +929,7 @@ export function useStartGameBreak() {
         expectedFlowVersion,
         event: { type: 'BREAK_STARTED', game },
       }),
-    onSuccess: (plan, { playerId }) => applyFlowEventPlan(queryClient, plan, playerId),
+    onSuccess: (plan, { playerId }) => applyServerPlan(queryClient, plan, playerId),
     onError: (err, { playerId, planId }) =>
       onFlowEventError(queryClient, 'start game break', ['break_pending'], err, playerId, planId),
   })
@@ -871,7 +957,7 @@ export function useAcknowledgeGameBreakResults() {
         expectedFlowVersion,
         event: { type: 'BREAK_RESULTS_ACKED' },
       }),
-    onSuccess: (plan, { playerId }) => applyFlowEventPlan(queryClient, plan, playerId),
+    onSuccess: (plan, { playerId }) => applyServerPlan(queryClient, plan, playerId),
     onError: (err, { playerId, planId }) =>
       onFlowEventError(
         queryClient,
@@ -900,52 +986,6 @@ export function useAbandonSession() {
     },
     onError: (err) => {
       console.error('Failed to abandon session:', err.message)
-    },
-  })
-}
-
-/**
- * Hook: Record a redo result (student re-attempts a previously completed problem)
- *
- * This is different from useRecordSlotResult because:
- * - It doesn't advance the session position (student returns to where they were)
- * - It can "redeem" incorrect answers (remove from retry queue if original was wrong and redo is correct)
- * - A do-over of a problem already answered correctly is recorded practice-only
- *   (weight 0): it changes no score, verdict or mastery
- */
-export function useRecordRedoResult() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({
-      playerId,
-      planId,
-      result,
-      redoContext,
-    }: {
-      playerId: string
-      planId: string
-      result: Omit<SlotResult, 'timestamp' | 'partNumber'> & { tryId: string }
-      redoContext: RedoContext
-    }) =>
-      recordTryWrite({
-        playerId,
-        planId,
-        submission: envelopeOfScreenTry(result, {
-          mode: 'do_over',
-          partIndex: redoContext.originalPartIndex,
-          itemId: redoContext.itemId,
-        }),
-      }),
-    onSuccess: (plan, { playerId }) => {
-      queryClient.setQueryData(sessionPlanKeys.active(playerId), plan)
-      queryClient.setQueryData(sessionPlanKeys.detail(plan.id), plan)
-    },
-    onError: (err, { playerId, planId }) => {
-      if (!isQuietTryWriteFailure(err)) {
-        console.error('Failed to record redo result:', err.message)
-      }
-      return resyncAfterTryWriteError(queryClient, err, playerId, planId)
     },
   })
 }

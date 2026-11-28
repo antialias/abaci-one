@@ -41,7 +41,7 @@ import { AssistanceDebugPanel } from './AssistanceDebugPanel'
 import { generateCoachHint } from './coachHintGenerator'
 import { DecompositionSection } from './DecompositionSection'
 import { LinearProblem } from './LinearProblem'
-import { PracticeFeedback } from './PracticeFeedback'
+import { PracticeFeedback, SlideOffFeedback } from './PracticeFeedback'
 import { PracticeHelpOverlay } from './PracticeHelpOverlay'
 import { ProblemDebugPanel } from './ProblemDebugPanel'
 import { ProgressiveAssistanceUI } from './ProgressiveAssistanceUI'
@@ -142,6 +142,7 @@ export function ArithmeticItemView({
   hidden,
   banner,
   overlays,
+  note,
   teacherControl,
   onTeacherControlHandled,
   debug,
@@ -205,15 +206,19 @@ export function ArithmeticItemView({
   // Track which problems have had training data collected (one frame per problem)
   const trainingDataCollectedRef = useRef<Set<string>>(new Set())
 
-  // Collect training data when vision is enabled and answer is correct
-  const collectVisionTrainingData = useCallback(
-    async (correctAnswer: number, slotIndex: number) => {
+  // Vision training data (A23.5): the camera's columns are captured at
+  // submit, whatever the screen's verdict (later would capture the next
+  // problem's beads), and held for the server's: sent on a settled correct,
+  // discarded otherwise (a sample labelled by a corrected verdict is a bad
+  // sample). Returns the send, or null when there is nothing to send.
+  const captureVisionTrainingData = useCallback(
+    (correctAnswer: number, slotIndex: number): (() => Promise<void>) | null => {
       // Only collect if vision is enabled and docked
-      if (!visionConfig.enabled || !isDockedByUser) return
+      if (!visionConfig.enabled || !isDockedByUser) return null
 
       // Create a unique key for this problem to avoid duplicate collection
       const problemKey = `${plan.id}-${slotIndex}`
-      if (trainingDataCollectedRef.current.has(problemKey)) return
+      if (trainingDataCollectedRef.current.has(problemKey)) return null
 
       // Get column count from display config (physicalAbacusColumns for vision detection)
       const columnCount = abacusDisplayConfig?.physicalAbacusColumns ?? 5
@@ -221,9 +226,18 @@ export function ArithmeticItemView({
       // Capture the current column images
       const columns = captureTrainingColumns(columnCount)
       if (!columns || columns.length === 0) {
-        return
+        return null
       }
 
+      return () => sendVisionTrainingData(problemKey, columns, correctAnswer)
+    },
+    [visionConfig.enabled, isDockedByUser, plan.id, captureTrainingColumns, abacusDisplayConfig]
+  )
+
+  // Send a captured sample to the collection API (fire and forget)
+  const sendVisionTrainingData = useCallback(
+    async (problemKey: string, columns: unknown[], correctAnswer: number) => {
+      if (trainingDataCollectedRef.current.has(problemKey)) return
       // Mark as collected before sending (to avoid race conditions)
       trainingDataCollectedRef.current.add(problemKey)
 
@@ -246,14 +260,7 @@ export function ArithmeticItemView({
         return
       }
     },
-    [
-      visionConfig.enabled,
-      isDockedByUser,
-      plan.id,
-      student.id,
-      captureTrainingColumns,
-      abacusDisplayConfig,
-    ]
+    [plan.id, student.id]
   )
 
   // The item the plan shows, as the shell derived it (the kind's expectedItem
@@ -449,6 +456,10 @@ export function ArithmeticItemView({
   // The reveal policy the shell captured at submit, so feedback is stable
   // even if the plan advances (before any submit: reveal)
   const showCorrectAnswerOnIncorrect = feedback?.showAnswer ?? true
+  // The lifecycle's result for the try in feedback: the screen's verdict,
+  // settled to the server's when the reply is in (A23.5); one value for the
+  // ✓/✕, the answer box and the slide-off
+  const settledResult = phase.phase === 'showingFeedback' ? phase.result : undefined
 
   const handleDigitWithTimerReset = useCallback(
     (digit: string) => {
@@ -690,6 +701,7 @@ export function ArithmeticItemView({
     }
 
     const inHelpMode = phase.phase === 'helpMode'
+    let visionSample: (() => Promise<void>) | null = null
     await channel.submit(attemptData, {
       answer: answerNum,
       // The capture-time timing guard (#156) caps at this child's auto-pause threshold
@@ -700,11 +712,13 @@ export function ArithmeticItemView({
           assistance.onWrongAnswer()
         }
 
-        // Collect vision training data if answer is correct and vision is enabled
-        // This runs in the background (fire-and-forget) to not block the UI
-        if (isCorrect) {
-          collectVisionTrainingData(attemptData.problem.answer, attemptData.slotIndex)
-        }
+        // Capture the vision training columns now, whatever the verdict
+        visionSample = captureVisionTrainingData(attemptData.problem.answer, attemptData.slotIndex)
+      },
+      onSettled: (isCorrect) => {
+        // Sent on the server's correct, discarded otherwise (fire-and-forget)
+        if (isCorrect === true) void visionSample?.()
+        visionSample = null
       },
       resultOf: ({ isCorrect, timing, hiddenTimeExcludedMs }) => ({
         // The round tells the server a resubmit from the next try of the same slot
@@ -730,7 +744,7 @@ export function ArithmeticItemView({
     isDockedByUser,
     prefixSums,
     enterHelpMode,
-    collectVisionTrainingData,
+    captureVisionTrainingData,
     assistance.onWrongAnswer,
     assistance.machineState.context.wrongAttemptCount,
     assistance.machineState.context.helpedTermIndices,
@@ -993,6 +1007,8 @@ export function ArithmeticItemView({
                       userAnswer={outgoingAttempt.userAnswer}
                       isCompleted
                       correctAnswer={outgoingAttempt.problem.answer}
+                      verdict={outgoingAttempt.result}
+                      showCorrectAnswerOnIncorrect={false}
                       isDark={isDark}
                     />
                   ) : (
@@ -1001,14 +1017,17 @@ export function ArithmeticItemView({
                       userAnswer={outgoingAttempt.userAnswer}
                       isCompleted={true}
                       correctAnswer={outgoingAttempt.problem.answer}
+                      verdict={outgoingAttempt.result}
+                      showCorrectAnswerOnIncorrect={showCorrectAnswerOnIncorrect}
                       size="large"
                       generationTrace={outgoingAttempt.problem.generationTrace}
                     />
                   )}
-                  {/* Feedback stays with outgoing problem */}
-                  <PracticeFeedback
-                    isCorrect={true}
+                  {/* Feedback stays with outgoing problem: its settled verdict (G12) */}
+                  <SlideOffFeedback
+                    result={outgoingAttempt.result}
                     correctAnswer={outgoingAttempt.problem.answer}
+                    showAnswer={showCorrectAnswerOnIncorrect}
                     className={css({
                       position: 'absolute',
                       top: '100%',
@@ -1037,6 +1056,7 @@ export function ArithmeticItemView({
                     isFocused={inputIsFocused}
                     isCompleted={showAsCompleted}
                     correctAnswer={attempt.problem.answer}
+                    verdict={settledResult}
                     showCorrectAnswerOnIncorrect={showCorrectAnswerOnIncorrect}
                     size="large"
                     currentHelpTermIndex={helpContext?.termIndex}
@@ -1087,6 +1107,7 @@ export function ArithmeticItemView({
                     isFocused={inputIsFocused}
                     isCompleted={showAsCompleted}
                     correctAnswer={attempt.problem.answer}
+                    verdict={settledResult}
                     isDark={isDark}
                     // Preserve the live player's current behavior: no correct-answer
                     // reveal on an incorrect submit (read-only surfaces opt in via default).
@@ -1230,14 +1251,16 @@ export function ArithmeticItemView({
             </animated.div>
           </div>
 
-          {/* Feedback message - only show for incorrect */}
-          {showFeedback && (
-            <PracticeFeedback
-              isCorrect={false}
-              correctAnswer={attempt.problem.answer}
-              showCorrectAnswer={showCorrectAnswerOnIncorrect}
-            />
-          )}
+          {/* The shell's note (a glitch note, the hold line) supersedes the
+              feedback line; else the feedback message, only for incorrect */}
+          {note ??
+            (showFeedback && (
+              <PracticeFeedback
+                isCorrect={false}
+                correctAnswer={attempt.problem.answer}
+                showCorrectAnswer={showCorrectAnswerOnIncorrect}
+              />
+            ))}
         </div>
 
         {/* Abacus dock - flex sibling of problem-area for proper layout */}

@@ -30,6 +30,7 @@ import {
   SessionProgressIndicator,
   type SessionProgressIndicatorProps,
 } from './SessionProgressIndicator'
+import { OutboxPill } from './session/OutboxPill'
 import { ACTION_DEFINITIONS } from './studentActions'
 
 /**
@@ -109,6 +110,13 @@ export interface SessionHudData {
   isEndingSession?: boolean
   /** Full session plan for retry status display */
   plan?: SessionPlan
+  /**
+   * The save pill (A23.1 G3, image 4): shown once an answer has waited 5 s
+   * to be saved; absent while every answer is saved
+   */
+  outbox?: { count: number; sending: boolean }
+  /** The pill's Send now */
+  onSendNow?: () => void
 }
 
 /**
@@ -1477,6 +1485,16 @@ export function PracticeSubNav({
                 gameBreakEnabled={gameBreakInfo?.enabled ?? false}
               />
             </div>
+
+            {/* The save pill, by the time pill (image 4) */}
+            {sessionHud.outbox && sessionHud.onSendNow && (
+              <OutboxPill
+                count={sessionHud.outbox.count}
+                sending={sessionHud.outbox.sending}
+                onSendNow={sessionHud.onSendNow}
+                isDark={isDark}
+              />
+            )}
 
             {/* Session Mood Indicator - unified timing + health display (its
                 "N left" is the report's progress, so it waits for the report) */}

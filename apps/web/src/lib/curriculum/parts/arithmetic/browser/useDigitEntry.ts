@@ -197,6 +197,7 @@ export const arithmeticTryItems: TryItemKind<InitialProblemData, AttemptInput, O
     result,
     partIndex: attempt.partIndex,
   }),
+  settleOutgoing: (outgoing, result) => ({ ...outgoing, result }),
 }
 
 /**

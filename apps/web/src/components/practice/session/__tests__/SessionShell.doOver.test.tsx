@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { liveMidPartOneSession } from '@/test/fixtures/session-report'
 import { SessionShell } from '../SessionShell'
+import type { RecordReply } from '../sessionKind'
 import type { ActiveRedo, BroadcastState, RecordRedoParams } from '../types'
 
 vi.mock('@/contexts/MyAbacusContext', () => ({
@@ -71,7 +72,7 @@ function Page({
   events,
 }: {
   plan: SessionPlan
-  onRecordRedo: (p: RecordRedoParams) => Promise<SessionPlan | null>
+  onRecordRedo: (p: RecordRedoParams) => Promise<RecordReply | null>
   broadcasts: Array<BroadcastState | null>
   events: string[]
 }) {
@@ -81,7 +82,7 @@ function Page({
     <SessionShell
       plan={plan}
       student={student}
-      onAnswer={vi.fn(() => Promise.resolve<SessionPlan | null>(null))}
+      onAnswer={vi.fn(() => Promise.resolve<RecordReply | null>(null))}
       onEndEarly={vi.fn()}
       redoState={redoState}
       onRecordRedo={onRecordRedo}
@@ -119,7 +120,9 @@ describe('SessionShell — a do-over', () => {
     }
     // The server answers with the plan, its cursor unmoved (the do-over
     // redeemed nothing), so the do-over slides back to the practice problem
-    const onRecordRedo = vi.fn((_p: RecordRedoParams) => Promise.resolve<SessionPlan | null>(plan))
+    const onRecordRedo = vi.fn((_p: RecordRedoParams) =>
+      Promise.resolve<RecordReply | null>({ plan, try: null })
+    )
     const broadcasts: Array<BroadcastState | null> = []
     const events: string[] = []
     const client = new QueryClient()

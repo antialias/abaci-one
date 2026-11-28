@@ -113,6 +113,8 @@ export interface UseInteractionPhaseReturn {
   startSubmit: () => void
   /** Handle submit result (submitting → showingFeedback) */
   completeSubmit: (result: 'correct' | 'incorrect') => void
+  /** A23.5: the stored verdict of try `tryId` */
+  settleSubmit: (tryId: string, result: 'correct' | 'incorrect') => void
   /** Start transition to next problem (showingFeedback → transitioning) */
   startTransition: (
     nextProblem: GeneratedProblem,
@@ -210,6 +212,7 @@ export function useInteractionPhase(
     setAnswer: entry.setAnswer,
     startSubmit: lifecycle.startSubmit,
     completeSubmit: lifecycle.completeSubmit,
+    settleSubmit: lifecycle.settleSubmit,
     startTransition,
     completeTransition: lifecycle.completeTransition,
     clearToLoading: lifecycle.clearToLoading,

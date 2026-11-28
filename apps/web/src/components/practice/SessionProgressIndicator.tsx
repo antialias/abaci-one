@@ -17,11 +17,11 @@
 'use client'
 
 import { useMemo } from 'react'
-import { itemSlotIndexOfRow, tryKindOfRow, tryRoundOfRow } from '@/db/schema/legacy-try-fields'
+import { itemSlotIndexOfRow } from '@/db/schema/legacy-try-fields'
 import { isCountedTry } from '@/db/schema/session-plan-helpers'
 import type { ProblemSlot, SessionPart, SlotResult } from '@/db/schema/session-plans'
+import { answerShownIn } from '@/lib/curriculum/parts/answer-shown'
 import { extractTargetSkillName } from '@/lib/curriculum/parts/arithmetic/browser/PurposeBadge'
-import { DEFAULT_MAX_ROUNDS } from '@/lib/curriculum/parts/cursor/retry-rounds'
 import { css } from '../../../styled-system/css'
 import { Tooltip } from '../ui/Tooltip'
 import { formatMs } from './autoPauseCalculator'
@@ -225,24 +225,6 @@ function getAttemptCount(results: SlotResult[], partNumber: number, slotIndex: n
 }
 
 /**
- * Check whether the correct answer was divulged for a slot.
- * This happens when the student exhausted all retry epochs without getting it right,
- * at which point the UI reveals the correct answer. Redo should be blocked for these
- * since the student already knows the answer.
- */
-function wasAnswerDivulged(results: SlotResult[], partNumber: number, slotIndex: number): boolean {
-  return results.some(
-    (r) =>
-      r.partNumber === partNumber &&
-      itemSlotIndexOfRow(r) === slotIndex &&
-      !r.isCorrect &&
-      // a wrong try of the last retry round (a do-over is never a retry)
-      tryKindOfRow(r) === 'retry' &&
-      tryRoundOfRow(r) >= DEFAULT_MAX_ROUNDS
-  )
-}
-
-/**
  * Tooltip content for an individual slot dot
  */
 function SlotTooltipContent({
@@ -327,6 +309,7 @@ function PartTooltipContent({ part, results }: { part: SessionPart; results: Slo
  * For future sections: shows just the count (gray)
  */
 function CollapsedSection({
+  parts,
   part,
   partIndex,
   results,
@@ -340,6 +323,7 @@ function CollapsedSection({
   observerViewingIndex,
   isCompleted,
 }: {
+  parts: SessionPart[]
   part: SessionPart
   partIndex: number
   results: SlotResult[]
@@ -367,6 +351,7 @@ function CollapsedSection({
   if (isBrowseMode) {
     return (
       <ExpandedSection
+        parts={parts}
         part={part}
         partIndex={partIndex}
         results={results}
@@ -443,6 +428,7 @@ function CollapsedSection({
  * Expanded section - shows individual problem slots
  */
 function ExpandedSection({
+  parts,
   part,
   partIndex,
   results,
@@ -456,6 +442,8 @@ function ExpandedSection({
   redoLinearIndex,
   observerViewingIndex,
 }: {
+  /** Every part of the session (a kind reads the session's tries) */
+  parts: SessionPart[]
   part: SessionPart
   partIndex: number
   results: SlotResult[]
@@ -522,7 +510,8 @@ function ExpandedSection({
         const isInRedoMode = redoLinearIndex !== undefined
         const isClickableForBrowse = isBrowseMode && onNavigate
         // Block redo if the correct answer was already shown (exhausted all retries wrong)
-        const answerWasShown = wasAnswerDivulged(results, part.partNumber, slotIndex)
+        // by the part's kind's reading of the tries, as the server refuses (G6)
+        const answerWasShown = answerShownIn(parts, results, partIndex, slot.slotId)
         const isClickableForRedo =
           !isBrowseMode && isCompleted && !isRedo && !answerWasShown && onRedoProblem && result
         const isClickableToReturn = !isBrowseMode && isInRedoMode && isCurrent && onCancelRedo
@@ -821,6 +810,7 @@ export function SessionProgressIndicator({
 
               {shouldCollapse ? (
                 <CollapsedSection
+                  parts={parts}
                   part={part}
                   partIndex={partIndex}
                   results={results}
@@ -836,6 +826,7 @@ export function SessionProgressIndicator({
                 />
               ) : (
                 <ExpandedSection
+                  parts={parts}
                   part={part}
                   partIndex={partIndex}
                   results={results}

@@ -28,8 +28,15 @@ import {
   transitionCompletionToSend,
 } from '@/components/practice/partTransitionFlow'
 import type { RedoTarget } from '@/components/practice/SessionProgressIndicator'
+import { EndEarlyConfirm } from '@/components/practice/session/EndEarlyConfirm'
+import { NOT_AUTHORIZED_BODY, NOT_AUTHORIZED_TITLE } from '@/components/practice/session/glitchCopy'
+import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { ActiveRedo, RecordRedoParams } from '@/components/practice/session/types'
-import { createWriteQueue } from '@/components/practice/writeQueue'
+import {
+  type ShownNote,
+  triesOf,
+  useSessionOutbox,
+} from '@/components/practice/session/useOutboxState'
 import { useMyAbacus } from '@/contexts/MyAbacusContext'
 import type { Player } from '@/db/schema/players'
 import { currentBreakOf } from '@/db/schema/session-plan-normalize'
@@ -101,15 +108,12 @@ import {
 import { useSessionMode } from '@/hooks/useSessionMode'
 import {
   isQuietFlowEventFailure,
-  isQuietTryWriteFailure,
   sessionPlanKeys,
   useAcknowledgeGameBreakResults,
   useActiveSessionPlan,
   useCompletePartTransition,
   useEndSessionEarly,
   useFinishGameBreak,
-  useRecordRedoResult,
-  useRecordSlotResult,
   useStartGameBreak,
 } from '@/hooks/useSessionPlan'
 import { useSessionReport } from '@/hooks/useSessionReport'
@@ -195,8 +199,6 @@ export function PracticeClient({
   const gameBreakTraceEnabled = searchParams.get('debugGameBreakTrace') === '1'
 
   // Session plan mutations
-  const recordResult = useRecordSlotResult()
-  const recordRedo = useRecordRedoResult()
   const endEarly = useEndSessionEarly()
   const completePartTransition = useCompletePartTransition()
   const startGameBreak = useStartGameBreak()
@@ -360,46 +362,37 @@ export function PracticeClient({
     setIsPaused(false)
   }, [])
 
-  // Write queue: answers and do-overs reach the server in submit order while the
-  // UI advances optimistically. When one fails, the writes queued behind it are
-  // dropped and SessionShell re-shows the server's current problem (the hook
-  // has already refetched the plan by the time the failure reaches here).
+  // The outbox (A23.4): answers, do-overs and glitch rows reach the server in
+  // submit order while the screen advances optimistically. A module store
+  // keyed by the plan, so it outlives this page: the summary drains what is
+  // left when the session ends. A refused write is dropped alone and the
+  // catalogue says what it cost (a note, a row); once no try is pending the
+  // screen resyncs to the server's plan (`resyncRequest`).
   const [resyncRequest, setResyncRequest] = useState(0)
-  const [writeQueue] = useState(() => createWriteQueue(() => setResyncRequest((n) => n + 1)))
+  const [notice, setNotice] = useState<ShownNote | null>(null)
+  const flowStateRef = useRef<string | null>(currentPlan.flowState ?? null)
+  flowStateRef.current = currentPlan.flowState ?? null
+  const outbox = useSessionOutbox({
+    playerId: studentId,
+    planId: currentPlan.id,
+    drainedBy: 'practice',
+    screenFlowState: () => flowStateRef.current,
+    onNote: setNotice,
+    onNoteSaveState: (ref, saveState) =>
+      setNotice((shown) => (shown?.ref === ref ? { ...shown, saveState } : shown)),
+    // G8: the 403's modal, unchanged; the answer is dropped (no row)
+    onNotAuthorized: () => showError(NOT_AUTHORIZED_TITLE, NOT_AUTHORIZED_BODY),
+    onResynced: () => setResyncRequest((n) => n + 1),
+  })
+  const pendingTries = useMemo(() => triesOf(outbox.snapshot), [outbox.snapshot])
 
-  // A write that failed (after its one resend) has already refetched the plan and
-  // the screen resyncs. What the kid reads carries no technical text; the cause
-  // goes to the console. A stale answer (409 SLOT_MISMATCH), a try while a
-  // transition or break owns the next step (409 not_practicing, whose plan is
-  // already applied) and a write lost to contention (503) resync with no
-  // message at all.
-  const reportTryWriteFailure = useCallback(
-    (err: unknown) => {
-      if (isQuietTryWriteFailure(err)) {
-        console.warn('[PracticeClient] answer not taken; resyncing to the server:', err)
-        return
-      }
-      const message = err instanceof Error ? err.message : 'Unknown error'
-      if (message.includes('Not authorized')) {
-        showError(
-          'Not authorized',
-          'Only parents or teachers with the student present in their classroom can record answers.'
-        )
-        return
-      }
-      console.error('[PracticeClient] answer not saved:', err)
-      showError("That one didn't save", "No problem, let's keep going!")
-    },
-    [showError]
-  )
-
-  // Handle recording an answer. Resolves to the plan the server returned (the
-  // screen derives its next item from it), or null when the write was dropped
-  // behind a failure or failed (the screen resyncs)
+  // Handle recording an answer. Resolves to the server's reply (the plan the
+  // screen derives its next item from, and the stored verdict), or null when
+  // the outbox dropped the write (the screen resyncs once no try is pending)
   const handleAnswer = useCallback(
     (
       result: SlotResultSubmission & { partIndex: number; tryId: string }
-    ): Promise<SessionPlan | null> => {
+    ): Promise<RecordReply | null> => {
       // Synchronous work: problem markers + trace logging happen immediately.
       // The marker names the answered item (its own part, id and round), not
       // the plan's cursor, which lags an optimistic advance
@@ -427,60 +420,39 @@ export function PracticeClient({
         isCorrect: result.isCorrect,
       })
 
-      // Chain this mutation onto the queue so mutations execute in order
-      const mutationPromise = (async (): Promise<SessionPlan | null> => {
-        try {
-          const updatedPlan = await writeQueue.enqueue(() =>
-            recordResult.mutateAsync({
-              playerId: studentId,
-              planId: currentPlan.id,
-              // The envelope names the answered item's part (K4)
-              result: { ...result, partIndex: item.partIndex },
-            })
-          )
-          // Dropped: an answer queued before this one failed; the screen resyncs
-          if (!updatedPlan) return null
-          // The server's flow says where the session went (a transition, a
-          // break, the end); the screens follow it from the plan
-          logGameBreakTrace('answer-submit-resolved', {
-            updatedFlowState: updatedPlan.flowState,
-            updatedPartIndex: updatedPlan.currentPartIndex,
-            updatedStatus: updatedPlan.status,
-            completedAt: updatedPlan.completedAt ? String(updatedPlan.completedAt) : null,
+      // Into the outbox, behind every write before it; the envelope names the
+      // answered item's part (K4)
+      return outbox.sendTry({ ...result, partIndex: item.partIndex }).then((reply) => {
+        // Dropped: the catalogue has said what it cost; the screen resyncs
+        if (!reply) return null
+        const updatedPlan = reply.plan
+        // The server's flow says where the session went (a transition, a
+        // break, the end); the screens follow it from the plan
+        logGameBreakTrace('answer-submit-resolved', {
+          updatedFlowState: updatedPlan.flowState,
+          updatedPartIndex: updatedPlan.currentPartIndex,
+          updatedStatus: updatedPlan.status,
+          completedAt: updatedPlan.completedAt ? String(updatedPlan.completedAt) : null,
+        })
+
+        // If session just completed, redirect to summary with completed flag
+        if (updatedPlan.completedAt) {
+          stopRecordingRef.current?.()
+          router.push(`/practice/${studentId}/summary?completed=1`, {
+            scroll: false,
           })
-
-          // If session just completed, redirect to summary with completed flag
-          if (updatedPlan.completedAt) {
-            stopRecordingRef.current?.()
-            router.push(`/practice/${studentId}/summary?completed=1`, {
-              scroll: false,
-            })
-          }
-          return updatedPlan
-        } catch (err) {
-          reportTryWriteFailure(err)
-          return null
         }
-      })()
-
-      return mutationPromise
+        return reply
+      })
     },
-    [
-      studentId,
-      currentPlan.id,
-      currentPlan.currentPartIndex,
-      currentPlan.parts,
-      recordResult,
-      writeQueue,
-      router,
-      reportTryWriteFailure,
-      logGameBreakTrace,
-      getRetryContext,
-    ]
+    [studentId, currentPlan.parts, outbox, router, logGameBreakTrace, getRetryContext]
   )
 
-  // Handle ending session early
-  const handleEndEarly = useCallback(
+  // Handle ending session early. With answers not saved yet, the tap first
+  // asks (E1): `Wait` keeps the session while the outbox drains, `End anyway`
+  // ends it and the pending answers are lost (the summary records each).
+  const [endEarlyAsked, setEndEarlyAsked] = useState<{ reason?: string } | null>(null)
+  const endSession = useCallback(
     async (reason?: string) => {
       try {
         await endEarly.mutateAsync({
@@ -509,6 +481,22 @@ export function PracticeClient({
     },
     [studentId, currentPlan.id, endEarly, router, showError]
   )
+  const handleEndEarly = useCallback(
+    (reason?: string) => {
+      if (outbox.snapshot.pendingTries > 0) {
+        setEndEarlyAsked({ reason })
+        return
+      }
+      void endSession(reason)
+    },
+    [outbox.snapshot.pendingTries, endSession]
+  )
+  // The outbox drained while the question was open: end, as the tap asked
+  useEffect(() => {
+    if (!endEarlyAsked || outbox.snapshot.pendingTries > 0) return
+    setEndEarlyAsked(null)
+    void endSession(endEarlyAsked.reason)
+  }, [endEarlyAsked, outbox.snapshot.pendingTries, endSession])
 
   // Session completion: the planEnded effect below leaves for the summary when
   // the server's plan ends (Phase 5b removed the screen's own completion call)
@@ -533,7 +521,7 @@ export function PracticeClient({
 
   // Handle redo result recording - wraps recordRedo to send answer-submitted marker
   const handleRecordRedo = useCallback(
-    async (params: RecordRedoParams): Promise<SessionPlan | null> => {
+    async (params: RecordRedoParams): Promise<RecordReply | null> => {
       // Send the answer-submitted marker for the redo, naming its item
       const { redoContext, result } = params
       const item = {
@@ -553,15 +541,11 @@ export function PracticeClient({
         getRetryContext(item)
       )
 
-      // Queued behind any pending answers: a do-over can move the session on
-      try {
-        return (await writeQueue.enqueue(() => recordRedo.mutateAsync(params))) ?? null
-      } catch (err) {
-        reportTryWriteFailure(err)
-        return null
-      }
+      // Into the outbox behind any pending answers: a do-over can move the
+      // session on, so the screen holds for its reply (G4)
+      return outbox.sendDoOver(params)
     },
-    [currentPlan.parts, getRetryContext, recordRedo, writeQueue, reportTryWriteFailure]
+    [currentPlan.parts, getRetryContext, outbox]
   )
 
   // Handle game break end - show results screen if game finished normally
@@ -1043,6 +1027,12 @@ export function PracticeClient({
         onResume: handleResume,
         onEndEarly: () => handleEndEarly('Session ended'),
         isEndingSession: endEarly.isPending,
+        // The save pill once an answer has waited past T2 (G3)
+        outbox:
+          outbox.snapshot.delayed && outbox.snapshot.pendingTries > 0
+            ? { count: outbox.snapshot.pendingTries, sending: outbox.snapshot.sending }
+            : undefined,
+        onSendNow: outbox.sendNow,
         isBrowseMode,
         onToggleBrowse: () => setIsBrowseMode((prev) => !prev),
         onBrowseNavigate: setBrowseIndex,
@@ -1170,6 +1160,10 @@ export function PracticeClient({
                 onManualPauseHandled={() => setManualPauseRequest(false)}
                 redoState={redoState}
                 resyncRequest={resyncRequest}
+                pendingTries={pendingTries}
+                outboxDelayed={outbox.snapshot.delayed}
+                onGlitch={outbox.sendGlitch}
+                notice={notice}
                 onRecordRedo={handleRecordRedo}
                 onRedoComplete={() => setRedoState(null)}
                 onCancelRedo={handleCancelRedo}
@@ -1196,6 +1190,18 @@ export function PracticeClient({
           )}
         </PracticeErrorBoundary>
       </main>
+
+      {endEarlyAsked && (
+        <EndEarlyConfirm
+          count={outbox.snapshot.pendingTries}
+          onWait={() => setEndEarlyAsked(null)}
+          onEndAnyway={() => {
+            const asked = endEarlyAsked
+            setEndEarlyAsked(null)
+            void endSession(asked.reason)
+          }}
+        />
+      )}
 
       {/* Debug panel for socket broadcast state - only visible when visual debug is enabled */}
       <BroadcastDebugPanel

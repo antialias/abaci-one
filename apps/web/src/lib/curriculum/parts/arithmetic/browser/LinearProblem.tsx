@@ -28,6 +28,11 @@ export interface LinearProblemProps {
    */
   showCorrectAnswerOnIncorrect?: boolean
   /**
+   * The verdict to draw when completed (the server's, once settled, A23.5);
+   * without it, the answer is compared with `correctAnswer`
+   */
+  verdict?: 'correct' | 'incorrect'
+  /**
    * Player-only: index of a detected prefix sum. When set, the sentence shows
    * "…" instead of "=" (the running-subtotal vision cue).
    */
@@ -67,6 +72,7 @@ export function LinearProblem({
   isFocused = false,
   isCompleted = false,
   showCorrectAnswerOnIncorrect = true,
+  verdict,
   detectedPrefixIndex,
 }: LinearProblemProps) {
   // One chunk per term ("58", "+ 41", "- 24"); chunks are joined by breakable spaces
@@ -88,10 +94,13 @@ export function LinearProblem({
 
   // Use numeric comparison so "09" equals 9
   const numericUserAnswer = parseInt(userAnswer, 10)
+  const answeredRight = verdict
+    ? verdict === 'correct'
+    : correctAnswer !== undefined && numericUserAnswer === correctAnswer
   const isCorrect =
-    isCompleted && correctAnswer !== undefined && numericUserAnswer === correctAnswer
+    isCompleted && (verdict !== undefined || correctAnswer !== undefined) && answeredRight
   const isIncorrect =
-    isCompleted && correctAnswer !== undefined && numericUserAnswer !== correctAnswer
+    isCompleted && (verdict !== undefined || correctAnswer !== undefined) && !answeredRight
 
   // On completed + incorrect, optionally reveal the correct answer in the box
   const revealCorrect = isIncorrect && showCorrectAnswerOnIncorrect

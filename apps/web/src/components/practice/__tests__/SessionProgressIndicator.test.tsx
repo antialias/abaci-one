@@ -1,13 +1,13 @@
+import { fireEvent, render, screen } from '@testing-library/react'
 import React from 'react'
-import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { SessionProgressIndicator } from '../SessionProgressIndicator'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
+  GeneratedProblem,
   ProblemSlot,
   SessionPart,
   SlotResult,
-  GeneratedProblem,
 } from '@/db/schema/session-plans'
+import { SessionProgressIndicator } from '../SessionProgressIndicator'
 
 // Mock ThemeContext
 vi.mock('@/contexts/ThemeContext', () => ({
@@ -421,6 +421,49 @@ describe('SessionProgressIndicator - redo mode', () => {
 // Retry badge
 // ============================================================================
 
+// G6 (A23.1): the dots read the kind's `answerShown`, as the server refuses a
+// do-over of an item whose answer the kid has been shown
+describe('SessionProgressIndicator - a divulged item is not offered for a do-over', () => {
+  it('a wrong try of the last retry round: not clickable; a wrong first try: clickable', async () => {
+    const { DEFAULT_MAX_ROUNDS } = await import('@/lib/curriculum/parts/cursor/retry-rounds')
+    const slots = [createSlot({ index: 0 }), createSlot({ index: 1 }), createSlot({ index: 2 })]
+    const parts = [createPart({ partNumber: 1, slots })]
+    const wrong = (slotIndex: number, round: number) =>
+      createResult({
+        partNumber: 1,
+        slotIndex,
+        slotId: slots[slotIndex].slotId,
+        isCorrect: false,
+        studentAnswer: 1,
+        isRetry: round > 0,
+        epochNumber: round,
+      })
+    const results = [
+      wrong(0, 0),
+      wrong(1, 0),
+      // slot 0 failed every round: its answer was shown
+      ...Array.from({ length: DEFAULT_MAX_ROUNDS }, (_, i) => wrong(0, i + 1)),
+    ]
+    const onRedoProblem = vi.fn()
+    render(
+      <SessionProgressIndicator
+        parts={parts}
+        results={results}
+        currentPartIndex={0}
+        currentSlotIndex={2}
+        isBrowseMode={false}
+        isDark={false}
+        onRedoProblem={onRedoProblem}
+      />
+    )
+    const dot = (i: number) => document.querySelector(`[data-slot-index="${i}"]`) as HTMLElement
+    expect(dot(0)).not.toHaveAttribute('data-clickable-for-redo')
+    expect(dot(1)).toHaveAttribute('data-clickable-for-redo')
+    fireEvent.click(dot(0))
+    expect(onRedoProblem).not.toHaveBeenCalled()
+  })
+})
+
 describe('SessionProgressIndicator - retry badge', () => {
   const parts = [
     createPart({
@@ -726,8 +769,16 @@ describe('SessionProgressIndicator - rows without legacy fields', () => {
     }),
   ]
 
-  /** Slot 0 wrong through its last retry round (the answer was shown); slot 1 wrong, then a do-over */
+  /**
+   * Slot 0 wrong through its last retry round (the answer was shown); slot 1
+   * wrong, then a do-over. Each row names its slot's item, as the recorder
+   * writes it (the dots read the kind's `answerShown` by item, G6)
+   */
   function writtenResults(): SlotResult[] {
+    return writtenRows().map((r) => ({ ...r, slotId: parts[0].slots[r.slotIndex].slotId }))
+  }
+
+  function writtenRows(): SlotResult[] {
     const wrong = { isCorrect: false, studentAnswer: 0 }
     return [
       createResult({

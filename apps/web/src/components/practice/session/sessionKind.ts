@@ -45,6 +45,16 @@ export interface ShownItem extends ItemPosition {
   item: unknown
 }
 
+/**
+ * The reply to a recorded try (A11, A23.5): the plan after it, and the try as
+ * the server stored it (its verdict is the one the screen settles on; null
+ * only from a server before K5a-3c R1, which settles nothing).
+ */
+export interface RecordReply {
+  plan: SessionPlan
+  try: { tryId: string; isCorrect: boolean; outcome: string } | null
+}
+
 /** The try as the kind records it, sent through `onAnswer`. */
 export type TryRecord = SlotResultSubmission & { partIndex: number; tryId: string }
 
@@ -69,6 +79,13 @@ export interface SubmitRequest<Answer> {
   capMs: number
   /** Told the verdict on screen as soon as it is decided, before the write */
   onVerdict(isCorrect: boolean): void
+  /**
+   * Told the server's verdict once the reply is in (A23.5); `null` when there
+   * is none to tell (the write was dropped, or an old server's reply named no
+   * verdict). What is held for the verdict (vision training columns) is sent
+   * on a settled correct and discarded otherwise.
+   */
+  onSettled?(isCorrect: boolean | null): void
   resultOf(parts: TryRecordParts & { isCorrect: boolean }): SubmittedTryRecord
 }
 
@@ -96,6 +113,14 @@ export interface AnswerChannel<A, Answer> {
 export interface TryFeedback {
   verdict: DisplayVerdict
   showAnswer: boolean
+  /** The try it is about */
+  tryId?: string
+  /**
+   * The server's verdict once the reply is in (A23.5): `agreed` when it is the
+   * one shown, else `verdict` and `showAnswer` above are already the stored
+   * one's and `ref` names the glitch. Null before the reply.
+   */
+  settled?: { verdict: DisplayVerdict; agreed: boolean; ref?: string } | null
 }
 
 /** What the shell calls on the kind's view, synchronously with its own step. */
@@ -130,6 +155,12 @@ export interface ItemViewProps<I, A extends TryClock, O, X extends EntryPhase<A>
   banner: ReactNode
   /** The shell's overlays (the pause modal, the round interlude), drawn last */
   overlays: ReactNode
+  /**
+   * The shell's line under the problem (a glitch note, A23.1, or the hold
+   * line, G4): drawn under the item in place of its wrong-answer feedback
+   * line, which the note supersedes. Null when there is none.
+   */
+  note: ReactNode
   teacherControl?: ReceivedAbacusControl | null
   onTeacherControlHandled?: () => void
   debug: boolean

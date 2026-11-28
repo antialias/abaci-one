@@ -61,3 +61,29 @@ export function PracticeFeedback({
     </div>
   )
 }
+
+/**
+ * The feedback that slides off with an answered problem (A23.1 G12, A23.5):
+ * the try's settled result, never a fixed "Correct!": a wrong try slides off
+ * under "The answer was N" or "Not quite." (per `showAnswer`).
+ */
+export function SlideOffFeedback({
+  result,
+  correctAnswer,
+  showAnswer,
+  className,
+}: {
+  result: 'correct' | 'incorrect'
+  correctAnswer: number
+  showAnswer: boolean
+  className?: string
+}) {
+  return (
+    <PracticeFeedback
+      isCorrect={result === 'correct'}
+      correctAnswer={correctAnswer}
+      showCorrectAnswer={showAnswer}
+      className={className}
+    />
+  )
+}

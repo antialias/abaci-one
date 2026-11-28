@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react'
 import { useCallback, useState } from 'react'
-import type { SessionPlan, SlotResult } from '@/db/schema/session-plans'
+import type { SlotResult } from '@/db/schema/session-plans'
 import {
   createMockSessionPlanWithProblems,
   createMockStudent,
@@ -8,6 +8,7 @@ import {
 } from '@/test/fixtures/story-session-plans'
 import { css } from '../../../../styled-system/css'
 import { SessionShell } from './SessionShell'
+import type { RecordReply } from './sessionKind'
 
 const meta: Meta<typeof SessionShell> = {
   title: 'Practice/SessionShell',
@@ -175,7 +176,7 @@ function InteractiveSessionDemo() {
   const [, setResults] = useState<SlotResult[]>([])
 
   const handleAnswer = useCallback(
-    async (result: Omit<SlotResult, 'timestamp' | 'partNumber'>): Promise<SessionPlan | null> => {
+    async (result: Omit<SlotResult, 'timestamp' | 'partNumber'>): Promise<RecordReply | null> => {
       const fullResult: SlotResult = {
         ...result,
         partNumber: (plan.currentPartIndex + 1) as 1 | 2 | 3,

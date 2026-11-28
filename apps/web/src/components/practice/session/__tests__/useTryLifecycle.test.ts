@@ -332,6 +332,77 @@ describe('useInteractionPhase', () => {
     })
   })
 
+  // A23.5: the server's stored verdict replaces the screen's, wherever the try
+  // stands (its feedback, or sliding off); a reply for another try is ignored
+  describe('settleSubmit: the stored verdict', () => {
+    const answered = () => {
+      const hook = renderHook(() => useInteractionPhase())
+      act(() => {
+        hook.result.current.loadProblem(simpleProblem, 0, 0)
+        hook.result.current.handleDigit('1')
+        hook.result.current.handleDigit('2')
+        hook.result.current.startSubmit()
+        hook.result.current.completeSubmit('correct')
+      })
+      const phase = hook.result.current.phase
+      if (phase.phase !== 'showingFeedback') throw new Error('not in feedback')
+      return { result: hook.result, tryId: phase.attempt.tryId }
+    }
+
+    it('in feedback: the result becomes the stored one', () => {
+      const { result, tryId } = answered()
+      act(() => {
+        result.current.settleSubmit(tryId, 'incorrect')
+      })
+      expect(result.current.phase.phase).toBe('showingFeedback')
+      if (result.current.phase.phase === 'showingFeedback') {
+        expect(result.current.phase.result).toBe('incorrect')
+      }
+    })
+
+    it('sliding off: the outgoing attempt carries the stored result', () => {
+      const { result, tryId } = answered()
+      act(() => {
+        result.current.startTransition(createTestProblem([5, 6]), 1)
+      })
+      act(() => {
+        result.current.settleSubmit(tryId, 'incorrect')
+      })
+      expect(result.current.phase.phase).toBe('transitioning')
+      if (result.current.phase.phase === 'transitioning') {
+        expect(result.current.phase.outgoing.result).toBe('incorrect')
+        // The incoming item is untouched
+        expect(result.current.phase.incoming.problem.terms).toEqual([5, 6])
+      }
+    })
+
+    it('another try id, or an agreeing verdict, changes nothing', () => {
+      const { result, tryId } = answered()
+      const before = result.current.phase
+      act(() => {
+        result.current.settleSubmit('not-this-try', 'incorrect')
+      })
+      expect(result.current.phase).toBe(before)
+      act(() => {
+        result.current.settleSubmit(tryId, 'correct')
+      })
+      expect(result.current.phase).toBe(before)
+    })
+
+    it('once the next item is inputting, a late verdict changes nothing', () => {
+      const { result, tryId } = answered()
+      act(() => {
+        result.current.startTransition(createTestProblem([5, 6]), 1)
+        result.current.completeTransition()
+      })
+      const before = result.current.phase
+      act(() => {
+        result.current.settleSubmit(tryId, 'incorrect')
+      })
+      expect(result.current.phase).toBe(before)
+    })
+  })
+
   describe('startTransition: showingFeedback → transitioning', () => {
     it('transitions with outgoing and incoming attempts', () => {
       const { result } = renderHook(() => useInteractionPhase())

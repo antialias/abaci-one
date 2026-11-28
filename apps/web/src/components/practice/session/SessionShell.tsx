@@ -22,19 +22,30 @@ import type { SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import type { ReceivedAbacusControl } from '@/hooks/useSessionBroadcast'
 import { browserKindOf, cursorDotsIndexOf } from '@/lib/curriculum/parts/browser-registry'
 import { partItemAfter, partItemOf } from '@/lib/curriculum/parts/registry'
+import { mintGlitchRef } from '@/lib/glitch-ref'
 import { css } from '../../../../styled-system/css'
 import { BrowseModeView } from '../BrowseModeView'
 import { SessionPausedModal } from '../SessionPausedModal'
 import {
   chooseAdvanceTarget,
   chooseRedoReturnTarget,
+  type ProjectedTry,
+  projectShownItem,
   type RedoWriteOutcome,
-  shownItemOf,
 } from './advance'
+import { GlitchHoldLine, GlitchNote } from './GlitchNote'
+import {
+  correctionGlitch,
+  correctionNoteCopy,
+  type GlitchRecord,
+  glitchContextNow,
+} from './glitches'
+import type { PendingTry } from './outbox'
 import type {
   AnswerChannel,
   AnySessionKind,
   ItemViewHandle,
+  RecordReply,
   ShownItem,
   SkipRequest,
   SubmitRequest,
@@ -50,6 +61,7 @@ import type {
   RecordRedoParams,
   StudentInfo,
 } from './types'
+import type { ShownNote } from './useOutboxState'
 import {
   type TryClock,
   tryResponseTime,
@@ -64,11 +76,12 @@ export interface SessionShellProps {
   /** Student info for display in pause modal */
   student: StudentInfo
   /**
-   * Called when a problem is answered. Resolves to the plan the server
-   * returned, or null when the write was dropped behind a failure or failed
-   * (the page then resyncs the screen)
+   * Called when a problem is answered: the try enters the outbox. Resolves to
+   * the server's reply (the plan after it and the stored verdict, A23.5) once
+   * it lands, or null when the outbox dropped it (the page resyncs once no
+   * try is pending)
    */
-  onAnswer: (result: TryRecord) => Promise<SessionPlan | null>
+  onAnswer: (result: TryRecord) => Promise<RecordReply | null>
   /** Called when session is ended early */
   onEndEarly: (reason?: string) => void
   /** Called when session is paused (with info about why) - for external HUD updates */
@@ -104,7 +117,7 @@ export interface SessionShellProps {
   /** Redo state - when set, show a redo problem instead of current session problem */
   redoState?: ActiveRedo | null
   /** Called to record a redo result (separate from onAnswer since it doesn't advance position) */
-  onRecordRedo?: (params: RecordRedoParams) => Promise<SessionPlan | null>
+  onRecordRedo?: (params: RecordRedoParams) => Promise<RecordReply | null>
   /** Called when the redo is complete or cancelled */
   onRedoComplete?: () => void
   /** Called to cancel the redo without recording */
@@ -119,6 +132,54 @@ export interface SessionShellProps {
    * one already on screen.
    */
   resyncRequest?: number
+  /**
+   * The outbox's tries in submit order (landed in this tab, then pending,
+   * A23.4): the screen shows the plan's item moved past the ones the plan
+   * does not show yet (`projectShownItem`)
+   */
+  pendingTries?: readonly ProjectedTry[]
+  /** The outbox's head has waited past T2: a held step shows the hold line (G4) */
+  outboxDelayed?: boolean
+  /** Record a glitch row (G1/G2) behind the try it is about; resolves true once stored */
+  onGlitch?: (ref: string, glitch: GlitchRecord) => Promise<boolean>
+  /** A note the page raised (a dropped write, A23.1 G5–G7); the newest note shows */
+  notice?: ShownNote | null
+}
+
+const NO_TRIES: readonly ProjectedTry[] = []
+
+/** What a settle needs of the try it settles */
+interface SettleContext {
+  /** The lifecycle's attempt (its `tryId` names the phase's try) */
+  attemptTryId: string
+  /** The try as the outbox holds it (the glitch row names it) */
+  pending: PendingTry
+  shownCorrect: boolean
+  submittedAt: number
+  request?: Pick<SubmitRequest<unknown>, 'onSettled'>
+}
+
+/**
+ * The screen while a step the server decides waits for its save, on a page
+ * that opened with it pending (a reload, A23.4): the hold line, and the pill
+ * in the student row. The next item loads when the reply lands.
+ */
+function SessionHold() {
+  const { resolvedTheme } = useTheme()
+  return (
+    <div
+      data-component="active-session"
+      data-status="holding"
+      className={css({
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minHeight: '300px',
+      })}
+    >
+      <GlitchHoldLine isDark={resolvedTheme === 'dark'} />
+    </div>
+  )
 }
 
 /** The screen while there is no item to show (a load, or a part of a kind this image lacks). */
@@ -189,13 +250,21 @@ function KindSession({
   onResultEdited,
   debug = false,
   resyncRequest = 0,
+  pendingTries = NO_TRIES,
+  outboxDelayed = false,
+  onGlitch,
+  notice = null,
 }: SessionShellProps & { kind: AnySessionKind }) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
 
-  // The item the plan shows: the kind's expectedItem over the part's state,
-  // through the registry (it accounts for retry rounds)
-  const shown = useMemo(() => shownItemOf(plan), [plan])
+  // The item the screen shows: the plan's (the kind's expectedItem over the
+  // part's state, through the registry; it accounts for retry rounds), moved
+  // past the first-round tries the outbox has not landed yet, the way the
+  // optimistic advance moved the screen (A23.4, A25). A reply's plan then
+  // lands on the key already on screen.
+  const projection = useMemo(() => projectShownItem(plan, pendingTries), [plan, pendingTries])
+  const shown = projection.shown
   const shownTryItem = useMemo(
     () => (shown ? kind.tryItemOf(shown, { doOver: false }) : null),
     [shown, kind]
@@ -248,6 +317,7 @@ function KindSession({
     load,
     startSubmit,
     completeSubmit,
+    settleSubmit,
     startTransition,
     clearToLoading,
     pause,
@@ -281,6 +351,53 @@ function KindSession({
       }
     }
   }, [onTimingUpdate, attempt?.startTime, attempt?.accumulatedPauseMs])
+
+  // The last try's feedback, captured at submit so it is stable even if the
+  // plan advances, and settled when the reply is in (A23.5)
+  const [feedback, setFeedback] = useState<TryFeedback | null>(null)
+
+  // The note on screen (A23.1): the shell's own (G1/G2), or the page's (a
+  // dropped write); the newest shows, and the next submit clears it
+  const [note, setNote] = useState<ShownNote | null>(null)
+  useEffect(() => {
+    if (notice) setNote(notice)
+    // Adopt each new notice once, by its reference
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notice?.ref])
+  useEffect(() => {
+    if (!notice) return
+    setNote((shownNote) =>
+      shownNote?.ref === notice.ref && shownNote.saveState !== notice.saveState
+        ? { ...shownNote, saveState: notice.saveState }
+        : shownNote
+    )
+  }, [notice])
+
+  // A step the server decides is waiting for its write (G4)
+  const [holding, setHolding] = useState(false)
+
+  // The advance armed after a try's feedback: an optimistic try's reply that
+  // disagrees before it fires re-arms it (A23.5). Cleared on unmount.
+  const advanceRef = useRef<{
+    tryId: string
+    timer: ReturnType<typeof setTimeout> | null
+    run: () => void
+  } | null>(null)
+  const armAdvance = useCallback((tryId: string, run: () => void, ms: number) => {
+    const armed = { tryId, timer: null as ReturnType<typeof setTimeout> | null, run }
+    armed.timer = setTimeout(() => {
+      if (advanceRef.current === armed) advanceRef.current = null
+      run()
+    }, ms)
+    advanceRef.current = armed
+  }, [])
+  useEffect(
+    () => () => {
+      if (advanceRef.current?.timer) clearTimeout(advanceRef.current.timer)
+      advanceRef.current = null
+    },
+    []
+  )
 
   // The item last broadcast as on screen: the item sliding off during a
   // transition is that item, with its own round and do-over flag (the redo
@@ -327,7 +444,13 @@ function KindSession({
           phase.phase === 'showingFeedback'
             ? 'feedback'
             : (kind.broadcastPhaseOf(phase.phase) ?? 'problem'),
-        isCorrect: phase.phase === 'showingFeedback' ? phase.result === 'correct' : null,
+        // The settled verdict once the reply is in (A23.5)
+        isCorrect:
+          phase.phase === 'showingFeedback'
+            ? (feedback?.tryId === attempt.tryId && feedback?.settled
+                ? feedback.settled.verdict
+                : phase.result) === 'correct'
+            : null,
         startedAt: attempt.startTime,
         item,
       })
@@ -340,6 +463,7 @@ function KindSession({
     plan.parts,
     redoState?.isActive,
     kind,
+    feedback,
   ])
 
   // Track pause info for displaying in the modal (single source of truth)
@@ -431,10 +555,6 @@ function KindSession({
     onResume?.()
   }, [resume, onResume])
 
-  // The last try's feedback, captured at submit so it is stable even if the
-  // plan advances
-  const [feedback, setFeedback] = useState<TryFeedback | null>(null)
-
   // ==========================================================================
   // A try's feedback is decided here and only here (practice-kinds K5a-3b; the
   // kind's view draws it, K5a-3c reconciles it to the server's verdict): the
@@ -445,12 +565,83 @@ function KindSession({
   // is 0).
   // ==========================================================================
   const decideFeedback = useCallback(
-    ({ isCorrect, round, skipped }: { isCorrect: boolean; round: number; skipped: boolean }) =>
+    ({
+      isCorrect,
+      round,
+      skipped,
+      tryId,
+    }: {
+      isCorrect: boolean
+      round: number
+      skipped: boolean
+      tryId: string
+    }) =>
       setFeedback({
         verdict: isCorrect ? 'correct' : 'incorrect',
         showAnswer: skipped || isCorrect || round >= kind.maxRounds,
+        tryId,
+        settled: null,
       }),
     [kind]
+  )
+
+  // ==========================================================================
+  // ...and settled here and only here (A23.5): the reply's stored verdict.
+  // When it agrees, nothing on screen changes. When it differs, the feedback,
+  // the lifecycle's result (the ✓/✕, the answer box, the slide-off) and the
+  // answer shown follow the stored verdict, a note says so, and a
+  // `verdict_corrected` row is queued behind the try.
+  // ==========================================================================
+  const settleFeedback = useCallback(
+    (
+      reply: RecordReply | null,
+      ctx: SettleContext,
+      slidBeforeReply: boolean
+    ): { stored: boolean; agreed: boolean } | null => {
+      const settledTry = reply?.try && reply.try.tryId === ctx.pending.tryId ? reply.try : null
+      ctx.request?.onSettled?.(settledTry ? settledTry.isCorrect : null)
+      if (!settledTry) return null
+      const stored = settledTry.isCorrect
+      const verdict = stored ? 'correct' : 'incorrect'
+      if (stored === ctx.shownCorrect) {
+        setFeedback((f) =>
+          f?.tryId === ctx.attemptTryId ? { ...f, settled: { verdict, agreed: true } } : f
+        )
+        return { stored, agreed: true }
+      }
+      const ref = mintGlitchRef()
+      setFeedback((f) =>
+        f?.tryId === ctx.attemptTryId
+          ? {
+              ...f,
+              verdict,
+              showAnswer: ctx.pending.skipped || stored || ctx.pending.round >= kind.maxRounds,
+              settled: { verdict, agreed: false, ref },
+            }
+          : f
+      )
+      settleSubmit(ctx.attemptTryId, verdict)
+      setNote({
+        copy: correctionNoteCopy(ctx.shownCorrect),
+        placement: 'under',
+        ref,
+        saveState: 'saving',
+      })
+      const glitch = correctionGlitch({
+        try: ctx.pending,
+        shown: ctx.shownCorrect,
+        stored,
+        submittedAt: ctx.submittedAt,
+        repliedAt: Date.now(),
+        slidBeforeReply,
+        context: glitchContextNow(pendingTries.length),
+      })
+      void (onGlitch ? onGlitch(ref, glitch) : Promise.resolve(false)).then((saved) =>
+        setNote((n) => (n?.ref === ref ? { ...n, saveState: saved ? 'saved' : 'failed' } : n))
+      )
+      return { stored, agreed: false }
+    },
+    [kind, settleSubmit, onGlitch, pendingTries.length]
   )
 
   // Round interlude state - the screen between retry rounds
@@ -566,12 +757,34 @@ function KindSession({
     [startTransition, clearToLoading, doOverTappedSince]
   )
 
+  /** A try as the outbox holds it, for the glitch rows (kind-blind: the answer as sent) */
+  const pendingOf = useCallback(
+    (
+      position: { partIndex: number; itemId: string; round: number },
+      tryId: string,
+      mode: PendingTry['mode'],
+      answer: unknown,
+      skipped: boolean
+    ): PendingTry => ({
+      tryId,
+      partIndex: position.partIndex,
+      itemId: position.itemId,
+      round: mode === 'do_over' ? 0 : position.round,
+      mode,
+      skipped,
+      answer: typeof answer === 'number' || typeof answer === 'string' ? answer : null,
+    }),
+    []
+  )
+
   // The submit path: the verdict on screen, the write, and where the screen
   // goes after the feedback
   const submitTry = useCallback(
     async (attemptData: TryClock, request: SubmitRequest<unknown>) => {
-      // Transition to submitting phase
+      // Transition to submitting phase; the last note goes with the last try
       startSubmit()
+      setNote(null)
+      const submittedAt = Date.now()
 
       // Subtract accumulated pause time to get actual response time, then apply
       // the capture-time timing guard (#156) at the kind's cap
@@ -581,7 +794,12 @@ function KindSession({
       const answered = kind.positionOf(plan.parts, attemptData)
       const redoReturnTargetAtSubmit = shown
 
-      decideFeedback({ isCorrect, round: answered.round, skipped: false })
+      decideFeedback({
+        isCorrect,
+        round: answered.round,
+        skipped: false,
+        tryId: attemptData.tryId,
+      })
       request.onVerdict(isCorrect)
 
       // Record the result
@@ -592,18 +810,43 @@ function KindSession({
       })
 
       const isDoOver = isInRedoMode && !!redoState
+      const settleContext: SettleContext = {
+        attemptTryId: attemptData.tryId,
+        pending: pendingOf(
+          isDoOver && redoState
+            ? { partIndex: redoState.partIndex, itemId: redoState.itemId, round: 0 }
+            : answered,
+          result.tryId,
+          isDoOver ? 'do_over' : 'first_or_retry',
+          request.answer,
+          false
+        ),
+        shownCorrect: isCorrect,
+        submittedAt,
+        request,
+      }
+
+      // After the feedback (UI pacing), advance; a dot tapped during the
+      // feedback is a new do-over, and it stays
+      const advanceAfterFeedback = (next: unknown | null) => () => {
+        const tapped = doOverTappedSince(isDoOver ? redoState : null)
+        enactAdvance(next, isDoOver ? redoState : null)
+        if (isDoOver && !tapped) {
+          onRedoComplete?.()
+        }
+      }
 
       // Where the screen goes after the feedback, decided once the write that
       // decides it is in hand: from the plan at submit for a first-round try mid-
       // part, else from the plan the write returned, through the same pure call
       // the server made (the kind's expectedItem over the part's state). Never
       // from a ref, a render or a timer (practice-kinds §6.14, §7 Q1).
-      let next: unknown | null
       if (isDoOver && redoState) {
         // Every do-over is recorded. The server stamps its round and weight; a
         // do-over of an item already answered correctly is practice-only
         // (weight 0, no effect on mastery, the score or the dot).
         let redoOutcome: RedoWriteOutcome = { recorded: false }
+        let shownResult = isCorrect
         const write = onRecordRedo
           ? kind.doOverWriteOf({
               playerId: student.id,
@@ -616,54 +859,72 @@ function KindSession({
           : null
         if (onRecordRedo && write) {
           // The do-over names its item (Phase 5b). It can move the session on
-          // (a redeemed retry round), so the return target comes from its answer.
-          redoOutcome = { recorded: true, plan: await onRecordRedo(write) }
-        }
-        next = tryItemOfTarget(chooseRedoReturnTarget(plan, redoOutcome, redoReturnTargetAtSubmit))
-      } else {
-        const submission = { ...result, partIndex: answered.partIndex }
-        const part = plan.parts[answered.partIndex]
-        const following = answered.round === 0 && part ? partItemAfter(part, answered.itemId) : null
-        const optimistic = following
-          ? kind.tryItemOf(
-              {
-                partIndex: answered.partIndex,
-                itemId: following.itemId,
-                round: 0,
-                item: following.item,
-              },
-              { doOver: false }
-            )
-          : null
-        if (optimistic) {
-          // Optimistic submit: a first-round try mid-part advances at once to
-          // the part's next item, without waiting for the server. The write
-          // queue in PracticeClient serializes the actual server writes.
-          void onAnswer(submission)
-          next = optimistic
+          // (a redeemed retry round), so the return target comes from its
+          // answer: a step the server decides, held until it lands (G4).
+          setHolding(true)
+          const reply = await onRecordRedo(write)
+          setHolding(false)
+          shownResult = settleFeedback(reply, settleContext, false)?.stored ?? isCorrect
+          redoOutcome = { recorded: true, plan: reply?.plan ?? null }
         } else {
-          // A retry round's next item, or what follows a part's last one, is
-          // the server's to decide: wait for its plan (null when the write was
-          // dropped or failed: the page resyncs, and nothing is derived)
-          next = tryItemOfTarget(chooseAdvanceTarget(answered, await onAnswer(submission)))
+          request.onSettled?.(null)
         }
+        const next = tryItemOfTarget(
+          chooseRedoReturnTarget(plan, redoOutcome, redoReturnTargetAtSubmit)
+        )
+        completeSubmit(shownResult ? 'correct' : 'incorrect')
+        armAdvance(attemptData.tryId, advanceAfterFeedback(next), shownResult ? 500 : 1500)
+        return
       }
 
-      // Complete submit with result
-      completeSubmit(isCorrect ? 'correct' : 'incorrect')
-
-      // Wait for feedback display (UI pacing), then advance
-      setTimeout(
-        () => {
-          // A dot tapped during the feedback is a new do-over: it stays
-          const tapped = doOverTappedSince(isDoOver ? redoState : null)
-          enactAdvance(next, isDoOver ? redoState : null)
-          if (isDoOver && !tapped) {
-            onRedoComplete?.()
+      const submission = { ...result, partIndex: answered.partIndex }
+      const part = plan.parts[answered.partIndex]
+      const following = answered.round === 0 && part ? partItemAfter(part, answered.itemId) : null
+      const optimistic = following
+        ? kind.tryItemOf(
+            {
+              partIndex: answered.partIndex,
+              itemId: following.itemId,
+              round: 0,
+              item: following.item,
+            },
+            { doOver: false }
+          )
+        : null
+      if (optimistic) {
+        // Optimistic submit: a first-round try mid-part advances at once to
+        // the part's next item, without waiting for the server; the outbox
+        // sends it in order. Its reply settles the feedback when it comes: a
+        // disagreeing reply before the slide re-arms the slide 1500 ms from
+        // the reply (a wrong try's pacing); after it, the note stands under
+        // the item now on screen (A23.5).
+        const run = advanceAfterFeedback(optimistic)
+        void onAnswer(submission).then((reply) => {
+          const armed = advanceRef.current
+          const beforeSlide = armed?.tryId === attemptData.tryId
+          const settled = settleFeedback(reply, settleContext, !beforeSlide)
+          if (settled && !settled.agreed && beforeSlide && armed) {
+            if (armed.timer) clearTimeout(armed.timer)
+            armAdvance(attemptData.tryId, armed.run, 1500)
           }
-        },
-        isCorrect ? 500 : 1500
-      )
+        })
+        completeSubmit(isCorrect ? 'correct' : 'incorrect')
+        armAdvance(attemptData.tryId, run, isCorrect ? 500 : 1500)
+        return
+      }
+
+      // A retry round's next item, or what follows a part's last one, is the
+      // server's to decide: hold for its reply (G4; null when the outbox
+      // dropped the write: nothing is derived, and the page resyncs once no
+      // try is pending). It settles before the feedback shows, so the
+      // feedback and its pacing are the stored verdict's.
+      setHolding(true)
+      const reply = await onAnswer(submission)
+      setHolding(false)
+      const stored = settleFeedback(reply, settleContext, false)?.stored ?? isCorrect
+      const next = tryItemOfTarget(chooseAdvanceTarget(answered, reply?.plan ?? null))
+      completeSubmit(stored ? 'correct' : 'incorrect')
+      armAdvance(attemptData.tryId, advanceAfterFeedback(next), stored ? 500 : 1500)
     },
     [
       kind,
@@ -671,6 +932,9 @@ function KindSession({
       shown,
       student.id,
       decideFeedback,
+      settleFeedback,
+      pendingOf,
+      armAdvance,
       onAnswer,
       onRecordRedo,
       startSubmit,
@@ -705,39 +969,65 @@ function KindSession({
       })
 
       // The try's feedback: wrong, with the answer shown
-      decideFeedback({ isCorrect: false, round: answered.round, skipped: true })
+      decideFeedback({
+        isCorrect: false,
+        round: answered.round,
+        skipped: true,
+        tryId: attemptData.tryId,
+      })
       request.reveal()
       startSubmit()
+      setNote(null)
+      const submittedAt = Date.now()
 
-      // The write enters the queue; the feedback shows at once
+      // The write enters the outbox; the feedback shows at once, and the next
+      // item waits for the reply (a step the server decides, G4)
       const write = onAnswer(result)
       completeSubmit('incorrect')
+      setHolding(true)
+      const reply = await write
+      setHolding(false)
 
-      // A write that failed or was dropped resolves null: the page has
-      // resynced the screen (resyncRequest), and the kid's fresh attempt is
-      // left alone
-      const after = await write
-      if (!after) return
+      // A dropped write resolves null: the page resyncs once no try is
+      // pending, and the kid's fresh attempt is left alone
+      if (!reply) return
+      settleFeedback(
+        reply,
+        {
+          attemptTryId: attemptData.tryId,
+          pending: pendingOf(answered, result.tryId, 'first_or_retry', null, true),
+          shownCorrect: false,
+          submittedAt,
+        },
+        false
+      )
 
       // The next item from the plan the write returned, shown in place (a
       // skip never slid); none hands off to the plan (the part ended or a new
       // round starts)
-      const next = tryItemOfTarget(chooseAdvanceTarget(answered, after))
+      const next = tryItemOfTarget(chooseAdvanceTarget(answered, reply.plan))
 
       // Advance after showing the answer; a do-over tapped meanwhile wins
       // (hand off, and the lifecycle loads it as its active item)
-      setTimeout(() => {
-        if (next && !doOverTappedSince(null)) {
-          load(next)
-        } else {
-          clearToLoading()
-        }
-      }, 1500)
+      armAdvance(
+        attemptData.tryId,
+        () => {
+          if (next && !doOverTappedSince(null)) {
+            load(next)
+          } else {
+            clearToLoading()
+          }
+        },
+        1500
+      )
     },
     [
       kind,
       plan.parts,
       decideFeedback,
+      settleFeedback,
+      pendingOf,
+      armAdvance,
       isInRedoMode,
       onCancelRedo,
       onAnswer,
@@ -758,6 +1048,27 @@ function KindSession({
 
   const currentPart = plan.parts[plan.currentPartIndex]
   const isLoading = !currentPart || !attempt
+  // A page that opened with a held step pending (a reload, A23.4) holds on
+  // the hold line until it lands; a live hold keeps its feedback on screen
+  const holdOnOpen =
+    projection.held !== null &&
+    !holding &&
+    !isInRedoMode &&
+    (phase.phase === 'inputting' || phase.phase === 'loading')
+
+  // The line under the problem: the hold line while a held step's save is
+  // late (G4, with the pill), else the note
+  const underNote: ReactNode =
+    holding && outboxDelayed ? (
+      <GlitchHoldLine isDark={isDark} />
+    ) : note?.placement === 'under' ? (
+      <GlitchNote
+        copy={note.copy}
+        glitchRef={note.ref}
+        saveState={note.saveState}
+        isDark={isDark}
+      />
+    ) : null
 
   // Redo mode banner
   const banner: ReactNode =
@@ -851,7 +1162,30 @@ function KindSession({
   const ItemView = kind.ItemView
   return (
     <>
-      {isLoading ? (
+      {/* The top line (image 5): at the top of the session area */}
+      {note?.placement === 'top' && !isBrowseModeProp && (
+        <div
+          data-element="glitch-note-top"
+          className={css({
+            display: 'flex',
+            justifyContent: 'center',
+            position: 'relative',
+            zIndex: 20,
+            marginBottom: '0.5rem',
+          })}
+        >
+          <GlitchNote
+            copy={note.copy}
+            glitchRef={note.ref}
+            saveState={note.saveState}
+            placement="top"
+            isDark={isDark}
+          />
+        </div>
+      )}
+      {holdOnOpen && !isBrowseModeProp ? (
+        <SessionHold />
+      ) : isLoading ? (
         <SessionLoading />
       ) : isBrowseModeProp ? (
         // Browse mode - show the browse view instead of the practice view
@@ -877,9 +1211,10 @@ function KindSession({
         shown={shown}
         slidePending={slidePending}
         handle={viewHandle}
-        hidden={isLoading || isBrowseModeProp}
+        hidden={isLoading || isBrowseModeProp || holdOnOpen}
         banner={banner}
         overlays={overlays}
+        note={underNote}
         teacherControl={teacherControl}
         onTeacherControlHandled={onTeacherControlHandled}
         debug={debug}
