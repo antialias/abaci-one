@@ -1,19 +1,19 @@
 import { createId } from '@paralleldrive/cuid2'
+import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm'
+import type Redis from 'ioredis'
 import { hostname } from 'os'
-import { eq, asc, inArray, and, lt, or, isNull } from 'drizzle-orm'
 import { db, schema } from '@/db'
-import { getSocketIO } from '../socket-server'
-import { createRedisClient, getRedisClient } from './redis'
 import type {
-  TaskType,
-  TaskStatus,
   BackgroundTask,
   BackgroundTaskEvent,
+  TaskStatus,
+  TaskType,
 } from '@/db/schema/background-tasks'
+import { getSocketIO } from '../socket-server'
+import { createRedisClient, getRedisClient } from './redis'
 import type { TaskEventBase } from './tasks/events'
-import type Redis from 'ioredis'
 
-export type { TaskType, TaskStatus, BackgroundTask, BackgroundTaskEvent }
+export type { BackgroundTask, BackgroundTaskEvent, TaskStatus, TaskType }
 
 // ============================================================================
 // Runner Identity & Constants
@@ -512,12 +512,128 @@ export async function getTaskEvents(taskId: string): Promise<TaskEvent[]> {
 }
 
 /**
+ * Who a task cap counts by: the task's owner (`user_id`) or the student it
+ * is about (`player_id`).
+ */
+export type TaskCapScope = 'user' | 'player'
+
+/**
+ * Caps on how many tasks of one type may be started in a period. Only tasks
+ * created since `since` whose status is one of `statuses` count; every cap
+ * must hold, each counted by its scope's id on the new task's row.
+ */
+export interface TaskAllowance {
+  since: Date
+  statuses: readonly TaskStatus[]
+  caps: ReadonlyArray<{ scope: TaskCapScope; max: number }>
+}
+
+/** The ids a task's caps count by. */
+export interface TaskSubject {
+  userId?: string
+  playerId?: string
+}
+
+/** The task was not created: one of its caps is used up. */
+export class TaskAllowanceExceededError extends Error {
+  constructor(
+    readonly scope: TaskCapScope,
+    readonly max: number
+  ) {
+    super(`Task allowance of ${max} per ${scope} reached`)
+    this.name = 'TaskAllowanceExceededError'
+  }
+}
+
+const capColumn = (scope: TaskCapScope) =>
+  scope === 'user' ? schema.backgroundTasks.userId : schema.backgroundTasks.playerId
+
+function capId(scope: TaskCapScope, subject: TaskSubject): string {
+  const id = scope === 'user' ? subject.userId : subject.playerId
+  if (!id) throw new Error(`A per-${scope} task cap needs the task's ${scope} id`)
+  return id
+}
+
+/**
+ * The first of `allowance`'s caps that is used up for `subject` now, with
+ * how many tasks count against it; null if every cap has room.
+ */
+export async function usedUpTaskCap(
+  type: TaskType,
+  subject: TaskSubject,
+  allowance: TaskAllowance
+): Promise<{ scope: TaskCapScope; max: number; used: number } | null> {
+  for (const cap of allowance.caps) {
+    const rows = await db
+      .select({ id: schema.backgroundTasks.id })
+      .from(schema.backgroundTasks)
+      .where(
+        and(
+          eq(schema.backgroundTasks.type, type),
+          eq(capColumn(cap.scope), capId(cap.scope, subject)),
+          gte(schema.backgroundTasks.createdAt, allowance.since),
+          inArray(schema.backgroundTasks.status, [...allowance.statuses])
+        )
+      )
+      .all()
+    if (rows.length >= cap.max) return { ...cap, used: rows.length }
+  }
+  return null
+}
+
+/** A `timestamp`-mode column's stored value: whole seconds. */
+const storedSeconds = (date: Date) => Math.floor(date.getTime() / 1000)
+
+/**
+ * Insert a pending task row only while every cap of `allowance` has room:
+ * the counts and the insert are one statement, so two requests at once (on
+ * one pod or several, against the one database) cannot both take the last
+ * place. Returns whether the row was inserted.
+ */
+async function insertTaskWithin(
+  row: { id: string; type: TaskType; input: unknown; createdAt: Date } & TaskSubject,
+  allowance: TaskAllowance
+): Promise<boolean> {
+  const statuses = sql.join(
+    allowance.statuses.map((s) => sql`${s}`),
+    sql`, `
+  )
+  const withinCaps = sql.join(
+    allowance.caps.map(
+      (cap) => sql`(
+        SELECT count(*) FROM background_tasks
+        WHERE type = ${row.type} AND ${sql.raw(cap.scope === 'user' ? 'user_id' : 'player_id')} = ${capId(cap.scope, row)}
+          AND created_at >= ${storedSeconds(allowance.since)} AND status IN (${statuses})
+      ) < ${cap.max}`
+    ),
+    sql` AND `
+  )
+  const inserted = await db.all<{ id: string }>(sql`
+    INSERT INTO background_tasks (id, type, status, input, created_at, user_id, player_id, runner_id)
+    SELECT ${row.id}, ${row.type}, 'pending', ${JSON.stringify(row.input ?? null)},
+      ${storedSeconds(row.createdAt)}, ${row.userId ?? null}, ${row.playerId ?? null}, ${RUNNER_ID}
+    WHERE ${withinCaps}
+    RETURNING id
+  `)
+  return inserted.length === 1
+}
+
+/** Optional parts of a task beyond its owner. */
+export interface CreateTaskOptions {
+  /** The student the task is about (stored as `player_id`) */
+  playerId?: string
+  /** Create the task only while every cap has room; else `TaskAllowanceExceededError` */
+  allowance?: TaskAllowance
+}
+
+/**
  * Create and start a background task
  *
  * @param type - The type of task (for routing to correct handler)
  * @param input - Input data for the task
  * @param handler - Async function that performs the work
- * @param userId - Optional user ID to associate with task
+ * @param userId - Optional user ID to associate with task (its owner)
+ * @param options - The student it is about, and caps it must fit (`CreateTaskOptions`)
  * @returns The task ID
  *
  * @example
@@ -540,21 +656,33 @@ export async function createTask<TInput, TOutput, TEvent extends TaskEventBase =
   type: TaskType,
   input: TInput,
   handler: (handle: TaskHandle<TOutput, TEvent>, input: TInput) => Promise<void>,
-  userId?: string
+  userId?: string,
+  options: CreateTaskOptions = {}
 ): Promise<string> {
   const id = createId()
   const now = new Date()
+  const { playerId, allowance } = options
 
   // Persist task with runner ID
-  await db.insert(schema.backgroundTasks).values({
-    id,
-    type,
-    status: 'pending',
-    input: input as any,
-    createdAt: now,
-    userId: userId ?? null,
-    runnerId: RUNNER_ID,
-  })
+  if (allowance && allowance.caps.length > 0) {
+    const row = { id, type, input, createdAt: now, userId, playerId }
+    if (!(await insertTaskWithin(row, allowance))) {
+      // Which cap: for the refusal's message (the insert already decided)
+      const cap = (await usedUpTaskCap(type, row, allowance)) ?? allowance.caps[0]
+      throw new TaskAllowanceExceededError(cap.scope, cap.max)
+    }
+  } else {
+    await db.insert(schema.backgroundTasks).values({
+      id,
+      type,
+      status: 'pending',
+      input: input as any,
+      createdAt: now,
+      userId: userId ?? null,
+      playerId: playerId ?? null,
+      runnerId: RUNNER_ID,
+    })
+  }
 
   // Create handle for the handler
   const handle: TaskHandle<TOutput, TEvent> = {

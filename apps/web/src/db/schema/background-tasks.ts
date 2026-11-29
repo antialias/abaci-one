@@ -1,6 +1,6 @@
 import { createId } from '@paralleldrive/cuid2'
-import { integer, sqliteTable, text, index } from 'drizzle-orm/sqlite-core'
 import { relations } from 'drizzle-orm'
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 /**
  * Background tasks table - stores long-running task metadata and results
@@ -51,6 +51,13 @@ export const backgroundTasks = sqliteTable(
     /** Optional user ID association */
     userId: text('user_id'),
 
+    /**
+     * The student the task is about, when it is about one (worksheet parses):
+     * lets a per-student count run without reading `input`, which holds the
+     * worksheet image.
+     */
+    playerId: text('player_id'),
+
     /** Runner ID - identifies which pod/process owns this task */
     runnerId: text('runner_id'),
 
@@ -64,6 +71,11 @@ export const backgroundTasks = sqliteTable(
     statusIdx: index('background_tasks_status_idx').on(table.status),
     typeIdx: index('background_tasks_type_idx').on(table.type),
     userIdx: index('background_tasks_user_idx').on(table.userId),
+    playerCountIdx: index('background_tasks_type_player_created_idx').on(
+      table.type,
+      table.playerId,
+      table.createdAt
+    ),
     createdAtIdx: index('background_tasks_created_at_idx').on(table.createdAt),
     parentTaskIdx: index('background_tasks_parent_task_idx').on(table.parentTaskId),
   })

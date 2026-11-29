@@ -10,7 +10,7 @@
  *   - Get task ID for an attachment (if parsing is in progress)
  */
 
-import { and, eq, gte } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { readFile } from 'fs/promises'
 import { NextResponse } from 'next/server'
 import { join } from 'path'
@@ -18,9 +18,11 @@ import { db } from '@/db'
 import { backgroundTasks } from '@/db/schema/background-tasks'
 import { practiceAttachments } from '@/db/schema/practice-attachments'
 import { withAuth } from '@/lib/auth/withAuth'
-import { canPerformAction } from '@/lib/classroom'
-import { getLimitsForUser } from '@/lib/subscription'
+import { canPerformAction, isParentOf } from '@/lib/classroom'
+import { getEffectiveTierForStudent, getLimitsForTier, getLimitsForUser } from '@/lib/subscription'
+import { TaskAllowanceExceededError, usedUpTaskCap } from '@/lib/task-manager'
 import { startWorksheetParsing } from '@/lib/tasks/worksheet-parse'
+import { worksheetParseAllowance } from '@/lib/tasks/worksheet-parse-allowance'
 import { getUserId } from '@/lib/viewer'
 
 /**
@@ -48,34 +50,6 @@ export const POST = withAuth(async (request, { userId, params }) => {
       return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
     }
 
-    // Enforce monthly offline parsing limit
-    const limits = await getLimitsForUser(userId)
-    const monthStart = new Date()
-    monthStart.setDate(1)
-    monthStart.setHours(0, 0, 0, 0)
-    const parseTasksThisMonth = await db
-      .select({ id: backgroundTasks.id })
-      .from(backgroundTasks)
-      .where(
-        and(
-          eq(backgroundTasks.type, 'worksheet-parse'),
-          eq(backgroundTasks.userId, userId),
-          gte(backgroundTasks.createdAt, monthStart)
-        )
-      )
-      .all()
-    if (parseTasksThisMonth.length >= limits.maxOfflineParsingPerMonth) {
-      return NextResponse.json(
-        {
-          error: 'Monthly parsing limit reached',
-          code: 'PARSING_LIMIT_REACHED',
-          limit: limits.maxOfflineParsingPerMonth,
-          count: parseTasksThisMonth.length,
-        },
-        { status: 403 }
-      )
-    }
-
     // Get attachment record
     const attachment = await db
       .select()
@@ -93,17 +67,15 @@ export const POST = withAuth(async (request, { userId, params }) => {
 
     // Check if there's already an active task for this attachment
     // The background_tasks table is the source of truth for in-progress tasks
-    const existingTask = await db
+    const runningTasks = await db
       .select()
       .from(backgroundTasks)
       .where(eq(backgroundTasks.status, 'running'))
       .all()
-      .then((tasks) =>
-        tasks.find((t) => {
-          const input = t.input as { attachmentId?: string } | null
-          return input?.attachmentId === attachmentId
-        })
-      )
+    const existingTask = runningTasks.find((t) => {
+      const input = t.input as { attachmentId?: string } | null
+      return input?.attachmentId === attachmentId
+    })
 
     if (existingTask) {
       return NextResponse.json({
@@ -112,6 +84,23 @@ export const POST = withAuth(async (request, { userId, params }) => {
         message: 'Parsing already in progress',
       })
     }
+
+    // Enforce the monthly parsing allowance: the student's, counted whoever
+    // scans, and as large as the better of the student's plan (best among
+    // the student's parents) and the scanner's own plan (which knows
+    // household plans), so nobody scans less than their own plan allows. A
+    // scanner who is not a parent (a teacher) is also held to their own
+    // plan's number. Parses that did not fail, this month. The count here
+    // turns most requests away early; the task's creation checks it again
+    // atomically
+    const { tier: studentTier } = await getEffectiveTierForStudent(playerId, userId)
+    const scannerMax = (await getLimitsForUser(userId)).maxOfflineParsingPerMonth
+    const allowance = worksheetParseAllowance({
+      studentMax: Math.max(getLimitsForTier(studentTier).maxOfflineParsingPerMonth, scannerMax),
+      scannerMax: (await isParentOf(userId, playerId)) ? undefined : scannerMax,
+    })
+    const usedUp = await usedUpTaskCap('worksheet-parse', { userId, playerId }, allowance)
+    if (usedUp) return parsingLimitReached(usedUp.max, usedUp.used)
 
     // Parse request body
     let additionalContext: string | undefined
@@ -136,14 +125,25 @@ export const POST = withAuth(async (request, { userId, params }) => {
 
     // Start the background task
     console.log('[ParseTaskAPI] Starting worksheet parsing task for attachment:', attachmentId)
-    const taskId = await startWorksheetParsing({
-      imageDataUrl,
-      attachmentId,
-      playerId,
-      promptOptions: additionalContext ? { additionalContext } : undefined,
-      preservedBoundingBoxes,
-      _userId: userId,
-    })
+    let taskId: string
+    try {
+      taskId = await startWorksheetParsing(
+        {
+          imageDataUrl,
+          attachmentId,
+          playerId,
+          promptOptions: additionalContext ? { additionalContext } : undefined,
+          preservedBoundingBoxes,
+          _userId: userId,
+        },
+        allowance
+      )
+    } catch (error) {
+      if (error instanceof TaskAllowanceExceededError) {
+        return parsingLimitReached(error.max, error.max)
+      }
+      throw error
+    }
     console.log('[ParseTaskAPI] Task created with ID:', taskId)
 
     return NextResponse.json({
@@ -159,6 +159,14 @@ export const POST = withAuth(async (request, { userId, params }) => {
     )
   }
 })
+
+/** The 403 the client shows as the monthly limit (with the upgrade). */
+function parsingLimitReached(limit: number, count: number) {
+  return NextResponse.json(
+    { error: 'Monthly parsing limit reached', code: 'PARSING_LIMIT_REACHED', limit, count },
+    { status: 403 }
+  )
+}
 
 /**
  * GET - Get active task ID for an attachment
