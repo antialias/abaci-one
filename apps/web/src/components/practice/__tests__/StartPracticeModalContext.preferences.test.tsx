@@ -6,11 +6,12 @@
  */
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { vi, describe, it, expect, beforeEach } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PlayerSessionPreferencesConfig } from '@/db/schema/player-session-preferences'
 import { DEFAULT_SESSION_PREFERENCES } from '@/db/schema/player-session-preferences'
-import type { SessionMode } from '@/lib/curriculum/session-mode'
 import type { CurriculumPhase } from '@/lib/curriculum/definitions'
+import { weightsFromPlan } from '@/lib/curriculum/plan/practice-plan'
+import type { SessionMode } from '@/lib/curriculum/session-mode'
 import { StartPracticeModalProvider, useStartPracticeModal } from '../StartPracticeModalContext'
 
 // Mock hooks and dependencies (same as existing test file)
@@ -133,7 +134,7 @@ const customPreferences: PlayerSessionPreferencesConfig = {
 interface WrapperOverrides {
   sessionMode?: SessionMode
   savedPreferences?: PlayerSessionPreferencesConfig | null
-  onSavePreferences?: (prefs: PlayerSessionPreferencesConfig) => void
+  onSavePreferences?: (prefs: Partial<PlayerSessionPreferencesConfig>) => void
   existingPlan?: { targetDurationMinutes: number } | null
 }
 
@@ -144,6 +145,7 @@ const defaultSavedPreferences: PlayerSessionPreferencesConfig = {
 }
 
 function createWrapper(overrides: WrapperOverrides = {}) {
+  // biome-ignore lint/correctness/noComponentHookFactories: a test wrapper closes over its overrides
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <StartPracticeModalProvider
@@ -184,7 +186,11 @@ describe('StartPracticeModalContext — Saved Preferences', () => {
 
       expect(result.current.durationMinutes).toBe(10)
       expect(result.current.problemLengthPreference).toBe('recommended')
-      expect(result.current.partWeights).toEqual({ abacus: 2, visualization: 1, linear: 0 })
+      expect(weightsFromPlan(result.current.plan.draft)).toEqual({
+        abacus: 2,
+        visualization: 1,
+        linear: 0,
+      })
       expect(result.current.purposeWeights).toEqual({
         focus: 3,
         reinforce: 1,
@@ -203,7 +209,11 @@ describe('StartPracticeModalContext — Saved Preferences', () => {
 
       expect(result.current.durationMinutes).toBe(10)
       expect(result.current.problemLengthPreference).toBe('recommended')
-      expect(result.current.partWeights).toEqual({ abacus: 2, visualization: 1, linear: 0 })
+      expect(weightsFromPlan(result.current.plan.draft)).toEqual({
+        abacus: 2,
+        visualization: 1,
+        linear: 0,
+      })
     })
 
     it('initializes duration from savedPreferences', () => {
@@ -222,12 +232,16 @@ describe('StartPracticeModalContext — Saved Preferences', () => {
       expect(result.current.problemLengthPreference).toBe('shorter')
     })
 
-    it('initializes partWeights from savedPreferences', () => {
+    it('derives the plan from saved partWeights when no plan is stored', () => {
       const { result } = renderHook(() => useStartPracticeModal(), {
         wrapper: createWrapper({ savedPreferences: customPreferences }),
       })
 
-      expect(result.current.partWeights).toEqual({ abacus: 1, visualization: 2, linear: 1 })
+      expect(weightsFromPlan(result.current.plan.draft)).toEqual({
+        abacus: 1,
+        visualization: 2,
+        linear: 1,
+      })
     })
 
     it('initializes purposeWeights from savedPreferences', () => {
@@ -294,7 +308,7 @@ describe('StartPracticeModalContext — Saved Preferences', () => {
 
       expect(result.current.durationMinutes).toBe(customPreferences.durationMinutes)
       expect(result.current.problemLengthPreference).toBe(customPreferences.problemLengthPreference)
-      expect(result.current.partWeights).toEqual(customPreferences.partWeights)
+      expect(weightsFromPlan(result.current.plan.draft)).toEqual(customPreferences.partWeights)
       expect(result.current.purposeWeights).toEqual(customPreferences.purposeWeights)
       expect(result.current.shufflePurposes).toBe(customPreferences.shufflePurposes)
       expect(result.current.gameBreakEnabled).toBe(customPreferences.gameBreakEnabled)
@@ -406,7 +420,7 @@ describe('StartPracticeModalContext — Saved Preferences', () => {
       )
     })
 
-    it('fires onSavePreferences when partWeights change via cyclePartWeight', () => {
+    it('fires onSavePreferences with the plan and its weights when a part is added', () => {
       const onSave = vi.fn()
 
       const { result } = renderHook(() => useStartPracticeModal(), {
@@ -414,16 +428,21 @@ describe('StartPracticeModalContext — Saved Preferences', () => {
       })
 
       act(() => {
-        // Enable linear (0→1)
-        result.current.cyclePartWeight('linear')
+        result.current.plan.addPart({
+          kind: 'arithmetic',
+          presentation: 'linear',
+          startingMinutes: 5,
+        })
       })
 
       expect(onSave).toHaveBeenCalledTimes(1)
-      expect(onSave).toHaveBeenCalledWith(
-        expect.objectContaining({
-          partWeights: { abacus: 2, visualization: 1, linear: 1 },
-        })
-      )
+      const payload = onSave.mock.calls[0][0] as PlayerSessionPreferencesConfig
+      expect(payload.plan?.parts.map((p) => p.presentation)).toEqual([
+        'abacus',
+        'visualization',
+        'linear',
+      ])
+      expect(payload.partWeights).toEqual(weightsFromPlan(payload.plan!))
     })
 
     it('fires onSavePreferences when purposeWeights change', () => {
@@ -551,7 +570,7 @@ describe('StartPracticeModalContext — Saved Preferences', () => {
       expect(onSave).not.toHaveBeenCalled()
     })
 
-    it('includes all 13 persisted settings in the save payload', () => {
+    it('includes the 12 persisted settings, and not the plan the grown-up left alone', () => {
       const onSave = vi.fn()
 
       const { result } = renderHook(() => useStartPracticeModal(), {
@@ -566,7 +585,9 @@ describe('StartPracticeModalContext — Saved Preferences', () => {
       const payload = onSave.mock.calls[0][0] as PlayerSessionPreferencesConfig
       expect(payload).toHaveProperty('durationMinutes')
       expect(payload).toHaveProperty('problemLengthPreference')
-      expect(payload).toHaveProperty('partWeights')
+      // The plan and its weights go only when a grown-up edited the plan (A30)
+      expect(payload).not.toHaveProperty('partWeights')
+      expect(payload).not.toHaveProperty('plan')
       expect(payload).toHaveProperty('purposeWeights')
       expect(payload).toHaveProperty('shufflePurposes')
       expect(payload).toHaveProperty('gameBreakEnabled')

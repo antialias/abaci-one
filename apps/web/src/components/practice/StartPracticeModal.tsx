@@ -2,11 +2,12 @@
 
 import * as Dialog from '@radix-ui/react-dialog'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { PlayerSessionPreferencesConfig } from '@/db/schema/player-session-preferences'
 import type { SessionPlan } from '@/db/schema/session-plans'
-import { isLinearLocked, useLinearReadiness } from '@/hooks/useLinearReadiness'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
+import type { PreferencesSave } from '@/hooks/usePlayerSessionPreferences'
 import {
   usePlayerSessionPreferences,
   useSavePlayerSessionPreferences,
@@ -17,6 +18,7 @@ import {
   useSkillTutorialBroadcast,
 } from '@/hooks/useSkillTutorialBroadcast'
 import type { SkillTutorialControlAction } from '@/lib/classroom/socket-events'
+import type { OffersResponse } from '@/lib/curriculum/plan/offers'
 import type { SessionMode } from '@/lib/curriculum/session-mode'
 import type { ProblemResultWithContext } from '@/lib/curriculum/session-planner'
 import type { PaceAssessment } from '@/lib/curriculum/timing/pace-estimation'
@@ -33,14 +35,16 @@ import {
   ErrorDisplay,
   GameBreakSettings,
   PlanIndicator,
-  PracticeModesSelector,
-  ProblemLengthSelector,
-  PurposeDistributionBar,
-  SessionConfigSummary,
   SessionFocusInfo,
   StartButton,
   TimingDataNotice,
 } from './start-practice-modal'
+import { OfferCard } from './start-screen/OfferCard'
+import { PlanStrip } from './start-screen/PlanStrip'
+import { dialogWidthFor } from './start-screen/plan-view'
+import { SummaryRow } from './start-screen/SummaryRow'
+import { type SaveStatus, useDebouncedSave } from './start-screen/useDebouncedSave'
+import { usePracticeOffers } from './start-screen/usePracticeOffers'
 
 interface StartPracticeModalProps {
   studentId: string
@@ -68,8 +72,12 @@ interface StartPracticeModalProps {
   open?: boolean
   /** Initial expanded state for settings panel (for Storybook) */
   initialExpanded?: boolean
+  /** The strip's card open at first: a part's key or `add` (for Storybook) */
+  initialPlanOpen?: string
   /** Override practice-approved games list (for Storybook/testing) */
   practiceApprovedGamesOverride?: GameInfo[]
+  /** `/offers` as given (for Storybook/testing); absent: read from the server */
+  offersOverride?: OffersResponse
 }
 
 export function StartPracticeModal({
@@ -88,7 +96,9 @@ export function StartPracticeModal({
   onStarted,
   open = true,
   initialExpanded,
+  initialPlanOpen,
   practiceApprovedGamesOverride,
+  offersOverride,
 }: StartPracticeModalProps) {
   // Load persisted preferences for this student.
   // We must wait for the query to settle before rendering the provider,
@@ -96,89 +106,31 @@ export function StartPracticeModal({
   // mounts before the query resolves, saved values are ignored.
   const { data: savedPreferences, isLoading: prefsLoading } = usePlayerSessionPreferences(studentId)
   const saveMutation = useSavePlayerSessionPreferences(studentId)
-  // L3: when derived readiness gates number sentences, the Linear segment is locked
-  // and never reaches the planner. Undefined (loading / flag off) means not locked.
-  const { data: linearReadiness, isLoading: readinessLoading } = useLinearReadiness(studentId)
-  const linearLocked = isLinearLocked(linearReadiness)
-  // Ref so the callback never changes identity when mutation state changes
-  const saveMutationRef = useRef(saveMutation)
-  saveMutationRef.current = saveMutation
+  // The plan, every part's standing and the offer (practice-kinds A28.5).
+  // When it cannot be read the screen draws the plan from the preferences.
+  // The draft is seeded only from an answer fetched since this dialog opened:
+  // a cached one may be older than the plan the last visit saved
+  const offersQuery = usePracticeOffers(studentId)
+  const offersFresh = offersQuery.isFetchedAfterMount
+  const offers = offersOverride ?? (offersFresh ? (offersQuery.data ?? null) : null)
+  const offersLoading = !offersOverride && !offersFresh
 
-  // Debounced save: 1000ms after last change
-  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const pendingPrefsRef = useRef<PlayerSessionPreferencesConfig | null>(null)
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const fadeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const mountedRef = useRef(true)
-
-  const savePreferencesNow = useCallback((prefs: PlayerSessionPreferencesConfig) => {
-    saveMutationRef.current.mutate(prefs, {
-      onSuccess: () => {
-        if (!mountedRef.current) return
-        setSaveStatus('saved')
-        // Fade the "Saved" indicator after 3 seconds
-        fadeTimer.current = setTimeout(() => setSaveStatus('idle'), 3000)
-      },
-      onError: () => {
-        if (!mountedRef.current) return
-        setSaveStatus('error')
-      },
-    })
-  }, [])
-
-  const handleSavePreferences = useCallback(
-    (prefs: PlayerSessionPreferencesConfig) => {
-      pendingPrefsRef.current = prefs
-      // Clear any existing debounce timer
-      if (debounceTimer.current) clearTimeout(debounceTimer.current)
-      // Clear any "saved" fade timer
-      if (fadeTimer.current) clearTimeout(fadeTimer.current)
-
-      setSaveStatus('saving')
-
-      debounceTimer.current = setTimeout(() => {
-        const pendingPrefs = pendingPrefsRef.current
-        pendingPrefsRef.current = null
-        debounceTimer.current = null
-        if (pendingPrefs) savePreferencesNow(pendingPrefs)
-      }, 1000)
-    },
-    [savePreferencesNow]
+  // Debounced save: 1000ms after last change, at once on close and on Start
+  const debounced = useDebouncedSave<PreferencesSave>((prefs, callbacks) =>
+    saveMutation.mutate(prefs, callbacks)
   )
-
-  const flushPendingPreferences = useCallback(() => {
-    const pendingPrefs = pendingPrefsRef.current
-    if (!pendingPrefs) return
-
-    if (debounceTimer.current) {
-      clearTimeout(debounceTimer.current)
-      debounceTimer.current = null
-    }
-    if (fadeTimer.current) clearTimeout(fadeTimer.current)
-
-    pendingPrefsRef.current = null
-    savePreferencesNow(pendingPrefs)
-  }, [savePreferencesNow])
+  const handleSavePreferences = debounced.schedule
+  const flushPendingPreferences = debounced.flush
+  const saveStatus = debounced.status
 
   const handleClose = useCallback(() => {
     flushPendingPreferences()
     onClose()
   }, [flushPendingPreferences, onClose])
 
-  // Cleanup timers on unmount
-  useEffect(() => {
-    return () => {
-      mountedRef.current = false
-      if (debounceTimer.current) clearTimeout(debounceTimer.current)
-      if (fadeTimer.current) clearTimeout(fadeTimer.current)
-      pendingPrefsRef.current = null
-    }
-  }, [])
-
-  // Don't render until preferences have loaded so useState initializers see the saved values
-  // Same reason as prefs: the lock is read during render, so a segment must not
-  // flash live and get tapped before the readiness answer lands.
-  if (prefsLoading || readinessLoading) return null
+  // Don't render until preferences and the plan have loaded, so the
+  // provider's useState initializers see them
+  if (prefsLoading || offersLoading) return null
 
   return (
     <StartPracticeModalProvider
@@ -195,10 +147,11 @@ export function StartPracticeModal({
       startFresh={startFresh}
       onStarted={onStarted}
       initialExpanded={initialExpanded}
+      initialPlanOpen={initialPlanOpen}
       practiceApprovedGamesOverride={practiceApprovedGamesOverride}
       savedPreferences={savedPreferences}
       onSavePreferences={handleSavePreferences}
-      linearLocked={linearLocked}
+      offers={offers}
       onClose={handleClose}
     >
       <StartPracticeModalContent
@@ -220,7 +173,7 @@ interface StartPracticeModalContentProps {
   focusDescription: string
   onClose: () => void
   open: boolean
-  saveStatus: 'idle' | 'saving' | 'saved' | 'error'
+  saveStatus: SaveStatus
   flushPendingPreferences: () => void
 }
 
@@ -238,6 +191,8 @@ function StartPracticeModalContent({
   const queryClient = useQueryClient()
 
   const {
+    plan,
+    offer,
     nextSkill,
     isExpanded,
     setIsExpanded,
@@ -248,6 +203,11 @@ function StartPracticeModalContent({
     includeTutorial,
     setIncludeTutorial,
   } = useStartPracticeModal()
+
+  // The width rule applies on a dialog that is not full screen, with the settings open
+  const notPhone = useMediaQuery('(min-width: 481px) and (min-height: 701px)')
+  const dialogWidth = isExpanded ? dialogWidthFor(plan.draft.parts.length) : dialogWidthFor(0)
+  const wideDialog = notPhone && dialogWidth > dialogWidthFor(0)
 
   // Tutorial state (stays in this component for WebSocket broadcast coordination)
   const [showTutorial, setShowTutorial] = useState(false)
@@ -382,7 +342,7 @@ function StartPracticeModalContent({
               left: '50%',
               transform: 'translate(-50%, -50%)',
               width: 'calc(100% - 2rem)',
-              maxWidth: '360px',
+              maxWidth: 'calc(100% - 2rem)',
               borderRadius: '20px',
               boxShadow: '0 20px 50px -12px rgba(0, 0, 0, 0.4)',
               zIndex: 1001,
@@ -393,9 +353,10 @@ function StartPracticeModalContent({
               display: 'flex',
               flexDirection: 'column',
               maxHeight: 'calc(100vh - 2rem)',
-              '@media (min-width: 480px)': {
-                width: 'auto',
-                minWidth: '360px',
+              // The width rule (practice-kinds A28.11): 400 px up to three
+              // parts, 100 more per part with the settings open, at most 720
+              '@media (min-width: 481px) and (min-height: 701px)': {
+                width: 'var(--start-dialog-width)',
               },
               '@media (max-width: 480px), (max-height: 700px)': {
                 top: 0,
@@ -411,11 +372,14 @@ function StartPracticeModalContent({
                 flexDirection: 'column',
               },
             })}
-            style={{
-              background: isDark
-                ? 'linear-gradient(150deg, #1a1a2e 0%, #16213e 60%, #0f3460 100%)'
-                : 'linear-gradient(150deg, #ffffff 0%, #f8fafc 60%, #f0f9ff 100%)',
-            }}
+            style={
+              {
+                background: isDark
+                  ? 'linear-gradient(150deg, #1a1a2e 0%, #16213e 60%, #0f3460 100%)'
+                  : 'linear-gradient(150deg, #ffffff 0%, #f8fafc 60%, #f0f9ff 100%)',
+                '--start-dialog-width': `${dialogWidth}px`,
+              } as React.CSSProperties
+            }
           >
             {/* Close button */}
             <Dialog.Close asChild>
@@ -527,7 +491,7 @@ function StartPracticeModalContent({
                   }}
                 >
                   {/* Summary view (collapsed) */}
-                  <SessionConfigSummary />
+                  <SummaryRow />
 
                   {/* Expanded config panel */}
                   <div
@@ -541,7 +505,8 @@ function StartPracticeModalContent({
                       },
                     })}
                     style={{
-                      maxHeight: isExpanded ? '620px' : '0px',
+                      // No cap while open, so a part's panel never scrolls inside it (A28.11; A30)
+                      maxHeight: isExpanded ? 'none' : '0px',
                       opacity: isExpanded ? 1 : 0,
                     }}
                   >
@@ -668,14 +633,26 @@ function StartPracticeModalContent({
                         })}
                       >
                         <DurationSelector />
-                        <PracticeModesSelector />
-                        <PurposeDistributionBar />
-                        <ProblemLengthSelector />
+                        <PlanStrip dialogWidth={wideDialog ? dialogWidth : null} />
                         <GameBreakSettings />
                       </div>
                     </div>
                   </div>
                 </div>
+
+                {/* The one offer (practice-kinds A28.6), on the collapsed dialog */}
+                {!isExpanded && offer && (
+                  <OfferCard
+                    offer={offer.offer}
+                    kind={offer.kind}
+                    onAccept={() =>
+                      offer.offer.type === 'ready'
+                        ? plan.addPart(offer.kind)
+                        : plan.removePart(offer.offer.key)
+                    }
+                    onPutAway={() => plan.putAway(offer.offer)}
+                  />
+                )}
 
                 {/* Timing-data notice (#157): flags when the pace estimate above
                     may be distorted by unusual/broken timings; taps through to

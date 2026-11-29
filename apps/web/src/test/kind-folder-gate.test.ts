@@ -99,11 +99,7 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string; typeOnly?:
   },
   'components/practice/StartPracticeModalContext.tsx': {
     modules: [`${A}/config/term-count-scaling`],
-    why: "the old start dialog's term-count range (K6a-2; K6b's start screen retires the dialog)",
-  },
-  'components/practice/start-practice-modal/MaxTermsSelector.tsx': {
-    modules: [`${A}/config/term-count-scaling`],
-    why: "the old start dialog's max-terms selector (K6a-2; K6b's start screen retires the dialog)",
+    why: "the start screen's term-count range for arithmetic's estimate (K6a-2, K6b; arithmetic's max-terms selector moved into its folder)",
   },
   'constants/practiceTypes.ts': {
     modules: [`${A}/presentations`],
@@ -491,9 +487,10 @@ describe('kind-folder gate: a kind folder is imported only by the registries and
       modules.filter((m) => !imported.get(file)?.has(m)).map((m) => `${file} -> ${m}`)
     )
     expect(stale).toEqual([])
-    // 13, and the eight readers of arithmetic's planning tables (K6a-2 moved
-    // them, R7); K6a-1's two standing readers now go through the planner registry
-    expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(21)
+    // 13, and the seven readers of arithmetic's planning tables (K6a-2 moved
+    // them, R7; K6b moved the max-terms selector into arithmetic's folder);
+    // K6a-1's two standing readers now go through the planner registry
+    expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(20)
   })
 })
 

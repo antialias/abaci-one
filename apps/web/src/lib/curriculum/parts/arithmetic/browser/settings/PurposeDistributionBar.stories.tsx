@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { StartPracticeModalProvider } from '@/components/practice/StartPracticeModalContext'
 import { ThemeProvider } from '@/contexts/ThemeContext'
-import type { SessionMode } from '@/lib/curriculum/session-mode'
 import type { CurriculumPhase } from '@/lib/curriculum/definitions'
-import { css } from '../../../../styled-system/css'
-import { StartPracticeModalProvider } from '../StartPracticeModalContext'
-import { PracticeModesSelector } from './PracticeModesSelector'
+import type { SessionMode } from '@/lib/curriculum/session-mode'
+import { css } from '../../../../../../../styled-system/css'
+import { PurposeDistributionBar } from './PurposeDistributionBar'
 
 function createQueryClient() {
   return new QueryClient({
@@ -84,24 +84,24 @@ function StoryWrapper({
   )
 }
 
-const meta: Meta<typeof PracticeModesSelector> = {
-  title: 'Practice/PracticeModesSelector',
-  component: PracticeModesSelector,
+const meta: Meta<typeof PurposeDistributionBar> = {
+  title: 'Practice/PurposeDistributionBar',
+  component: PurposeDistributionBar,
   tags: ['autodocs'],
 }
 
 export default meta
-type Story = StoryObj<typeof PracticeModesSelector>
+type Story = StoryObj<typeof PurposeDistributionBar>
 
 /**
- * Default state: abacus=2, visualization=1, linear=0.
- * Tap segments to cycle weights (0 → 1 → 2 → 0).
+ * Default state: focus=3, reinforce=1, review=1, challenge=1.
+ * Tap segments to cycle weights. Each purpose has its own color.
  */
 export const Default: Story = {
   render: () => (
     <StoryWrapper>
       <div className={css({ maxWidth: '400px' })}>
-        <PracticeModesSelector />
+        <PurposeDistributionBar />
       </div>
     </StoryWrapper>
   ),
@@ -114,7 +114,7 @@ export const DefaultDark: Story = {
   render: () => (
     <StoryWrapper theme="dark">
       <div className={css({ maxWidth: '400px' })}>
-        <PracticeModesSelector />
+        <PurposeDistributionBar />
       </div>
     </StoryWrapper>
   ),
@@ -126,7 +126,7 @@ export const DefaultDark: Story = {
 export const FullWidth: Story = {
   render: () => (
     <StoryWrapper>
-      <PracticeModesSelector />
+      <PurposeDistributionBar />
     </StoryWrapper>
   ),
 }
@@ -137,7 +137,7 @@ export const FullWidth: Story = {
 export const FullWidthDark: Story = {
   render: () => (
     <StoryWrapper theme="dark">
-      <PracticeModesSelector />
+      <PurposeDistributionBar />
     </StoryWrapper>
   ),
 }

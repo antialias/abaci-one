@@ -5,7 +5,6 @@ import { DEFAULT_SESSION_PREFERENCES } from '@/db/schema/player-session-preferen
 import type { CurriculumPhase } from '@/lib/curriculum/definitions'
 import type { SessionMode } from '@/lib/curriculum/session-mode'
 import {
-  PART_TYPES,
   PURPOSE_TYPES,
   StartPracticeModalProvider,
   useStartPracticeModal,
@@ -126,6 +125,7 @@ interface WrapperProps {
 }
 
 function createWrapper(overrides: Partial<WrapperProps> = {}) {
+  // biome-ignore lint/correctness/noComponentHookFactories: a test wrapper closes over its overrides
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <StartPracticeModalProvider
@@ -159,18 +159,16 @@ describe('StartPracticeModalContext', () => {
       expect(result.current.durationMinutes).toBe(10)
     })
 
-    it('should initialize with default part weights (abacus=2, visualization=1, linear=0)', () => {
+    it('derives the plan from the default weights: Abacus and Visualize, 2 : 1', () => {
       const { result } = renderHook(() => useStartPracticeModal(), {
         wrapper: createWrapper(),
       })
 
-      expect(result.current.partWeights).toEqual({
-        abacus: 2,
-        visualization: 1,
-        linear: 0,
-      })
-      // enabledParts derived from weights
-      expect(result.current.enabledParts).toEqual({
+      const keys = result.current.planView.parts.map((p) => p.key)
+      expect(keys).toEqual(['arithmetic:abacus', 'arithmetic:visualization'])
+      const [abacus, visualize] = result.current.planView.parts
+      expect(abacus.minutes / visualize.minutes).toBeCloseTo(2)
+      expect(result.current.arithmeticRunning).toEqual({
         abacus: true,
         visualization: true,
         linear: false,
@@ -231,105 +229,45 @@ describe('StartPracticeModalContext', () => {
     })
   })
 
-  describe('Part Weight Cycling', () => {
-    it('should cycle a part weight: 1 → 2', () => {
+  describe('Plan edits (practice-kinds A28.11)', () => {
+    it('moves a minute to a part from the longest other part', () => {
       const { result } = renderHook(() => useStartPracticeModal(), {
         wrapper: createWrapper(),
       })
-
-      // visualization starts at 1
-      expect(result.current.partWeights.visualization).toBe(1)
+      const before = result.current.planView.parts.map((p) => Math.round(p.minutes))
+      expect(before).toEqual([7, 3])
 
       act(() => {
-        result.current.cyclePartWeight('visualization')
+        result.current.plan.moveMinute('arithmetic:visualization', 1)
       })
 
-      expect(result.current.partWeights.visualization).toBe(2)
+      expect(result.current.planView.parts.map((p) => Math.round(p.minutes))).toEqual([6, 4])
     })
 
-    it('should cycle weight 2 → 1 (never disables via cycle)', () => {
+    it('takes a part out, keeping the last one', () => {
       const { result } = renderHook(() => useStartPracticeModal(), {
         wrapper: createWrapper(),
       })
 
-      // Cycle visualization: 1 → 2 → 1
       act(() => {
-        result.current.cyclePartWeight('visualization') // 1→2
-      })
-      act(() => {
-        result.current.cyclePartWeight('visualization') // 2→1
+        result.current.plan.removePart('arithmetic:visualization')
       })
 
-      expect(result.current.partWeights.visualization).toBe(1)
-      expect(result.current.enabledParts.visualization).toBe(true)
+      expect(result.current.plan.draft.parts.map((p) => p.presentation)).toEqual(['abacus'])
+      expect(result.current.planView.parts[0].minutes).toBe(10)
     })
 
-    it('should cycle weight 0 → 1 (enable)', () => {
+    it('turns the game after a part on and off', () => {
       const { result } = renderHook(() => useStartPracticeModal(), {
         wrapper: createWrapper(),
       })
-
-      // linear starts at 0
-      expect(result.current.partWeights.linear).toBe(0)
+      const before = result.current.plan.draft.parts[0].gameAfter
 
       act(() => {
-        result.current.cyclePartWeight('linear')
+        result.current.plan.setGameAfter('arithmetic:abacus', !before)
       })
 
-      expect(result.current.partWeights.linear).toBe(1)
-      expect(result.current.enabledParts.linear).toBe(true)
-    })
-
-    it('should update enabledPartCount when weights change', () => {
-      const { result } = renderHook(() => useStartPracticeModal(), {
-        wrapper: createWrapper(),
-      })
-
-      expect(result.current.enabledPartCount).toBe(2) // abacus + visualization
-
-      // Enable linear (0 → 1)
-      act(() => {
-        result.current.cyclePartWeight('linear')
-      })
-
-      expect(result.current.enabledPartCount).toBe(3)
-    })
-  })
-
-  describe('Disable Part', () => {
-    it('should disable a part via disablePart', () => {
-      const { result } = renderHook(() => useStartPracticeModal(), {
-        wrapper: createWrapper(),
-      })
-
-      expect(result.current.partWeights.visualization).toBe(1)
-
-      act(() => {
-        result.current.disablePart('visualization')
-      })
-
-      expect(result.current.partWeights.visualization).toBe(0)
-      expect(result.current.enabledParts.visualization).toBe(false)
-    })
-
-    it('should not allow disabling the last active part', () => {
-      const { result } = renderHook(() => useStartPracticeModal(), {
-        wrapper: createWrapper(),
-      })
-
-      // Disable visualization first
-      act(() => {
-        result.current.disablePart('visualization')
-      })
-
-      expect(result.current.partWeights.visualization).toBe(0)
-
-      // Try to disable abacus — should be blocked since it's the only active one
-      act(() => {
-        result.current.disablePart('abacus')
-      })
-
-      expect(result.current.partWeights.abacus).toBe(2)
+      expect(result.current.plan.draft.parts[0].gameAfter).toBe(!before)
     })
   })
 
@@ -391,9 +329,9 @@ describe('StartPracticeModalContext', () => {
 
       expect(result.current.showGameBreakSettings).toBe(true) // 2 parts enabled
 
-      // Disable visualization explicitly
+      // Take Visualize out of the plan
       act(() => {
-        result.current.disablePart('visualization')
+        result.current.plan.removePart('arithmetic:visualization')
       })
 
       expect(result.current.showGameBreakSettings).toBe(false) // only 1 part
@@ -460,39 +398,16 @@ describe('StartPracticeModalContext', () => {
   })
 
   describe('Derived Values', () => {
-    it('should calculate problemsPerType for each enabled mode', () => {
+    it('estimates the problems of the parts that run', () => {
       const { result } = renderHook(() => useStartPracticeModal(), {
         wrapper: createWrapper(),
       })
 
-      const { problemsPerType } = result.current
-
-      expect(problemsPerType.abacus).toBeGreaterThan(0)
-      expect(problemsPerType.visualization).toBeGreaterThan(0)
-      expect(problemsPerType.linear).toBe(0) // disabled
-    })
-
-    it('should calculate total estimatedProblems', () => {
-      const { result } = renderHook(() => useStartPracticeModal(), {
-        wrapper: createWrapper(),
-      })
-
-      const { problemsPerType, estimatedProblems } = result.current
-
-      expect(estimatedProblems).toBe(
-        problemsPerType.abacus + problemsPerType.visualization + problemsPerType.linear
+      expect(result.current.estimatedProblems).toBeGreaterThan(0)
+      expect(result.current.estimateProblemsAt(10)).toBe(result.current.estimatedProblems)
+      expect(result.current.estimateProblemsAt(20)).toBeGreaterThan(
+        result.current.estimatedProblems
       )
-    })
-
-    it('should provide modesSummary based on enabled parts', () => {
-      const { result } = renderHook(() => useStartPracticeModal(), {
-        wrapper: createWrapper(),
-      })
-
-      // With 2 modes enabled (abacus + visualization), linear is weight 0
-      expect(result.current.modesSummary.text).toBe('2 modes')
-      expect(result.current.modesSummary.emojis).toContain('🧮')
-      expect(result.current.modesSummary.emojis).toContain('🧠')
     })
 
     it('should provide practice approved games list', () => {
@@ -604,30 +519,6 @@ describe('StartPracticeModalContext', () => {
       }).toThrow('useStartPracticeModal must be used within StartPracticeModalProvider')
 
       consoleSpy.mockRestore()
-    })
-  })
-
-  describe('PART_TYPES Constant', () => {
-    it('should export PART_TYPES with correct structure', () => {
-      expect(PART_TYPES).toHaveLength(3)
-      expect(PART_TYPES[0]).toEqual({
-        type: 'abacus',
-        emoji: '🧮',
-        label: 'Abacus',
-        defaultWeight: 2,
-      })
-      expect(PART_TYPES[1]).toEqual({
-        type: 'visualization',
-        emoji: '🧠',
-        label: 'Visualize',
-        defaultWeight: 1,
-      })
-      expect(PART_TYPES[2]).toEqual({
-        type: 'linear',
-        emoji: '📝',
-        label: 'Linear',
-        defaultWeight: 0,
-      })
     })
   })
 
