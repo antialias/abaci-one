@@ -83,6 +83,7 @@ import {
   profilesWhere,
   readRecording,
   sampleOf,
+  yieldToRunner,
 } from './golden-plan-sample'
 
 vi.mock('@/db', () => ({
@@ -253,6 +254,7 @@ async function runMatrixFor(playerId: string, cases: Case[], run: Runner): Promi
     }
     lines.push(line)
   }
+  await yieldToRunner()
   return lines
 }
 

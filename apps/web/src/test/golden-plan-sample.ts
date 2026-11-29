@@ -26,6 +26,18 @@ function fullModeOf(value: string | undefined): boolean {
   )
 }
 
+/**
+ * Hands the event loop back to the test runner; call it once per profile.
+ * The planner runs on a synchronous database, so a matrix loop is one
+ * unbroken chain of microtasks: until the test ends the worker cannot read
+ * the runner's replies, and a reply left unread for 60 s fails the run with
+ * `Timeout calling "onTaskUpdate"` and no test reported. A body takes that
+ * long on a busy machine (the ramp matrix takes 60 s on a quiet one).
+ */
+export function yieldToRunner(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve))
+}
+
 /** What a sampled line is compared with when the recording has no line for it */
 export const MISSING = '<missing>'
 

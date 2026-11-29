@@ -78,6 +78,7 @@ import {
   profilesWhere,
   readRecording,
   sampleOf,
+  yieldToRunner,
 } from './golden-plan-sample'
 
 vi.mock('@/db', () => ({
@@ -315,6 +316,7 @@ async function runMatrix(playerIds: Map<string, string>, body: Body): Promise<st
     const playerId = playerIds.get(profile.name)!
     lines.push(`## ${profile.name}`)
     for (const c of rampCases()) lines.push(`${c.key} → ${await runCase(playerId, c, body)}`)
+    await yieldToRunner()
   }
   flagState.linearReadiness = false
   flagState.config = null
@@ -371,6 +373,7 @@ async function runSample(
       actual.push(`${profile.name} ${c.key} → ${await runCase(playerId, c, body)}`)
       expected.push(`${profile.name} ${c.key} → ${recorded?.get(c.key) ?? MISSING}`)
     }
+    await yieldToRunner()
   }
   flagState.linearReadiness = false
   flagState.config = null
