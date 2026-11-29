@@ -1,18 +1,22 @@
 /**
  * Read held-out crops through the browser's own classifier code, in Node.
  *
- * Loads an exported TensorFlow.js model the way src/lib/vision/columnClassifier.ts
- * does (GraphModel first, LayersModel as fallback), decodes each crop to RGBA
- * pixels the way a canvas ImageData holds them, and runs
- * classifyColumnsWithModel(): fromPixels with one channel, bilinear resize to
- * 128x64, divide by 255, read the two heads. Compares the digits with the
- * Keras predictions evaluate.py --model-dir wrote for the same crops.
+ * Loads an exported TensorFlow.js model in the same order as loadModel() in
+ * src/lib/vision/columnClassifier.ts (GraphModel first, LayersModel as
+ * fallback). It mirrors that order rather than calling loadModel(), so
+ * loadModel()'s model-exists check and its two-output check are not covered
+ * here. It decodes each crop to RGBA pixels the way a canvas ImageData holds
+ * them and runs the real classifyColumnsWithModel(): fromPixels with one
+ * channel, bilinear resize to 128x64, divide by 255, read the two heads.
+ * Compares the digits with the Keras predictions evaluate.py --model-dir
+ * wrote for the same crops.
  *
  * Usage (from apps/web):
  *   python scripts/train-column-classifier/evaluate.py --data-dir DIR --model-dir MODEL --json-out /tmp/keras.json
  *   npx tsx scripts/train-column-classifier/check-browser-path.ts --model-dir MODEL --data-dir DIR --compare /tmp/keras.json
  *
- * Exits 1 if the two disagree on more than one point of accuracy.
+ * Exits 1 if the two differ by more than one point of accuracy, or if fewer
+ * than 99 % of crops get the same digit from both.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -138,10 +142,16 @@ async function main() {
   console.log(
     `tfjs cpu backend: ${(ms / n).toFixed(1)} ms/column batched, ${perCall.toFixed(1)} ms for one column`
   )
+  let failed = false
   if (Math.abs(kerasAcc - browserAcc) > 0.01) {
-    console.log('FAIL: browser path and Keras differ by more than one point')
-    process.exit(1)
+    console.log('FAIL: browser path and Keras differ by more than one point of accuracy')
+    failed = true
   }
+  if (agree < 0.99) {
+    console.log('FAIL: browser path and Keras give the same digit on fewer than 99 % of crops')
+    failed = true
+  }
+  if (failed) process.exit(1)
   console.log('PASS: browser path reads what Keras reads')
 }
 

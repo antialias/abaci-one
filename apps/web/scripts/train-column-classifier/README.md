@@ -35,52 +35,98 @@ training quietly skips the browser export (`tfjs_exported: false`).
 # Guard: augmentation keeps a 0-1 picture a picture (exit 1 on failure)
 python scripts/train-column-classifier/test_augmentation.py --data-dir ./data/vision-training/collected
 
-# Grouped 5-fold report over bursts, with the 3-nearest-neighbour floor on the
-# same folds (about 2 minutes per recipe on an M4 Max)
+# Grouped 5-fold report over capture sittings, with the 3-nearest-neighbour
+# floor on the same folds (about 3 minutes per recipe on an M4 Max)
 python scripts/train-column-classifier/evaluate.py --data-dir ./data/vision-training/collected
 python scripts/train-column-classifier/evaluate.py --data-dir DIR --arch cnn,cnn-large,transfer --augmentation fixed,none
 
-# A trained folder: Keras on its own held-out bursts, then the same crops
-# through the browser's classifier code (src/lib/vision/columnClassifier.ts) in Node
+# A trained folder: Keras on the test part it recorded, then the same crops
+# through the browser's classifier code (src/lib/vision/columnClassifier.ts) in Node.
+# Fails if accuracy differs by more than a point or fewer than 99 % of crops agree.
 python scripts/train-column-classifier/evaluate.py --data-dir DIR --model-dir MODEL --json-out /tmp/keras.json
 npx tsx scripts/train-column-classifier/check-browser-path.ts --model-dir MODEL --data-dir DIR --compare /tmp/keras.json
 ```
 
-### Held-out means held-out bursts
+### Held-out means held-out sittings
 
-Pictures arrive in bursts (the capture wizard saves a frame about every
-1.4 s while one number is held up), so neighbouring pictures are near copies.
-Splitting per picture puts copies of every validation picture in training.
-`burst_groups()` in `train_model.py` keeps each practice session whole and cuts
-the wizard's stream wherever frames are more than 5 s apart; the train/validation
-split and `evaluate.py`'s folds are stratified over those groups, deterministic
-for `--seed`. `final_accuracy`, `heaven_accuracy` and `earth_accuracy` in the
-`complete` event are measured on the held-out bursts. That event also carries
-`per_digit_accuracy`, `confusion_matrix`, `worst_pairs`, `per_source_accuracy`
-(wizard, practice), `per_number_accuracy` (frames whose every column was held
-out) and `consecutive_frames` (how often a misread lasts three frames in a row
-inside a burst; wizard frames are ~1.4 s apart, live frames 0.2 s, so the live
-rate will be higher).
+The capture wizard saves a frame about every 1.4 s while a number is held up,
+and the same number is often still showing after a pause of 5 to 20 s, so
+pictures close in time are near copies. Splitting per picture, or at short
+pauses, puts copies of the scored pictures in training. `capture_groups()` in
+`train_model.py` makes one group per practice session and one per wizard
+sitting (cut wherever frames are more than 60 s apart).
 
-### Measurements (2,778 crops, 103 bursts, one abacus, one room; 2026-11-29)
+`split_parts()` splits by those groups three ways, deterministic for `--seed`:
 
-Grouped 5-fold digit accuracy per column, two fold seeds (42 / 7); wizard and practice columns are seed 42:
+- **train**;
+- **validation** (`--validation-split`, default 0.2): steers training only,
+  through early stopping and learning-rate drops. The per-epoch `val_*` fields
+  in `epoch` events are measured on this part;
+- **test** (`--test-split`, default 0.2): nothing in training sees it.
+  `final_accuracy`, `heaven_accuracy`, `earth_accuracy`, `final_loss` and the
+  added `per_digit_accuracy`, `confusion_matrix`, `worst_pairs`,
+  `per_source_accuracy`, `per_number_accuracy` and `consecutive_frames` in the
+  `complete` event all come from it.
 
-| Recipe | Digit | Wizard | Practice | Parameters |
-|---|---|---|---|---|
-| Before: frozen MobileNetV2 + 0-255 brightness bug | 33.4 / – | 27.2 | 51.6 | 0.57M |
-| 3-NN floor (16x32 raw pixels) | 90.0 / 89.8 | 87.2 | 98.0 | – |
-| transfer, augmentation fixed | 61.7 / – | 56.8 | 76.0 | 0.57M |
-| cnn-large, augmentation fixed | 94.9 / 93.3 | 93.9 | 97.9 | 2.2M |
-| cnn-large, no augmentation | – / 89.2 | | | 2.2M |
-| cnn, no augmentation | 93.3 / 93.1 | 91.7 | 98.0 | 0.2M |
-| **cnn, augmentation fixed (default)** | **96.0 / 92.6** | 95.2 | 98.3 | 0.2M |
+`evaluate.py` builds every fold with the same function (the scored fold is the
+test part). With too few groups the split falls back to per picture; the
+status and complete events then say `"split": "picture"` (otherwise
+`"group"`), and `evaluate.py` warns that its figures are not held out. Both
+also report any digit missing from the validation or test part.
 
-The seed-to-seed swing is mostly one wizard burst of 113 "3"s shot under raking
-light at an oblique angle; without it the three CNN rows are within half a
-point of each other (cnn fixed 97.9 / 96.5, cnn none 96.7 / 96.8, cnn-large
-fixed 96.6 / 96.2). The transfer model loses because global pooling discards
-bead position, and fixing the augmentation alone does not rescue it.
+Training writes the split to `heldout/split.json` in the model folder (seed,
+group rule, validation and test file names). It sits in a subfolder because
+the app copies only a model folder's regular files into `public/`, and the
+file names carry player and session id prefixes. `evaluate.py --model-dir`
+scores exactly the recorded test files and refuses (exit 1, no number) when
+the record or any of its files is missing.
+
+`consecutive_frames` counts runs of the same column in frames no more than
+5 s apart. Wizard frames are ~1.4 s apart and live frames 0.2 s, so the live
+rate of a misread lasting three frames will be higher.
+
+With few, mixed sittings sklearn's `StratifiedGroupKFold` uses the seed only to
+break ties, so on this data seeds 42 and 7 give the same folds; the seed still
+changes weight initialisation and augmentation.
+
+### Measurements (2,778 crops, 35 sittings, one abacus, one room; 2026-11-29)
+
+Chosen recipe (cnn, augmentation fixed), grouped 5-fold by sitting:
+
+| | Seed 42 | Seed 7 |
+|---|---|---|
+| Digit per column (3-NN floor: 91.3) | 92.1 | 92.3 |
+| Wizard / practice | 89.8 / 98.6 | 90.3 / 98.3 |
+| Heaven / earth | 99.2 / 92.7 | 99.6 / 92.5 |
+| Whole numbers, wizard / practice | 84.3 / 96.6 | 86.9 / 95.5 |
+| Misread lasting 3 frames in a row | 5.9 % of windows | 6.4 % |
+| Worst pairs | 2→3 75, 3→2 35, 4→3 23 | 2→3 77, 3→2 61, 4→3 20 |
+
+Held out by sitting, the model is only about one point above the 3-NN floor.
+The earlier 5 s-burst split gave 96.0 / 92.6, inflated by the same number
+showing on both sides of the split. Errors are wizard sittings with
+unfamiliar light and angle; practice reads at 98 %+.
+
+A model trained with the defaults (split 1,778 / 476 / 524 crops over
+20 / 10 / 5 sittings) read 99.0 % of its test part (wizard 100, practice 97.3)
+in Keras and 99.0 % through the browser path, with the same digit on 524 of 524
+crops. That test part is one fold of five and an easy one (fold 0 above); the
+cross-validation is the figure to plan with.
+
+The recipe comparison below was measured on that earlier 5 s-burst split, so
+its numbers are optimistic. The order between recipes is what it shows:
+
+| Recipe | Digit (5 s bursts, seed 42 / 7) | Parameters |
+|---|---|---|
+| Before: frozen MobileNetV2 + 0-255 brightness bug | 33.4 / – | 0.57M |
+| transfer, augmentation fixed | 61.7 / – | 0.57M |
+| cnn-large, augmentation fixed | 94.9 / 93.3 | 2.2M |
+| cnn, no augmentation | 93.3 / 93.1 | 0.2M |
+| **cnn, augmentation fixed (default)** | **96.0 / 92.6** | 0.2M |
+
+The CNN rows are within noise of each other; the small CNN is the default for
+its size. The transfer model loses because global pooling discards bead
+position, and fixing the augmentation alone does not rescue it.
 
 ## Model Architecture
 
