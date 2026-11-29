@@ -3,7 +3,8 @@
  * as its parts are stored; the stub `read_abacus` kind
  * (`parts/__tests__/fixtures/read-abacus-kind.ts`), which is written against
  * the contract alone and has its own cursor (no retry rounds); and the real
- * Read the abacus (K7, `parts/read-abacus/`).
+ * Read the abacus (K7, `parts/read-abacus/`); and Friends of 5 and 10 (K9,
+ * `parts/friends/`).
  */
 
 import type { ProblemSlot, SessionPart, SlotResult } from '@/db/schema/session-plans'
@@ -12,6 +13,11 @@ import type {
   ReadAbacusPart,
 } from '@/lib/curriculum/parts/__tests__/fixtures/read-abacus-kind'
 import type { ArithmeticItem } from '@/lib/curriculum/parts/arithmetic/state'
+import {
+  type FriendsItem,
+  type FriendsPart,
+  friendsAnswerOf,
+} from '@/lib/curriculum/parts/friends/content'
 import type {
   ReadAbacusItem as RealReadAbacusItem,
   ReadAbacusPart as RealReadAbacusPart,
@@ -170,6 +176,41 @@ export const realReadAbacusFixtures: KindFixtures = {
   },
   // The server builds the payload from its content (`snapshotOf`)
   payload: () => ({ kind: 'read_abacus' }),
+  skillsOf: () => [],
+  retryRounds: 2,
+  doOverAfterDivulged: 'refused',
+  legacyRow: null,
+}
+
+/**
+ * Friends of 5 and 10 (K9): sentences with a gap to fill with one digit
+ * (`p<part>i<item>`). Recorded and not counted (evidence null), so no try
+ * bumps a skill; no legacy rows. A wrong answer is still a digit, as the
+ * server refuses anything else.
+ */
+export const friendsFixtures: KindFixtures = {
+  part(items, partNumber) {
+    const part: FriendsPart = {
+      kind: 'friends',
+      presentation: 'quickfire',
+      partNumber,
+      content: {
+        level: 2,
+        targets: [5, 10],
+        items: Array.from({ length: items }, (_, i) => {
+          const target = i % 2 === 0 ? 5 : 10
+          return { itemId: `p${partNumber}i${i}`, target, shown: 1 + (i % (target - 1)) }
+        }),
+      },
+    }
+    return part
+  },
+  answer(item, correct) {
+    const answer = friendsAnswerOf(item as FriendsItem)
+    return correct ? answer : (answer % 9) + 1
+  },
+  // The server builds the payload from its content (`snapshotOf`)
+  payload: () => ({ kind: 'friends', presentation: 'quickfire' }),
   skillsOf: () => [],
   retryRounds: 2,
   doOverAfterDivulged: 'refused',
