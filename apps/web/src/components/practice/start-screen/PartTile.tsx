@@ -99,7 +99,9 @@ export function PartTile({ view, selected, onRemove, onSelect }: PartTileProps) 
             minWidth: 0,
             overflowWrap: 'normal',
             wordBreak: 'keep-all',
-            lineClamp: '2',
+            // Three lines: a long name on a short part's narrow tile ("Friends
+            // of 5 and 10" at 2 minutes) reads whole instead of cut at two
+            lineClamp: '3',
             color: isDark ? 'gray.200' : 'gray.800',
           })}
         >
