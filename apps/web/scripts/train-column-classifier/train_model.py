@@ -70,7 +70,7 @@ def parse_args():
         "--validation-split",
         type=float,
         default=0.2,
-        help="Validation split ratio",
+        help="Validation share: steers early stopping and learning rate, not reported",
     )
     parser.add_argument(
         "--no-augmentation",
@@ -100,6 +100,31 @@ def parse_args():
         default=None,
         help="Path to manifest JSON listing specific items to train on (for filtered training).",
     )
+    parser.add_argument(
+        "--test-split",
+        type=float,
+        default=0.2,
+        help="Share held out as the test part, which the reported accuracy comes from "
+        "(--validation-split is the part that steers early stopping)",
+    )
+    parser.add_argument(
+        "--arch",
+        choices=MODEL_ARCHS,
+        default=DEFAULT_ARCH,
+        help=f"Model architecture (default: {DEFAULT_ARCH})",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Seed for the split, weight init and augmentation",
+    )
+    parser.add_argument(
+        "--color-augmentation",
+        action="store_true",
+        help="Accepted for the app's Train form; pictures are grayscale, so "
+        "brightness and contrast augmentation is always on and this adds nothing.",
+    )
     return parser.parse_args()
 
 
@@ -113,12 +138,15 @@ def load_dataset(data_dir: str, use_json: bool = False, manifest_file: str = Non
         manifest_file: Optional path to manifest JSON for filtered training
 
     Returns:
-        Tuple of (images array, labels array)
+        Tuple of (images array, labels array, file names array). The file names
+        carry the capture time, source and column index that capture_groups()
+        and evaluate_predictions() read.
     """
     from PIL import Image
 
     images = []
     labels = []
+    names = []
     digit_counts = {}
 
     data_path = Path(data_dir)
@@ -185,6 +213,7 @@ def load_dataset(data_dir: str, use_json: bool = False, manifest_file: str = Non
                 img_array = np.array(img, dtype=np.float32) / 255.0
                 images.append(img_array)
                 labels.append(digit)
+                names.append(filename)
                 digit_counts[digit] = digit_counts.get(digit, 0) + 1
             except Exception as e:
                 emit_progress("status", {
@@ -213,7 +242,7 @@ def load_dataset(data_dir: str, use_json: bool = False, manifest_file: str = Non
                 digit_counts[digit] = 0
                 continue
 
-            digit_images = list(digit_dir.glob("*.png"))
+            digit_images = sorted(digit_dir.glob("*.png"))
             digit_counts[digit] = len(digit_images)
 
             for img_path in digit_images:
@@ -222,6 +251,7 @@ def load_dataset(data_dir: str, use_json: bool = False, manifest_file: str = Non
                     img_array = np.array(img, dtype=np.float32) / 255.0
                     images.append(img_array)
                     labels.append(digit)
+                    names.append(img_path.name)
                 except Exception as e:
                     emit_progress("status", {"message": f"Error loading {img_path}: {e}", "phase": "loading"}, use_json)
 
@@ -247,10 +277,17 @@ def load_dataset(data_dir: str, use_json: bool = False, manifest_file: str = Non
         "phase": "loading"
     }, use_json)
 
-    return X, y
+    return X, y, np.array(names)
 
 
-def create_model(input_shape=(128, 64, 1), use_transfer_learning=True):
+# Model architectures create_model() can build. "cnn" is the default: it keeps
+# where in the crop each bead sits (no global pooling), which is what tells a
+# raised heaven bead from a lowered one.
+MODEL_ARCHS = ("cnn", "cnn-large", "transfer")
+DEFAULT_ARCH = "cnn"
+
+
+def create_model(input_shape=(128, 64, 1), arch=DEFAULT_ARCH, use_transfer_learning=None):
     """
     Create a two-head model for bead position detection.
 
@@ -260,17 +297,29 @@ def create_model(input_shape=(128, 64, 1), use_transfer_learning=True):
 
     Digit = heaven * 5 + earth
 
-    For small datasets (<1000 images), uses transfer learning with MobileNetV2.
-    For larger datasets, can use a custom CNN.
+    Architectures (see README "Model architecture" for the measurements):
+    - "cnn" (default): four small conv blocks, then Flatten so bead position
+      survives into the heads. About 0.2M parameters (under 1 MB of weights).
+    - "cnn-large": the earlier three-block CNN (32/64/128 filters, Dense 128
+      on a 16x8x128 flatten). About 2.2M parameters.
+    - "transfer": frozen ImageNet MobileNetV2-0.35 + global average pooling.
+      Pooling throws away where the beads are; kept for comparison.
+
+    use_transfer_learning is the old switch; when given it overrides arch.
     """
     import tensorflow as tf
     from tensorflow import keras
     from tensorflow.keras import layers
 
+    if use_transfer_learning is not None:
+        arch = "transfer" if use_transfer_learning else "cnn-large"
+    if arch not in MODEL_ARCHS:
+        raise ValueError(f"Unknown arch {arch!r}; expected one of {MODEL_ARCHS}")
+
     # Input (grayscale)
     inputs = keras.Input(shape=input_shape)
 
-    if use_transfer_learning:
+    if arch == "transfer":
         # Convert grayscale to RGB by stacking 3x
         # This allows us to use pretrained ImageNet weights
         x = layers.Concatenate()([inputs, inputs, inputs])
@@ -298,8 +347,8 @@ def create_model(input_shape=(128, 64, 1), use_transfer_learning=True):
         shared = layers.GlobalAveragePooling2D()(x)
         shared = layers.Dropout(0.3)(shared)
 
-    else:
-        # Original custom CNN for larger datasets
+    elif arch == "cnn-large":
+        # The earlier custom CNN (three blocks, large dense layer)
         x = layers.Conv2D(32, (3, 3), activation="relu", padding="same")(inputs)
         x = layers.BatchNormalization()(x)
         x = layers.MaxPooling2D((2, 2))(x)
@@ -319,6 +368,19 @@ def create_model(input_shape=(128, 64, 1), use_transfer_learning=True):
         shared = layers.Dense(128, activation="relu")(shared)
         shared = layers.BatchNormalization()(shared)
         shared = layers.Dropout(0.5)(shared)
+
+    else:  # "cnn"
+        # 128x64 -> 64x32 -> 32x16 -> 16x8 -> 8x4, then Flatten (position kept)
+        x = inputs
+        for filters in (16, 32, 64, 64):
+            x = layers.Conv2D(filters, (3, 3), padding="same", use_bias=False)(x)
+            x = layers.BatchNormalization()(x)
+            x = layers.Activation("relu")(x)
+            x = layers.MaxPooling2D((2, 2))(x)
+        x = layers.Dropout(0.25)(x)
+        shared = layers.Flatten()(x)
+        shared = layers.Dense(64, activation="relu")(shared)
+        shared = layers.Dropout(0.4)(shared)
 
     # Head 1: Heaven bead (binary: 0 or 1)
     heaven_branch = layers.Dense(64, activation="relu")(shared)
@@ -361,16 +423,342 @@ def beads_to_digit(heaven, earth):
     return int(heaven) * 5 + int(earth)
 
 
-def create_augmentation_layer():
-    """Create data augmentation layer for runtime augmentation."""
+# Augmentation for a 0-to-1 grayscale bead column. Every Keras layer that
+# touches pixel values defaults to value_range=(0, 255); passing (0, 1) here is
+# what keeps a picture a picture (see test_augmentation.py). Geometry is kept
+# small: a real crop is a few pixels off and a degree or two from square, and
+# the rod is only ~64 px wide, so +-18 degrees (the old 0.05 rotation) turns
+# beads into a different column.
+AUGMENTATION = {
+    "rotation_deg": 3.0,  # +-3 degrees
+    "shift": 0.05,  # +-5 % of height and width (6 px vertical, 3 px horizontal)
+    "zoom": 0.08,  # +-8 %
+    "brightness": 0.15,  # +-0.15 on a 0-1 picture
+    "contrast": 0.25,  # x0.75 .. x1.25 around the picture's mean
+}
+VALUE_RANGE = (0.0, 1.0)
+
+
+def create_augmentation_layer(params=None):
+    """Create data augmentation layer for runtime augmentation.
+
+    Input and output are 0-1 grayscale pictures, batched or not.
+    """
     import tensorflow as tf
     from tensorflow.keras import layers
 
+    p = dict(AUGMENTATION, **(params or {}))
     return tf.keras.Sequential([
-        layers.RandomRotation(0.05),  # ±5% of 360° = ±18°
-        layers.RandomZoom(0.1),  # ±10%
-        layers.RandomBrightness(0.1),  # ±10%
+        layers.RandomRotation(p["rotation_deg"] / 360.0, fill_mode="nearest"),
+        layers.RandomTranslation(p["shift"], p["shift"], fill_mode="nearest"),
+        layers.RandomZoom(p["zoom"], fill_mode="nearest"),
+        layers.RandomBrightness(p["brightness"], value_range=VALUE_RANGE),
+        layers.RandomContrast(p["contrast"], value_range=VALUE_RANGE),
     ])
+
+
+# ---------------------------------------------------------------------------
+# Bursts, sources and the held-out split
+# ---------------------------------------------------------------------------
+
+# Split groups: a group is a capture sitting. Wizard frames come ~1.4 s apart
+# while a number is held up, and the same number is often still showing after
+# a pause of 5-20 s, so a short gap would put near-copies on both sides of the
+# split. A pause of more than GROUP_GAP_MS starts a new sitting.
+GROUP_GAP_MS = 60_000
+# Consecutive-frame runs (for the three-frames-in-a-row figure only): frames
+# of one column no more than this apart.
+FRAME_RUN_GAP_MS = 5_000
+
+
+def parse_crop_name(name):
+    """Split a crop file name into its parts.
+
+    Format: {timestamp}_{playerId8}_{sessionId8}_col{index}_{uuid8}.png
+    The capture wizard saves playerId "training". Returns a dict with
+    timestamp (int ms or None), key (player_session), column (int or None)
+    and source ("wizard" or "practice").
+    """
+    stem = str(name).rsplit("/", 1)[-1]
+    if stem.endswith(".png"):
+        stem = stem[:-4]
+    parts = stem.split("_")
+    try:
+        ts = int(parts[0])
+    except (ValueError, IndexError):
+        ts = None
+    col = None
+    col_at = None
+    for i in range(len(parts) - 1, 0, -1):
+        if parts[i].startswith("col") and parts[i][3:].isdigit():
+            col = int(parts[i][3:])
+            col_at = i
+            break
+    key = "_".join(parts[1:col_at]) if col_at else stem
+    source = "wizard" if len(parts) > 1 and parts[1] == "training" else "practice"
+    return {"timestamp": ts, "key": key, "column": col, "source": source}
+
+
+def _chain_by_gap(info, idx, gap_ms):
+    """Number the runs in idx (indices into info) split wherever the gap exceeds gap_ms."""
+    idx = sorted(idx, key=lambda i: (info[i]["timestamp"] or 0))
+    out = {}
+    run = 0
+    prev = None
+    for i in idx:
+        ts = info[i]["timestamp"] or 0
+        if prev is not None and ts - prev > gap_ms:
+            run += 1
+        prev = ts
+        out[i] = run
+    return out
+
+
+def capture_groups(names):
+    """Assign every crop to a capture group (a sitting) for splitting.
+
+    - Practice crops: one group per practice session (shared light and
+      framing, and the same leading-zero columns over and over).
+    - Wizard crops (all saved under one "session"): one group per sitting,
+      cut wherever frames are more than GROUP_GAP_MS apart.
+
+    Returns an array of group ids (strings), one per name.
+    """
+    info = [parse_crop_name(n) for n in names]
+    groups = np.empty(len(info), dtype=object)
+    by_key = {}
+    for i, inf in enumerate(info):
+        by_key.setdefault(inf["key"], []).append(i)
+    for key, idx in by_key.items():
+        if info[idx[0]]["source"] == "practice":
+            for i in idx:
+                groups[i] = f"practice:{key}"
+            continue
+        for i, run in _chain_by_gap(info, idx, GROUP_GAP_MS).items():
+            groups[i] = f"wizard:{key}:{run}"
+    return groups.astype(str)
+
+
+def crop_sources(names):
+    return np.array([parse_crop_name(n)["source"] for n in names])
+
+
+def grouped_folds(y, groups, n_splits, seed=42):
+    """Deterministic stratified k-fold over groups. Returns [(rest_idx, fold_idx)]."""
+    from sklearn.model_selection import StratifiedGroupKFold
+
+    n_groups = len(set(groups))
+    n_splits = max(2, min(n_splits, n_groups))
+    sgkf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    return list(sgkf.split(np.zeros(len(y)), y, groups))
+
+
+def _missing_digits(y, idx):
+    present = set(int(d) for d in np.asarray(y)[idx])
+    return [d for d in range(10) if d not in present]
+
+
+def split_parts(y, groups, validation_split=0.2, test_split=0.2, seed=42, test_fold=0):
+    """Three-way split by capture group: train, validation, test.
+
+    - test: fold `test_fold` of a stratified group k-fold with
+      k = round(1 / test_split). Nothing in training sees it; the reported
+      accuracy comes from here. (With few, mixed sittings sklearn's
+      StratifiedGroupKFold uses the seed only to break ties, so different
+      seeds may give the same folds.)
+    - validation: one fold of the same kind over the remaining groups (the
+      one nearest validation_split of the whole, preferring folds with every
+      digit). It only steers training (early stopping, learning-rate drops).
+    - train: the rest.
+
+    train_model.py uses test_fold=0; evaluate.py's cross-validation walks
+    test_fold over 0..k-1, so both get their split from here.
+
+    If there are too few groups for whole groups on every side, the split
+    falls back to per picture and says so (mode "picture"); numbers from such
+    a split are not held out from near-copies.
+
+    Returns a dict: train, val, test (index arrays), mode ("group" or
+    "picture"), n_groups, missing_digits {"val": [...], "test": [...]}.
+    """
+    y = np.asarray(y)
+    groups = np.asarray(groups)
+    n_groups = len(set(groups))
+    k_test = max(2, int(round(1.0 / max(test_split, 1e-6))))
+    inner_frac = validation_split / max(1e-6, 1.0 - test_split)
+    k_val = max(2, int(round(1.0 / max(inner_frac, 1e-6))))
+
+    mode = "group"
+    if n_groups >= k_test + k_val:
+        folds = grouped_folds(y, groups, k_test, seed)
+        rest, test = folds[test_fold % len(folds)]
+        if len(set(groups[rest])) >= k_val:
+            # Sittings differ a lot in size, so the inner folds do too. Take
+            # the one nearest the intended validation size, preferring folds
+            # that contain every digit.
+            target = validation_split * len(y)
+            inner = grouped_folds(y[rest], groups[rest], k_val, seed)
+            inner_rest, inner_val = min(
+                inner,
+                key=lambda f: (len(_missing_digits(y[rest], f[1])) > 0, abs(len(f[1]) - target)),
+            )
+            train, val = rest[inner_rest], rest[inner_val]
+        else:
+            mode = "picture"
+    else:
+        mode = "picture"
+
+    if mode == "picture":
+        from sklearn.model_selection import StratifiedKFold, train_test_split
+
+        idx = np.arange(len(y))
+        try:
+            skf = StratifiedKFold(n_splits=k_test, shuffle=True, random_state=seed)
+            rest, test = list(skf.split(idx, y))[test_fold % k_test]
+        except ValueError:
+            perm = np.random.default_rng(seed).permutation(len(y))
+            chunks = np.array_split(perm, k_test)
+            test = np.sort(chunks[test_fold % k_test])
+            rest = np.setdiff1d(idx, test)
+        try:
+            train, val = train_test_split(rest, test_size=inner_frac, stratify=y[rest], random_state=seed)
+        except ValueError:
+            train, val = train_test_split(rest, test_size=inner_frac, random_state=seed)
+
+    return {
+        "train": np.sort(train),
+        "val": np.sort(val),
+        "test": np.sort(test),
+        "mode": mode,
+        "n_groups": n_groups,
+        "missing_digits": {"val": _missing_digits(y, val), "test": _missing_digits(y, test)},
+    }
+
+
+SPLIT_RECORD = Path("heldout") / "split.json"
+
+
+def write_split_record(output_dir, record):
+    path = Path(output_dir) / SPLIT_RECORD
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record))
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Held-out report
+# ---------------------------------------------------------------------------
+
+def predict_digits(model, X, batch_size=256):
+    """Run the two-head model; returns (digit, heaven, earth) predictions."""
+    heaven_p, earth_p = model.predict(X, batch_size=batch_size, verbose=0)
+    heaven = (np.asarray(heaven_p).reshape(-1) > 0.5).astype(int)
+    earth = np.argmax(np.asarray(earth_p), axis=1)
+    return heaven * 5 + earth, heaven, earth
+
+
+def evaluate_predictions(y_true, y_pred, names=None, min_consecutive=3):
+    """Held-out report for column predictions.
+
+    Always: digit, heaven and earth accuracy, the 10x10 confusion table
+    (rows = true digit) and its worst off-diagonal pairs. With file names:
+    accuracy per source, per whole number (a frame whose every column was
+    held out), and how often a wrong reading lasts min_consecutive frames in a
+    row inside one run of frames (the live stability rule, DEFAULT_STABILITY_CONFIG
+    .minConsecutiveFrames in src/types/vision.ts).
+    """
+    y_true = np.asarray(y_true).astype(int)
+    y_pred = np.asarray(y_pred).astype(int)
+    ok = y_pred == y_true
+    cm = np.zeros((10, 10), dtype=int)
+    for t, p in zip(y_true, y_pred):
+        cm[t, p] += 1
+    pairs = [
+        {"true": int(t), "pred": int(p), "count": int(cm[t, p])}
+        for t in range(10) for p in range(10) if t != p and cm[t, p] > 0
+    ]
+    pairs.sort(key=lambda d: -d["count"])
+    report = {
+        "n": int(len(y_true)),
+        "digit_accuracy": float(ok.mean()) if len(ok) else 0.0,
+        "heaven_accuracy": float(((y_pred >= 5) == (y_true >= 5)).mean()) if len(ok) else 0.0,
+        "earth_accuracy": float(((y_pred % 5) == (y_true % 5)).mean()) if len(ok) else 0.0,
+        "per_digit_accuracy": {
+            str(d): float(ok[y_true == d].mean()) for d in range(10) if (y_true == d).any()
+        },
+        "confusion_matrix": cm.tolist(),
+        "worst_pairs": pairs[:8],
+    }
+    if names is None:
+        return report
+
+    info = [parse_crop_name(n) for n in names]
+    sources = np.array([i["source"] for i in info])
+    report["per_source"] = {
+        s: {
+            "n": int((sources == s).sum()),
+            "digit_accuracy": float(ok[sources == s].mean()),
+            "heaven_accuracy": float(((y_pred >= 5) == (y_true >= 5))[sources == s].mean()),
+            "earth_accuracy": float(((y_pred % 5) == (y_true % 5))[sources == s].mean()),
+        }
+        for s in ("wizard", "practice") if (sources == s).any()
+    }
+
+    # Whole numbers: crops that share a capture key and timestamp are one frame.
+    frames = {}
+    for i, inf in enumerate(info):
+        if inf["timestamp"] is None or inf["column"] is None:
+            continue
+        frames.setdefault((inf["key"], inf["timestamp"]), []).append(i)
+    per_src_frames = {}
+    for (key, ts), idx in frames.items():
+        src = info[idx[0]]["source"]
+        cols = sorted(info[i]["column"] for i in idx)
+        if len(idx) < 2 or cols != list(range(len(idx))):
+            continue  # incomplete frame (some columns not in this set)
+        per_src_frames.setdefault(src, []).append(bool(ok[idx].all()))
+    report["per_number"] = {
+        s: {"frames": len(v), "number_accuracy": float(np.mean(v))}
+        for s, v in per_src_frames.items()
+    }
+
+    # Consecutive frames: the same column in successive frames of one run
+    # (frames no more than FRAME_RUN_GAP_MS apart).
+    streams = {}
+    by_key = {}
+    for i, inf in enumerate(info):
+        if inf["timestamp"] is None or inf["column"] is None:
+            continue
+        by_key.setdefault((inf["key"], inf["column"]), []).append(i)
+    for (key, col), idx in by_key.items():
+        for i, run in _chain_by_gap(info, idx, FRAME_RUN_GAP_MS).items():
+            streams.setdefault((key, col, run), []).append(i)
+    windows = 0
+    wrong_frames_in_windows = 0
+    surviving = 0
+    for idx in streams.values():
+        if len(idx) < min_consecutive:
+            continue
+        idx = sorted(idx, key=lambda i: info[i]["timestamp"])
+        for s in range(len(idx) - min_consecutive + 1):
+            w = idx[s:s + min_consecutive]
+            if len(set(y_true[w])) != 1:
+                continue  # label changed inside the window
+            windows += 1
+            wrong_frames_in_windows += int((~ok[w]).sum())
+            preds = set(y_pred[w])
+            if len(preds) == 1 and not ok[w[0]]:
+                surviving += 1
+    report["consecutive_frames"] = {
+        "window": min_consecutive,
+        "windows": windows,
+        "single_frame_error_rate": (
+            float(wrong_frames_in_windows / (windows * min_consecutive)) if windows else None
+        ),
+        "surviving_misread_rate": float(surviving / windows) if windows else None,
+        "surviving_misreads": surviving,
+    }
+    return report
 
 
 class JSONProgressCallback:
@@ -431,10 +819,19 @@ def train_model(
     batch_size=32,
     use_augmentation=True,
     use_json=False,
+    arch=DEFAULT_ARCH,
+    seed=42,
+    quiet=False,
+    augmentation_params=None,
 ):
-    """Train the two-head model for bead position detection."""
+    """Train the two-head model for bead position detection.
+
+    quiet=True prints nothing (used by evaluate.py's cross-validation).
+    """
     import tensorflow as tf
     from tensorflow import keras
+
+    keras.utils.set_random_seed(seed)
 
     # Convert digit labels to bead positions
     y_train_heaven = np.array([digit_to_beads(d)[0] for d in y_train], dtype=np.float32)
@@ -444,9 +841,9 @@ def train_model(
 
     # Create model
     input_shape = X_train.shape[1:]
-    model = create_model(input_shape=input_shape)
+    model = create_model(input_shape=input_shape, arch=arch)
 
-    if not use_json:
+    if not use_json and not quiet:
         model.summary()
 
     # NOTE: We previously used sample weights for earth class imbalance, but this
@@ -454,37 +851,41 @@ def train_model(
     # The model should learn to handle the natural class distribution without weighting.
     # If earth accuracy suffers, consider class_weight in compile() instead of sample_weight.
 
-    emit_progress("status", {
-        "message": "Starting training (bead position detection)...",
-        "phase": "training",
-        "total_epochs": epochs,
-        "batch_size": batch_size,
-        "use_augmentation": use_augmentation,
-        "heaven_distribution": {
-            "active": int(np.sum(y_train_heaven)),
-            "inactive": int(len(y_train_heaven) - np.sum(y_train_heaven))
-        },
-        "earth_distribution": {int(k): int(v) for k, v in zip(*np.unique(y_train_earth, return_counts=True))}
-    }, use_json)
+    if not quiet:
+        emit_progress("status", {
+            "message": "Starting training (bead position detection)...",
+            "phase": "training",
+            "total_epochs": epochs,
+            "batch_size": batch_size,
+            "use_augmentation": use_augmentation,
+            "arch": arch,
+            "parameters": int(model.count_params()),
+            "heaven_distribution": {
+                "active": int(np.sum(y_train_heaven)),
+                "inactive": int(len(y_train_heaven) - np.sum(y_train_heaven))
+            },
+            "earth_distribution": {int(k): int(v) for k, v in zip(*np.unique(y_train_earth, return_counts=True))}
+        }, use_json)
 
     # Create datasets with multi-output labels
     def make_label_dict(heaven, earth):
         return {"heaven": heaven, "earth": earth}
 
     if use_augmentation:
-        augmentation = create_augmentation_layer()
+        augmentation = create_augmentation_layer(augmentation_params)
 
-        # Create augmented training dataset (no sample weights)
+        # Create augmented training dataset (no sample weights). Augment whole
+        # batches: each picture still gets its own random transform.
         train_ds = tf.data.Dataset.from_tensor_slices((
             X_train,
             {"heaven": y_train_heaven, "earth": y_train_earth}
         ))
-        train_ds = train_ds.shuffle(len(X_train))
+        train_ds = train_ds.shuffle(len(X_train), seed=seed).batch(batch_size)
         train_ds = train_ds.map(
             lambda x, y: (augmentation(x, training=True), y),
             num_parallel_calls=tf.data.AUTOTUNE,
         )
-        train_ds = train_ds.batch(batch_size).prefetch(tf.data.AUTOTUNE)
+        train_ds = train_ds.prefetch(tf.data.AUTOTUNE)
 
         val_ds = tf.data.Dataset.from_tensor_slices((
             X_val,
@@ -496,7 +897,7 @@ def train_model(
             X_train,
             {"heaven": y_train_heaven, "earth": y_train_earth}
         ))
-        train_ds = train_ds.shuffle(len(X_train)).batch(batch_size).prefetch(tf.data.AUTOTUNE)
+        train_ds = train_ds.shuffle(len(X_train), seed=seed).batch(batch_size).prefetch(tf.data.AUTOTUNE)
 
         val_ds = tf.data.Dataset.from_tensor_slices((
             X_val,
@@ -510,7 +911,8 @@ def train_model(
     # Create a custom callback class that wraps our progress emitter
     class ProgressCallback(keras.callbacks.Callback):
         def on_epoch_end(self, epoch, logs=None):
-            json_callback.on_epoch_end(epoch, logs or {})
+            if not quiet:
+                json_callback.on_epoch_end(epoch, logs or {})
 
     # Callbacks
     callbacks = [
@@ -535,7 +937,7 @@ def train_model(
         validation_data=val_ds,
         epochs=epochs,
         callbacks=callbacks,
-        verbose=0 if use_json else 1,
+        verbose=0 if (use_json or quiet) else 1,
     )
 
     return model, history
@@ -989,7 +1391,7 @@ def main():
         }, use_json)
 
     # Load dataset (pass manifest file if provided for filtered training)
-    X, y = load_dataset(args.data_dir, use_json, manifest_file=args.manifest_file)
+    X, y, names = load_dataset(args.data_dir, use_json, manifest_file=args.manifest_file)
 
     # Check minimum data requirements
     if len(X) < 50:
@@ -999,19 +1401,57 @@ def main():
         }, use_json)
         sys.exit(1)
 
-    # Split into train/validation
-    from sklearn.model_selection import train_test_split
-
-    X_train, X_val, y_train, y_val = train_test_split(
-        X, y, test_size=args.validation_split, stratify=y, random_state=42
-    )
+    # Three-way split by capture group (a sitting): train; validation, which
+    # only steers training (early stopping, learning rate); and test, which
+    # nothing in training sees. The accuracies in the complete event come
+    # from the test part. Pictures of one sitting are near copies, so a
+    # per-picture split would put copies of test pictures in training.
+    groups = capture_groups(names)
+    parts = split_parts(y, groups, args.validation_split, args.test_split, seed=args.seed)
+    train_idx, val_idx, test_idx = parts["train"], parts["val"], parts["test"]
+    X_train, X_val, X_test = X[train_idx], X[val_idx], X[test_idx]
+    y_train, y_val, y_test = y[train_idx], y[val_idx], y[test_idx]
+    names_test = names[test_idx]
+    split_mode = parts["mode"]
+    split_label = "by sitting" if split_mode == "group" else "PER PICTURE (too few sittings to split by sitting)"
 
     emit_progress("status", {
-        "message": f"Split: {len(X_train)} training, {len(X_val)} validation",
+        "message": f"Split {split_label}: {len(X_train)} training, {len(X_val)} validation, "
+                   f"{len(X_test)} test ({len(set(groups[train_idx]))}/{len(set(groups[val_idx]))}/"
+                   f"{len(set(groups[test_idx]))} of {parts['n_groups']} sittings)"
+                   + (f"; digits missing from validation {parts['missing_digits']['val']}"
+                      if parts["missing_digits"]["val"] else "")
+                   + (f"; digits missing from test {parts['missing_digits']['test']}"
+                      if parts["missing_digits"]["test"] else ""),
         "phase": "loading",
         "train_count": len(X_train),
-        "val_count": len(X_val)
+        "val_count": len(X_val),
+        "test_count": len(X_test),
+        "split": split_mode,
+        "groups": parts["n_groups"],
+        "group_gap_s": GROUP_GAP_MS / 1000,
+        "train_groups": len(set(groups[train_idx])),
+        "val_groups": len(set(groups[val_idx])),
+        "test_groups": len(set(groups[test_idx])),
+        "missing_digits": parts["missing_digits"],
     }, use_json)
+
+    # Record what was held out, so evaluate.py --model-dir can score exactly
+    # the test part later. It lives in a subfolder: the app copies only the
+    # regular files of a model folder into public/, and the file names carry
+    # player and session id prefixes.
+    write_split_record(args.output_dir, {
+        "seed": args.seed,
+        "split": split_mode,
+        "group_rule": {"practice": "one group per session", "wizard_gap_s": GROUP_GAP_MS / 1000},
+        "validation_split": args.validation_split,
+        "test_split": args.test_split,
+        "groups": parts["n_groups"],
+        "train_count": int(len(train_idx)),
+        "missing_digits": parts["missing_digits"],
+        "validation_files": [f"{int(y[i])}/{names[i]}" for i in val_idx],
+        "test_files": [f"{int(y[i])}/{names[i]}" for i in test_idx],
+    })
 
     # Train model
     model, history = train_model(
@@ -1023,29 +1463,31 @@ def main():
         batch_size=args.batch_size,
         use_augmentation=not args.no_augmentation,
         use_json=use_json,
+        arch=args.arch,
+        seed=args.seed,
     )
 
-    # Evaluate final accuracy (multi-output model)
-    # Convert validation labels to bead positions
-    y_val_heaven = np.array([digit_to_beads(d)[0] for d in y_val], dtype=np.float32)
-    y_val_earth = np.array([digit_to_beads(d)[1] for d in y_val], dtype=np.int32)
+    # Evaluate final accuracy (multi-output model) on the test part
+    # Convert test labels to bead positions
+    y_test_heaven = np.array([digit_to_beads(d)[0] for d in y_test], dtype=np.float32)
+    y_test_earth = np.array([digit_to_beads(d)[1] for d in y_test], dtype=np.int32)
 
     # Debug: Log model output names and metric names
     emit_progress("debug_model", {
         "output_names": model.output_names,
         "metrics_names": model.metrics_names,
-        "y_val_heaven_shape": list(y_val_heaven.shape),
-        "y_val_heaven_dtype": str(y_val_heaven.dtype),
+        "y_val_heaven_shape": list(y_test_heaven.shape),
+        "y_val_heaven_dtype": str(y_test_heaven.dtype),
         "y_val_heaven_distribution": {
-            "zeros": int(np.sum(y_val_heaven == 0)),
-            "ones": int(np.sum(y_val_heaven == 1)),
+            "zeros": int(np.sum(y_test_heaven == 0)),
+            "ones": int(np.sum(y_test_heaven == 1)),
         },
     }, use_json)
 
     # Use return_dict=True for Keras 3.x compatibility (metric names are different)
     eval_results = model.evaluate(
-        X_val,
-        {"heaven": y_val_heaven, "earth": y_val_earth},
+        X_test,
+        {"heaven": y_test_heaven, "earth": y_test_earth},
         verbose=0,
         return_dict=True
     )
@@ -1061,15 +1503,16 @@ def main():
     earth_acc = eval_results.get("earth_accuracy", 0)
 
     # Compute actual digit accuracy by checking both heads
-    predictions = model.predict(X_val, verbose=0)
+    predictions = model.predict(X_test, verbose=0)
     heaven_preds = (predictions[0] > 0.5).astype(int).flatten()
     earth_preds = np.argmax(predictions[1], axis=1)
     digit_preds = heaven_preds * 5 + earth_preds
-    digit_accuracy = np.mean(digit_preds == y_val)
+    digit_accuracy = np.mean(digit_preds == y_test)
+    held_out = evaluate_predictions(y_test, digit_preds, names_test)
 
     # Debug: Check if heaven predictions are inverted
     heaven_raw = predictions[0].flatten()
-    heaven_true = y_val_heaven
+    heaven_true = y_test_heaven
 
     # Compute accuracy both ways
     normal_acc = np.mean((heaven_raw > 0.5) == heaven_true)
@@ -1082,7 +1525,7 @@ def main():
         "std_prediction": float(np.std(heaven_raw)),
         "prediction_samples": [float(x) for x in heaven_raw[:10]],
         "true_labels_samples": [int(x) for x in heaven_true[:10]],
-        "digits_samples": [int(x) for x in y_val[:10]],
+        "digits_samples": [int(x) for x in y_test[:10]],
         "heaven_distribution": {
             "true_0": int(np.sum(heaven_true == 0)),
             "true_1": int(np.sum(heaven_true == 1)),
@@ -1117,13 +1560,31 @@ def main():
     # Emit completion event
     emit_progress("complete", {
         "final_accuracy": float(digit_accuracy),
-        "heaven_accuracy": float(heaven_acc),
-        "earth_accuracy": float(earth_acc),
+        # All from the test part. Heads from the thresholded predictions
+        # (Keras's metric names for multi-output models change between versions).
+        "heaven_accuracy": float(held_out["heaven_accuracy"]),
+        "earth_accuracy": float(held_out["earth_accuracy"]),
         "final_loss": float(val_loss),
         "epochs_trained": len(history.history.get("loss", [])),
         "output_dir": args.output_dir,
         "tfjs_exported": tfjs_available,
         "session_id": args.session_id,  # Session ID for database tracking
+        # Additive fields: where the numbers above come from, and their detail
+        "arch": args.arch,
+        "split": split_mode,
+        "groups": parts["n_groups"],
+        "group_gap_s": GROUP_GAP_MS / 1000,
+        "seed": args.seed,
+        "val_count": int(len(y_val)),
+        "test_count": int(len(y_test)),
+        "missing_digits": parts["missing_digits"],
+        "parameters": int(model.count_params()),
+        "per_digit_accuracy": held_out["per_digit_accuracy"],
+        "confusion_matrix": held_out["confusion_matrix"],
+        "worst_pairs": held_out["worst_pairs"],
+        "per_source_accuracy": held_out.get("per_source", {}),
+        "per_number_accuracy": held_out.get("per_number", {}),
+        "consecutive_frames": held_out.get("consecutive_frames"),
         "phase": "complete"
     }, use_json)
 
