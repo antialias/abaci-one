@@ -14,8 +14,14 @@ import {
 } from '../practiceTypes'
 
 describe('PRACTICE_TYPES', () => {
-  it("lists arithmetic's presentations, in their order, every one with copy", () => {
-    expect(PRACTICE_TYPE_IDS).toEqual([...arithmeticPresentations.keys()])
+  it("lists arithmetic's presentations that have copy, in their order", () => {
+    const presentations = [...arithmeticPresentations.keys()]
+    expect(PRACTICE_TYPE_IDS).toEqual(['abacus', 'visualization', 'linear'])
+    expect(PRACTICE_TYPE_IDS).toEqual(
+      presentations.filter((id) => PRACTICE_TYPE_IDS.includes(id as never))
+    )
+    // Flash (K8) has no copy here: left out, not shown blank
+    expect(presentations).toContain('flash_anzan')
   })
 
   it('keeps the copy the screens showed before K3', () => {
