@@ -1,11 +1,13 @@
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { vi, describe, it, expect, beforeEach } from 'vitest'
-import type { SessionMode } from '@/lib/curriculum/session-mode'
-import type { CurriculumPhase } from '@/lib/curriculum/definitions'
-import type { SessionPlan } from '@/db/schema/session-plans'
-import { StartPracticeModalProvider, useStartPracticeModal } from '../StartPracticeModalContext'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PracticePlan } from '@/db/schema/player-session-preferences'
 import { DEFAULT_SESSION_PREFERENCES } from '@/db/schema/player-session-preferences'
+import type { SessionPlan } from '@/db/schema/session-plans'
+import type { CurriculumPhase } from '@/lib/curriculum/definitions'
+import type { SessionMode } from '@/lib/curriculum/session-mode'
+import { StartPracticeModalProvider, useStartPracticeModal } from '../StartPracticeModalContext'
+import { fallbackOffers } from '../start-screen/plan-view'
 
 // Controllable mock functions
 const mockGenerateMutateAsync = vi.fn()
@@ -109,10 +111,24 @@ const defaultSessionMode: SessionMode = {
   canSkipTutorial: true,
 }
 
-const existingPlan = {
-  id: 'existing-plan-id',
-  targetDurationMinutes: 10,
-} as SessionPlan
+const savedPreferences = {
+  ...DEFAULT_SESSION_PREFERENCES,
+  gameBreakEnabledGames: ['game1', 'game2'],
+}
+
+/** The plan on screen: the saved preferences' plan (no /offers here) */
+const planOnScreen = fallbackOffers(savedPreferences).plan
+
+/** A session built from `plan` at 10 minutes, with its plan trace (A28.9) */
+function sessionFrom(plan: PracticePlan | null): SessionPlan {
+  return {
+    id: 'existing-plan-id',
+    targetDurationMinutes: 10,
+    summary: plan ? { composition: { version: 1, plan } } : {},
+  } as unknown as SessionPlan
+}
+
+const existingPlan = sessionFrom(planOnScreen)
 
 function createWrapper(
   overrides: { existingPlan?: SessionPlan | null; startFresh?: boolean } = {}
@@ -126,10 +142,7 @@ function createWrapper(
         sessionMode={defaultSessionMode}
         existingPlan={overrides.existingPlan ?? null}
         startFresh={overrides.startFresh ?? false}
-        savedPreferences={{
-          ...DEFAULT_SESSION_PREFERENCES,
-          gameBreakEnabledGames: ['game1', 'game2'],
-        }}
+        savedPreferences={savedPreferences}
       >
         {children}
       </StartPracticeModalProvider>
@@ -142,7 +155,7 @@ describe('StartPracticeModalContext - Start Fresh', () => {
     vi.clearAllMocks()
   })
 
-  it('should reuse existing plan when not starting fresh and duration matches', async () => {
+  it('reuses the session built from the plan on screen at this length', async () => {
     const { result } = renderHook(() => useStartPracticeModal(), {
       wrapper: createWrapper({ existingPlan }),
     })
@@ -237,4 +250,31 @@ describe('StartPracticeModalContext - Start Fresh', () => {
     expect(mockApproveMutateAsync).not.toHaveBeenCalled()
     expect(mockGenerateMutateAsync).toHaveBeenCalled()
   })
+
+  for (const [name, session] of [
+    ['no plan trace (from before K6a-1)', sessionFrom(null)],
+    [
+      'a different plan',
+      sessionFrom({ parts: planOnScreen.parts.map((p) => ({ ...p, gameAfter: !p.gameAfter })) }),
+    ],
+  ] as const) {
+    it(`builds anew, abandoning the old one, when it has ${name}`, async () => {
+      const callOrder: string[] = []
+      mockAbandonMutateAsync.mockImplementation(async () => {
+        callOrder.push('abandon')
+      })
+      mockGenerateMutateAsync.mockImplementation(async () => {
+        callOrder.push('generate')
+        return 'task-id'
+      })
+      const { result } = renderHook(() => useStartPracticeModal(), {
+        wrapper: createWrapper({ existingPlan: session }),
+      })
+      await act(async () => {
+        await result.current.handleStart()
+      })
+      expect(mockApproveMutateAsync).not.toHaveBeenCalled()
+      expect(callOrder).toEqual(['abandon', 'generate'])
+    })
+  }
 })

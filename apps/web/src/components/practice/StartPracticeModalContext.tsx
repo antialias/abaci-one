@@ -46,7 +46,7 @@ import {
   TIME_ESTIMATION_DEFAULTS,
 } from '@/lib/curriculum/time-estimation'
 import type { PaceAssessment } from '@/lib/curriculum/timing/pace-estimation'
-import { fallbackOffers, type PlanView, planViewOf } from './start-screen/plan-view'
+import { builtFromPlan, fallbackOffers, type PlanView, planViewOf } from './start-screen/plan-view'
 import { type PlanDraft, usePlanDraft, visibleOffer } from './start-screen/usePlanDraft'
 
 // Problem length preference type and comfort adjustments
@@ -800,8 +800,11 @@ export function StartPracticeModalProvider({
     resetMutations()
 
     try {
-      // When not starting fresh, reuse existing plan if duration matches
-      if (!startFresh && existingPlan && existingPlan.targetDurationMinutes === durationMinutes) {
+      // Reuse the session nobody started only when it was built from the plan
+      // on screen at this length (review D)
+      const reusable =
+        !startFresh && existingPlan && builtFromPlan(existingPlan, plan.draft, durationMinutes)
+      if (existingPlan && reusable) {
         setIsStartFlow(true)
         await approvePlan.mutateAsync({ playerId: studentId, planId: existingPlan.id })
         await startPlan.mutateAsync({ playerId: studentId, planId: existingPlan.id })
@@ -811,8 +814,8 @@ export function StartPracticeModalProvider({
         return
       }
 
-      // If starting fresh, abandon the existing session first
-      if (startFresh && existingPlan) {
+      // Starting fresh, or the plan on screen differs: abandon the existing session first
+      if (existingPlan) {
         await abandonSession.mutateAsync({ playerId: studentId, planId: existingPlan.id })
       }
 
@@ -851,6 +854,7 @@ export function StartPracticeModalProvider({
     durationMinutes,
     startFresh,
     existingPlan,
+    plan.draft,
     generatePlanParams,
     generatePlan,
     approvePlan,

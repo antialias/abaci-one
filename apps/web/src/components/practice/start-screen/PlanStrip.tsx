@@ -183,7 +183,6 @@ export function PlanStrip({ dialogWidth }: { dialogWidth: number | null }) {
               <AddList
                 kinds={offers.kinds}
                 draft={plan.draft}
-                durationMinutes={durationMinutes}
                 onAdd={(kind) => {
                   plan.addPart(kind)
                   setOpen(null)

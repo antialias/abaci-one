@@ -24,6 +24,7 @@ import {
   planFromWeights,
   planKey,
 } from '@/lib/curriculum/plan/practice-plan'
+import { traceOf } from '@/lib/curriculum/plan/trace'
 import { SKIP_REASONS } from '@/lib/curriculum/skipped-parts'
 
 /** One part of the plan as the strip draws it. */
@@ -170,4 +171,20 @@ export function lowerFirst(sentence: string): string {
 export function joinWithAnd(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? ''
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+/**
+ * Whether Start may reuse an earlier session plan nobody started (review D):
+ * only one built from the plan on screen, at this length. A session with no
+ * plan trace (from before K6a-1), or any difference, is built anew.
+ */
+export function builtFromPlan(
+  session: { targetDurationMinutes: number; summary?: unknown },
+  plan: PracticePlan,
+  durationMinutes: number
+): boolean {
+  if (session.targetDurationMinutes !== durationMinutes) return false
+  const trace = traceOf(session.summary as Parameters<typeof traceOf>[0])
+  if (!trace) return false
+  return JSON.stringify(canonicalize(plan).plan) === JSON.stringify(trace.plan)
 }

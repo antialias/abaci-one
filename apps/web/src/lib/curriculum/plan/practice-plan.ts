@@ -293,10 +293,10 @@ function familyOf(part: PlanPart): string | undefined {
 }
 
 /**
- * The minutes a new part would take (A28.3): `min(startingMinutes,
- * longestOther − FLOOR_MINUTES)` from the longest part; ≤ 0 means Add is
- * disabled ("Too short at {n} min"). With no part to take from, its starting
- * minutes.
+ * The minutes a new part would take from the longest part (A28.3):
+ * `min(startingMinutes, longestOther − FLOOR_MINUTES)`; under the floor, no
+ * part has minutes to give and the new part joins taking nothing (`addPart`).
+ * With no part to take from, its starting minutes.
  */
 export function addPartMinutes(
   plan: PracticePlan,
@@ -314,7 +314,12 @@ export function addPartMinutes(
  * the longest part, and the game marks moved (A28.11): when a part of its
  * family precedes it, that part's game moves to the new part and the
  * predecessor gets none; else when one follows, the new part gets none; else
- * it gets one. Unchanged when Add is disabled or the key is already there.
+ * it gets one. Unchanged when the key is already there.
+ *
+ * Adding always adds (A30, review E): when no part has the floor's minutes
+ * to give, the new part joins with a share worth the floor and takes nothing. At this
+ * length it then sits out as too short (the smallest, latest part), the
+ * others keep their minutes; at a longer length it runs.
  */
 export function addPart(
   plan: PracticePlan,
@@ -323,12 +328,13 @@ export function addPart(
   durationMinutes: number
 ): PracticePlan {
   if (plan.parts.some((p) => planKey(p) === planKey(part))) return plan
+  // Less than the floor would leave the new part sitting out anyway: take nothing
   const take = addPartMinutes(plan, startingMinutes, durationMinutes)
-  if (take <= 0) return plan
+  const gives = take >= FLOOR_MINUTES - FLOOR_TOLERANCE
   const minutes = plan.parts.length > 0 ? normalizeToMinutes(plan, durationMinutes) : plan
-  const longest = longestOther(minutes, -1)
+  const longest = gives ? longestOther(minutes, -1) : -1
   const parts = minutes.parts.map((p, i) => (i === longest ? { ...p, share: p.share - take } : p))
-  const added: PlanPart = { ...part, share: take, gameAfter: true }
+  const added: PlanPart = { ...part, share: gives ? take : FLOOR_MINUTES, gameAfter: true }
   const at = insertionIndex({ parts }, added)
   const family = familyOf(added)
   const before = parts[at - 1]

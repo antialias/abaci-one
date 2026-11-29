@@ -3,24 +3,24 @@
 /**
  * The list the `+ Add` tile opens (practice-kinds A28.11 `AddList`, picture
  * 4, C34–C38): every part not in the plan, its emoji, name and sentence with
- * `Add`; `Too short at {n} min` in place of the button when no part has
- * minutes to give; a part that is not ready yet is locked with why.
+ * `Add`; a part that is not ready yet is locked with why. Adding always adds:
+ * when no part has minutes to give, the new part sits out as too short and
+ * its tile says so (A30, review E).
  */
 
 import { useTheme } from '@/contexts/ThemeContext'
 import type { PracticePlan } from '@/db/schema/player-session-preferences'
 import type { KindOffer } from '@/lib/curriculum/plan/offers'
-import { addPartMinutes, planKey } from '@/lib/curriculum/plan/practice-plan'
+import { planKey } from '@/lib/curriculum/plan/practice-plan'
 import { css } from '../../../../styled-system/css'
 
 export interface AddListProps {
   kinds: readonly KindOffer[]
   draft: PracticePlan
-  durationMinutes: number
   onAdd: (offer: KindOffer) => void
 }
 
-export function AddList({ kinds, draft, durationMinutes, onAdd }: AddListProps) {
+export function AddList({ kinds, draft, onAdd }: AddListProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
   const inPlan = new Set(draft.parts.map(planKey))
@@ -49,7 +49,6 @@ export function AddList({ kinds, draft, durationMinutes, onAdd }: AddListProps) 
       ) : (
         rows.map((kind, i) => {
           const locked = kind.standing.state === 'not-yet'
-          const minutes = addPartMinutes(draft, kind.startingMinutes, durationMinutes)
           return (
             <div
               key={kind.key}
@@ -98,38 +97,30 @@ export function AddList({ kinds, draft, durationMinutes, onAdd }: AddListProps) 
                     : kind.sentence}
                 </div>
               </div>
-              {!locked &&
-                (minutes > 0 ? (
-                  <button
-                    type="button"
-                    data-action="add-kind"
-                    onClick={() => onAdd(kind)}
-                    className={css({
-                      flexShrink: 0,
-                      padding: '0.375rem 1.25rem',
-                      borderRadius: '8px',
-                      border: '2px solid',
-                      background: 'none',
-                      fontSize: '0.9375rem',
-                      fontWeight: '600',
-                      cursor: 'pointer',
-                    })}
-                    style={{
-                      borderColor: isDark ? '#22c55e' : '#16a34a',
-                      color: isDark ? '#22c55e' : '#16a34a',
-                    }}
-                  >
-                    Add
-                  </button>
-                ) : (
-                  <span
-                    data-element="add-too-short"
-                    className={css({ flexShrink: 0, fontSize: '0.8125rem' })}
-                    style={{ color: muted }}
-                  >
-                    {`Too short at ${durationMinutes} min`}
-                  </span>
-                ))}
+              {!locked && (
+                <button
+                  type="button"
+                  data-action="add-kind"
+                  aria-label={`Add ${kind.name}`}
+                  onClick={() => onAdd(kind)}
+                  className={css({
+                    flexShrink: 0,
+                    padding: '0.375rem 1.25rem',
+                    borderRadius: '8px',
+                    border: '2px solid',
+                    background: 'none',
+                    fontSize: '0.9375rem',
+                    fontWeight: '600',
+                    cursor: 'pointer',
+                  })}
+                  style={{
+                    borderColor: isDark ? '#22c55e' : '#16a34a',
+                    color: isDark ? '#22c55e' : '#16a34a',
+                  }}
+                >
+                  Add
+                </button>
+              )}
             </div>
           )
         })

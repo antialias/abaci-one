@@ -150,7 +150,7 @@ describe("the screen's edits, in minutes", () => {
     expect(moveMinute(small, 'arithmetic:visualization', 1, 4)).toBe(small)
   })
 
-  it('adds a part from the longest one, at most its starting minutes; disabled when too short', () => {
+  it('adds a part from the longest one, at most its starting minutes', () => {
     expect(addPartMinutes(plan, 5, 9)).toBe(4)
     const added = addPart(plan, { kind: A, presentation: 'linear' }, 5, 9)
     expect(added.parts.map((p) => [p.presentation, p.share, p.gameAfter])).toEqual([
@@ -158,8 +158,35 @@ describe("the screen's edits, in minutes", () => {
       ['visualization', 3, true],
       ['linear', 4, true],
     ])
-    const tight: PracticePlan = { parts: [part('abacus', 1), part('visualization', 1)] }
-    expect(addPart(tight, { kind: A, presentation: 'linear' }, 5, 4)).toBe(tight)
+  })
+
+  it('adds always: with no minutes to give, the new part takes nothing and sits out until the length allows it', () => {
+    const tight: PracticePlan = { parts: [part('abacus', 3), part('visualization', 2)] }
+    expect(addPartMinutes(tight, 2, 5)).toBeLessThan(FLOOR_MINUTES)
+    const added = addPart(tight, { kind: 'flash', presentation: 'flash' }, 2, 5)
+    expect(added.parts.map((p) => [`${p.kind}:${p.presentation}`, p.share])).toEqual([
+      ['arithmetic:abacus', 3],
+      ['arithmetic:visualization', 2],
+      ['flash:flash', FLOOR_MINUTES],
+    ])
+    const keyed = added.parts.map((p) => ({ key: `${p.kind}:${p.presentation}`, share: p.share }))
+    const at5 = allotMinutes(keyed, 5)
+    expect(at5.satOut).toEqual([{ key: 'flash:flash', reason: 'too-short' }])
+    expect(at5.running.map((r) => [r.key, r.minutes])).toEqual([
+      ['arithmetic:abacus', 3],
+      ['arithmetic:visualization', 2],
+    ])
+    const at10 = allotMinutes(keyed, 10)
+    expect(at10.satOut).toEqual([])
+    expect(at10.running).toHaveLength(3)
+
+    // The same for a registered kind, from the offer card or the add list alike
+    const linear = addPart(tight, { kind: A, presentation: 'linear' }, 5, 5)
+    expect(linear.parts.map((p) => [p.presentation, p.share])).toEqual([
+      ['abacus', 3],
+      ['visualization', 2],
+      ['linear', FLOOR_MINUTES],
+    ])
   })
 
   it('removes a part: its minutes to the longest other, a game either side survives; never the sole part', () => {
