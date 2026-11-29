@@ -69,6 +69,17 @@ describe('route RBAC policy', () => {
     }
   })
 
+  it('guests reach the served vision model (any practising device loads it)', async () => {
+    const enforcer = await getRouteEnforcer()
+    for (const path of [
+      '/api/vision/models/column-classifier/active',
+      '/api/vision/models/column-classifier/m1/model.json',
+      '/api/vision/models/boundary-detector/m1/group1-shard1of1.bin',
+    ]) {
+      expect(await enforcer.enforce('guest', path, 'GET'), `GET ${path}`).toBe(true)
+    }
+  })
+
   it('stays deny-by-default elsewhere', async () => {
     const enforcer = await getRouteEnforcer()
     expect(await enforcer.enforce('guest', '/api/admin/subscriptions', 'GET')).toBe(false)
