@@ -16,6 +16,7 @@ import type {
   TrainingResult,
 } from '@/app/vision-training/train/components/wizard/types'
 import { withAuth } from '@/lib/auth/withAuth'
+import { parseModelPath } from '@/lib/vision/modelPath'
 
 /**
  * Model type to public directory mapping
@@ -75,6 +76,9 @@ function serializeSession(session: VisionTrainingSession) {
  * - modelType: 'column-classifier' | 'boundary-detector' (optional)
  * - activeOnly: 'true' (optional) - only return active sessions
  */
+/** Camera-model sessions are admin work, whatever the route policy says */
+const ADMIN_ONLY = { role: 'admin' } as const
+
 export const GET = withAuth(async (request) => {
   try {
     const { searchParams } = new URL(request.url)
@@ -108,7 +112,7 @@ export const GET = withAuth(async (request) => {
     console.error('Error fetching training sessions:', error)
     return NextResponse.json({ error: 'Failed to fetch training sessions' }, { status: 500 })
   }
-})
+}, ADMIN_ONLY)
 
 /**
  * POST /api/vision/sessions
@@ -165,6 +169,17 @@ export const POST = withAuth(async (request) => {
       )
     }
 
+    // The model folder is always <type>/<id>, of this session's own type.
+    // The value comes from the request, so it is checked before it is stored
+    // or joined onto any directory.
+    const location = parseModelPath(modelPath)
+    if (!location || location.type !== modelType) {
+      return NextResponse.json(
+        { error: 'Invalid modelPath. Must be <modelType>/<id>' },
+        { status: 400 }
+      )
+    }
+
     // If setActive, first deactivate any existing active model for this type
     // and copy model files to public/models/
     if (setActive) {
@@ -205,4 +220,4 @@ export const POST = withAuth(async (request) => {
     console.error('Error creating training session:', error)
     return NextResponse.json({ error: 'Failed to create training session' }, { status: 500 })
   }
-})
+}, ADMIN_ONLY)

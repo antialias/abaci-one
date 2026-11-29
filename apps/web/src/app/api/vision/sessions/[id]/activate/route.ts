@@ -8,6 +8,7 @@ import {
 import { promises as fs } from 'fs'
 import path from 'path'
 import { withAuth } from '@/lib/auth/withAuth'
+import { modelDirOf, parseModelPath } from '@/lib/vision/modelPath'
 
 /**
  * Model type to public directory mapping
@@ -89,10 +90,12 @@ export const PUT = withAuth(async (_request, { params }) => {
       })
     }
 
-    // Verify model files exist
-    const sourceDir = path.join(process.cwd(), 'data/vision-training/models', session.modelPath)
+    // Verify model files exist. A modelPath that is not <type>/<id> of this
+    // session's type names no model folder at all.
+    const location = parseModelPath(session.modelPath)
     try {
-      await fs.access(sourceDir)
+      if (!location || location.type !== session.modelType) throw new Error('not a model folder')
+      await fs.access(modelDirOf(location))
     } catch {
       return NextResponse.json(
         {
@@ -133,4 +136,4 @@ export const PUT = withAuth(async (_request, { params }) => {
     console.error('Error activating model:', error)
     return NextResponse.json({ error: 'Failed to activate model' }, { status: 500 })
   }
-})
+}, { role: 'admin' })

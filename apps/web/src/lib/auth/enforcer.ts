@@ -140,7 +140,6 @@ p, guest, /api/euclid/*, *
 p, guest, /api/audio/*, *
 p, guest, /api/generate, *
 p, guest, /api/user-stats, *
-p, guest, /api/vision/*, *
 p, guest, /api/remote-camera, *
 p, guest, /api/demo/*, *
 p, guest, /api/gameplay/*, *
@@ -180,6 +179,8 @@ p, user, /api/households/*, *
 p, admin, /api/admin/*, *
 p, admin, /api/debug/*, *
 p, admin, /api/vision-training/*, *
+# Camera-model sessions: listing, creating, activating and deleting are admin work
+p, admin, /api/vision/*, *
 p, admin, /api/dev/*, *
 `
 
