@@ -20,6 +20,11 @@ interface Preset {
   id: string
   label: string
   description: string
+  /**
+   * Starts the session straight away, whatever "use the start screen" says:
+   * for a part the start screen cannot offer yet (its kind's flag is off)
+   */
+  direct?: boolean
 }
 
 const PRESETS: Preset[] = [
@@ -32,6 +37,13 @@ const PRESETS: Preset[] = [
     id: 'minimal',
     label: 'Minimal Session',
     description: '1 part, 1 problem, no game break — fastest possible session',
+  },
+  {
+    id: 'listening',
+    label: 'Listening',
+    description:
+      'Abacus (2 problems), a game, then Listening at level 3 (2 problems). Starts straight away; turn the sound on',
+    direct: true,
   },
 ]
 
@@ -376,8 +388,9 @@ export default function DebugPracticePage() {
     setActivePreset(preset.id)
     createSession.reset()
 
+    const viaStartScreen = useModal && !preset.direct
     createSession.mutate(
-      { preset: preset.id, setupOnly: useModal, simulateFamilyTier },
+      { preset: preset.id, setupOnly: viaStartScreen, simulateFamilyTier },
       {
         onSuccess: (data) => {
           if (data.setupOnly) {
@@ -387,7 +400,7 @@ export default function DebugPracticePage() {
           }
         },
         onSettled: () => {
-          if (!useModal) setActivePreset(null)
+          if (!viaStartScreen) setActivePreset(null)
         },
       }
     )
