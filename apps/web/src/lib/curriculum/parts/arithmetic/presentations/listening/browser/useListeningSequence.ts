@@ -7,7 +7,8 @@
  * unlocked and loaded); when `active` turns false before it is done the
  * sound stops at once, and when it is true again the item starts from its
  * first number and, if a number had been said, counts a replay. A new
- * `runKey` (another try) starts afresh. The steps come from the player's
+ * `runKey` (another try) starts afresh. A new `restart` (Try again after a
+ * failed run) runs the same try again, its replays carried on. The steps come from the player's
  * reports (the sources' `ended` events): no timer, no polling.
  */
 
@@ -35,13 +36,15 @@ export interface ListeningSequence {
 
 interface State extends ListeningSequence {
   key: string | undefined
+  restart: number
   /** A run stopped after a number was said: the next start is a replay */
   interrupted: boolean
 }
 
-function initial(key: string | undefined): State {
+function initial(key: string | undefined, restart: number): State {
   return {
     key,
+    restart,
     step: 'idle',
     index: null,
     said: 0,
@@ -54,6 +57,7 @@ function initial(key: string | undefined): State {
 
 export function useListeningSequence({
   runKey,
+  restart = 0,
   item,
   gapMs,
   active,
@@ -61,14 +65,33 @@ export function useListeningSequence({
 }: {
   /** The try the numbers are for; undefined = none */
   runKey: string | undefined
+  /** Bumped to run a failed try again; its replays carry on */
+  restart?: number
   item: PlayItem
   gapMs: number
   active: boolean
   player: ListeningPlayer
 }): ListeningSequence {
-  const [state, setState] = useState<State>(() => initial(runKey))
-  // Another try: start afresh (adjusting state while rendering, not in an effect)
-  const current = state.key === runKey ? state : initial(runKey)
+  const [state, setState] = useState<State>(() => initial(runKey, restart))
+  // Adjusting state while rendering, not in an effect: another try starts
+  // afresh; the same try run again after a failure keeps its replays, and a
+  // number said before the failure makes the next run a replay
+  const current =
+    state.key !== runKey
+      ? initial(runKey, restart)
+      : state.restart !== restart
+        ? {
+            ...state,
+            restart,
+            ...(state.step === 'failed'
+              ? {
+                  step: 'idle' as const,
+                  index: null,
+                  interrupted: state.interrupted || state.said > 0,
+                }
+              : {}),
+          }
+        : state
   if (current !== state) setState(current)
 
   // What the run says, read when it starts (a new array each render is the same item)

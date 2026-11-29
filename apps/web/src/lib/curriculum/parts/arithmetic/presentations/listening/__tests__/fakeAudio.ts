@@ -53,7 +53,7 @@ export class FakeClock implements AudioClockLike {
   sampleRate = RATE
   destination = { destination: true }
   sources: FakeSource[] = []
-  gains: (GainLike & { connected: boolean })[] = []
+  gains: (GainLike & { connected: boolean; ramps: [string, number, number][] })[] = []
   private listeners = new Set<() => void>()
 
   createBufferSource(): FakeSource {
@@ -93,8 +93,14 @@ export class FakeClock implements AudioClockLike {
   }
 
   createGain() {
+    const ramps: [string, number, number][] = []
     const gain = {
-      gain: { value: 1 },
+      gain: {
+        value: 1,
+        setValueAtTime: (value: number, time: number) => ramps.push(['set', value, time]),
+        linearRampToValueAtTime: (value: number, time: number) => ramps.push(['ramp', value, time]),
+      },
+      ramps,
       connected: false,
       connect: () => {
         gain.connected = true
@@ -190,12 +196,12 @@ export function fakeDeps(
   const fetched: string[] = []
   return {
     createClock: () => clock,
-    fetchClip: async (voice, clipId) => {
+    fetchClip: async (voice, clipId, _signal) => {
       fetched.push(`${voice}/${clipId}`)
       if (clipId.startsWith('missing')) throw new Error('404')
       return new TextEncoder().encode(clipId).buffer as ArrayBuffer
     },
-    voiceFor: () => 'onyx',
+    voiceFor: async () => 'onyx',
     volume: () => 0.8,
     speech: null,
     ...over,

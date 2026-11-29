@@ -61,12 +61,13 @@ export function ListeningItemView({ player: given, ...props }: ListeningItemView
     return { clipIds: utterances.map((u) => u.clipIds), texts: utterances.map((u) => u.text) }
   }, [terms])
 
-  // A failed run starts again, afresh, after Try again
+  // A failed run starts again after Try again, its replays carried on
   const [restarts, setRestarts] = useState(0)
   const visible = useDocumentVisible()
   const tryId = attempt?.tryId
   const sequence = useListeningSequence({
-    runKey: tryId === undefined ? undefined : `${tryId}#${restarts}`,
+    runKey: tryId,
+    restart: restarts,
     item,
     gapMs: pacing.gapMs,
     active: showing && visible && gate.ready,

@@ -3,14 +3,17 @@
  * before the first sound, 60 ms inside an utterance and exactly the gap
  * between utterances; `ended` drives the reports in order; `stop()` silences
  * and nothing is reported after; a second play cannot overlap; a clip that
- * cannot be had falls to the browser's speech, and none gives C62's `none`.
+ * cannot be had (or not within the screen's limit) falls to the browser's
+ * speech, and none gives C62's `none`; the browser's speech is primed in the
+ * tap, held and bounded, and cancelled only while its own utterance speaks.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { browserPlayerDeps } from '../browser/browserDeps'
+import { browserPlayerDeps, recordedVoices, voiceWithAll } from '../browser/browserDeps'
 import {
   createListeningPlayer,
   type PlayCallbacks,
   requestPlaybackSession,
+  speechLimitMs,
 } from '../browser/player'
 import { utterancesOf } from '../utterances'
 import { FakeClock, FakeSpeech, fakeDeps } from './fakeAudio'
@@ -108,6 +111,25 @@ describe('the schedule', () => {
     for (const s of sounding) expect(s.startedAt!).toBeGreaterThanOrEqual(0.8)
   })
 
+  it('each piece fades in and out over 10 ms, inside its span', async () => {
+    const { clock, player, item } = await ready([4])
+    player.play(item, 500, 700, recorder().callbacks)
+    const [piece] = clock.played()
+    const at = piece.startedAt!
+    const end = at + piece.duration!
+    const fade = clock.gains.find((g) => g.ramps.length > 0)!
+    expect(fade.ramps.map(([kind, value]) => [kind, value])).toEqual([
+      ['set', 0],
+      ['ramp', 1],
+      ['set', 1],
+      ['ramp', 0],
+    ])
+    expect(fade.ramps[0][2]).toBeCloseTo(at, 9)
+    expect(fade.ramps[1][2]).toBeCloseTo(at + 0.01, 9)
+    expect(fade.ramps[2][2]).toBeCloseTo(end - 0.01, 9)
+    expect(fade.ramps[3][2]).toBeCloseTo(end, 9)
+  })
+
   it('fetches each clip once across items', async () => {
     const { deps, player } = await ready([5, 5, 5])
     await player.prepare(['number-5'])
@@ -144,9 +166,52 @@ describe('when the clips cannot be had', () => {
     speech.spoken[1].onstart?.()
     speech.spoken[1].onend?.()
     expect(events).toEqual(['start 0', 'end 0', 'start 1', 'end 1', 'done'])
-    // A stop cancels the speech
+    // A run that ended on its own never cancels: the browser's cancel is global
+    player.stop()
+    expect(speech.cancelled).toBe(0)
+  })
+
+  it('an utterance whose end never comes fails the run at its limit; the stop then cancels it', async () => {
+    const speech = new FakeSpeech()
+    const clock = new FakeClock()
+    const player = createListeningPlayer(fakeDeps(clock, { speech, voiceFor: async () => null }))
+    await player.unlock()
+    await player.prepare(['operator-minus', 'number-4'])
+    const { events, callbacks } = recorder()
+    player.play(itemOf([-4, 4]), 500, 700, callbacks)
+    clock.advanceTo(0.7)
+    speech.spoken[0].onstart?.()
+    const limit = speechLimitMs('minus 4') / 1000
+    expect(limit).toBeGreaterThan(4)
+    clock.advanceTo(0.7 + limit - 0.01)
+    expect(events).toEqual(['start 0'])
+    clock.advanceTo(0.7 + limit)
+    expect(events).toEqual(['start 0', 'error'])
+    // The failed run's stop cancels its own utterance, still in the queue
     player.stop()
     expect(speech.cancelled).toBe(1)
+    // Nothing after, even if the browser answers late
+    speech.spoken[0].onend?.()
+    clock.advanceTo(30)
+    expect(events).toEqual(['start 0', 'error'])
+  })
+
+  it('an utterance that ends in time clears its limit', async () => {
+    const speech = new FakeSpeech()
+    const clock = new FakeClock()
+    const player = createListeningPlayer(fakeDeps(clock, { speech, voiceFor: async () => null }))
+    await player.unlock()
+    await player.prepare(['number-4', 'number-5'])
+    const { events, callbacks } = recorder()
+    player.play(itemOf([4, 5]), 500, 700, callbacks)
+    clock.advanceTo(0.7)
+    speech.spoken[0].onend?.()
+    clock.advanceTo(1.2)
+    // The second is held and slow, but inside its own limit
+    clock.advanceTo(1.2 + speechLimitMs('5') / 1000 - 0.1)
+    speech.spoken[1].onend?.()
+    clock.advanceTo(60)
+    expect(events).toEqual(['end 0', 'end 1', 'done'])
   })
 
   it('a clip that cannot be decoded, or a voice that lacks one: the browser speech', async () => {
@@ -155,14 +220,14 @@ describe('when the clips cannot be had', () => {
     const player = createListeningPlayer(fakeDeps(clock, { speech }))
     expect(await player.prepare(['number-1', 'broken-clip'])).toBe('browser')
     const noVoice = createListeningPlayer(
-      fakeDeps(new FakeClock(), { speech, voiceFor: () => null })
+      fakeDeps(new FakeClock(), { speech, voiceFor: async () => null })
     )
     expect(await noVoice.prepare(['number-1'])).toBe('browser')
   })
 
   it('no speech either: none (the C62 card)', async () => {
     const player = createListeningPlayer(
-      fakeDeps(new FakeClock(), { speech: null, voiceFor: () => null })
+      fakeDeps(new FakeClock(), { speech: null, voiceFor: async () => null })
     )
     expect(await player.prepare(['number-1'])).toBe('none')
     const { events, callbacks } = recorder()
@@ -173,7 +238,7 @@ describe('when the clips cannot be had', () => {
   it('a stopped speech reports nothing after', async () => {
     const speech = new FakeSpeech()
     const clock = new FakeClock()
-    const player = createListeningPlayer(fakeDeps(clock, { speech, voiceFor: () => null }))
+    const player = createListeningPlayer(fakeDeps(clock, { speech, voiceFor: async () => null }))
     await player.unlock()
     await player.prepare(['number-1'])
     const { events, callbacks } = recorder()
@@ -181,10 +246,66 @@ describe('when the clips cannot be had', () => {
     clock.advanceTo(1)
     speech.spoken[0].onstart?.()
     player.stop()
+    // Its own utterance was still speaking: cancelled
+    expect(speech.cancelled).toBe(1)
     speech.spoken[0].onend?.()
     clock.advanceTo(10)
     expect(events).toEqual(['start 0'])
     expect(speech.spoken).toHaveLength(1)
+  })
+
+  it('the tap primes the browser speech with one silent, empty utterance; not once the clips are had', async () => {
+    const speech = new FakeSpeech()
+    const player = createListeningPlayer(fakeDeps(new FakeClock(), { speech }))
+    player.primeSpeech()
+    expect(speech.spoken.map((u) => [u.text, u.volume])).toEqual([['', 0]])
+    expect(await player.prepare(['number-1'])).toBe('clips')
+    player.primeSpeech()
+    expect(speech.spoken).toHaveLength(1)
+  })
+
+  it('prepare waits for the chain and manifest before it decides', async () => {
+    let answer: (v: string | null) => void = () => {}
+    const player = createListeningPlayer(
+      fakeDeps(new FakeClock(), {
+        speech: new FakeSpeech(),
+        voiceFor: () =>
+          new Promise((resolve) => {
+            answer = resolve
+          }),
+      })
+    )
+    const mode = player.prepare(['number-1'])
+    answer('onyx')
+    expect(await mode).toBe('clips')
+  })
+
+  it('the time limit settles prepare: its fetches are aborted, and the speech (or none) says the part', async () => {
+    const signals: (AbortSignal | undefined)[] = []
+    const never = new Promise<ArrayBuffer>(() => {})
+    const over = {
+      fetchClip: async (_v: string, _id: string, signal?: AbortSignal) => {
+        signals.push(signal)
+        return never
+      },
+    }
+    const controller = new AbortController()
+    const withSpeech = createListeningPlayer(
+      fakeDeps(new FakeClock(), { ...over, speech: new FakeSpeech() })
+    )
+    const mode = withSpeech.prepare(['number-1', 'number-2'], controller.signal)
+    await Promise.resolve()
+    controller.abort()
+    expect(await mode).toBe('browser')
+    expect(signals.every((s) => s === controller.signal)).toBe(true)
+    // No speech: none (C62); a manifest that never comes is the same
+    const late = new AbortController()
+    const silent = createListeningPlayer(
+      fakeDeps(new FakeClock(), { speech: null, voiceFor: () => new Promise(() => {}) })
+    )
+    const none = silent.prepare(['number-1'], late.signal)
+    late.abort()
+    expect(await none).toBe('none')
   })
 })
 
@@ -211,14 +332,40 @@ describe('the clock and the session', () => {
   })
 })
 
-describe("the app's audio manager", () => {
-  it('is read for its chain, manifest and volume; nothing is spoken or subtitled through it', async () => {
+describe("the site's voices and the app's audio manager", () => {
+  const response = (body: unknown, ok = true) =>
+    Promise.resolve({ ok, status: ok ? 200 : 500, json: async () => body } as Response)
+
+  it('the chain then the manifest of its recorded voices; the first voice with every clip', async () => {
+    const asked: string[] = []
+    const fetcher = vi.fn((url: string) => {
+      asked.push(url)
+      return url.startsWith('/api/settings/voice-chain')
+        ? response({
+            voiceChain: [
+              { type: 'pregenerated', name: 'nova' },
+              { type: 'browser-tts' },
+              { type: 'pregenerated', name: 'onyx' },
+            ],
+          })
+        : response({
+            clipIdsByVoice: { nova: ['number-1', 'number-2'], onyx: ['number-1', 'number-9'] },
+          })
+    })
+    const voices = await recordedVoices(fetcher as never)
+    expect(asked).toEqual([
+      '/api/settings/voice-chain',
+      '/api/audio/collected-clips/manifest?voices=nova,onyx',
+    ])
+    expect(voiceWithAll(voices, ['number-1', 'number-2'])).toBe('nova')
+    expect(voiceWithAll(voices, ['number-1', 'number-9'])).toBe('onyx')
+    expect(voiceWithAll(voices, ['number-3'])).toBeNull()
+    await expect(recordedVoices((() => response({}, false)) as never)).rejects.toThrow()
+  })
+
+  it('the manager is read for its volume only; nothing is spoken or subtitled through it', async () => {
     const manager = {
-      getClipAvailability: vi.fn((clipId: string) => [
-        { source: { type: 'pregenerated', name: 'nova' }, hasClip: clipId !== 'number-9' },
-        { source: { type: 'pregenerated', name: 'onyx' }, hasClip: true },
-        { source: { type: 'browser-tts' }, hasClip: true },
-      ]),
+      getClipAvailability: vi.fn(),
       getSnapshot: vi.fn(() => ({ volume: 0.35, subtitleText: null })),
       speak: vi.fn(),
       speakSequence: vi.fn(),
@@ -228,22 +375,16 @@ describe("the app's audio manager", () => {
       configure: vi.fn(),
     }
     const deps = browserPlayerDeps(manager as never)
-    expect(deps.voiceFor(['number-1', 'number-2'])).toBe('nova')
-    expect(deps.voiceFor(['number-1', 'number-9'])).toBe('onyx')
     expect(deps.volume()).toBe(0.35)
-    // The whole player run, with the manager's reads
     const clock = new FakeClock()
-    const player = createListeningPlayer({
-      ...fakeDeps(clock),
-      voiceFor: deps.voiceFor,
-      volume: deps.volume,
-    })
+    const player = createListeningPlayer({ ...fakeDeps(clock), volume: deps.volume })
     await player.unlock()
     await player.prepare(['number-9', 'number-1'])
     player.play(itemOf([9, 1]), 500, 700, recorder().callbacks)
     clock.advanceTo(10)
     expect(clock.gains.some((g) => g.gain.value === 0.35)).toBe(true)
     for (const fn of [
+      manager.getClipAvailability,
       manager.speak,
       manager.speakSequence,
       manager.register,

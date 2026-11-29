@@ -16,7 +16,8 @@ import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
 import type { PlayerDeps } from '../browser/player'
-import { FakeClock, fakeDeps } from './fakeAudio'
+import { PREPARE_LIMIT_MS } from '../browser/useListeningGate'
+import { FakeClock, FakeSpeech, fakeDeps } from './fakeAudio'
 
 const audio = vi.hoisted(() => ({
   clock: null as unknown as FakeClock,
@@ -149,7 +150,16 @@ beforeEach(() => {
 })
 afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, 'offsetWidth')
+  vi.useRealTimers()
 })
+
+const status = () => q('[data-element="listening-card"]')?.getAttribute('data-status')
+/** The tap's time limit runs out (fake timers), and what it settles is drawn */
+async function limitPasses() {
+  await act(async () => {
+    vi.advanceTimersByTime(PREPARE_LIMIT_MS)
+  })
+}
 
 describe('ListeningItemView', () => {
   it('the card first; the tap starts the clock and loads the clips; then the item is said', async () => {
@@ -272,8 +282,76 @@ describe('ListeningItemView', () => {
     expect(audio.clock.state).toBe('closed')
   })
 
+  it('"Getting the sounds…" never hangs: at the limit the browser speech says the part', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const speech = new FakeSpeech()
+    // A manifest that never comes
+    audio.over = { speech, voiceFor: () => new Promise(() => {}) }
+    renderView()
+    await tapStart()
+    expect(status()).toBe('loading')
+    await act(async () => {
+      vi.advanceTimersByTime(PREPARE_LIMIT_MS - 1)
+    })
+    expect(status()).toBe('loading')
+    await limitPasses()
+    expect(q('[data-element="listening-card"]')).toBeNull()
+    expect(step()).toBe('lead')
+    advance(0.7)
+    expect(speech.spoken.map((u) => u.text)).toEqual(['', '23'])
+  })
+
+  it('…and with no speech either, C62 with Try again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const never = new Promise<ArrayBuffer>(() => {})
+    audio.over = { speech: null, fetchClip: async () => never }
+    renderView()
+    await tapStart()
+    expect(status()).toBe('loading')
+    await limitPasses()
+    expect(status()).toBe('broken')
+    expect(q('[data-action="listening-try-again"]')).not.toBeNull()
+  })
+
+  it('the browser speech is primed inside the tap itself', () => {
+    const speech = new FakeSpeech()
+    audio.over = { speech }
+    renderView()
+    // Synchronously, in the click: no promise has settled yet
+    fireEvent.click(q('[data-action="listening-start"]')!)
+    expect(speech.spoken.map((u) => [u.text, u.volume])).toEqual([['', 0]])
+  })
+
+  it('a run that fails, then Try again: its replays carry on', async () => {
+    const speech = new FakeSpeech()
+    audio.over = { speech, voiceFor: async () => null }
+    const { onAnswer } = renderView()
+    await tapStart()
+    advance(0.7)
+    // The first number starts and its end never comes: the limit fails the run
+    act(() => speech.spoken[1].onstart?.())
+    advance(30)
+    expect(status()).toBe('broken')
+    await tapStart()
+    advance(0.7)
+    // The second tap primes again (the part is the browser's speech), then the item from its first number
+    expect(speech.spoken.slice(2).map((u) => u.text)).toEqual(['', '23'])
+    const said = speech.spoken.slice(3)
+    act(() => said[0].onend?.())
+    advance(0.5)
+    act(() => speech.spoken[4].onend?.())
+    advance(0.5)
+    act(() => speech.spoken[5].onend?.())
+    expect(speech.spoken.slice(3).map((u) => u.text)).toEqual(['23', '7', 'minus 5'])
+    expect(step()).toBe('done')
+    press('2')
+    press('5')
+    press('Enter')
+    expect(onAnswer.mock.calls[0][0].payload).toMatchObject({ replays: 1, spoke: 'browser' })
+  })
+
   it('no clips and no speech: C62, and Try again', async () => {
-    audio.over = { voiceFor: () => null, speech: null }
+    audio.over = { voiceFor: async () => null, speech: null }
     renderView()
     await tapStart()
     expect(q('[data-element="listening-card"]')?.getAttribute('data-status')).toBe('broken')
