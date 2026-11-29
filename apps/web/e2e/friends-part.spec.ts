@@ -157,10 +157,8 @@ async function nextSentence(page: Page) {
 }
 
 /**
- * Types one digit, the answer: the first key submits. As glitch-notes'
- * pressFirstKey, the key is pressed again only while the sentence still
- * listens and no try of it is stored (the listener attaches once the item
- * knows the device has a keyboard).
+ * Types one digit, the answer: one press, while the sentence listens, then
+ * waits for its try to be stored (exactly one more than before)
  */
 async function typeDigit(
   page: Page,
@@ -169,12 +167,13 @@ async function typeDigit(
   digit: number
 ) {
   const before = (await getPlan(request, ids.playerId, ids.planId)).results.length
-  await expect(async () => {
-    if ((await session(page).getAttribute('data-listening')) === 'true') {
-      await page.keyboard.press(String(digit))
-    }
-    expect((await getPlan(request, ids.playerId, ids.planId)).results.length).toBe(before + 1)
-  }).toPass({ timeout: 10000 })
+  await expect(session(page)).toHaveAttribute('data-listening', 'true')
+  await page.keyboard.press(String(digit))
+  await expect
+    .poll(async () => (await getPlan(request, ids.playerId, ids.planId)).results.length, {
+      timeout: 10000,
+    })
+    .toBe(before + 1)
 }
 
 /** Leaves the sentence alone until the server stores its timeout */
@@ -374,6 +373,54 @@ test.describe('Friends of 5 and 10 in a session (K9)', () => {
       await expect(banner).toContainText(`Redoing Problem #${onDot}`)
       await expect(banner).toContainText(`Back to #${onDot + 1}`)
       await shot(page, 'back-to-n')
+    } finally {
+      await request.delete(`/api/players/${playerId}`).catch(() => {})
+    }
+  })
+  test('three time-ups in a row pause the session; nothing is stored until Keep Going', async ({
+    page,
+    request,
+  }) => {
+    const created = await request.post('/api/debug/practice-session', {
+      data: { preset: 'friends-long' },
+    })
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const { playerId, sessionId, redirectUrl } = await created.json()
+    const ids = { playerId, planId: sessionId as string }
+    try {
+      const plan = await getPlan(request, playerId, sessionId)
+      expect(plan.parts.map((p) => p.kind ?? 'arithmetic')).toEqual(['friends'])
+      expect(plan.parts[0].content?.level).toBe(2)
+
+      await page.goto(redirectUrl)
+      await page.waitForLoadState('networkidle')
+      const paused = page.locator('[data-component="session-paused-modal"]')
+      for (let i = 0; i < 3; i++) {
+        await nextSentence(page)
+        await expect(paused).toHaveCount(0)
+        await letTimeOut(page, request, ids)
+      }
+      // The third time-up pauses, on the paused screen's own words
+      await expect(paused).toBeVisible({ timeout: 5000 })
+      await expect(session(page)).toHaveAttribute('data-listening', 'false')
+      await shot(page, 'e2e-paused-after-timeouts')
+
+      // Nothing further is stored while it is up: longer than two items' time
+      const stored = (await getPlan(request, playerId, sessionId)).results
+      expect(stored.map((t) => t.outcome)).toEqual(['timeout', 'timeout', 'timeout'])
+      await page.waitForTimeout(11_000)
+      expect((await getPlan(request, playerId, sessionId)).results).toHaveLength(3)
+      await expect(paused).toBeVisible()
+
+      // Keep Going carries on: the next sentence listens and takes an answer
+      await paused.getByText('Keep Going!').click()
+      await expect(paused).toHaveCount(0)
+      const next = await nextSentence(page)
+      expect(stored.map((t) => t.itemId)).not.toContain(next.itemId)
+      await typeDigit(page, request, ids, next.answer)
+      const after = (await getPlan(request, playerId, sessionId)).results
+      expect(after).toHaveLength(4)
+      expect(after[3]).toMatchObject({ itemId: next.itemId, outcome: 'answered', isCorrect: true })
     } finally {
       await request.delete(`/api/players/${playerId}`).catch(() => {})
     }
