@@ -39,10 +39,13 @@ import {
 } from './arithmetic/result-view'
 import { arithmeticCursorLinearIndex, arithmeticItemNumber } from './arithmetic/session-view'
 import type { StoredPart } from './kind'
+import { readAbacusSessionKind } from './read-abacus/browser'
 import { kindIdOf, partItemsOf } from './registry'
 
 const browserKinds: ReadonlyMap<string, AnySessionKind> = new Map([
   [arithmeticSessionKind.id, arithmeticSessionKind as AnySessionKind],
+  // `unknown`: its entry phases are `never` (it has none), which `any` is not assignable to
+  [readAbacusSessionKind.id, readAbacusSessionKind as unknown as AnySessionKind],
 ])
 
 /** The part's browser half; undefined for a kind this image does not know (the shell shows loading). */

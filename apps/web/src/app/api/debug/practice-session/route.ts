@@ -29,10 +29,9 @@ import { getUserId } from '@/lib/viewer'
  * shares, a game after each (A28.2). K6a-1 plans arithmetic only, so a preset
  * names arithmetic's presentations.
  */
-interface PresetPart {
-  kind: 'arithmetic'
-  presentation: 'abacus' | 'visualization' | 'linear'
-}
+type PresetPart =
+  | { kind: 'arithmetic'; presentation: 'abacus' | 'visualization' | 'linear' }
+  | { kind: 'read_abacus'; presentation: 'static' }
 
 interface Preset {
   durationMinutes: number
@@ -53,6 +52,26 @@ const PRESETS = {
       { kind: 'arithmetic', presentation: 'visualization' },
     ],
     overrideProblemsPerPart: 1,
+    gameBreakSettings: {
+      enabled: true,
+      maxDurationMinutes: 2,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
+  /**
+   * Abacus then Read the abacus (K7), two items each, a game break between
+   * them. The read part is planned only with `practice_kinds.read_abacus` on.
+   */
+  'read-abacus': {
+    durationMinutes: 4,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus' },
+      { kind: 'read_abacus', presentation: 'static' },
+    ],
+    overrideProblemsPerPart: 2,
     gameBreakSettings: {
       enabled: true,
       maxDurationMinutes: 2,
