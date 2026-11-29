@@ -89,6 +89,11 @@ async function answerArithmetic(
   playerId: string,
   planId: string
 ) {
+  await expect(page.locator('[data-component="active-session"]')).toHaveAttribute(
+    'data-phase',
+    'inputting',
+    { timeout: 20000 }
+  )
   const problem = page.locator('[data-component="vertical-problem"][data-status="active"]')
   await expect(problem).toBeVisible({ timeout: 15000 })
   const value = await problem.getAttribute('data-correct-answer')
@@ -96,7 +101,14 @@ async function answerArithmetic(
   const before = (await getPlan(request, playerId, planId)).results.length
   // Keys go to the item once the last one has slid off
   await expect(page.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
-  for (const digit of value) await page.keyboard.press(digit)
+  // The item listens for keys once it knows the device has a keyboard: the
+  // first key is pressed until its digit shows (as glitch-notes' pressFirstKey)
+  const cells = problem.locator('[data-element="answer-cell"]')
+  await expect(async () => {
+    if ((await cells.count()) === 0) await page.keyboard.press(value[0])
+    await expect(cells).not.toHaveCount(0, { timeout: 1000 })
+  }).toPass({ timeout: 10000 })
+  for (const digit of value.slice(1)) await page.keyboard.press(digit)
   // Arithmetic submits a right answer by itself; Enter when it waits for one
   if (await problem.isVisible()) await page.keyboard.press('Enter')
   await expect
