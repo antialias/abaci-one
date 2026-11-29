@@ -175,10 +175,15 @@ export interface LevelInfo {
 
 /**
  * What one kind may tell another (A28.7), by name, here in the contract: no
- * kind imports another's folder. The first fact arrives with K7.
+ * kind imports another's folder. Arithmetic publishes the first (K7).
  */
-// biome-ignore lint/suspicious/noEmptyInterface: facts are added one named field at a time; K7 adds the first
-export interface KidFacts {}
+export interface KidFacts {
+  /**
+   * The digits of the widest answer the kid has worked in arithmetic (its
+   * recent counted tries); absent with none. Read the abacus places by it.
+   */
+  widestAnswerDigits?: number
+}
 
 /** A presentation's name on screen. */
 export interface PresentationName {
