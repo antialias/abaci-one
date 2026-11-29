@@ -46,6 +46,14 @@ export function isSelfPacedTry(result: { payload?: unknown }): boolean {
 }
 
 /**
+ * The tries whose response time is the kid's own pace: every reader of a
+ * pace, a threshold or a speed takes its tries through this (K8 review F2).
+ */
+export function pacedTries<T extends { payload?: unknown }>(results: readonly T[]): T[] {
+  return results.filter((r) => !isSelfPacedTry(r))
+}
+
+/**
  * The mastery mode a presentation's evidence counts toward: the registered
  * presentation's `masteryMode` (null = not evidence), or, for an id no
  * registry knows (a newer image's presentation, read after a rollback), the

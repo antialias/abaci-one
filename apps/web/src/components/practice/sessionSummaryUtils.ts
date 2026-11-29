@@ -7,6 +7,7 @@
 import { countedTries, isExcludedTry } from '@/db/schema/session-plan-helpers'
 import type { ProblemSlot, SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import { itemDotsIndexOf, summarySlotsOf } from '@/lib/curriculum/parts/browser-registry'
+import { isSelfPacedTry } from '@/lib/curriculum/parts/presentations'
 import { partItemsOf } from '@/lib/curriculum/parts/registry'
 
 // ============================================================================
@@ -156,8 +157,8 @@ export function filterProblemsNeedingAttention(
       reasons.push('incorrect')
     }
 
-    // Check if slow (would have triggered auto-pause)
-    if (problem.result.responseTimeMs > autoPauseThresholdMs) {
+    // Check if slow (would have triggered auto-pause; a self-paced try never would)
+    if (!isSelfPacedTry(problem.result) && problem.result.responseTimeMs > autoPauseThresholdMs) {
       reasons.push('slow')
     }
 

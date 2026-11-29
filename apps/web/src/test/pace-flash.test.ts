@@ -5,13 +5,20 @@
  * paces its items (`autoPause` false), so its response times are not the
  * kid's pace. Adding Flash tries to a kid's sessions (each with a Flash
  * part, the tries recorded, not counted), and a session of Flash tries only,
- * leaves the pace, the timing review, the auto-pause statistics and an
+ * leaves the pace, the timing review, the auto-pause statistics, the live
+ * help and auto-pause thresholds scaled by complexity, and an
  * Abacus + Visualize plan for that kid byte-identical.
  */
 
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
+import {
+  calculateAutoPauseInfo,
+  calculateComplexityScaledThresholds,
+  calculateNormalizedResponseTimeStats,
+} from '@/components/practice/autoPauseCalculator'
+import { filterProblemsNeedingAttention } from '@/components/practice/sessionSummaryUtils'
+import { getProgressiveAssistanceTiming } from '@/constants/helpTiming'
 import * as schema from '@/db/schema'
 import type { SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import { SeededRandom } from '@/lib/SeededRandom'
@@ -206,6 +213,26 @@ describe("Flash tries stay out of arithmetic's pace (K8)", () => {
       )
     }
     expect(calculateAutoPauseInfo([...allBefore, ...added])).toEqual(autoPauseBefore)
+    // The live help and auto-pause timers' thresholds (review F2): Flash
+    // tries carry a complexity cost, so a reader that took them would move
+    const flashHistory = [...allBefore, ...added]
+    expect(added.filter((t) => t.problem?.generationTrace).length).toBeGreaterThan(0)
+    expect(calculateNormalizedResponseTimeStats(flashHistory)).toEqual(
+      calculateNormalizedResponseTimeStats(allBefore)
+    )
+    // A slow Flash answer is not a "would have auto-paused" problem
+    const slowFlash = { ...added[0], isCorrect: true, hadHelp: false, responseTimeMs: 999_999 }
+    const flagged = filterProblemsNeedingAttention(
+      [{ result: slowFlash, slot: null, index: 0, part: {} as never, problemNumber: 1 }],
+      1000
+    )
+    expect(flagged.flatMap((p) => p.reasons)).not.toContain('slow')
+    const timing = getProgressiveAssistanceTiming(false)
+    for (const cost of [1, 4, 12]) {
+      expect(calculateComplexityScaledThresholds(flashHistory, timing, cost)).toEqual(
+        calculateComplexityScaledThresholds(allBefore, timing, cost)
+      )
+    }
     expect(await arithmeticPlan(playerId)).toBe(planBefore)
   }, 300_000)
 })

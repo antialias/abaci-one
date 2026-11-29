@@ -22,7 +22,11 @@ import type {
 } from '@/db/schema/session-plans'
 import type { GameResultsReport } from '@/lib/arcade/game-sdk/types'
 import type { AnyPartKind, KindTryRecord, TryStory } from '@/lib/curriculum/parts/kind'
-import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
+import {
+  isSelfPacedTry,
+  pacedTries,
+  partPresentationLabelOf,
+} from '@/lib/curriculum/parts/presentations'
 import { describeTry, findPartKind, partItemsOf } from '@/lib/curriculum/parts/registry'
 import { type SessionReport, sessionBreaksOf } from '@/lib/curriculum/session-report'
 import { getSkillDisplayName } from '@/utils/skillSearch'
@@ -437,8 +441,10 @@ function summarizeProblemAttempts(plan: SessionPlan): ProblemAttemptSummary[] {
     // nearly every problem has one (only rows from before the retry system
     // have none); kept as it was (§10 P6a-3)
     const retryEpochs = uniqueNumbers(group.map(({ result }) => retryRoundOfRow(result)))
-    const totalResponseTimeMs = group.reduce(
-      (sum, { result }) => sum + (result.responseTimeMs ?? 0),
+    // A self-paced try's time is the presentation's, not the kid's: it gives
+    // no speed fact (0 = none), though its right or wrong still counts
+    const totalResponseTimeMs = pacedTries(group.map(({ result }) => result)).reduce(
+      (sum, result) => sum + (result.responseTimeMs ?? 0),
       0
     )
 
@@ -461,7 +467,7 @@ function summarizeProblemAttempts(plan: SessionPlan): ProblemAttemptSummary[] {
       hadHelp:
         group.some(({ result }) => result.hadHelp) ||
         stories.some((s) => (s?.helpTags.length ?? 0) > 0),
-      responseTimeMs: finalResult.responseTimeMs ?? 0,
+      responseTimeMs: isSelfPacedTry(finalResult) ? 0 : (finalResult.responseTimeMs ?? 0),
       totalResponseTimeMs,
       complexityCost: story.complexity,
       skillIds,
@@ -753,7 +759,7 @@ function buildPracticeDrama(
 
 function getCurrentSessionAttemptStats(plan: SessionPlan) {
   const summaries = summarizeProblemAttempts(plan)
-  const responseTimes = plan.results
+  const responseTimes = pacedTries(plan.results)
     .map((result) => result.responseTimeMs)
     .filter((ms): ms is number => typeof ms === 'number' && Number.isFinite(ms) && ms > 0)
 

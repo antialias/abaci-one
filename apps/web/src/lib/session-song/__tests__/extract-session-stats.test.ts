@@ -379,6 +379,65 @@ describe('extractSessionStats — core fields', () => {
     expect(older.practiceDrama.problemMoments).toEqual(stats.practiceDrama.problemMoments)
     expect(older.practiceDrama.problemMoments[0].purpose).toBe('challenge')
   })
+
+  it('takes no speed fact from a self-paced (Flash) try; its counts stay (K8 review F3)', () => {
+    const pacedTry = {
+      slotId: 'slot-a',
+      partNumber: 1,
+      slotIndex: 0,
+      problem: { terms: [3, 4], answer: 7, skillsRequired: ['basic.directAddition'] },
+      studentAnswer: 7,
+      isCorrect: true,
+      responseTimeMs: 4000,
+      skillsExercised: ['basic.directAddition'],
+      hadHelp: false,
+      incorrectAttempts: 0,
+      timestamp: new Date(),
+    }
+    const flashTry = {
+      ...pacedTry,
+      slotId: 'slot-b',
+      slotIndex: 1,
+      studentAnswer: 6,
+      isCorrect: false,
+      responseTimeMs: 30000,
+      incorrectAttempts: 1,
+      payload: { kind: 'arithmetic', presentation: 'flash_anzan' },
+    }
+    const plan = (results: unknown[]) =>
+      ({
+        id: 'plan-flash',
+        parts: [
+          {
+            partNumber: 1,
+            type: 'abacus',
+            format: 'vertical',
+            useAbacus: true,
+            estimatedMinutes: 5,
+            slots: [
+              { slotId: 'slot-a', index: 0, purpose: 'focus', constraints: {} },
+              { slotId: 'slot-b', index: 1, purpose: 'focus', constraints: {} },
+            ],
+          },
+        ],
+        results,
+        targetDurationMinutes: 5,
+      }) as unknown as SessionPlan
+
+    const stats = extractSessionStats(plan([pacedTry, flashTry]), minimalPlayer, [])
+    expect(stats.currentSession.averageResponseSeconds).toBe(4)
+    expect(stats.currentSession.totalIncorrectAttempts).toBe(1)
+    const flashMoment = stats.practiceDrama.problemMoments.find((m) => m.studentAnswers.includes(6))
+    expect(flashMoment).toBeDefined()
+    expect(flashMoment!.responseSeconds).toBeUndefined()
+    expect(flashMoment!.kind).not.toBe('slow_burn')
+    expect(stats.practiceDrama.problemMoments.some((m) => m.kind === 'slow_burn')).toBe(false)
+
+    // The same tries with no presentation: the 30 s answer is a speed fact
+    const { payload: _p, ...unpaced } = flashTry
+    const paced = extractSessionStats(plan([pacedTry, unpaced]), minimalPlayer, [])
+    expect(paced.currentSession.averageResponseSeconds).toBe(17)
+  })
 })
 
 // ============================================================================
