@@ -116,6 +116,32 @@ export const flashFixtures: KindFixtures = {
   legacyRow: null,
 }
 
+/**
+ * Arithmetic's Listening (K10): a listening part of slots with fixed
+ * problems, level 4 (3 numbers, quickly). Recorded, not counted, as Flash's;
+ * the server builds level and pacing from the part and keeps the screen's
+ * `replays` and `spoke`; no legacy rows.
+ */
+export const listeningFixtures: KindFixtures = {
+  part(items, partNumber) {
+    const part = {
+      ...arithmeticFixtures.part(items, partNumber),
+      type: 'listening',
+      presentation: 'listening',
+      useAbacus: false,
+      level: 4,
+      pacing: { gapMs: 500, perTermMs: 1400 },
+    } as SessionPart
+    return part
+  },
+  answer: arithmeticFixtures.answer,
+  payload: () => ({ kind: 'arithmetic', replays: 0, spoke: 'clips' }),
+  skillsOf: () => [],
+  retryRounds: 2,
+  doOverAfterDivulged: 'refused',
+  legacyRow: null,
+}
+
 /** The stub `read_abacus` kind: bead pictures to read (`p<part>i<item>`). */
 export const readAbacusFixtures: KindFixtures = {
   part(items, partNumber) {

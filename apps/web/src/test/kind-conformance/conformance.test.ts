@@ -19,6 +19,7 @@ import {
   arithmeticFixtures,
   flashFixtures,
   friendsFixtures,
+  listeningFixtures,
   readAbacusFixtures,
   realReadAbacusFixtures,
 } from './fixtures'
@@ -56,6 +57,8 @@ const readAbacus = readAbacusKind as unknown as AnyPartKind
 conformanceSuite(arithmetic, arithmeticFixtures, recordSkillAttemptsWithHelp)
 // Arithmetic's Flash (K8): recorded, not counted
 conformanceSuite(arithmetic, flashFixtures, recordSkillAttemptsWithHelp, 'Flash')
+// Arithmetic's Listening (K10): recorded, not counted
+conformanceSuite(arithmetic, listeningFixtures, recordSkillAttemptsWithHelp, 'Listening')
 conformanceSuite(readAbacus, readAbacusFixtures, recordSkillAttemptsWithHelp)
 // The real Read the abacus (K7), legacy rows declared `none`
 conformanceSuite(

@@ -207,6 +207,7 @@ describe('arithmeticKind, the K3 widening', () => {
       'visualization',
       'linear',
       'flash_anzan',
+      'listening',
     ])
   })
 
