@@ -5,6 +5,8 @@
  * Follows the lazy-loading pattern from useDocumentDetection.ts.
  */
 
+import { activeModelUrl, fetchActiveModel } from './activeModel'
+
 // TensorFlow.js types (dynamically imported)
 type TFLite = typeof import('@tensorflow/tfjs')
 type LayersModel = import('@tensorflow/tfjs').LayersModel
@@ -13,8 +15,8 @@ type GraphModel = import('@tensorflow/tfjs').GraphModel
 // Model types we support
 type SupportedModel = LayersModel | GraphModel
 
-// Model configuration
-const MODEL_PATH = '/models/abacus-column-classifier/model.json'
+// Model configuration: the served model is resolved by id (see activeModel.ts)
+const MODEL_TYPE = 'column-classifier'
 const INPUT_WIDTH = 64
 const INPUT_HEIGHT = 128
 
@@ -46,25 +48,6 @@ async function loadTensorFlow(): Promise<TFLite> {
 }
 
 /**
- * Check if the model file exists before attempting to load it
- */
-async function checkModelExists(): Promise<boolean> {
-  if (modelCheckFailed) return false
-
-  try {
-    const response = await fetch(MODEL_PATH, { method: 'HEAD' })
-    if (!response.ok) {
-      modelCheckFailed = true
-      return false
-    }
-    return true
-  } catch {
-    modelCheckFailed = true
-    return false
-  }
-}
-
-/**
  * Lazy load the classification model
  * Returns null if model doesn't exist (not yet trained)
  */
@@ -76,16 +59,18 @@ async function loadModel(): Promise<SupportedModel | null> {
   if (modelLoadPromise) return modelLoadPromise
 
   modelLoadPromise = (async () => {
-    // Check if model exists before trying to load
-    const exists = await checkModelExists()
-    if (!exists) {
+    // Ask which model is served before trying to load it
+    const active = await fetchActiveModel(MODEL_TYPE)
+    if (!active) {
+      modelCheckFailed = true
       console.warn(
         '[ColumnClassifier] Model not found at',
-        MODEL_PATH,
+        activeModelUrl(MODEL_TYPE),
         '- ML classification disabled. Vision will work in manual mode only.'
       )
       return null
     }
+    const modelUrl = active.modelUrl
 
     const tf = await loadTensorFlow()
     const startTime = performance.now()
@@ -94,11 +79,11 @@ async function loadModel(): Promise<SupportedModel | null> {
     let model: SupportedModel | null = null
 
     try {
-      model = await tf.loadGraphModel(MODEL_PATH)
+      model = await tf.loadGraphModel(modelUrl)
       isGraphModel = true
     } catch {
       try {
-        model = await tf.loadLayersModel(MODEL_PATH)
+        model = await tf.loadLayersModel(modelUrl)
         isGraphModel = false
 
         // Verify this is a two-head model for LayersModel
