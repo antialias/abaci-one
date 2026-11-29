@@ -7,19 +7,20 @@
  * 1. BASE_SKILL_COMPLEXITY - intrinsic mechanical complexity (constant)
  * 2. SkillCostCalculator - student-aware cost calculation (pluggable)
  *
- * TUNING: All tunable constants are in @/lib/curriculum/config/
+ * TUNING: All tunable constants are in @/lib/curriculum/config/ (the complexity
+ * budgets are arithmetic's, in @/lib/curriculum/parts/arithmetic/config/)
  */
 
 // Import tunable constants from centralized config
 import {
   BASE_SKILL_COMPLEXITY,
   calculateBktMultiplier,
-  DEFAULT_COMPLEXITY_BUDGETS,
   getBaseComplexity,
   isBktConfident,
   ROTATION_MULTIPLIERS,
   type ProblemGenerationMode,
 } from '@/lib/curriculum/config'
+import { DEFAULT_COMPLEXITY_BUDGETS } from '@/lib/curriculum/parts/arithmetic/config/complexity-budgets'
 import type { SkillBktResult } from '@/lib/curriculum/bkt'
 
 // Re-export for backwards compatibility
@@ -254,4 +255,4 @@ export function buildStudentSkillHistoryFromRecords(
 // =============================================================================
 // Budget Defaults (imported from config)
 // =============================================================================
-// See @/lib/curriculum/config/complexity-budgets.ts for DEFAULT_COMPLEXITY_BUDGETS
+// See @/lib/curriculum/parts/arithmetic/config/complexity-budgets.ts for DEFAULT_COMPLEXITY_BUDGETS

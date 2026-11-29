@@ -63,12 +63,6 @@ import {
   WEAK_SKILL_THRESHOLDS,
 } from './config'
 import {
-  computeTermCountRange,
-  parseTermCountScaling,
-  type TermCountExplanation,
-  type TermCountScalingConfig,
-} from './config/term-count-scaling'
-import {
   type CurriculumPhase,
   getPhase,
   getPhaseDisplayInfo,
@@ -80,6 +74,12 @@ import {
   resolveLinearGateThresholds,
 } from './linear-gate'
 import { explainLinearReadiness } from './linear-readiness'
+import {
+  computeTermCountRange,
+  parseTermCountScaling,
+  type TermCountExplanation,
+  type TermCountScalingConfig,
+} from './parts/arithmetic/config/term-count-scaling'
 import { arithmeticStanding, arithmeticStandingInputOf } from './parts/arithmetic/standing'
 import type { Standing } from './parts/kind'
 import { presentationLabelOf } from './parts/presentations'

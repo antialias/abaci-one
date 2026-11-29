@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/queryClient'
 import { practiceConfigKeys } from '@/lib/queryKeys'
-import type { TermCountScalingConfig } from '@/lib/curriculum/config/term-count-scaling'
+import type { TermCountScalingConfig } from '@/lib/curriculum/parts/arithmetic/config/term-count-scaling'
 
 interface PracticeConfigResponse {
   config: TermCountScalingConfig

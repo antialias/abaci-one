@@ -32,7 +32,7 @@ import {
 } from '@/hooks/useSessionPlan'
 import type { PracticeBreakConfig } from '@/lib/arcade/manifest-schema'
 import { getPracticeApprovedGames } from '@/lib/arcade/practice-approved-games'
-import { computeTermCountRange } from '@/lib/curriculum/config/term-count-scaling'
+import { computeTermCountRange } from '@/lib/curriculum/parts/arithmetic/config/term-count-scaling'
 import type { SessionMode } from '@/lib/curriculum/session-mode'
 import {
   getSkillTutorialConfig,

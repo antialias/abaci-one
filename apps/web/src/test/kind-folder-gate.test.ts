@@ -59,11 +59,44 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string }> = {
     why: "the normalizer derives old rows' envelopes with arithmetic's state and evidence (pre-K1 rows, K14)",
   },
   'db/schema/session-plan-helpers.ts': {
-    modules: [`${A}/state`],
-    why: "arithmetic's part state of a stored plan (K5 readers)",
+    modules: [`${A}/state`, `${A}/config/complexity-budgets`, `${A}/config/slot-distribution`],
+    why: "arithmetic's part state of a stored plan (K5 readers); DEFAULT_PLAN_CONFIG carries arithmetic's planning tables (K6a-2 moved them; the plan config splits when a second kind plans)",
+  },
+  // Arithmetic's planning tables (K6a-2 moved them from lib/curriculum/config/, R7)
+  'db/schema/session-plans.ts': {
+    modules: [`${A}/config/term-count-scaling`],
+    why: "a stored slot's term-count explanation is arithmetic's type (type only; K6a-2)",
+  },
+  'lib/curriculum/comfort-level.ts': {
+    modules: [`${A}/config/term-count-scaling`],
+    why: "the comfort level explains arithmetic's term counts (type only; K6a-2)",
+  },
+  'utils/skillComplexity.ts': {
+    modules: [`${A}/config/complexity-budgets`],
+    why: "the skill-cost calculator's default budgets are arithmetic's (K6a-2)",
+  },
+  'app/admin/practice-config/PracticeConfigClient.tsx': {
+    modules: [`${A}/config/term-count-scaling`],
+    why: "the admin page tunes arithmetic's term-count scaling (K6a-2; no phase removes it)",
+  },
+  'app/api/settings/practice-config/route.ts': {
+    modules: [`${A}/config/term-count-scaling`],
+    why: "the admin route validates arithmetic's term-count scaling (K6a-2; no phase removes it)",
+  },
+  'hooks/usePracticeConfig.ts': {
+    modules: [`${A}/config/term-count-scaling`],
+    why: "the admin config hook's type is arithmetic's term-count scaling (type only; K6a-2)",
+  },
+  'components/practice/StartPracticeModalContext.tsx': {
+    modules: [`${A}/config/term-count-scaling`],
+    why: "the old start dialog's term-count range (K6a-2; K6b's start screen retires the dialog)",
+  },
+  'components/practice/start-practice-modal/MaxTermsSelector.tsx': {
+    modules: [`${A}/config/term-count-scaling`],
+    why: "the old start dialog's max-terms selector (K6a-2; K6b's start screen retires the dialog)",
   },
   'lib/curriculum/session-planner.ts': {
-    modules: [`${A}/standing`],
+    modules: [`${A}/standing`, `${A}/config/term-count-scaling`],
     why: "arithmetic's standing of the plan's parts (K6a-1; K6a-2 moves it behind the planner registry)",
   },
   'lib/curriculum/plan/offers.ts': {
@@ -368,8 +401,9 @@ describe('kind-folder gate: a kind folder is imported only by the registries and
       modules.filter((m) => !imported.get(file)?.has(m)).map((m) => `${file} -> ${m}`)
     )
     expect(stale).toEqual([])
-    // 13, and K6a-1's two standing readers (K6a-2 takes them out)
-    expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(15)
+    // 13, K6a-1's two standing readers (K6a-2 takes them out), and the eight
+    // new readers of arithmetic's planning tables (K6a-2 moved them, R7)
+    expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(23)
   })
 })
 

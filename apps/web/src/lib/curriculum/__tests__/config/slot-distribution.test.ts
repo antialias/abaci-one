@@ -14,7 +14,7 @@ import {
   PART_TIME_WEIGHTS,
   TERM_COUNT_RANGES,
   getTermCountRange,
-} from '@/lib/curriculum/config/slot-distribution'
+} from '@/lib/curriculum/parts/arithmetic/config/slot-distribution'
 
 // =============================================================================
 // PURPOSE_WEIGHTS

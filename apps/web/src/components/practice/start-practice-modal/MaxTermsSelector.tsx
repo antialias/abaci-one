@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
-import { computeTermCountRange } from '@/lib/curriculum/config/term-count-scaling'
+import { computeTermCountRange } from '@/lib/curriculum/parts/arithmetic/config/term-count-scaling'
 import type { SessionMode } from '@/lib/curriculum/session-mode'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { css } from '../../../../styled-system/css'
