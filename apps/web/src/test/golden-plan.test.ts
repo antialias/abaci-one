@@ -1,22 +1,34 @@
 /**
  * @vitest-environment node
  *
- * BY DEFAULT THIS CHECKS A SAMPLE. `npx vitest run` and CI run a fixed,
- * deterministic sample of the matrix below: for each test's case list, the
- * profile at index p runs the cases whose index i has i ≡ p (mod a stride no
- * larger than the number of profiles), so every case runs for at least one
- * profile and every profile runs several cases, each through both bodies
- * (legacy and `plan`). Each sampled line must equal the line recorded for
- * that profile and key; a line missing from the recording is a failure. The
- * sample leaves out the other (profile, case) pairs, and it never writes a
- * recording.
+ * BY DEFAULT THIS CHECKS A SAMPLE. `npx vitest run` runs a fixed,
+ * deterministic sample of the matrix below, through both bodies (legacy and
+ * `plan`):
  *
- * Run the full matrix (every profile × every case, and the only mode that can
- * write a recording) after any change to `src/lib/curriculum/session-planner.ts`,
- * a kind's `planner.ts`, `src/lib/curriculum/parts/planner-registry.ts`, the
- * problem generator, or the seed profiles (`src/lib/seed/`):
+ * - a stride: for each test's case list, the profile at index p runs the
+ *   cases whose index i has i ≡ p (mod a stride no larger than the number of
+ *   profiles, and prime to the list's cycles of 2 flag states and 3 lengths),
+ *   so every case runs for at least one profile and every profile runs
+ *   several;
+ * - every case for each profile with a `linear:` part (not a skipped one) on
+ *   some `flag=on` line of the recording: today only Advanced runs Linear, so
+ *   the stride alone would give Linear 2 of 56 cases. The set is read from
+ *   the recording, and an empty set fails.
+ *
+ * Each sampled line must equal the line recorded for that profile and key; a
+ * line missing from the recording is a failure. The sample leaves out the
+ * other (profile, case) pairs, and it never writes a recording.
+ *
+ * The full matrix (every profile × every case, and the only mode that can
+ * write a recording) is for any change to what the planner reads. CI's
+ * coverage job (`.github/workflows/coverage.yml`) runs it on its own for a
+ * push that touches `apps/web/src/lib/curriculum/`, `src/lib/seed/`,
+ * `src/lib/SeededRandom.ts`, `src/utils/`, `src/constants/`, `src/db/`,
+ * `src/types/`, `src/test/` or `drizzle/`, and for a manual run. Locally:
  *
  *   GOLDEN_PLAN_FULL=1 npx vitest run --pool=forks src/test/golden-plan.test.ts
+ *
+ * (`GOLDEN_PLAN_FULL` is `1` or unset; any other value is refused.)
  *
  * Golden plan (practice-kinds plan of record, A28.10 K6a-1 acceptance).
  *
@@ -65,7 +77,13 @@ import {
   getCurrentEphemeralDb,
   setCurrentEphemeralDb,
 } from './journey-simulator/EphemeralDatabase'
-import { GOLDEN_PLAN_FULL as FULL, MISSING, readRecording, sampleOf } from './golden-plan-sample'
+import {
+  GOLDEN_PLAN_FULL as FULL,
+  MISSING,
+  profilesWhere,
+  readRecording,
+  sampleOf,
+} from './golden-plan-sample'
 
 vi.mock('@/db', () => ({
   get db() {
@@ -289,22 +307,38 @@ const planRunner: Runner = async (playerId, c) => {
 }
 
 /**
- * Runs the sample (profile p: the cases i ≡ p mod stride) through both
- * bodies and returns, per sampled case, the line each gave beside the
- * recorded one (`MISSING` when there is none)
+ * The profiles that run Linear in a recording: a `linear:` part (not a
+ * skipped one) on some `flag=on` line
+ */
+function linearProfiles(recording: Map<string, Map<string, string>>): Set<string> {
+  return profilesWhere(recording, 'a linear part under flag=on', (lines) =>
+    [...lines].some(
+      ([key, line]) => key.startsWith('flag=on ') && /(^| )linear:/.test(line.split(' | ')[0])
+    )
+  )
+}
+
+/**
+ * Runs the sample (profile p: the cases i ≡ p mod stride, or every case for
+ * a profile in `everyCase`) through both bodies and returns, per sampled
+ * case, the line each gave beside the recorded one (`MISSING` when there is
+ * none)
  */
 async function runSample(
   playerIds: Map<string, string>,
   cases: Case[],
   stride: number,
-  recording: Map<string, Map<string, string>>
+  recording: Map<string, Map<string, string>>,
+  everyCase: Set<string>
 ) {
   const actual: string[] = []
   const expected: string[] = []
   let plans = 0
   for (const [p, profile] of TEST_PROFILES.entries()) {
     const playerId = playerIds.get(profile.name)!
-    const sample = sampleOf(cases, p, stride, TEST_PROFILES.length)
+    const sample = everyCase.has(profile.name)
+      ? cases
+      : sampleOf(cases, p, stride, TEST_PROFILES.length)
     const recorded = recording.get(profile.name)
     for (const [label, run] of [
       ['legacy', legacyRunner],
@@ -392,21 +426,43 @@ describe('golden plan (A28.10, K6a-1)', () => {
     'a sample of today’s bodies (every case for some profile) matches the recording, both bodies',
     async () => {
       const recording = readRecording('golden-plan.snap.txt')
-      const { actual, expected, plans } = await runSample(playerIds, mainCases(), 23, recording)
+      const linear = linearProfiles(recording)
+      expect(linear.size).toBeGreaterThan(0)
+      const { actual, expected, plans } = await runSample(
+        playerIds,
+        mainCases(),
+        23,
+        recording,
+        linear
+      )
+      console.log(
+        `[golden-plan] golden-plan.snap.txt: every case for ${[...linear].join(', ')}; ${plans} plans`
+      )
       expect(plans).toBeGreaterThan(0)
       expect(actual).toEqual(expected)
     },
-    120_000
+    600_000
   )
 
   it.skipIf(FULL)(
     'a sample of the 5-minute multi-part sessions matches their own recording, both bodies',
     async () => {
       const recording = readRecording('golden-plan-5min-floor.snap.txt')
-      const { actual, expected, plans } = await runSample(playerIds, floorCases(), 13, recording)
+      const linear = linearProfiles(recording)
+      expect(linear.size).toBeGreaterThan(0)
+      const { actual, expected, plans } = await runSample(
+        playerIds,
+        floorCases(),
+        13,
+        recording,
+        linear
+      )
+      console.log(
+        `[golden-plan] golden-plan-5min-floor.snap.txt: every case for ${[...linear].join(', ')}; ${plans} plans`
+      )
       expect(plans).toBeGreaterThan(0)
       expect(actual).toEqual(expected)
     },
-    120_000
+    600_000
   )
 })
