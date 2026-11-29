@@ -53,6 +53,8 @@ Located in `.claude/` directory:
 
 Practice session architecture (rework in progress): [findings](./docs/session-architecture/findings.md) and [plan of record](./docs/session-architecture/plan-of-record.md).
 
+Worksheet scanning (rebuild, for owner review): [plan of record](./docs/worksheet-scanning/plan-of-record.md).
+
 ## Project Structure
 
 ```
