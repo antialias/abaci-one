@@ -53,6 +53,7 @@ import type {
   ShownItem,
   SkipRequest,
   SubmitRequest,
+  TimeoutRequest,
   TryFeedback,
   TryRecord,
 } from './sessionKind'
@@ -827,9 +828,14 @@ function KindSession({
   )
 
   // The submit path: the verdict on screen, the write, and where the screen
-  // goes after the feedback
-  const submitTry = useCallback(
-    async (attemptData: TryClock, request: SubmitRequest<unknown>) => {
+  // goes after the feedback. A time-up (K9) takes it too, as a wrong try
+  // with no answer and outcome `timeout`
+  const answerTry = useCallback(
+    async (
+      attemptData: TryClock,
+      request: SubmitRequest<unknown>,
+      outcome: 'answered' | 'timeout'
+    ) => {
       // Transition to submitting phase; the last note goes with the last try
       startSubmit()
       setNote(null)
@@ -838,7 +844,7 @@ function KindSession({
       // Subtract accumulated pause time to get actual response time, then apply
       // the capture-time timing guard (#156) at the kind's cap
       const timing = tryResponseTime(attemptData, request.capMs)
-      const isCorrect = kind.check(attemptData, request.answer)
+      const isCorrect = outcome === 'answered' && kind.check(attemptData, request.answer)
       // The item and round on screen, not the plan's (which can lag)
       const answered = kind.positionOf(plan.parts, attemptData)
       const redoReturnTargetAtSubmit = shown
@@ -852,11 +858,12 @@ function KindSession({
       request.onVerdict(isCorrect)
 
       // Record the result
-      const result = request.resultOf({
+      const recorded = request.resultOf({
         isCorrect,
         timing,
         hiddenTimeExcludedMs: attemptData.accumulatedHiddenMs || undefined,
       })
+      const result = outcome === 'timeout' ? { ...recorded, outcome } : recorded
 
       const isDoOver = isInRedoMode && !!redoState
       const settleContext: SettleContext = {
@@ -867,7 +874,7 @@ function KindSession({
             : answered,
           result.tryId,
           isDoOver ? 'do_over' : 'first_or_retry',
-          request.answer,
+          outcome === 'answered' ? request.answer : null,
           false
         ),
         shownCorrect: isCorrect,
@@ -998,6 +1005,28 @@ function KindSession({
     ]
   )
 
+  const submitTry = useCallback(
+    (attemptData: TryClock, request: SubmitRequest<unknown>) =>
+      answerTry(attemptData, request, 'answered'),
+    [answerTry]
+  )
+  const timeoutTry = useCallback(
+    (attemptData: TryClock, request: TimeoutRequest) =>
+      answerTry(
+        attemptData,
+        {
+          answer: null,
+          capMs: request.capMs,
+          onVerdict: () => {},
+          onSettled: request.onSettled,
+          resultOf: ({ timing, hiddenTimeExcludedMs }) =>
+            request.resultOf({ timing, hiddenTimeExcludedMs }),
+        },
+        'timeout'
+      ),
+    [answerTry]
+  )
+
   // A skip: the answer shows, the try is recorded as skipped, and the screen
   // moves on 1500 ms after the plan the write returned names where to
   // (K5a-3b, A21(7): before, a timer stood in for that plan)
@@ -1091,8 +1120,8 @@ function KindSession({
 
   // How the kind's view answers through the shell (the plan's AnswerChannel)
   const channel = useMemo<AnswerChannel<TryClock, unknown>>(
-    () => ({ submit: submitTry, skip: skipTry, pause: pauseFor }),
-    [submitTry, skipTry, pauseFor]
+    () => ({ submit: submitTry, skip: skipTry, timeout: timeoutTry, pause: pauseFor }),
+    [submitTry, skipTry, timeoutTry, pauseFor]
   )
 
   const currentPart = plan.parts[plan.currentPartIndex]

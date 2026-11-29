@@ -10,7 +10,8 @@ export const ENTER_KEY = '{enter}'
 /**
  * Portrait layout: single row at bottom
  */
-export function getPortraitLayout(showSubmitButton: boolean) {
+export function getPortraitLayout(showSubmitButton: boolean, digitsOnly = false) {
+  if (digitsOnly) return { default: ['1 2 3 4 5 6 7 8 9 0'] }
   return {
     default: showSubmitButton
       ? [`1 2 3 4 5 6 7 8 9 0 ${BKSP_KEY} ${ENTER_KEY}`]
@@ -21,7 +22,8 @@ export function getPortraitLayout(showSubmitButton: boolean) {
 /**
  * Landscape layout: two columns on right
  */
-export function getLandscapeLayout(showSubmitButton: boolean) {
+export function getLandscapeLayout(showSubmitButton: boolean, digitsOnly = false) {
+  if (digitsOnly) return { default: ['1 6', '2 7', '3 8', '4 9', '5 0'] }
   return {
     default: showSubmitButton
       ? ['1 6', '2 7', '3 8', '4 9', '5 0', `${BKSP_KEY} ${ENTER_KEY}`]

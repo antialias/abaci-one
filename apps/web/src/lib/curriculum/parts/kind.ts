@@ -188,6 +188,12 @@ export interface KidFacts {
    * recent counted tries); absent with none. Read the abacus places by it.
    */
   widestAnswerDigits?: number
+  /**
+   * The skill ids the kid practises in arithmetic (`practiceLevel` other
+   * than `none`); absent with none. Friends of 5 and 10 takes its targets
+   * from the complement skills among them (K9).
+   */
+  practisingSkillIds?: readonly string[]
 }
 
 /** A presentation's name on screen. */

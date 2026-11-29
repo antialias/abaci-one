@@ -97,10 +97,25 @@ export interface SkipRequest {
   resultOf(parts: TryRecordParts): TryRecord
 }
 
+/**
+ * Time ran out on the item, by a kind's own clock (K9): a try with no answer,
+ * recorded with outcome `timeout`, which the server judges wrong. The shell
+ * shows and paces it as a wrong try's; the kind's view says what happened.
+ */
+export interface TimeoutRequest {
+  capMs: number
+  /** As a submit's: the server's verdict once the reply is in */
+  onSettled?(isCorrect: boolean | null): void
+  /** The record; the shell stamps `outcome: 'timeout'` on it */
+  resultOf(parts: TryRecordParts): SubmittedTryRecord
+}
+
 /** How a kind's view answers through the shell (the plan's `AnswerChannel`). */
 export interface AnswerChannel<A, Answer> {
   submit(attempt: A, request: SubmitRequest<Answer>): Promise<void>
   skip(attempt: A, request: SkipRequest): Promise<void>
+  /** The item's time is up (K9): a wrong try with no answer */
+  timeout(attempt: A, request: TimeoutRequest): Promise<void>
   /** The kind's own pause (arithmetic's auto-pause after a long idle) */
   pause(info: PauseInfo): void
 }

@@ -22,7 +22,20 @@ export function widestAnswerDigitsOf(
   return widest > 0 ? widest : undefined
 }
 
-/** The facts of a context that holds `widestAnswerDigits` */
-export function arithmeticFacts(widestAnswerDigits: number | undefined): KidFacts {
-  return widestAnswerDigits === undefined ? {} : { widestAnswerDigits }
+/** The ids of the skills in practice (`practiceLevel` other than `none`), in load order */
+export function practisingSkillIdsOf(
+  skillMastery: readonly { skillId: string; practiceLevel: string }[]
+): string[] {
+  return skillMastery.filter((s) => s.practiceLevel !== 'none').map((s) => s.skillId)
+}
+
+/** The facts of a context; a fact it does not hold (or an empty list) is absent */
+export function arithmeticFacts(
+  widestAnswerDigits: number | undefined,
+  practisingSkillIds?: readonly string[]
+): KidFacts {
+  return {
+    ...(widestAnswerDigits === undefined ? {} : { widestAnswerDigits }),
+    ...(practisingSkillIds && practisingSkillIds.length > 0 ? { practisingSkillIds } : {}),
+  }
 }

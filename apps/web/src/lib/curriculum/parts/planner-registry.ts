@@ -23,6 +23,7 @@ import { getFlag } from '@/lib/feature-flags'
 import type { ProblemGenerationMode } from '../config'
 import type { SessionMode } from '../session-mode'
 import { arithmeticPlanner } from './arithmetic/planner'
+import { friendsPlanner } from './friends/planner'
 import type { KidFacts, LevelInfo, Standing, StoredPart } from './kind'
 import { readAbacusPlanner } from './read-abacus/planner'
 
@@ -153,6 +154,7 @@ export type AnyPartPlanner = PartPlanner<any, StoredPart>
 export const partPlanners: ReadonlyMap<string, AnyPartPlanner> = new Map<string, AnyPartPlanner>([
   [arithmeticPlanner.kind, arithmeticPlanner as AnyPartPlanner],
   [readAbacusPlanner.kind, readAbacusPlanner as AnyPartPlanner],
+  [friendsPlanner.kind, friendsPlanner as AnyPartPlanner],
 ])
 
 /**

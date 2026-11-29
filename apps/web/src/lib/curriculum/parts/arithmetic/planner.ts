@@ -62,7 +62,7 @@ import {
   type TermCountExplanation,
   type TermCountScalingConfig,
 } from './config/term-count-scaling'
-import { arithmeticFacts, widestAnswerDigitsOf } from './facts'
+import { arithmeticFacts, practisingSkillIdsOf, widestAnswerDigitsOf } from './facts'
 import {
   buildConstraintsFromPracticingSkills,
   buildSessionPartAsync,
@@ -124,6 +124,8 @@ export interface ArithmeticContext {
   session: ArithmeticSessionContext | null
   /** Its fact for other kinds (`KidFacts`), from the history it loaded; absent with no skills */
   widestAnswerDigits?: number
+  /** Its fact for other kinds (`KidFacts`, K9), from the skills it loaded; absent with no skills */
+  practisingSkillIds?: string[]
   /** Flash's (K8); null when its flag is off or no skill is turned on */
   flash: FlashContext | null
 }
@@ -215,6 +217,7 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
     noSkills: false,
     session: null,
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
+    practisingSkillIds: practisingSkillIdsOf(skillMastery),
     flash,
   }
 }
@@ -505,6 +508,7 @@ async function loadSessionContext(
     standing,
     noSkills: false,
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
+    practisingSkillIds: practisingSkillIdsOf(skillMastery),
     session: {
       avgTimeSeconds,
       activeSkills,
@@ -602,7 +606,7 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
   loadContext: (playerId, _now, request) =>
     request ? loadSessionContext(playerId, request) : loadStandingContext(playerId),
 
-  facts: (ctx) => arithmeticFacts(ctx.widestAnswerDigits),
+  facts: (ctx) => arithmeticFacts(ctx.widestAnswerDigits, ctx.practisingSkillIds),
 
   standing: (ctx, presentation) =>
     ctx.noSkills

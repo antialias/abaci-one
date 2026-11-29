@@ -32,6 +32,7 @@ import {
   arithmeticPartOverview,
   arithmeticSlotsOf,
 } from './arithmetic/result-view'
+import { friendsSessionKind } from './friends/browser'
 import {
   type CellsPlan,
   type ItemCell,
@@ -48,6 +49,7 @@ const browserKinds: ReadonlyMap<string, AnySessionKind> = new Map([
   [arithmeticSessionKind.id, arithmeticSessionKind as AnySessionKind],
   // `unknown`: its entry phases are `never` (it has none), which `any` is not assignable to
   [readAbacusSessionKind.id, readAbacusSessionKind as unknown as AnySessionKind],
+  [friendsSessionKind.id, friendsSessionKind as unknown as AnySessionKind],
 ])
 
 /** The part's browser half; undefined for a kind this image does not know (the shell shows loading). */
