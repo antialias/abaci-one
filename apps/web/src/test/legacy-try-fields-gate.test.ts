@@ -51,8 +51,8 @@ const OTHER_RECORDS: Record<string, string> = {
     'the current item, the attempt on screen, the submission built from it (practice-kinds K5a-3b: moved from ActiveSession.tsx)',
   'lib/curriculum/parts/arithmetic/browser.tsx':
     "the try item of a shown item and its round (practice-kinds K5a-3b: the session kind's tryItemOf, positionOf, doOverWriteOf)",
-  'lib/curriculum/parts/arithmetic/presentations/flash-anzan/browser/FlashItemView.tsx':
-    "the attempt on screen's round, for its Retry badge (practice-kinds K8, as ItemView's)",
+  'lib/curriculum/parts/arithmetic/presentations/paced/browser/PacedItemView.tsx':
+    "the attempt on screen's round, for its Retry badge (practice-kinds K8, as ItemView's; K10 moved it from FlashItemView.tsx to the frame Flash and Listening share)",
   'lib/curriculum/parts/arithmetic/browser/useDigitEntry.ts':
     'the attempt on screen (practice-kinds K5a-1: moved from useInteractionPhase.ts)',
   'components/practice/session/RetryTransitionScreen.tsx':

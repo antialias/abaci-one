@@ -69,6 +69,7 @@ import {
   findSkillsNeedingReview,
   identifyWeakSkills,
 } from './plan'
+import { flashLevelSessionsOf } from './presentations/flash-anzan/history'
 import {
   buildFlashPart,
   FLASH_FLAG,
@@ -78,9 +79,21 @@ import {
   flashOutline,
   flashSecondsPerItemOf,
   flashStanding,
-  loadFlashHistory,
 } from './presentations/flash-anzan/planner'
 import { FLASH_ANZAN } from './presentations/flash-anzan/presentation'
+import { listeningLevelSessionsOf } from './presentations/listening/history'
+import {
+  buildListeningPart,
+  LISTENING_FLAG,
+  type ListeningContext,
+  listeningContextOf,
+  listeningLevelInfo,
+  listeningOutline,
+  listeningSecondsPerItemOf,
+  listeningStanding,
+} from './presentations/listening/planner'
+import { LISTENING } from './presentations/listening/presentation'
+import { loadPacedHistoryRows } from './presentations/paced/history-query'
 import {
   type ArithmeticStandingInput,
   arithmeticStanding,
@@ -128,18 +141,23 @@ export interface ArithmeticContext {
   practisingSkillIds?: string[]
   /** Flash's (K8); null when its flag is off or no skill is turned on */
   flash: FlashContext | null
+  /** Listening's (K10); null when its flag is off or no skill is turned on */
+  listening: ListeningContext | null
 }
 
 /**
- * Flash's context, when its flag is on: its history, and the linear-readiness
- * explanation it stands on, read whatever `linear_readiness.enabled` says
- * (`explanation` when the caller already computed one, else computed here
- * over the same inputs `/offers` reads)
+ * The paced presentations' contexts, each when its flag is on: Flash's (K8)
+ * and Listening's (K10). Both stand on the linear-readiness explanation,
+ * read whatever `linear_readiness.enabled` says (`explanation` when the
+ * caller already computed one, else computed here over the same inputs
+ * `/offers` reads), and on the one history query (each reads its own
+ * sessions out of it; Listening reads Flash's too).
  */
-async function loadFlash(
+async function loadPaced(
   playerId: string,
   params: {
     flashOn: boolean
+    listeningOn: boolean
     skillMastery: PlayerSkillMastery[]
     problemHistory: Awaited<ReturnType<typeof getRecentSessionResults>> | null
     bktResults: Map<string, SkillBktResult> | undefined
@@ -147,10 +165,10 @@ async function loadFlash(
     policyConfig: unknown
     explanation: ReturnType<typeof explainLinearReadiness> | null
   }
-): Promise<FlashContext | null> {
-  if (!params.flashOn) return null
-  const [history, problemHistory] = await Promise.all([
-    loadFlashHistory(playerId),
+): Promise<{ flash: FlashContext | null; listening: ListeningContext | null }> {
+  if (!params.flashOn && !params.listeningOn) return { flash: null, listening: null }
+  const [rows, problemHistory] = await Promise.all([
+    loadPacedHistoryRows(playerId),
     params.explanation || params.problemHistory
       ? Promise.resolve(params.problemHistory ?? [])
       : getRecentSessionResults(playerId, BKT_INTEGRATION_CONFIG.sessionHistoryDepth),
@@ -168,7 +186,18 @@ async function loadFlash(
       vetoedCategories: params.vetoes,
       policy: resolveLinearEntryPolicy(params.policyConfig),
     })
-  return flashContextOf(history, explanation, params.skillMastery)
+  const flashHistory = flashLevelSessionsOf(rows)
+  return {
+    flash: params.flashOn ? flashContextOf(flashHistory, explanation, params.skillMastery) : null,
+    listening: params.listeningOn
+      ? listeningContextOf(
+          listeningLevelSessionsOf(rows),
+          flashHistory,
+          explanation.readyBeforeVetoSkillIds,
+          params.skillMastery
+        )
+      : null,
+  }
 }
 
 /**
@@ -177,13 +206,15 @@ async function loadFlash(
  * mode; never throws for want of skills.
  */
 async function loadStandingContext(playerId: string): Promise<ArithmeticContext> {
-  const [skillMastery, problemHistory, vetoes, linearFlag, flashFlag] = await Promise.all([
-    getAllSkillMastery(playerId),
-    getRecentSessionResults(playerId, BKT_INTEGRATION_CONFIG.sessionHistoryDepth),
-    getLinearReadinessVetoes(playerId),
-    getFlag('linear_readiness.enabled'),
-    getFlag(FLASH_FLAG),
-  ])
+  const [skillMastery, problemHistory, vetoes, linearFlag, flashFlag, listeningFlag] =
+    await Promise.all([
+      getAllSkillMastery(playerId),
+      getRecentSessionResults(playerId, BKT_INTEGRATION_CONFIG.sessionHistoryDepth),
+      getLinearReadinessVetoes(playerId),
+      getFlag('linear_readiness.enabled'),
+      getFlag(FLASH_FLAG),
+      getFlag(LISTENING_FLAG),
+    ])
   const linearReadinessEnabled = linearFlag?.enabled ?? false
   const bktResults =
     problemHistory.length > 0
@@ -198,8 +229,9 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
         policy: resolveLinearEntryPolicy(linearFlag?.config),
       })
     : null
-  const flash = await loadFlash(playerId, {
+  const { flash, listening } = await loadPaced(playerId, {
     flashOn: flashFlag?.enabled ?? false,
+    listeningOn: listeningFlag?.enabled ?? false,
     skillMastery,
     problemHistory,
     bktResults,
@@ -219,6 +251,7 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
     practisingSkillIds: practisingSkillIdsOf(skillMastery),
     flash,
+    listening,
   }
 }
 
@@ -244,6 +277,7 @@ async function loadSessionContext(
     linearVetoes,
     linearReadinessFlag,
     flashFlag,
+    listeningFlag,
   ] = await Promise.all([
     getPlayerCurriculum(playerId),
     getAllSkillMastery(playerId),
@@ -258,6 +292,7 @@ async function loadSessionContext(
     getLinearReadinessVetoes(playerId),
     getFlag('linear_readiness.enabled'),
     getFlag(FLASH_FLAG),
+    getFlag(LISTENING_FLAG),
   ])
 
   const loadDataMs = performance.now() - loadDataStart
@@ -409,6 +444,7 @@ async function loadSessionContext(
       noSkills: true,
       session: null,
       flash: null,
+      listening: null,
     }
   }
 
@@ -490,11 +526,12 @@ async function loadSessionContext(
     vetoedCategories: linearVetoes,
   })
 
-  // Flash (K8) reads the same explanation, computed for it when the flag
-  // above is off; the history it is computed over is the one loaded here
-  // when the mode loaded one
-  const flash = await loadFlash(playerId, {
+  // Flash (K8) and Listening (K10) read the same explanation, computed for
+  // them when the flag above is off; the history it is computed over is the
+  // one loaded here when the mode loaded one
+  const { flash, listening } = await loadPaced(playerId, {
     flashOn: flashFlag?.enabled ?? false,
+    listeningOn: listeningFlag?.enabled ?? false,
     skillMastery,
     problemHistory: usesBktTargeting ? problemHistory : null,
     bktResults,
@@ -505,6 +542,7 @@ async function loadSessionContext(
 
   return {
     flash,
+    listening,
     standing,
     noSkills: false,
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
@@ -601,7 +639,7 @@ function structuresOf(spec: PlanSpec, ctx: ArithmeticContext, request: PlanReque
 
 export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
   kind: 'arithmetic',
-  presentationFlags: { [FLASH_ANZAN]: FLASH_FLAG },
+  presentationFlags: { [FLASH_ANZAN]: FLASH_FLAG, [LISTENING]: LISTENING_FLAG },
 
   loadContext: (playerId, _now, request) =>
     request ? loadSessionContext(playerId, request) : loadStandingContext(playerId),
@@ -613,14 +651,24 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
       ? NO_SKILLS_STANDING
       : presentation === FLASH_ANZAN
         ? flashStanding(ctx.flash)
-        : arithmeticStanding(ctx.standing, presentation),
+        : presentation === LISTENING
+          ? listeningStanding(ctx.listening)
+          : arithmeticStanding(ctx.standing, presentation),
 
-  // Flash's ladder (K8); the other presentations have none
+  // Flash's ladder (K8) and Listening's (K10); the other presentations have none
   level: (ctx, presentation, settings) =>
-    presentation === FLASH_ANZAN ? flashLevelInfo(ctx.flash, settings) : null,
+    presentation === FLASH_ANZAN
+      ? flashLevelInfo(ctx.flash, settings)
+      : presentation === LISTENING
+        ? listeningLevelInfo(ctx.listening, settings)
+        : null,
 
   secondsPerItem: (ctx, presentation, settings) =>
-    presentation === FLASH_ANZAN ? flashSecondsPerItemOf(ctx.flash, settings) : null,
+    presentation === FLASH_ANZAN
+      ? flashSecondsPerItemOf(ctx.flash, settings)
+      : presentation === LISTENING
+        ? listeningSecondsPerItemOf(ctx.listening, settings)
+        : null,
 
   blocker: (ctx) => (ctx.noSkills ? new NoSkillsEnabledError() : null),
 
@@ -629,6 +677,9 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
   outline(spec, ctx, request): PartOutline[] {
     if (spec.part.presentation === FLASH_ANZAN) {
       return flashOutline(spec, request.overrideProblemsPerPart)
+    }
+    if (spec.part.presentation === LISTENING) {
+      return listeningOutline(spec, request.overrideProblemsPerPart)
     }
     const { avgTimeSeconds } = sessionOf(ctx)
     return structuresOf(spec, ctx, request).map(({ partType, normalizedWeight }) => {
@@ -655,6 +706,25 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
       onProgress?.({
         type: 'plan_part_complete',
         partType: FLASH_ANZAN,
+        problemCount: part.slots.length,
+        durationMs: performance.now() - start,
+      })
+      return [part]
+    }
+    if (spec.part.presentation === LISTENING) {
+      if (!ctx.listening) {
+        throw new Error("arithmetic's planner: Listening needs its context (flag on)")
+      }
+      const start = performance.now()
+      const part = buildListeningPart(
+        spec,
+        ctx.listening.readySkills,
+        session.costCalculator,
+        request.overrideProblemsPerPart
+      )
+      onProgress?.({
+        type: 'plan_part_complete',
+        partType: LISTENING,
         problemCount: part.slots.length,
         durationMs: performance.now() - start,
       })

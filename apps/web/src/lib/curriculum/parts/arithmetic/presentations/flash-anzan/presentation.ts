@@ -10,7 +10,7 @@
 
 import type { SessionPart, TryPayload } from '@/db/schema/session-plans'
 import type { Presentation } from '../../../kind'
-import type { Nudge } from '../../../ladder'
+import { type PacedSettings, pacedLevelOf, parsePacedSettings } from '../paced/settings'
 import { FLASH_STEPS } from './levels'
 
 export const FLASH_ANZAN = 'flash_anzan'
@@ -39,9 +39,7 @@ export interface FlashPayload extends TryPayload {
   replays?: number
 }
 
-export interface FlashSettings {
-  level?: Nudge
-}
+export type FlashSettings = PacedSettings
 
 /** Whether a stored part (or a part-like value) is a Flash part */
 export function isFlashPart(part: { presentation?: unknown } | null | undefined): boolean {
@@ -53,14 +51,9 @@ export function flashPartOf(part: object): {
   level: number
   pacing: FlashPacing
 } {
-  const { level: stored, pacing } = part as { level?: unknown; pacing?: unknown }
-  const level =
-    typeof stored === 'number' && Number.isInteger(stored) && stored >= 1
-      ? Math.min(FLASH_STEPS, stored)
-      : 1
-  const perTermMs = (pacing as { perTermMs?: unknown } | undefined)?.perTermMs
+  const perTermMs = (part as { pacing?: { perTermMs?: unknown } }).pacing?.perTermMs
   return {
-    level,
+    level: pacedLevelOf(part, FLASH_STEPS),
     pacing: {
       perTermMs: typeof perTermMs === 'number' && perTermMs > 0 ? perTermMs : 1500,
     },
@@ -69,14 +62,7 @@ export function flashPartOf(part: object): {
 
 /** A stored value as the settings, or null when it is not one (the server keeps the defaults) */
 export function parseFlashSettings(value: unknown): FlashSettings | null {
-  if (typeof value !== 'object' || value === null) return null
-  const level = (value as { level?: unknown }).level
-  if (level === undefined) return {}
-  if (typeof level !== 'object' || level === null) return null
-  const { level: n, at } = level as { level?: unknown; at?: unknown }
-  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > FLASH_STEPS) return null
-  if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return null
-  return { level: { level: n, at } }
+  return parsePacedSettings(value, FLASH_STEPS)
 }
 
 export const flashAnzan: Presentation<SessionPart, FlashSettings> = {

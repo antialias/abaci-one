@@ -10,29 +10,20 @@
  * - Problems use only those skills, with exactly the level's term count.
  */
 
-import { and, desc, eq } from 'drizzle-orm'
-import { db, schema } from '@/db'
 import type { PlayerSkillMastery } from '@/db/schema/player-skill-mastery'
-import type { ProblemSlot } from '@/db/schema/session-plans'
 import type { SkillCostCalculator } from '@/utils/skillComplexity'
 import type { LinearReadinessExplanation } from '../../../../linear-readiness'
-import {
-  generateProblemFromConstraints,
-  ProblemGenerationError,
-} from '../../../../problem-generator'
-import { slimPartsSql } from '../../../../session-report-batch'
 import type { LevelInfo, Standing } from '../../../kind'
 import { heldTop, type LevelSession, nextLevel } from '../../../ladder'
 import type { PartOutline, PlannedPart, PlanSpec } from '../../../planner-registry'
-import { buildConstraintsFromPracticingSkills } from '../../plan'
-import { type FlashHistoryRow, flashLevelSessionsOf } from './history'
+import { buildPacedPart, type PacedLadder, pacedItemCount } from '../paced/build'
+import { loadPacedHistoryRows } from '../paced/history-query'
+import { HELD_TOP_DETAIL } from '../paced/settings'
+import { flashLevelSessionsOf } from './history'
 import { FLASH_LEVELS, FLASH_STEPS, flashLevel, flashSecondsPerItem } from './levels'
-import { FLASH_ANZAN, type FlashPart, parseFlashSettings } from './presentation'
+import { FLASH_ANZAN, type FlashPacing, type FlashPart, parseFlashSettings } from './presentation'
 
 export const FLASH_FLAG = 'practice_kinds.flash_anzan'
-
-/** The plans the history query reads (A28.8) */
-const HISTORY_PLANS = 30
 
 /** Flash's part of arithmetic's context; null when its flag is off */
 export interface FlashContext {
@@ -46,20 +37,7 @@ export interface FlashContext {
 }
 
 export async function loadFlashHistory(playerId: string): Promise<LevelSession[]> {
-  const rows = await db
-    .select({
-      id: schema.sessionPlans.id,
-      completedAt: schema.sessionPlans.completedAt,
-      parts: slimPartsSql(),
-      results: schema.sessionPlans.results,
-    })
-    .from(schema.sessionPlans)
-    .where(
-      and(eq(schema.sessionPlans.playerId, playerId), eq(schema.sessionPlans.status, 'completed'))
-    )
-    .orderBy(desc(schema.sessionPlans.completedAt))
-    .limit(HISTORY_PLANS)
-  return flashLevelSessionsOf(rows as FlashHistoryRow[])
+  return flashLevelSessionsOf(await loadPacedHistoryRows(playerId))
 }
 
 export function flashContextOf(
@@ -76,9 +54,7 @@ export function flashContextOf(
   }
 }
 
-/** C44 (= C41): the frontier's sentence and progress */
-/** Read the abacus's detail for the same offer (C15) */
-const HELD_TOP_DETAIL = 'At the top level for three sessions in a row.'
+/** C44 (= C41): the frontier's sentence and progress; C15 for looks-mastered (`HELD_TOP_DETAIL`) */
 
 export function flashStanding(flash: FlashContext | null): Standing {
   if (flash && flash.readySkillIds.size > 0) {
@@ -116,8 +92,13 @@ export function flashSecondsPerItemOf(flash: FlashContext | null, settings: unkn
   return flashSecondsPerItem(flashLevelInfo(flash, settings).level)
 }
 
-function itemCount(spec: PlanSpec, override?: number, level = spec.level?.level ?? 1): number {
-  return override ?? Math.max(2, Math.floor((spec.minutes * 60) / flashSecondsPerItem(level)))
+/** Flash's ladder as its part is built: the numbers and pacing of each level */
+export const FLASH_LADDER: PacedLadder<{ pacing: FlashPacing }> = {
+  presentation: FLASH_ANZAN,
+  steps: FLASH_STEPS,
+  termsAt: (level) => flashLevel(level).terms,
+  secondsPerItemAt: flashSecondsPerItem,
+  extraAt: (level) => ({ pacing: { perTermMs: flashLevel(level).perTermMs } }),
 }
 
 /**
@@ -127,71 +108,18 @@ function itemCount(spec: PlanSpec, override?: number, level = spec.level?.level 
  * come from the parts built.
  */
 export function flashOutline(spec: PlanSpec, override?: number): PartOutline[] {
-  return [{ type: FLASH_ANZAN, problemCount: itemCount(spec, override) }]
-}
-
-/** Generator calls a slot gets before its level is judged too long for the kid's skills */
-const CALLS_PER_SLOT = 4
-
-function problemOf(
-  constraints: ProblemSlot['constraints'],
-  costCalculator: SkillCostCalculator | undefined
-) {
-  for (let call = 1; ; call++) {
-    try {
-      return generateProblemFromConstraints(constraints, costCalculator)
-    } catch (error) {
-      if (!(error instanceof ProblemGenerationError) || call >= CALLS_PER_SLOT) throw error
-    }
-  }
-}
-
-/** The part at one level: `count` problems of exactly its terms, or a generation error */
-function flashPartAt(
-  spec: PlanSpec,
-  flash: FlashContext,
-  costCalculator: SkillCostCalculator | undefined,
-  level: ReturnType<typeof flashLevel>,
-  override?: number
-): PlannedPart<FlashPart> {
-  const base = buildConstraintsFromPracticingSkills(flash.readySkills)
-  const constraints = {
-    allowedSkills: base.allowedSkills,
-    targetSkills: base.targetSkills,
-    forbiddenSkills: base.forbiddenSkills,
-    termCount: { min: level.terms, max: level.terms },
-    digitRange: { min: 1, max: 2 },
-  }
-  const count = itemCount(spec, override, level.level)
-  const slots: ProblemSlot[] = Array.from({ length: count }, (_, index) => ({
-    slotId: crypto.randomUUID(),
-    index,
-    purpose: 'focus',
-    constraints,
-    problem: problemOf(constraints, costCalculator),
-  }))
-  return {
-    kind: 'arithmetic',
-    partNumber: spec.firstPartNumber,
-    type: FLASH_ANZAN,
-    presentation: FLASH_ANZAN,
-    format: 'vertical',
-    useAbacus: false,
-    slots,
-    estimatedMinutes: Math.round(spec.minutes),
-    gameAfter: spec.part.gameAfter,
-    level: level.level,
-    pacing: { perTermMs: level.perTermMs },
-  }
+  return [
+    {
+      type: FLASH_ANZAN,
+      problemCount: pacedItemCount(spec, FLASH_LADDER, spec.level?.level ?? 1, override),
+    },
+  ]
 }
 
 /**
  * The part at the highest level, at most the one asked, that the kid's ready
- * skills can make: a long sum of addition-only skills is often impossible
- * (seven numbers on `basic.directAddition` alone mostly are). A level whose
- * slot fails all its calls is dropped for the one below, the whole part
- * built again there (terms, pacing, items); at level 1 the error stands. The
- * part stores the level it runs, so its tries and the ladder read the truth.
+ * skills can make (review F1): the paced presentations' one builder
+ * (`../paced/build.ts`) on Flash's ladder.
  */
 export function buildFlashPart(
   spec: PlanSpec,
@@ -199,11 +127,11 @@ export function buildFlashPart(
   costCalculator: SkillCostCalculator | undefined,
   override?: number
 ): PlannedPart<FlashPart> {
-  for (let level = flashLevel(spec.level?.level ?? 1).level; ; level--) {
-    try {
-      return flashPartAt(spec, flash, costCalculator, flashLevel(level), override)
-    } catch (error) {
-      if (!(error instanceof ProblemGenerationError) || level <= 1) throw error
-    }
-  }
+  return buildPacedPart(
+    spec,
+    flash.readySkills,
+    costCalculator,
+    FLASH_LADDER,
+    override
+  ) as PlannedPart<FlashPart>
 }

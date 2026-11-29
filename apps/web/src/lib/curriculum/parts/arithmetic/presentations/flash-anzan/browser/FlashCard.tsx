@@ -3,12 +3,12 @@
 /**
  * What Flash draws on arithmetic's card (K8): one term, large and centred
  * (a subtracted term with its minus sign), or the blank card between terms;
- * and the answer box, as Read the abacus's. The kid's screen and the
+ * and the answer box, as Read the abacus's (the paced presentations' one). The kid's screen and the
  * grown-up's live view draw the same.
  */
 
-import type { TryResult } from '@/components/practice/session/useTryLifecycle'
 import { css } from '../../../../../../../../styled-system/css'
+import { PacedAnswerBox, type PacedAnswerBoxProps } from '../../paced/browser/AnswerBox'
 
 /** A term as the card shows it: `−` before a subtracted one, as the vertical problem writes it */
 export function formatFlashTerm(term: number): string {
@@ -47,64 +47,7 @@ export function FlashTerm({
   )
 }
 
-/** The digits typed, as Read the abacus's answer box shows them */
-export function FlashAnswerBox({
-  text,
-  verdict,
-  focused,
-  isDark,
-}: {
-  text: string
-  verdict: TryResult | undefined
-  focused: boolean
-  isDark: boolean
-}) {
-  const border =
-    verdict === 'correct'
-      ? isDark
-        ? 'green.400'
-        : 'green.500'
-      : verdict === 'incorrect'
-        ? isDark
-          ? 'red.400'
-          : 'red.500'
-        : focused
-          ? 'blue.400'
-          : isDark
-            ? 'gray.600'
-            : 'gray.300'
-  return (
-    <div
-      data-element="flash-answer"
-      data-verdict={verdict ?? 'none'}
-      className={css({
-        minWidth: '6ch',
-        minHeight: '3.25rem',
-        padding: '0.25rem 1rem',
-        borderRadius: '12px',
-        border: '3px solid',
-        borderColor: border,
-        backgroundColor:
-          verdict === 'correct'
-            ? isDark
-              ? 'green.900'
-              : 'green.50'
-            : verdict === 'incorrect'
-              ? isDark
-                ? 'red.900'
-                : 'red.50'
-              : isDark
-                ? 'gray.900'
-                : 'gray.50',
-        color: isDark ? 'gray.100' : 'gray.900',
-        fontFamily: 'monospace',
-        fontSize: { base: '2rem', md: '2.25rem' },
-        fontWeight: 'bold',
-        textAlign: 'center',
-        lineHeight: '2.5rem',
-      })}
-    >
-      {text || ' '}
-    </div>
-  )
+/** The digits typed, as Read the abacus's answer box shows them (the paced presentations' one box) */
+export function FlashAnswerBox(props: Omit<PacedAnswerBoxProps, 'element'>) {
+  return <PacedAnswerBox {...props} element="flash-answer" />
 }
