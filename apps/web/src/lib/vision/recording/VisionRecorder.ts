@@ -176,6 +176,23 @@ async function pathExists(p: string): Promise<boolean> {
   }
 }
 
+/** One plain path segment: no separators, not "." or "..", not empty */
+function isPlainSegment(name: unknown): name is string {
+  return (
+    typeof name === 'string' &&
+    name.length > 0 &&
+    name !== '.' &&
+    name !== '..' &&
+    !/[/\\\0]/.test(name) &&
+    path.basename(name) === name
+  )
+}
+
+/** Whether a resolved path lies strictly inside a resolved folder */
+function isInside(target: string, dir: string): boolean {
+  return target.startsWith(dir + path.sep)
+}
+
 const DEFAULT_CONFIG: VisionRecorderConfig = {
   uploadDir: 'data/uploads/vision-recordings',
   targetFps: 5,
@@ -954,9 +971,29 @@ export class VisionRecorder {
    * Several replicas running this at once is harmless: removing a missing
    * file or deleting a gone row does nothing.
    *
+   * Nothing outside uploadDir/<player>/<session> is ever touched: a row whose
+   * player id, session id or file name is not one plain path segment is
+   * deleted from the database without touching the disk. If uploadDir
+   * itself is missing (wrong working directory, missing mount) nothing is
+   * deleted at all. One summary line is logged per run.
+   *
    * @returns how many rows were deleted
    */
   async cleanupExpiredRecordings(now: Date = new Date()): Promise<number> {
+    const uploadDir = path.resolve(this.config.uploadDir)
+    let uploadDirExists: boolean
+    try {
+      uploadDirExists = await pathExists(uploadDir)
+    } catch {
+      uploadDirExists = false
+    }
+    if (!uploadDirExists) {
+      console.error(
+        `[VisionRecorder] Recordings folder ${uploadDir} not found; expired-recordings cleanup skipped, nothing deleted`
+      )
+      return 0
+    }
+
     const expired = await db
       .select({
         id: visionProblemVideos.id,
@@ -967,27 +1004,44 @@ export class VisionRecorder {
       .from(visionProblemVideos)
       .where(lt(visionProblemVideos.expiresAt, now))
 
-    // Group by session folder
+    const deletableIds: string[] = []
+    const kept = { filesNotRemoved: 0, folderUnreadable: 0 }
+    let firstError: unknown = null
+    let unsafe = 0
+
+    // Group by session folder; rows with an unsafe path go from the db only
     const sessionGroups = new Map<string, typeof expired>()
     for (const video of expired) {
       // Never touch a session this process is still recording
       if (this.activeSessions.has(video.sessionId)) continue
+      if (
+        !isPlainSegment(video.playerId) ||
+        !isPlainSegment(video.sessionId) ||
+        !isPlainSegment(video.filename)
+      ) {
+        unsafe++
+        console.warn(
+          `[VisionRecorder] Expired video ${video.id} has an unsafe path; deleting its row without touching the disk`
+        )
+        deletableIds.push(video.id)
+        continue
+      }
       const key = path.join(video.playerId, video.sessionId)
       const group = sessionGroups.get(key)
       if (group) group.push(video)
       else sessionGroups.set(key, [video])
     }
 
-    const deletableIds: string[] = []
     const playerDirs = new Set<string>()
 
     for (const [key, videos] of sessionGroups) {
-      const sessionDir = path.join(this.config.uploadDir, key)
+      const sessionDir = path.resolve(uploadDir, key)
       let onDisk: boolean
       try {
         onDisk = await pathExists(sessionDir)
       } catch (error) {
-        console.error(`[VisionRecorder] Cannot check ${sessionDir}; keeping its rows:`, error)
+        kept.folderUnreadable += videos.length
+        firstError ??= error
         continue
       }
       if (!onDisk) {
@@ -998,13 +1052,23 @@ export class VisionRecorder {
 
       for (const video of videos) {
         const baseName = video.filename.replace('.mp4', '')
+        const targets = [video.filename, `${baseName}.frames`, `${baseName}.meta.json`].map(
+          (name) => path.resolve(sessionDir, name)
+        )
+        if (!targets.every((t) => isInside(t, sessionDir))) {
+          unsafe++
+          console.warn(
+            `[VisionRecorder] Expired video ${video.id} resolves outside its session folder; deleting its row without touching the disk`
+          )
+          deletableIds.push(video.id)
+          continue
+        }
         try {
-          await rm(path.join(sessionDir, video.filename), { force: true })
-          await rm(path.join(sessionDir, `${baseName}.frames`), { recursive: true, force: true })
-          await rm(path.join(sessionDir, `${baseName}.meta.json`), { force: true })
+          for (const target of targets) await rm(target, { recursive: true, force: true })
           deletableIds.push(video.id)
         } catch (error) {
-          console.error(`[VisionRecorder] Failed to delete files of video ${video.id}:`, error)
+          kept.filesNotRemoved++
+          firstError ??= error
         }
       }
 
@@ -1026,8 +1090,16 @@ export class VisionRecorder {
       deletedCount += result.rowsAffected
     }
 
-    if (deletedCount > 0) {
-      console.log(`[VisionRecorder] Cleaned up ${deletedCount} expired video recordings`)
+    const keptCount = kept.filesNotRemoved + kept.folderUnreadable
+    if (deletedCount > 0 || keptCount > 0) {
+      const keptText =
+        keptCount > 0
+          ? `; kept ${keptCount} for the next run (${kept.filesNotRemoved} whose files could not be removed, ${kept.folderUnreadable} in folders that could not be read; first error: ${firstError instanceof Error ? firstError.message : String(firstError)})`
+          : ''
+      const unsafeText = unsafe > 0 ? ` (${unsafe} with an unsafe path, disk untouched)` : ''
+      const line = `[VisionRecorder] Expired-recordings cleanup: deleted ${deletedCount} rows${unsafeText}${keptText}`
+      if (keptCount > 0) console.warn(line)
+      else console.log(line)
     }
 
     return deletedCount

@@ -6,6 +6,7 @@
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
+import * as fsPromises from 'fs/promises'
 import { join } from 'path'
 import { sql } from 'drizzle-orm'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,6 +21,12 @@ vi.mock('@/db', async () => {
   return { db: drizzle(createClient({ url: ':memory:' }), { schema }), schema }
 })
 
+// rm stays real unless a test makes it fail for one path
+vi.mock('fs/promises', async () => {
+  const actual = await vi.importActual<typeof import('fs/promises')>('fs/promises')
+  return { ...actual, rm: vi.fn(actual.rm) }
+})
+
 const DAY_S = 24 * 60 * 60
 const NOW_S = 1_769_018_596 // a stored expires_at value, in seconds
 const NOW = new Date(NOW_S * 1000)
@@ -30,10 +37,17 @@ let recorder: VisionRecorder
 /** Insert a row the way production stores it: expires_at in unix seconds */
 async function row(
   id: string,
-  opts: { player?: string; session?: string; problem?: number; status?: string; expiresS: number }
+  opts: {
+    player?: string
+    session?: string
+    problem?: number
+    status?: string
+    filename?: string
+    expiresS: number
+  }
 ) {
   const problem = opts.problem ?? 1
-  const filename = `problem_${String(problem).padStart(3, '0')}_e0_a1.mp4`
+  const filename = opts.filename ?? `problem_${String(problem).padStart(3, '0')}_e0_a1.mp4`
   await db.run(sql`INSERT INTO vision_problem_videos
     (id, session_id, player_id, problem_number, part_index, epoch_number, attempt_number,
      filename, started_at, status, expires_at, created_at)
@@ -75,6 +89,9 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
+  // Every test starts with the real rm (restoreAllMocks does not bring it back)
+  const actual = await vi.importActual<typeof import('fs/promises')>('fs/promises')
+  vi.mocked(fsPromises.rm).mockImplementation(actual.rm)
   await db.run(sql.raw('DELETE FROM vision_problem_videos'))
   uploadDir = mkdtempSync(join(tmpdir(), 'vision-recordings-'))
   VisionRecorder.resetInstance()
@@ -199,5 +216,79 @@ describe('VisionRecorder.cleanupExpiredRecordingsInBackground', () => {
     recorder.cleanupExpiredRecordingsInBackground()
 
     expect(run).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('VisionRecorder.cleanupExpiredRecordings: safety', () => {
+  it('never touches the disk outside the session folder; such rows leave the db', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    // Where the escapes would land
+    const escapeTarget = join(uploadDir, 'x.mp4')
+    writeFileSync(escapeTarget, 'not a recording')
+    const dotTarget = join(uploadDir, 'problem_001_e0_a1.mp4')
+    writeFileSync(dotTarget, 'not a recording')
+    mkdirSync(join(uploadDir, 'player-1', 'session-1'), { recursive: true })
+
+    await row('bad-filename', { filename: '../../x.mp4', expiresS: NOW_S - 1 })
+    await row('bad-session', { session: '..', expiresS: NOW_S - 1 })
+
+    expect(await recorder.cleanupExpiredRecordings(NOW)).toBe(2)
+    expect(await ids()).toEqual([])
+    expect(existsSync(escapeTarget)).toBe(true)
+    expect(existsSync(dotTarget)).toBe(true)
+    expect(warn).toHaveBeenCalledTimes(2) // one line per unsafe row (summary is a log)
+  })
+
+  it('deletes nothing when the uploads folder itself is missing', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await row('r1', { expiresS: NOW_S - 1 })
+    VisionRecorder.resetInstance()
+    const lost = VisionRecorder.getInstance({ uploadDir: join(uploadDir, 'not-mounted') })
+
+    expect(await lost.cleanupExpiredRecordings(NOW)).toBe(0)
+    expect(await ids()).toEqual(['r1'])
+    expect(logged).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a row whose files could not be removed, deletes the rest, logs one line', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const stuck = await row('stuck', { problem: 2, expiresS: NOW_S - 1 })
+    const fine = await row('fine', { problem: 3, expiresS: NOW_S - 1 })
+    await row('elsewhere', { session: 'session-9', status: 'no_video', expiresS: NOW_S - 1 })
+    const dir = files('player-1', 'session-1', stuck)
+    files('player-1', 'session-1', fine)
+    const rm = vi.mocked(fsPromises.rm)
+    const { rm: realRm } = await vi.importActual<typeof import('fs/promises')>('fs/promises')
+    rm.mockImplementation(async (p, opts) => {
+      if (String(p).endsWith(`${stuck}.mp4`)) throw new Error('EACCES: permission denied')
+      return realRm(p, opts)
+    })
+
+    expect(await recorder.cleanupExpiredRecordings(NOW)).toBe(2)
+    expect(await ids()).toEqual(['stuck'])
+    expect(existsSync(join(dir, `${stuck}.mp4`))).toBe(true)
+    expect(existsSync(join(dir, `${fine}.mp4`))).toBe(false)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0][0])).toMatch(/deleted 2 rows; kept 1 .*EACCES/)
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it('removes an empty session folder with its rows', async () => {
+    await row('r1', { expiresS: NOW_S - 1 })
+    const dir = join(uploadDir, 'player-1', 'session-1')
+    mkdirSync(dir, { recursive: true })
+
+    expect(await recorder.cleanupExpiredRecordings(NOW)).toBe(1)
+    expect(existsSync(join(uploadDir, 'player-1'))).toBe(false)
+  })
+
+  it('handles the old problem_001.mp4 naming', async () => {
+    await row('old-name', { filename: 'problem_001.mp4', expiresS: NOW_S - 1 })
+    const dir = files('player-1', 'session-1', 'problem_001', true)
+
+    expect(await recorder.cleanupExpiredRecordings(NOW)).toBe(1)
+    expect(await ids()).toEqual([])
+    expect(existsSync(dir)).toBe(false)
   })
 })

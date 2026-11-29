@@ -1321,6 +1321,16 @@ export function initializeSocketServer(httpServer: HTTPServer) {
       }) => {
         // From the kid's admitted screen only
         if (!(await isKidScreenOnceAdmitted(socket, String(sessionId ?? '')))) return
+        // The numbers name the recording's files: anything but a safe
+        // non-negative integer is ignored (epoch and attempt may be absent or null)
+        const isCount = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0
+        if (
+          !isCount(problemNumber) ||
+          (epochNumber != null && !isCount(epochNumber)) ||
+          (attemptNumber != null && !isCount(attemptNumber))
+        ) {
+          return
+        }
         const recorder = VisionRecorder.getInstance()
         const playerId = sessionPlayerOf(socket, sessionId)
 

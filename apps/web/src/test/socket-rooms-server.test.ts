@@ -482,6 +482,33 @@ describe('PR 2: the rooms and relays that had no check', () => {
       await vi.waitFor(() => expect(start).toHaveBeenCalledWith(sessionId, 'kid-a'))
     })
 
+    it('a marker whose numbers are not safe non-negative integers is ignored', async () => {
+      const start = vi.spyOn(VisionRecorder.getInstance(), 'startSession')
+      const marker = vi.spyOn(VisionRecorder.getInstance(), 'onProblemMarker').mockResolvedValue()
+      const kid = await kidScreen(await cookieFor('parent-a'), sessionId)
+      const base = { sessionId, partIndex: 0, eventType: 'problem-shown' }
+      for (const bad of [
+        { problemNumber: '../../x' },
+        { problemNumber: -1 },
+        { problemNumber: 1.5 },
+        { problemNumber: 1, epochNumber: '../..' },
+        { problemNumber: 1, attemptNumber: Number.MAX_VALUE },
+      ]) {
+        kid.emit('vision-problem-marker', { ...base, ...bad })
+      }
+      // An older tab's marker (numbers, epoch and attempt absent) still works
+      kid.emit('vision-problem-marker', { ...base, problemNumber: 7 })
+
+      await vi.waitFor(() => expect(marker).toHaveBeenCalled())
+      expect(marker).toHaveBeenCalledTimes(1)
+      expect(marker).toHaveBeenCalledWith(
+        sessionId,
+        expect.objectContaining({ problemNumber: 7, epochNumber: 0, attemptNumber: 1 })
+      )
+      // Bad markers never auto-start a session (the good one may, once)
+      expect(start.mock.calls.length).toBeLessThanOrEqual(1)
+    })
+
     it('the remote-camera phone streams to the kid’s screen, which relays its frames to observers', async () => {
       const kid = await kidScreen(await cookieFor('parent-a'), sessionId)
       const parentPhone = await observer(await cookieFor('parent-a'), {
