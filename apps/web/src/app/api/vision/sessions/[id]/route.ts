@@ -8,6 +8,7 @@ import {
 import { promises as fs } from 'fs'
 import path from 'path'
 import { withAuth } from '@/lib/auth/withAuth'
+import { parseModelPath, readActiveModel } from '@/lib/vision/modelStore'
 
 /**
  * Serialize a VisionTrainingSession for JSON response.
@@ -111,8 +112,12 @@ export const DELETE = withAuth(async (_request, { params }) => {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 })
     }
 
-    // Don't allow deleting the active model without confirmation
-    if (session.isActive) {
+    // Don't allow deleting the active model without confirmation. "Active" is
+    // the database flag or the store's pointer (the model actually served);
+    // they agree unless a model was published from a laptop under this id.
+    const model = parseModelPath(session.modelPath)
+    const served = model ? await readActiveModel(model.type) : null
+    if (session.isActive || (model && served?.id === model.id)) {
       return NextResponse.json(
         {
           error: 'Cannot delete active model. Activate a different model first.',

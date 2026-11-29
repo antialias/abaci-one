@@ -1,11 +1,11 @@
 import { spawn, type ChildProcess } from 'child_process'
 import fs from 'fs'
 import path from 'path'
-import { promises as fsPromises } from 'fs'
 import { createId } from '@paralleldrive/cuid2'
 import { db } from '@/db'
 import { visionTrainingSessions } from '@/db/schema/vision-training-sessions'
 import { eq, and } from 'drizzle-orm'
+import { activateModel, ModelFilesMissingError } from '@/lib/vision/modelStore'
 import { createTask, type TaskHandle } from '../task-manager'
 import type { VisionTrainingEvent } from './events'
 import {
@@ -63,37 +63,8 @@ const MODEL_CONFIG = {
 
 const MANIFESTS_DIR = path.join(process.cwd(), 'data/vision-training/manifests')
 
-const MODEL_TYPE_TO_PUBLIC_DIR: Record<string, string> = {
-  'column-classifier': 'abacus-column-classifier',
-  'boundary-detector': 'abacus-boundary-detector',
-}
-
 // Track active training processes by task ID (for cancellation)
 const activeProcesses = new Map<string, { process: ChildProcess; stopFilePath: string }>()
-
-/**
- * Copy model files to public/models/
- */
-async function copyModelToPublic(
-  modelPath: string,
-  modelType: 'column-classifier' | 'boundary-detector'
-): Promise<void> {
-  const sourceDir = path.join(process.cwd(), 'data/vision-training/models', modelPath)
-  const targetDir = path.join(process.cwd(), 'public/models', MODEL_TYPE_TO_PUBLIC_DIR[modelType])
-
-  await fsPromises.mkdir(targetDir, { recursive: true })
-
-  const files = await fsPromises.readdir(sourceDir)
-  for (const file of files) {
-    const sourceFilePath = path.join(sourceDir, file)
-    const targetPath = path.join(targetDir, file)
-    const stat = await fsPromises.stat(sourceFilePath)
-    if (stat.isFile()) {
-      await fsPromises.copyFile(sourceFilePath, targetPath)
-      console.log(`[VisionTraining] Copied ${file} to ${targetDir}`)
-    }
-  }
-}
 
 /**
  * Save training session to database
@@ -120,8 +91,14 @@ async function saveTrainingSession(
       )
     )
 
-  // Copy model files to public directory
-  await copyModelToPublic(modelPath, modelType)
+  // Serve the new model (writes active.json atomically). A run whose export
+  // left no model.json is still recorded, as before; it just serves nothing.
+  try {
+    await activateModel(modelType, sessionId)
+  } catch (error) {
+    if (!(error instanceof ModelFilesMissingError)) throw error
+    console.warn(`[VisionTraining] ${error.message}; not serving it`)
+  }
 
   // Create the new session
   await db.insert(visionTrainingSessions).values({

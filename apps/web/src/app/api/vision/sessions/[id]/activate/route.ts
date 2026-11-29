@@ -5,47 +5,8 @@ import {
   visionTrainingSessions,
   type VisionTrainingSession,
 } from '@/db/schema/vision-training-sessions'
-import { promises as fs } from 'fs'
-import path from 'path'
 import { withAuth } from '@/lib/auth/withAuth'
-
-/**
- * Model type to public directory mapping
- */
-const MODEL_TYPE_TO_PUBLIC_DIR: Record<string, string> = {
-  'column-classifier': 'abacus-column-classifier',
-  'boundary-detector': 'abacus-boundary-detector',
-}
-
-/**
- * Copy model files to public/models/
- */
-async function copyModelToPublic(
-  sourcePath: string,
-  modelType: 'column-classifier' | 'boundary-detector'
-): Promise<void> {
-  const sourceDir = path.join(process.cwd(), 'data/vision-training/models', sourcePath)
-  const targetDir = path.join(process.cwd(), 'public/models', MODEL_TYPE_TO_PUBLIC_DIR[modelType])
-
-  // Ensure target directory exists
-  await fs.mkdir(targetDir, { recursive: true })
-
-  // Read source directory
-  const files = await fs.readdir(sourceDir)
-
-  // Copy each file
-  for (const file of files) {
-    const sourcePath = path.join(sourceDir, file)
-    const targetPath = path.join(targetDir, file)
-
-    // Only copy regular files (not directories)
-    const stat = await fs.stat(sourcePath)
-    if (stat.isFile()) {
-      await fs.copyFile(sourcePath, targetPath)
-      console.log(`Copied ${file} to ${targetDir}`)
-    }
-  }
-}
+import { activateModel, hasModel, parseModelPath } from '@/lib/vision/modelStore'
 
 /**
  * Serialize a VisionTrainingSession for JSON response.
@@ -64,7 +25,7 @@ function serializeSession(session: VisionTrainingSession) {
  *
  * This will:
  * 1. Deactivate the current active model for this type
- * 2. Copy model files to public/models/
+ * 2. Point the store's active.json for this type at the session's model
  * 3. Mark this session as active
  */
 export const PUT = withAuth(async (_request, { params }) => {
@@ -90,10 +51,8 @@ export const PUT = withAuth(async (_request, { params }) => {
     }
 
     // Verify model files exist
-    const sourceDir = path.join(process.cwd(), 'data/vision-training/models', session.modelPath)
-    try {
-      await fs.access(sourceDir)
-    } catch {
+    const model = parseModelPath(session.modelPath)
+    if (!model || !(await hasModel(model.type, model.id))) {
       return NextResponse.json(
         {
           error: 'Model files not found',
@@ -115,8 +74,8 @@ export const PUT = withAuth(async (_request, { params }) => {
         )
       )
 
-    // Copy model files to public directory
-    await copyModelToPublic(session.modelPath, session.modelType)
+    // Serve this model (writes active.json atomically)
+    await activateModel(model.type, model.id)
 
     // Mark this session as active
     const [updatedSession] = await db

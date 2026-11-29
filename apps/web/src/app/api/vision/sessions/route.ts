@@ -1,7 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { eq, desc, and } from 'drizzle-orm'
-import { promises as fs } from 'fs'
-import path from 'path'
 import { db } from '@/db'
 import {
   visionTrainingSessions,
@@ -16,44 +14,7 @@ import type {
   TrainingResult,
 } from '@/app/vision-training/train/components/wizard/types'
 import { withAuth } from '@/lib/auth/withAuth'
-
-/**
- * Model type to public directory mapping
- */
-const MODEL_TYPE_TO_PUBLIC_DIR: Record<string, string> = {
-  'column-classifier': 'abacus-column-classifier',
-  'boundary-detector': 'abacus-boundary-detector',
-}
-
-/**
- * Copy model files to public/models/
- */
-async function copyModelToPublic(
-  sourcePath: string,
-  modelType: 'column-classifier' | 'boundary-detector'
-): Promise<void> {
-  const sourceDir = path.join(process.cwd(), 'data/vision-training/models', sourcePath)
-  const targetDir = path.join(process.cwd(), 'public/models', MODEL_TYPE_TO_PUBLIC_DIR[modelType])
-
-  // Ensure target directory exists
-  await fs.mkdir(targetDir, { recursive: true })
-
-  // Read source directory
-  const files = await fs.readdir(sourceDir)
-
-  // Copy each file
-  for (const file of files) {
-    const sourceFilePath = path.join(sourceDir, file)
-    const targetPath = path.join(targetDir, file)
-
-    // Only copy regular files (not directories)
-    const stat = await fs.stat(sourceFilePath)
-    if (stat.isFile()) {
-      await fs.copyFile(sourceFilePath, targetPath)
-      console.log(`Copied ${file} to ${targetDir}`)
-    }
-  }
-}
+import { activateModel, hasModel, parseModelPath } from '@/lib/vision/modelStore'
 
 /**
  * Serialize a VisionTrainingSession for JSON response.
@@ -166,8 +127,16 @@ export const POST = withAuth(async (request) => {
     }
 
     // If setActive, first deactivate any existing active model for this type
-    // and copy model files to public/models/
+    // and point the store's active.json at this model
     if (setActive) {
+      const model = parseModelPath(modelPath)
+      if (!model || model.type !== modelType || !(await hasModel(model.type, model.id))) {
+        return NextResponse.json(
+          { error: 'Model files not found', code: 'MODEL_FILES_MISSING', path: modelPath },
+          { status: 404 }
+        )
+      }
+
       await db
         .update(visionTrainingSessions)
         .set({ isActive: false })
@@ -178,8 +147,8 @@ export const POST = withAuth(async (request) => {
           )
         )
 
-      // Copy model files to public directory
-      await copyModelToPublic(modelPath, modelType as 'column-classifier' | 'boundary-detector')
+      // Serve this model (writes active.json atomically)
+      await activateModel(model.type, model.id)
     }
 
     // Create the new session
