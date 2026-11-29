@@ -9,11 +9,13 @@
  * 2. **A kind's server half is safe to load anywhere.** `parts/<kind>/server.ts`
  *    reaches no `.tsx` and nothing under `src/db/` at runtime (type-only
  *    imports are erased): the seed-bundle hazard and the client-bundle hazard.
- * 3. **The planner registry is server-only** (from K6a, when
- *    `parts/planner-registry.ts` exists): it and every `parts/<kind>/planner.ts`
- *    carry `import 'server-only'`, and only `generateSessionPlan`'s module,
- *    the `/offers` route and the dev route import the registry. Until the file
- *    exists the gate is inactive; its checker is tested on planted sources.
+ * 3. **The planner registry is server-side** (K6a-2): only
+ *    `generateSessionPlan`'s module, `plan/offers.ts` (which the `/offers`
+ *    route and MCP call) and the dev route import it at runtime. Server by
+ *    convention, not by `import 'server-only'` (§8 A31 (2)): the package is
+ *    not installed, and the seed script and the unit tests load
+ *    `session-planner.ts` under plain Node. Its checker is tested on planted
+ *    sources.
  *
  * Tests, stories and test fixtures are out of scope: they reach into a kind
  * by design.
@@ -38,7 +40,7 @@ const PLANNER_REGISTRY = `${PARTS}/planner-registry.ts`
 /** Who may import the planner registry (K6a) */
 const PLANNER_IMPORTERS = [
   /^lib\/curriculum\/session-planner\.ts$/,
-  /^app\/api\/.*\/offers\/route\.ts$/,
+  /^lib\/curriculum\/plan\/offers\.ts$/,
   /^app\/api\/debug\/practice-session\/route\.ts$/,
 ]
 
@@ -94,14 +96,6 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string }> = {
   'components/practice/start-practice-modal/MaxTermsSelector.tsx': {
     modules: [`${A}/config/term-count-scaling`],
     why: "the old start dialog's max-terms selector (K6a-2; K6b's start screen retires the dialog)",
-  },
-  'lib/curriculum/session-planner.ts': {
-    modules: [`${A}/standing`, `${A}/config/term-count-scaling`],
-    why: "arithmetic's standing of the plan's parts (K6a-1; K6a-2 moves it behind the planner registry)",
-  },
-  'lib/curriculum/plan/offers.ts': {
-    modules: [`${A}/standing`],
-    why: "arithmetic's standing for /offers and MCP (K6a-1; K6a-2 reads it through the planner registry)",
   },
   'constants/practiceTypes.ts': {
     modules: [`${A}/presentations`],
@@ -324,14 +318,6 @@ function serverHazards(
 /** What the planner-registry gate finds wrong in a set of sources. */
 function plannerRegistryProblems(sources: Record<string, string>): string[] {
   const problems: string[] = []
-  const serverOnly = (relative: string) =>
-    importsOf(relative, sources[relative]).some((i) => i.spec === 'server-only' && !i.typeOnly)
-  const planners = Object.keys(sources).filter((r) =>
-    new RegExp(`^${PARTS}/[^/]+/planner\\.ts$`).test(r)
-  )
-  for (const file of [PLANNER_REGISTRY, ...planners]) {
-    if (file in sources && !serverOnly(file)) problems.push(`${file}: no import 'server-only'`)
-  }
   for (const [relative, source] of Object.entries(sources)) {
     if (relative === PLANNER_REGISTRY || isTestFile(relative)) continue
     const reaches = importsOf(relative, source).some(({ spec, typeOnly }) => {
@@ -401,9 +387,9 @@ describe('kind-folder gate: a kind folder is imported only by the registries and
       modules.filter((m) => !imported.get(file)?.has(m)).map((m) => `${file} -> ${m}`)
     )
     expect(stale).toEqual([])
-    // 13, K6a-1's two standing readers (K6a-2 takes them out), and the eight
-    // new readers of arithmetic's planning tables (K6a-2 moved them, R7)
-    expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(23)
+    // 13, and the eight readers of arithmetic's planning tables (K6a-2 moved
+    // them, R7); K6a-1's two standing readers now go through the planner registry
+    expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(21)
   })
 })
 
@@ -445,17 +431,16 @@ describe('server-half gate: parts/<kind>/server.ts reaches no .tsx and nothing i
   })
 })
 
-describe('planner-registry gate (K6a): server-only, imported by three modules', () => {
-  const PLANTED_REGISTRY = "import 'server-only'\nexport const planners = new Map()"
+describe('planner-registry gate (K6a): imported by three modules', () => {
+  const PLANTED_REGISTRY = 'export const planners = new Map()'
 
-  it('fails on a planted importer and on a planner without server-only', () => {
+  it('fails on a planted importer, and not on a type-only one', () => {
     expect(
       plannerRegistryProblems({
         [PLANNER_REGISTRY]: PLANTED_REGISTRY,
         [`${PARTS}/arithmetic/planner.ts`]: 'export const plan = () => []',
         'lib/curriculum/session-planner.ts': "import { planners } from './parts/planner-registry'",
-        'app/api/curriculum/[playerId]/offers/route.ts':
-          "import { planners } from '@/lib/curriculum/parts/planner-registry'",
+        'lib/curriculum/plan/offers.ts': "import { planners } from '../parts/planner-registry'",
         'app/api/debug/practice-session/route.ts':
           "import { planners } from '@/lib/curriculum/parts/planner-registry'",
         'components/practice/Planted.tsx':
@@ -463,20 +448,11 @@ describe('planner-registry gate (K6a): server-only, imported by three modules', 
         'hooks/typesOnly.ts':
           "import type { Planner } from '@/lib/curriculum/parts/planner-registry'",
       })
-    ).toEqual([
-      `${PARTS}/arithmetic/planner.ts: no import 'server-only'`,
-      'components/practice/Planted.tsx: imports the planner registry',
-    ])
+    ).toEqual(['components/practice/Planted.tsx: imports the planner registry'])
   })
 
-  it('holds for the tree (inactive until parts/planner-registry.ts exists)', () => {
-    if (!fs.existsSync(path.join(SRC, PLANNER_REGISTRY))) {
-      // Before K6a there is no planner, so nothing to gate
-      expect(
-        kindFolders().filter((dir) => fs.existsSync(path.join(SRC, dir, 'planner.ts')))
-      ).toEqual([])
-      return
-    }
+  it('holds for the tree', () => {
+    expect(fs.existsSync(path.join(SRC, PLANNER_REGISTRY))).toBe(true)
     const sources: Record<string, string> = {}
     for (const full of sourceFiles(SRC)) sources[rel(full)] = fs.readFileSync(full, 'utf8')
     expect(plannerRegistryProblems(sources)).toEqual([])
