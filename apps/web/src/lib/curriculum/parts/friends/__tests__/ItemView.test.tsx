@@ -71,7 +71,11 @@ function friendsPlan(): SessionPlan {
     content: {
       level: 2,
       targets: [5],
-      items: Array.from({ length: 6 }, (_, i) => ({ itemId: `f${i}`, target: 5, shown: 1 + (i % 4) })),
+      items: Array.from({ length: 6 }, (_, i) => ({
+        itemId: `f${i}`,
+        target: 5,
+        shown: 1 + (i % 4),
+      })),
     },
   }
   return {
@@ -108,7 +112,7 @@ function renderView({ covered = false } = {}) {
 const root = () => document.querySelector('[data-component="active-session"]')
 const itemOnScreen = () =>
   document.querySelector('[data-element="problem-container"]')?.getAttribute('data-item-id')
-const press = (key: string, init: KeyboardEventInit = {}, target: EventTarget = document) =>
+const press = (key: string, init: KeyboardEventInit = {}, target: Document | Element = document) =>
   act(() => {
     fireEvent.keyDown(target, { key, ...init })
   })
@@ -126,7 +130,10 @@ beforeEach(() => {
   vi.useFakeTimers()
   spring.onRest = null
   // A laid-out item, so the slide runs (and waits for its onRest)
-  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 300 })
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+    configurable: true,
+    get: () => 300,
+  })
 })
 afterEach(() => {
   vi.useRealTimers()

@@ -124,9 +124,9 @@ describe('a time-up is a wrong try with no answer', () => {
     // A wrong try's feedback: the verdict, the time-up words, the answer shown
     const root = document.querySelector('[data-component="active-session"]')
     expect(root?.getAttribute('data-phase')).toBe('showingFeedback')
-    expect(document.querySelector('[data-element="friends-answer"]')?.getAttribute('data-verdict')).toBe(
-      'incorrect'
-    )
+    expect(
+      document.querySelector('[data-element="friends-answer"]')?.getAttribute('data-verdict')
+    ).toBe('incorrect')
     expect(screen.getByText("Time's up.")).toBeTruthy()
     // Still there just before a wrong try's 1500 ms; gone at it
     act(() => {
