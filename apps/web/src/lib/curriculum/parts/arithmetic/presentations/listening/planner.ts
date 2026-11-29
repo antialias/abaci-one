@@ -7,18 +7,22 @@
  *
  * - Standing: ready when the kid passes Flash's test (some skill is
  *   linear-ready before the vetoes) and Flash's ladder puts them at level 3
- *   or above (`nextLevel` over Flash's history, no nudge; none is level 1);
- *   else not-yet with C58 and the Flash level they are at. Looks mastered
- *   when held at its own top step three sessions running.
+ *   or above (`nextLevel` over Flash's history, no nudge; none is level 1).
+ *   Not yet for one reason at a time: no skill passing the test says what
+ *   Flash says for that kid (C44, `noReadySkillStanding`, one function);
+ *   only a Flash level below 3 says C58 with the level they are at. Looks
+ *   mastered when held at its own top step three sessions running.
  * - Problems as Flash's: the ready skills only, exactly the level's count.
  */
 
 import type { PlayerSkillMastery } from '@/db/schema/player-skill-mastery'
 import type { SkillCostCalculator } from '@/utils/skillComplexity'
+import type { LinearReadinessExplanation } from '../../../../linear-readiness'
 import type { LevelInfo, Standing } from '../../../kind'
 import { heldTop, type LevelSession, nextLevel } from '../../../ladder'
 import type { PartOutline, PlannedPart, PlanSpec } from '../../../planner-registry'
 import { FLASH_STEPS } from '../flash-anzan/levels'
+import { noReadySkillStanding } from '../flash-anzan/planner'
 import { buildPacedPart, type PacedLadder, pacedItemCount } from '../paced/build'
 import { HELD_TOP_DETAIL } from '../paced/settings'
 import {
@@ -47,6 +51,8 @@ export interface ListeningContext {
   flashLevel: number
   /** Flash's test: linear-ready skills before the vetoes; the problems use only these */
   readySkillIds: ReadonlySet<string>
+  /** Where the skills stand when none passes it: Flash's sentence */
+  frontier: LinearReadinessExplanation['frontier']
   /** The skills' records, for the constraints */
   readySkills: PlayerSkillMastery[]
 }
@@ -54,19 +60,21 @@ export interface ListeningContext {
 export function listeningContextOf(
   history: LevelSession[],
   flashHistory: readonly LevelSession[],
-  readySkillIds: ReadonlySet<string>,
+  explanation: Pick<LinearReadinessExplanation, 'readyBeforeVetoSkillIds' | 'frontier'>,
   skillMastery: readonly PlayerSkillMastery[]
 ): ListeningContext {
+  const readySkillIds = explanation.readyBeforeVetoSkillIds
   return {
     history,
     flashLevel: nextLevel(flashHistory, 1, FLASH_STEPS),
     readySkillIds,
+    frontier: explanation.frontier,
     readySkills: skillMastery.filter((s) => readySkillIds.has(s.skillId)),
   }
 }
 
-/** C58, with the Flash level the kid is at */
-function notYet(flashLevel: number): Standing {
+/** C58, with the Flash level the kid is at: only when the level is what is missing */
+function belowFlashLevel(flashLevel: number): Standing {
   return {
     state: 'not-yet',
     code: 'not-ready',
@@ -76,9 +84,9 @@ function notYet(flashLevel: number): Standing {
 }
 
 export function listeningStanding(ctx: ListeningContext | null): Standing {
-  if (!ctx || ctx.readySkillIds.size === 0 || ctx.flashLevel < OPENS_AT_FLASH_LEVEL) {
-    return notYet(ctx?.flashLevel ?? 1)
-  }
+  if (!ctx) return belowFlashLevel(1)
+  if (ctx.readySkillIds.size === 0) return noReadySkillStanding(ctx.frontier)
+  if (ctx.flashLevel < OPENS_AT_FLASH_LEVEL) return belowFlashLevel(ctx.flashLevel)
   return heldTop(ctx.history, LISTENING_STEPS)
     ? { state: 'looks-mastered', detail: HELD_TOP_DETAIL }
     : { state: 'ready' }

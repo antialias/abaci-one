@@ -54,16 +54,14 @@ export function flashContextOf(
   }
 }
 
-/** C44 (= C41): the frontier's sentence and progress; C15 for looks-mastered (`HELD_TOP_DETAIL`) */
-
-export function flashStanding(flash: FlashContext | null): Standing {
-  if (flash && flash.readySkillIds.size > 0) {
-    // Held at the top step three sessions running: Read the abacus's offer and words
-    return heldTop(flash.history, FLASH_STEPS)
-      ? { state: 'looks-mastered', detail: HELD_TOP_DETAIL }
-      : { state: 'ready' }
-  }
-  const frontier = flash?.frontier
+/**
+ * C44 (= C41): no skill passes Flash's test. The frontier's sentence and
+ * progress; Listening, which needs the same test passed, says the same
+ * through this (K10).
+ */
+export function noReadySkillStanding(
+  frontier: LinearReadinessExplanation['frontier'] | undefined
+): Standing {
   if (!frontier) {
     return { state: 'not-yet', code: 'not-ready', reason: 'no skill is marked ready for it yet.' }
   }
@@ -73,6 +71,17 @@ export function flashStanding(flash: FlashContext | null): Standing {
     reason: `opens when ${frontier.name} are practiced and mastered. ${frontier.solidCount} of ${frontier.total} there.`,
     progress: { done: frontier.solidCount, of: frontier.total },
   }
+}
+
+/** C44 (= C41) when no skill passes its test; C15 for looks-mastered (`HELD_TOP_DETAIL`) */
+export function flashStanding(flash: FlashContext | null): Standing {
+  if (flash && flash.readySkillIds.size > 0) {
+    // Held at the top step three sessions running: Read the abacus's offer and words
+    return heldTop(flash.history, FLASH_STEPS)
+      ? { state: 'looks-mastered', detail: HELD_TOP_DETAIL }
+      : { state: 'ready' }
+  }
+  return noReadySkillStanding(flash?.frontier)
 }
 
 /** The ladder's level (starts at 1), a grown-up's nudge applied */

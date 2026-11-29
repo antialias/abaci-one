@@ -193,7 +193,7 @@ async function loadPaced(
       ? listeningContextOf(
           listeningLevelSessionsOf(rows),
           flashHistory,
-          explanation.readyBeforeVetoSkillIds,
+          explanation,
           params.skillMastery
         )
       : null,

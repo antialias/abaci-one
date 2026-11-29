@@ -38,6 +38,7 @@ const {
 const { listeningPayloadOf } = await import('../server')
 const { utterancesOf, clipIdsOfProblems } = await import('../utterances')
 const { isSelfPacedTry, itemTimeMsOf, pacedTries } = await import('../../../../presentations')
+const { flashStanding, flashContextOf } = await import('../../flash-anzan/planner')
 
 const AT = '2026-10-01T00:00:00.000Z'
 
@@ -68,12 +69,27 @@ function flashAt(level: number) {
   return Array.from({ length: level - 1 }, (_, i) => session(`f${i}`, level - 1 - i)).slice(0, 1)
 }
 
+const BASIC = {
+  rank: 0,
+  category: 'basic' as never,
+  name: 'Basic Skills',
+  skillIds: READY,
+  solidCount: 2,
+  total: 6,
+}
+
 function ctxOf({
   history = [] as ReturnType<typeof listeningLevelSessionsOf>,
   flash = flashAt(3),
   skills = READY,
+  frontier = BASIC as typeof BASIC | null,
 } = {}) {
-  return listeningContextOf(history, flash, new Set(skills), skills.map(mastery))
+  return listeningContextOf(
+    history,
+    flash,
+    { readyBeforeVetoSkillIds: new Set(skills), frontier },
+    skills.map(mastery)
+  )
 }
 
 function spec(level: number, minutes = 2) {
@@ -142,8 +158,32 @@ describe('the standing (C58)', () => {
     expect(listeningStanding(ctxOf({ flash: three }))).toEqual({ state: 'ready' })
   })
 
-  it("Flash at level 3 but no linear-ready skill (Flash's test): not yet", () => {
-    expect(listeningStanding(ctxOf({ skills: [] }))).toMatchObject({ state: 'not-yet' })
+  it("no skill passing Flash's test: what Flash says for that kid, never C58 (Flash at level 5)", () => {
+    const five = [session('f4', 4)]
+    const ctx = ctxOf({ flash: five, skills: [] })
+    expect(ctx.flashLevel).toBe(5)
+    const flash = flashStanding(
+      flashContextOf(five, { readyBeforeVetoSkillIds: new Set(), frontier: BASIC } as never, [])
+    )
+    expect(listeningStanding(ctx)).toEqual(flash)
+    expect(listeningStanding(ctx)).toEqual({
+      state: 'not-yet',
+      code: 'not-ready',
+      reason: 'opens when Basic Skills are practiced and mastered. 2 of 6 there.',
+      progress: { done: 2, of: 6 },
+    })
+    // No frontier: Flash's own words for that too
+    expect(listeningStanding(ctxOf({ flash: five, skills: [], frontier: null }))).toEqual({
+      state: 'not-yet',
+      code: 'not-ready',
+      reason: 'no skill is marked ready for it yet.',
+    })
+  })
+
+  it('both missing: the skills are said first (C58 would be wrong while no skill passes)', () => {
+    expect(listeningStanding(ctxOf({ flash: [], skills: [] }))).toMatchObject({
+      reason: 'opens when Basic Skills are practiced and mastered. 2 of 6 there.',
+    })
   })
 
   it('the flag off (no context): not yet', () => {
