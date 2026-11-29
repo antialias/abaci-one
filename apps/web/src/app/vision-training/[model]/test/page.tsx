@@ -228,7 +228,7 @@ export default function TestModelPage() {
                 <li>Click "Start Testing" to run continuous inference</li>
               </ol>
               <p className={css({ mt: 3, fontSize: 'xs', color: 'gray.500' })}>
-                Model location: <code>/public/models/abacus-column-classifier/</code>
+                Served model: <code>/api/vision/models/column-classifier/active</code>
               </p>
             </div>
           </>
@@ -290,7 +290,7 @@ export default function TestModelPage() {
                 <li>Or upload a frame image for single inference</li>
               </ol>
               <p className={css({ mt: 3, fontSize: 'xs', color: 'gray.500' })}>
-                Model location: <code>/public/models/abacus-boundary-detector/</code>
+                Served model: <code>/api/vision/models/boundary-detector/active</code>
               </p>
             </div>
           </>

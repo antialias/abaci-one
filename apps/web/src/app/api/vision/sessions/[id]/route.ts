@@ -5,9 +5,9 @@ import {
   visionTrainingSessions,
   type VisionTrainingSession,
 } from '@/db/schema/vision-training-sessions'
-import { promises as fs } from 'fs'
-import path from 'path'
 import { withAuth } from '@/lib/auth/withAuth'
+import { parseModelPath, removeModelDir } from '@/lib/vision/modelPath'
+import { isServed } from '@/lib/vision/modelStore'
 
 /**
  * Serialize a VisionTrainingSession for JSON response.
@@ -24,6 +24,9 @@ function serializeSession(session: VisionTrainingSession) {
  * GET /api/vision/sessions/[id]
  * Get full details of a training session
  */
+/** Camera-model sessions are admin work, whatever the route policy says */
+const ADMIN_ONLY = { role: 'admin' } as const
+
 export const GET = withAuth(async (_request, { params }) => {
   const { id } = (await params) as { id: string }
 
@@ -42,7 +45,7 @@ export const GET = withAuth(async (_request, { params }) => {
     console.error('Error fetching training session:', error)
     return NextResponse.json({ error: 'Failed to fetch training session' }, { status: 500 })
   }
-})
+}, ADMIN_ONLY)
 
 /**
  * PUT /api/vision/sessions/[id]
@@ -91,7 +94,7 @@ export const PUT = withAuth(async (request, { params }) => {
     console.error('Error updating training session:', error)
     return NextResponse.json({ error: 'Failed to update training session' }, { status: 500 })
   }
-})
+}, ADMIN_ONLY)
 
 /**
  * DELETE /api/vision/sessions/[id]
@@ -111,8 +114,13 @@ export const DELETE = withAuth(async (_request, { params }) => {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 })
     }
 
-    // Don't allow deleting the active model without confirmation
-    if (session.isActive) {
+    // Don't allow deleting the active model without confirmation. "Active" is
+    // the database flag or the store's pointer (the model devices load). The
+    // pointer is checked on exactly the folder removeModelDir would remove
+    // (same parser, whatever the row's modelType says), so the served
+    // model's folder never goes through here.
+    const location = parseModelPath(session.modelPath)
+    if (session.isActive || (location && (await isServed(location)))) {
       return NextResponse.json(
         {
           error: 'Cannot delete active model. Activate a different model first.',
@@ -122,14 +130,16 @@ export const DELETE = withAuth(async (_request, { params }) => {
       )
     }
 
-    // Delete model files
-    const modelDir = path.join(process.cwd(), 'data/vision-training/models', session.modelPath)
+    // Delete model files. Only a <type>/<id> folder is ever removed: a row
+    // whose modelPath is anything else loses its record and nothing on disk.
     try {
-      await fs.rm(modelDir, { recursive: true, force: true })
-      console.log(`Deleted model files at ${modelDir}`)
+      const outcome = await removeModelDir(session.modelPath)
+      if (outcome === 'refused') {
+        console.warn(`Session ${id} has no valid model folder; removed the record only`)
+      }
     } catch (fsError) {
       // Log but don't fail if files don't exist
-      console.warn(`Could not delete model files at ${modelDir}:`, fsError)
+      console.warn(`Could not delete model files of session ${id}:`, fsError)
     }
 
     // Delete database record
@@ -140,4 +150,4 @@ export const DELETE = withAuth(async (_request, { params }) => {
     console.error('Error deleting training session:', error)
     return NextResponse.json({ error: 'Failed to delete training session' }, { status: 500 })
   }
-})
+}, ADMIN_ONLY)

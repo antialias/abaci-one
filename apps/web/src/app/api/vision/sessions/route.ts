@@ -1,7 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { eq, desc, and } from 'drizzle-orm'
-import { promises as fs } from 'fs'
-import path from 'path'
 import { db } from '@/db'
 import {
   visionTrainingSessions,
@@ -16,44 +14,14 @@ import type {
   TrainingResult,
 } from '@/app/vision-training/train/components/wizard/types'
 import { withAuth } from '@/lib/auth/withAuth'
-
-/**
- * Model type to public directory mapping
- */
-const MODEL_TYPE_TO_PUBLIC_DIR: Record<string, string> = {
-  'column-classifier': 'abacus-column-classifier',
-  'boundary-detector': 'abacus-boundary-detector',
-}
-
-/**
- * Copy model files to public/models/
- */
-async function copyModelToPublic(
-  sourcePath: string,
-  modelType: 'column-classifier' | 'boundary-detector'
-): Promise<void> {
-  const sourceDir = path.join(process.cwd(), 'data/vision-training/models', sourcePath)
-  const targetDir = path.join(process.cwd(), 'public/models', MODEL_TYPE_TO_PUBLIC_DIR[modelType])
-
-  // Ensure target directory exists
-  await fs.mkdir(targetDir, { recursive: true })
-
-  // Read source directory
-  const files = await fs.readdir(sourceDir)
-
-  // Copy each file
-  for (const file of files) {
-    const sourceFilePath = path.join(sourceDir, file)
-    const targetPath = path.join(targetDir, file)
-
-    // Only copy regular files (not directories)
-    const stat = await fs.stat(sourceFilePath)
-    if (stat.isFile()) {
-      await fs.copyFile(sourceFilePath, targetPath)
-      console.log(`Copied ${file} to ${targetDir}`)
-    }
-  }
-}
+import {
+  activateSession,
+  activationErrorResponse,
+  sessionModelLocation,
+} from '@/lib/vision/activateSession'
+import { VISION_MODEL_TYPES } from '@/lib/vision/activeModel'
+import { parseModelPath } from '@/lib/vision/modelPath'
+import { missingModelFiles, readActiveModel } from '@/lib/vision/modelStore'
 
 /**
  * Serialize a VisionTrainingSession for JSON response.
@@ -75,6 +43,9 @@ function serializeSession(session: VisionTrainingSession) {
  * - modelType: 'column-classifier' | 'boundary-detector' (optional)
  * - activeOnly: 'true' (optional) - only return active sessions
  */
+/** Camera-model sessions are admin work, whatever the route policy says */
+const ADMIN_ONLY = { role: 'admin' } as const
+
 export const GET = withAuth(async (request) => {
   try {
     const { searchParams } = new URL(request.url)
@@ -97,18 +68,30 @@ export const GET = withAuth(async (request) => {
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(visionTrainingSessions.trainedAt))
 
+    // Which model each type actually serves (the store's pointer), so the
+    // page can offer Activate wherever that differs from the database flag
+    const served = new Map<string, string | null>()
+    for (const type of VISION_MODEL_TYPES) {
+      served.set(type, (await readActiveModel(type))?.id ?? null)
+    }
+
     // Convert to summaries for list view
-    const summaries = sessions.map((s) => ({
-      ...toVisionSessionSummary(s),
-      trainedAt: s.trainedAt instanceof Date ? s.trainedAt.getTime() : s.trainedAt,
-    }))
+    const summaries = sessions.map((s) => {
+      const location = sessionModelLocation(s)
+      return {
+        ...toVisionSessionSummary(s),
+        trainedAt: s.trainedAt instanceof Date ? s.trainedAt.getTime() : s.trainedAt,
+        /** The store's pointer names this session's model */
+        isServed: location !== null && served.get(location.type) === location.id,
+      }
+    })
 
     return NextResponse.json({ sessions: summaries })
   } catch (error) {
     console.error('Error fetching training sessions:', error)
     return NextResponse.json({ error: 'Failed to fetch training sessions' }, { status: 500 })
   }
-})
+}, ADMIN_ONLY)
 
 /**
  * POST /api/vision/sessions
@@ -165,25 +148,30 @@ export const POST = withAuth(async (request) => {
       )
     }
 
-    // If setActive, first deactivate any existing active model for this type
-    // and copy model files to public/models/
-    if (setActive) {
-      await db
-        .update(visionTrainingSessions)
-        .set({ isActive: false })
-        .where(
-          and(
-            eq(visionTrainingSessions.modelType, modelType as ModelType),
-            eq(visionTrainingSessions.isActive, true)
-          )
-        )
-
-      // Copy model files to public directory
-      await copyModelToPublic(modelPath, modelType as 'column-classifier' | 'boundary-detector')
+    // The model folder is always <type>/<id>, of this session's own type.
+    // The value comes from the request, so it is checked before it is stored
+    // or joined onto any directory.
+    const location = parseModelPath(modelPath)
+    if (!location || location.type !== modelType) {
+      return NextResponse.json(
+        { error: 'Invalid modelPath. Must be <modelType>/<id>' },
+        { status: 400 }
+      )
     }
 
-    // Create the new session
-    const [newSession] = await db
+    // A model to serve must be complete before anything is recorded
+    if (setActive) {
+      const missing = await missingModelFiles(location)
+      if (missing.length > 0) {
+        return NextResponse.json(
+          { error: 'Model files not found', code: 'MODEL_FILES_MISSING', path: modelPath, missing },
+          { status: 404 }
+        )
+      }
+    }
+
+    // Create the new session (inactive; activateSession flags it)
+    let [newSession] = await db
       .insert(visionTrainingSessions)
       .values({
         modelType: modelType as ModelType,
@@ -193,16 +181,30 @@ export const POST = withAuth(async (request) => {
         result: result as TrainingResult,
         epochHistory: epochHistory as EpochData[],
         modelPath,
-        isActive: setActive,
+        isActive: false,
         notes: notes || null,
         tags: tags || [],
         trainedAt: new Date(),
       })
       .returning()
 
+    if (setActive) {
+      try {
+        newSession = await activateSession(newSession)
+      } catch (error) {
+        const answer = activationErrorResponse(error, modelPath)
+        if (!answer) throw error
+        // Recorded, not served
+        return NextResponse.json(
+          { ...answer.body, session: serializeSession(newSession) },
+          { status: answer.status }
+        )
+      }
+    }
+
     return NextResponse.json({ session: serializeSession(newSession) }, { status: 201 })
   } catch (error) {
     console.error('Error creating training session:', error)
     return NextResponse.json({ error: 'Failed to create training session' }, { status: 500 })
   }
-})
+}, ADMIN_ONLY)

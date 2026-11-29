@@ -6,6 +6,7 @@
  */
 
 import type { QuadCorners, Point } from '@/types/vision'
+import { activeModelUrl, createActiveModelSource } from './activeModel'
 
 // TensorFlow.js types (dynamically imported)
 type TFLite = typeof import('@tensorflow/tfjs')
@@ -15,9 +16,11 @@ type GraphModel = import('@tensorflow/tfjs').GraphModel
 // Model types we support
 type SupportedModel = LayersModel | GraphModel
 
-// Model configuration
-const MODEL_PATH = '/models/abacus-boundary-detector/model.json'
-const PREPROCESSING_PATH = '/models/abacus-boundary-detector/preprocessing.json'
+// Model configuration: the served model is resolved by id (see activeModel.ts);
+// preprocessing.json sits in the same model folder as model.json
+const MODEL_TYPE = 'boundary-detector'
+/** Which model is served: "none" is remembered, a failure is asked again after 30 s */
+const activeModel = createActiveModelSource(MODEL_TYPE)
 const INPUT_SIZE = 224 // MobileNetV2 standard input size
 
 // Preprocessing configuration (loaded from model directory)
@@ -56,11 +59,11 @@ async function loadTensorFlow(): Promise<TFLite> {
 /**
  * Load preprocessing configuration from the model directory
  */
-async function loadPreprocessingConfig(): Promise<PreprocessingConfig | null> {
+async function loadPreprocessingConfig(url: string): Promise<PreprocessingConfig | null> {
   if (preprocessingConfig) return preprocessingConfig
 
   try {
-    const response = await fetch(PREPROCESSING_PATH)
+    const response = await fetch(url)
     if (!response.ok) {
       console.warn('[BoundaryDetector] No preprocessing.json found, using defaults')
       return null
@@ -219,25 +222,6 @@ async function dsntDecode(
 }
 
 /**
- * Check if the model file exists before attempting to load it
- */
-async function checkModelExists(): Promise<boolean> {
-  if (modelCheckFailed) return false
-
-  try {
-    const response = await fetch(MODEL_PATH, { method: 'HEAD' })
-    if (!response.ok) {
-      modelCheckFailed = true
-      return false
-    }
-    return true
-  } catch {
-    modelCheckFailed = true
-    return false
-  }
-}
-
-/**
  * Lazy load the boundary detection model
  * Returns null if model doesn't exist (not yet trained)
  */
@@ -259,19 +243,28 @@ async function loadModel(): Promise<SupportedModel | null> {
 
   modelLoadPromise = (async () => {
     console.log('[BoundaryDetector] Checking if model exists...')
-    const exists = await checkModelExists()
-    if (!exists) {
+    const lookup = await activeModel.lookup()
+    if (lookup.kind === 'unavailable') {
+      // Not remembered: asked again (at most every 30 s) when next wanted
+      console.warn('[BoundaryDetector] Could not ask which model is served; will ask again later')
+      modelLoadPromise = null
+      return null
+    }
+    if (lookup.kind === 'none') {
+      modelCheckFailed = true
       console.warn(
         '[BoundaryDetector] Model not found at',
-        MODEL_PATH,
+        activeModelUrl(MODEL_TYPE),
         '- Marker-free calibration disabled. Train the boundary detector first.'
       )
       return null
     }
+    const active = lookup.model
+    const modelUrl = active.modelUrl
     console.log('[BoundaryDetector] Model file exists, loading preprocessing config...')
 
     // Load preprocessing config (non-blocking, defaults to no edge enhancement)
-    await loadPreprocessingConfig()
+    await loadPreprocessingConfig(active.fileUrl('preprocessing.json'))
 
     console.log('[BoundaryDetector] Loading TensorFlow.js...')
 
@@ -284,7 +277,7 @@ async function loadModel(): Promise<SupportedModel | null> {
     // Try loading as graph model first (preferred format)
     try {
       console.log('[BoundaryDetector] Trying loadGraphModel...')
-      model = await tf.loadGraphModel(MODEL_PATH)
+      model = await tf.loadGraphModel(modelUrl)
       isGraphModel = true
       console.log('[BoundaryDetector] Successfully loaded as GraphModel')
     } catch (graphErr) {
@@ -292,7 +285,7 @@ async function loadModel(): Promise<SupportedModel | null> {
       // Fall back to layers model
       try {
         console.log('[BoundaryDetector] Trying loadLayersModel...')
-        model = await tf.loadLayersModel(MODEL_PATH)
+        model = await tf.loadLayersModel(modelUrl)
         isGraphModel = false
         console.log('[BoundaryDetector] Successfully loaded as LayersModel')
       } catch (layersErr) {
@@ -690,6 +683,7 @@ export function resetModelState(): void {
   modelInstance = null
   modelLoadPromise = null
   modelCheckFailed = false
+  activeModel.reset()
   preprocessingConfig = null
 }
 
