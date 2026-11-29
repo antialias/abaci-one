@@ -261,7 +261,8 @@ export const MCP_TOOLS = [
       "A student's practice plan and what the start screen offers: the stored plan (derived from the old part weights " +
       "when none is stored), every practice part with the student's standing on it (ready, not yet with the reason, " +
       'looks mastered), at most one offer, and the trace of the last sessions (how each plan became its parts: ' +
-      'minutes, what sat out and why).',
+      'minutes, what sat out and why: too-short (under the 2-minute floor), not-ready, vetoed, no-visual-skills, ' +
+      'off, unknown).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -282,7 +283,8 @@ export const MCP_TOOLS = [
     description:
       'Get the current active practice session for a student, including URLs for practice and observation. ' +
       'Progress and counts are the session report (same definitions as get_practice_sessions). ' +
-      'trace: how the practice plan became this session (null for a session from before practice plans).',
+      'trace: how the practice plan became this session (null for a session from before practice plans); ' +
+      'a part under the 2-minute floor sits out as too-short.',
     inputSchema: {
       type: 'object',
       properties: {

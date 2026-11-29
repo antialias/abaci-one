@@ -40,7 +40,7 @@ const START_TO_ABACUS_MESSAGES: TransitionMessage[] = [
 // No pool between two parts tells the kid what to do with the abacus: that is
 // the abacus notice's, which comes right before the part it is about (after a
 // game break when one runs) and follows the part's presentation (a ramp
-// equations part keeps the abacus; plan §8 A19).
+// linear part keeps the abacus; plan §8 A19).
 const ABACUS_TO_VISUALIZATION_MESSAGES: TransitionMessage[] = [
   { headline: 'Mental Math Time!', subtitle: 'Solve it in your head' },
   {

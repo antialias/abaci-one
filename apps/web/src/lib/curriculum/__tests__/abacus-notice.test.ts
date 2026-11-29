@@ -102,7 +102,7 @@ const breaksOn = {
 } as SessionPlan['gameBreakSettings']
 
 describe('a part needs the physical abacus: its presentation says, through the registry', () => {
-  it('abacus yes, visualization no, equations as the part says (the ramp)', () => {
+  it('abacus yes, visualization no, linear as the part says (the ramp)', () => {
     expect(partNeedsPhysicalAbacus(part(0, 'abacus'))).toBe(true)
     expect(partNeedsPhysicalAbacus(part(0, 'visualization'))).toBe(false)
     expect(partNeedsPhysicalAbacus(part(0, 'linear'))).toBe(false)
@@ -121,7 +121,7 @@ describe('abacusNoticeBefore: the need changes between two parts', () => {
     ['visualization', 'abacus', 'pick_up'],
     ['abacus', 'abacus', null],
     ['visualization', 'linear', null],
-    // A ramp equations part is worked on the physical abacus (A10 resolved)
+    // A ramp linear part is worked on the physical abacus (A10 resolved)
     ['visualization', 'ramp', 'pick_up'],
     ['abacus', 'ramp', null],
     ['ramp', 'visualization', 'put_away'],
