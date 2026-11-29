@@ -102,6 +102,15 @@ function fixturePlanner(options: FixtureOptions = {}) {
 
 const kinds = partKinds as Map<string, AnyPartKind>
 const planners = partPlanners as Map<string, AnyPartPlanner>
+// The real Read the abacus (K7) shares the fixture's id: put back after each test
+const realKind = kinds.get(readAbacusKind.id)
+const realPlanner = planners.get(readAbacusKind.id)
+function restoreReal() {
+  if (realKind) kinds.set(readAbacusKind.id, realKind)
+  else kinds.delete(readAbacusKind.id)
+  if (realPlanner) planners.set(readAbacusKind.id, realPlanner)
+  else planners.delete(readAbacusKind.id)
+}
 
 function register(options?: FixtureOptions) {
   const fixture = fixturePlanner(options)
@@ -161,8 +170,7 @@ describe('the planner contract (K6a-2, §8 A31)', () => {
   })
 
   afterEach(() => {
-    kinds.delete(readAbacusKind.id)
-    planners.delete(readAbacusKind.id)
+    restoreReal()
     vi.restoreAllMocks()
   })
 
@@ -187,8 +195,10 @@ describe('the planner contract (K6a-2, §8 A31)', () => {
       )
       expect(events).toEqual(['plan_loading_data', 'plan_analyzing_skills'])
     }
-    // No flag is read: no kind names one
-    expect(flagReads.filter((k) => k !== 'linear_readiness.enabled')).toEqual([])
+    // The only kind flag read is Read the abacus's (K7), the one kind that names one
+    expect(new Set(flagReads.filter((k) => k !== 'linear_readiness.enabled'))).toEqual(
+      new Set(['practice_kinds.read_abacus'])
+    )
   })
 
   it('pins NoEligiblePartsError: the sat-out parts by label, then the kinds’ remedies', async () => {

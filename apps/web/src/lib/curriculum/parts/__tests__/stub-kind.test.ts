@@ -116,8 +116,10 @@ describe('a stub kind against the contract', () => {
   })
 
   it('a kind this image does not know: no kind, not abandoned, no planned items', () => {
-    expect(findPartKind(part)).toBeUndefined()
-    expect(isPartPlayable(part)).toBe(true)
-    expect(plannedItemCount(part)).toBe(0)
+    // `read_abacus` is registered since K7: the stub's part under an id no image knows
+    const unknown = { ...part, kind: 'not_in_this_image' } as unknown as ReadAbacusPart
+    expect(findPartKind(unknown)).toBeUndefined()
+    expect(isPartPlayable(unknown)).toBe(true)
+    expect(plannedItemCount(unknown)).toBe(0)
   })
 })

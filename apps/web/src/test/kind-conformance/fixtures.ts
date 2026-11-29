@@ -1,8 +1,9 @@
 /**
- * The two kinds that run the conformance suite today (practice-kinds §4 K4):
- * arithmetic, as its parts are stored, and the stub `read_abacus` kind
+ * The kinds that run the conformance suite (practice-kinds §4 K4): arithmetic,
+ * as its parts are stored; the stub `read_abacus` kind
  * (`parts/__tests__/fixtures/read-abacus-kind.ts`), which is written against
- * the contract alone and has its own cursor (no retry rounds).
+ * the contract alone and has its own cursor (no retry rounds); and the real
+ * Read the abacus (K7, `parts/read-abacus/`).
  */
 
 import type { ProblemSlot, SessionPart, SlotResult } from '@/db/schema/session-plans'
@@ -11,6 +12,11 @@ import type {
   ReadAbacusPart,
 } from '@/lib/curriculum/parts/__tests__/fixtures/read-abacus-kind'
 import type { ArithmeticItem } from '@/lib/curriculum/parts/arithmetic/state'
+import type {
+  ReadAbacusItem as RealReadAbacusItem,
+  ReadAbacusPart as RealReadAbacusPart,
+} from '@/lib/curriculum/parts/read-abacus/content'
+import { readAbacusItemOf } from '@/lib/curriculum/parts/read-abacus/plan'
 import type { KindFixtures } from './suite'
 
 const SKILLS = ['basic.directAddition']
@@ -109,5 +115,37 @@ export const readAbacusFixtures: KindFixtures = {
   // The stub shows the answer after every wrong try and still takes a
   // do-over of it (the shared cursor refuses one): practice-only (A17)
   doOverAfterDivulged: 'practice_only',
+  legacyRow: null,
+}
+
+/**
+ * The real Read the abacus (K7): numbers on the abacus to type back
+ * (`p<part>i<item>`). Its tries are recorded and not counted (evidence null,
+ * plan of record A32), so no try bumps a skill; no legacy rows.
+ */
+export const realReadAbacusFixtures: KindFixtures = {
+  part(items, partNumber) {
+    const part: RealReadAbacusPart = {
+      kind: 'read_abacus',
+      presentation: 'static',
+      partNumber,
+      content: {
+        level: 3,
+        items: Array.from({ length: items }, (_, i) =>
+          readAbacusItemOf(`p${partNumber}i${i}`, 100 + 37 * i, 3)
+        ),
+      },
+    }
+    return part
+  },
+  answer(item, correct) {
+    const value = (item as RealReadAbacusItem).value
+    return correct ? value : value + 1
+  },
+  // The server builds the payload from its content (`snapshotOf`)
+  payload: () => ({ kind: 'read_abacus' }),
+  skillsOf: () => [],
+  retryRounds: 2,
+  doOverAfterDivulged: 'refused',
   legacyRow: null,
 }

@@ -24,6 +24,7 @@ import type { ProblemGenerationMode } from '../config'
 import type { SessionMode } from '../session-mode'
 import { arithmeticPlanner } from './arithmetic/planner'
 import type { KidFacts, LevelInfo, Standing, StoredPart } from './kind'
+import { readAbacusPlanner } from './read-abacus/planner'
 
 /** One plan part, as the host hands it to its kind's planner. */
 export interface PlanSpec {
@@ -143,6 +144,7 @@ export type AnyPartPlanner = PartPlanner<any, StoredPart>
 /** The registered planners, by kind id, in registry order. */
 export const partPlanners: ReadonlyMap<string, AnyPartPlanner> = new Map<string, AnyPartPlanner>([
   [arithmeticPlanner.kind, arithmeticPlanner as AnyPartPlanner],
+  [readAbacusPlanner.kind, readAbacusPlanner as AnyPartPlanner],
 ])
 
 /**

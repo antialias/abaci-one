@@ -12,8 +12,9 @@ import * as schema from '@/db/schema'
 import { readAbacusKind } from '@/lib/curriculum/parts/__tests__/fixtures/read-abacus-kind'
 import { arithmeticKind } from '@/lib/curriculum/parts/arithmetic/server'
 import type { AnyPartKind } from '@/lib/curriculum/parts/kind'
+import { readAbacusKind as realReadAbacusKind } from '@/lib/curriculum/parts/read-abacus/server'
 import { getCurrentEphemeralDb } from '../journey-simulator/EphemeralDatabase'
-import { arithmeticFixtures, readAbacusFixtures } from './fixtures'
+import { arithmeticFixtures, readAbacusFixtures, realReadAbacusFixtures } from './fixtures'
 import { conformanceSuite, failingChecks } from './suite'
 
 vi.mock('server-only', () => ({}))
@@ -47,6 +48,12 @@ const readAbacus = readAbacusKind as unknown as AnyPartKind
 
 conformanceSuite(arithmetic, arithmeticFixtures, recordSkillAttemptsWithHelp)
 conformanceSuite(readAbacus, readAbacusFixtures, recordSkillAttemptsWithHelp)
+// The real Read the abacus (K7), legacy rows declared `none`
+conformanceSuite(
+  realReadAbacusKind as unknown as AnyPartKind,
+  realReadAbacusFixtures,
+  recordSkillAttemptsWithHelp
+)
 
 describe('the suite can fail (mutation tests)', () => {
   it("a kind whose applyTry ignores a do-over's redemption fails it", async () => {
