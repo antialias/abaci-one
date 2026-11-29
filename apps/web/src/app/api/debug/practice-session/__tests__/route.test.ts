@@ -148,6 +148,53 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     expect(unknown.status).toBe(400)
   })
 
+  it('preset listening: abacus, then a Listening part at level 3 built directly (K10)', async () => {
+    const { status, json } = await post({ preset: 'listening' })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.parts.map((p) => [p.kind ?? 'arithmetic', p.presentation ?? p.type])).toEqual([
+      ['arithmetic', 'abacus'],
+      ['arithmetic', 'listening'],
+    ])
+    const listening = plan.parts[1] as (typeof plan.parts)[1] & {
+      level: number
+      pacing: unknown
+    }
+    expect(listening.type).toBe('listening')
+    expect(listening.partNumber).toBe(2)
+    expect(listening.level).toBe(3)
+    expect(listening.pacing).toEqual({ gapMs: 1200, perTermMs: 2100 })
+    expect(listening.slots).toHaveLength(2)
+    for (const slot of listening.slots) expect(slot.problem?.terms).toHaveLength(3)
+  })
+
+  it('seedPacedHistory adds completed sessions the ladders read (K10)', async () => {
+    const { status, json } = await post({
+      preset: 'listening',
+      setupOnly: true,
+      seedPacedHistory: [
+        { presentation: 'flash_anzan', level: 2 },
+        { presentation: 'listening', level: 8 },
+        { presentation: 'nope', level: 3 },
+        { presentation: 'listening', level: 99 },
+      ],
+    })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const { loadPacedHistoryRows } = await import(
+      '@/lib/curriculum/parts/arithmetic/presentations/paced/history-query'
+    )
+    const { flashLevelSessionsOf } = await import(
+      '@/lib/curriculum/parts/arithmetic/presentations/flash-anzan/history'
+    )
+    const { listeningLevelSessionsOf } = await import(
+      '@/lib/curriculum/parts/arithmetic/presentations/listening/history'
+    )
+    const rows = await loadPacedHistoryRows(json.playerId as string)
+    expect(rows).toHaveLength(2)
+    expect(flashLevelSessionsOf(rows).map((s) => [s.level, s.firstTries.length])).toEqual([[2, 10]])
+    expect(listeningLevelSessionsOf(rows).map((s) => s.level)).toEqual([8])
+  })
+
   it('an unknown preset is a 400 that lists the presets', async () => {
     const { status, json } = await post({ preset: 'nope' })
     expect(status).toBe(400)

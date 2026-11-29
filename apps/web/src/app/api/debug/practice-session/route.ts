@@ -17,6 +17,11 @@ import {
   initializeStudent,
   startSessionPlan,
 } from '@/lib/curriculum'
+import {
+  LISTENING_STEPS,
+  listeningLevel,
+} from '@/lib/curriculum/parts/arithmetic/presentations/listening/levels'
+import { buildListeningPart } from '@/lib/curriculum/parts/arithmetic/presentations/listening/planner'
 import { partKinds } from '@/lib/curriculum/parts/registry'
 import { weightsFromPlan } from '@/lib/curriculum/plan/practice-plan'
 import { setPracticingSkills } from '@/lib/curriculum/progress-manager'
@@ -30,7 +35,10 @@ import { getUserId } from '@/lib/viewer'
  * names arithmetic's presentations.
  */
 type PresetPart = (
-  | { kind: 'arithmetic'; presentation: 'abacus' | 'visualization' | 'linear' | 'flash_anzan' }
+  | {
+      kind: 'arithmetic'
+      presentation: 'abacus' | 'visualization' | 'linear' | 'flash_anzan' | 'listening'
+    }
   | { kind: 'read_abacus'; presentation: 'static' }
   | { kind: 'friends'; presentation: 'quickfire' }
 ) & {
@@ -50,6 +58,12 @@ interface Preset {
    * of 5 and 10 opens only with a complement skill in practice)
    */
   extraSkills?: readonly string[]
+  /**
+   * The last part is replaced by a Listening part at this level, built
+   * directly from the kid's practising skills (K10): no standing, no flag,
+   * so a new debug kid can hear one. The dev route only.
+   */
+  listeningAt?: number
 }
 
 /**
@@ -266,6 +280,28 @@ const PRESETS = {
     } satisfies GameBreakSettings,
     extraSkills: ['fiveComplements.4=5-1', 'tenComplements.9=10-1'],
   },
+  /**
+   * Abacus, a game, then Listening at level 3 (K10): two items each. The
+   * Listening part is built directly (`listeningAt`), whatever the kid's
+   * standing; the visualization part only holds its place in the plan.
+   */
+  listening: {
+    durationMinutes: 4,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus' },
+      { kind: 'arithmetic', presentation: 'visualization' },
+    ],
+    overrideProblemsPerPart: 2,
+    listeningAt: 3,
+    gameBreakSettings: {
+      enabled: true,
+      maxDurationMinutes: 2,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
   /** 1 part (abacus only), 1 problem, no game break */
   minimal: {
     durationMinutes: 1,
@@ -299,6 +335,94 @@ function planOf(
   }
 }
 
+/** A paced presentation's session the dev route can seed (K10: start-screen photos) */
+interface SeededSession {
+  presentation: 'flash_anzan' | 'listening'
+  level: number
+}
+
+function seededSessionsOf(value: unknown): SeededSession[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((v): SeededSession[] => {
+    const presentation = (v as { presentation?: unknown })?.presentation
+    const level = (v as { level?: unknown })?.level
+    return (presentation === 'flash_anzan' || presentation === 'listening') &&
+      typeof level === 'number' &&
+      Number.isInteger(level) &&
+      level >= 1 &&
+      level <= 9
+      ? [{ presentation, level }]
+      : []
+  })
+}
+
+/**
+ * Completed sessions of one paced part each (oldest first, a day apart, the
+ * last yesterday), every first try of ten right at the level given, so each
+ * moves that ladder one level up from it (K10: Flash's level opens
+ * Listening; three at the top look mastered).
+ */
+async function seedPacedSessions(playerId: string, sessions: readonly SeededSession[]) {
+  const day = 24 * 60 * 60 * 1000
+  for (const [i, seeded] of sessions.entries()) {
+    const at = new Date(Date.now() - (sessions.length - i) * day)
+    const id = `debug-paced-${playerId}-${i}-${at.getTime()}`
+    const slots = Array.from({ length: 10 }, (_, index) => ({
+      slotId: `${id}-s${index}`,
+      index,
+      purpose: 'focus' as const,
+      constraints: {},
+      problem: { terms: [index + 1, 2], answer: index + 3, skillsRequired: ['basic.+2'] },
+    }))
+    const part = {
+      kind: 'arithmetic',
+      partNumber: 1,
+      type: seeded.presentation,
+      presentation: seeded.presentation,
+      format: 'vertical',
+      useAbacus: false,
+      estimatedMinutes: 2,
+      level: seeded.level,
+      slots,
+    }
+    const results = slots.map((slot) => ({
+      tryId: `${slot.slotId}-t`,
+      kind: 'first',
+      round: 0,
+      partNumber: 1,
+      slotIndex: slot.index,
+      slotId: slot.slotId,
+      problem: slot.problem,
+      studentAnswer: slot.problem.answer,
+      isCorrect: true,
+      responseTimeMs: 3000,
+      skillsExercised: [],
+      usedOnScreenAbacus: false,
+      timestamp: at,
+      hadHelp: false,
+      incorrectAttempts: 0,
+      payload: { kind: 'arithmetic', presentation: seeded.presentation, level: seeded.level },
+    }))
+    await db.insert(schema.sessionPlans).values({
+      id,
+      playerId,
+      targetDurationMinutes: 2,
+      estimatedProblemCount: 10,
+      avgTimePerProblemSeconds: 10,
+      parts: [part] as never,
+      summary: { totalProblemCount: 10 } as never,
+      masteredSkillIds: [],
+      status: 'completed',
+      currentPartIndex: 1,
+      results: results as never,
+      createdAt: at,
+      approvedAt: at,
+      startedAt: at,
+      completedAt: at,
+    })
+  }
+}
+
 /**
  * POST /api/debug/practice-session
  *
@@ -314,6 +438,10 @@ function planOf(
  * `?kind=&presentation=` replaces the preset's parts with that one part (a
  * registered `(kind, presentation)`; practice-kinds A28.10), keeping the
  * preset's length, count and breaks.
+ *
+ * `seedPacedHistory: [{ presentation: 'flash_anzan' | 'listening', level }]`
+ * first adds completed sessions of those parts (K10: a Flash level for
+ * Listening's standing, a held top level for its looks-mastered offer).
  */
 export const POST = withAuth(
   async (req: NextRequest) => {
@@ -441,6 +569,9 @@ export const POST = withAuth(
         await setPracticingSkills(player.id, ['basic.+1', 'basic.+2', 'basic.+3', ...extraSkills])
       }
 
+      // 4b. Seeded paced history (K10)
+      await seedPacedSessions(player.id, seededSessionsOf(body.seedPacedHistory))
+
       // If setupOnly, save preset config as player session preferences
       // so the StartPracticeModal initializes with the preset's settings
       if (setupOnly) {
@@ -482,6 +613,46 @@ export const POST = withAuth(
         overrideProblemsPerPart: config.overrideProblemsPerPart,
         gameBreakSettings: config.gameBreakSettings,
       })
+
+      // 5a. A Listening part built directly in the last part's place (K10)
+      const listeningAt = 'listeningAt' in config ? config.listeningAt : undefined
+      if (listeningAt !== undefined) {
+        const skills = await db
+          .select()
+          .from(schema.playerSkillMastery)
+          .where(
+            and(
+              eq(schema.playerSkillMastery.playerId, player.id),
+              eq(schema.playerSkillMastery.isPracticing, true)
+            )
+          )
+        await setPlanFields(plan.id, (current) => {
+          const last = current.parts.length - 1
+          const held = current.parts[last]
+          const listening = buildListeningPart(
+            {
+              part: { kind: 'arithmetic', presentation: 'listening', share: 1, gameAfter: true },
+              firstPartNumber: held.partNumber,
+              minutes: config.durationMinutes / current.parts.length,
+              fraction: 1 / current.parts.length,
+              level: {
+                level: listeningAt,
+                of: LISTENING_STEPS,
+                label: listeningLevel(listeningAt).label,
+                labels: [],
+              },
+            },
+            skills,
+            undefined,
+            config.overrideProblemsPerPart
+          )
+          return {
+            parts: current.parts.map((part, i) =>
+              i === last ? ({ ...held, ...listening } as typeof part) : part
+            ),
+          }
+        })
+      }
 
       // 5b. Override the first problem if custom terms were provided
       if (overrideProblemTerms && overrideProblemTerms.length > 0) {
