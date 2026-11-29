@@ -119,7 +119,7 @@ async function answerRead(page: Page, right: boolean, last = false) {
     Number(typed).toLocaleString('en-US')
   )
   await page.keyboard.press('Enter')
-  // The session's last try goes straight on to the summary
+  // A part's (or the session's) last try goes straight on to what follows
   if (last) return value
   const verdict = session.locator(
     `[data-element="read-abacus-answer"][data-verdict="${right ? 'correct' : 'incorrect'}"]`
@@ -289,7 +289,8 @@ test.describe('Read the abacus in a session (K7)', () => {
       for (let i = 0; i < counts[0]; i++) await answerArithmetic(page, request, playerId, sessionId)
       await throughBreak(page)
       await answerRead(page, true)
-      await answerRead(page, true)
+      // The part's last try goes straight on to its transition
+      await answerRead(page, true, true)
       await throughBreak(page)
       // Visualize #1 answered: the kid is on Visualize #2, dot 6
       await answerArithmetic(page, request, playerId, sessionId)
