@@ -54,6 +54,20 @@ export function pacedTries<T extends { payload?: unknown }>(results: readonly T[
 }
 
 /**
+ * A try's whole time on its item: the answer time, plus, for a self-paced
+ * try, the display its part paces (`pacing.perTermMs` a term; K8 review F4).
+ */
+export function itemTimeMsOf(
+  result: { payload?: unknown; responseTimeMs: number; problem?: { terms?: readonly unknown[] } },
+  part: object | undefined
+): number {
+  const perTermMs = (part as { pacing?: { perTermMs?: unknown } } | undefined)?.pacing?.perTermMs
+  const terms = result.problem?.terms?.length ?? 0
+  if (!isSelfPacedTry(result) || typeof perTermMs !== 'number') return result.responseTimeMs
+  return result.responseTimeMs + perTermMs * terms
+}
+
+/**
  * The mastery mode a presentation's evidence counts toward: the registered
  * presentation's `masteryMode` (null = not evidence), or, for an id no
  * registry knows (a newer image's presentation, read after a rollback), the

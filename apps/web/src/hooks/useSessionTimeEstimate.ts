@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { countedTries } from '@/db/schema/session-plan-helpers'
 import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
 import { reportProgress } from '@/lib/curriculum/observer-report'
+import { itemTimeMsOf } from '@/lib/curriculum/parts/presentations'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 
 // ============================================================================
@@ -86,20 +87,12 @@ export function calculateTimingStats(
 ): TimingStats {
   // Practice-only do-overs are not timing evidence
   const results = countedTries(allResults)
-  let times: number[]
-
-  if (currentPartType && parts) {
+  const partOf = (r: SlotResult) => parts?.find((p) => p.partNumber === r.partNumber)
+  // An item's time: its answer, plus the display a self-paced part paces
+  const times = results
     // Filter results by part type for current-part-specific estimates
-    times = results
-      .filter((r) => {
-        const partIndex = parts.findIndex((p) => p.partNumber === r.partNumber)
-        return partIndex >= 0 && parts[partIndex].type === currentPartType
-      })
-      .map((r) => r.responseTimeMs)
-  } else {
-    // Use all results
-    times = results.map((r) => r.responseTimeMs)
-  }
+    .filter((r) => !currentPartType || !parts || partOf(r)?.type === currentPartType)
+    .map((r) => itemTimeMsOf(r, partOf(r)))
 
   return timingStatsOf(times)
 }
