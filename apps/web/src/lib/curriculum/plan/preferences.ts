@@ -9,11 +9,12 @@ import { and, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import {
   DEFAULT_SESSION_PREFERENCES,
+  type PlanPart,
   type PlayerSessionPreferencesConfig,
   type PracticePlan,
   playerSessionPreferences,
 } from '@/db/schema/player-session-preferences'
-import { canonicalize, isPracticePlanBody, planFromWeights } from './practice-plan'
+import { canonicalize, isPracticePlanBody, planFromWeights, planKey } from './practice-plan'
 
 function samePlan(a: PracticePlan, b: PracticePlan): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
@@ -73,20 +74,61 @@ export function planOfPreferences(prefs: PlayerSessionPreferencesConfig | null):
  * while no plan is stored, a body plan equal to the one its weights derive
  * is not written, so the plan keeps following `partWeights` until a
  * grown-up changes it.
+ *
+ * A part's level nudge is timed by the server (`stampLevelTimes`, `now`).
  */
 export function mergePreferences(
   stored: PlayerSessionPreferencesConfig | null,
-  body: Partial<PlayerSessionPreferencesConfig>
+  body: Partial<PlayerSessionPreferencesConfig>,
+  now: Date = new Date()
 ): PlayerSessionPreferencesConfig {
   const merged = { ...(stored ?? {}), ...body } as PlayerSessionPreferencesConfig
   if (!(stored?.plan && isPracticePlanBody(stored.plan)) && body.plan) {
     const derived = canonicalize(planOfPreferences({ ...merged, plan: undefined }).plan).plan
     if (samePlan(canonicalize(body.plan).plan, derived)) delete merged.plan
   }
+  if (merged.plan && body.plan && isPracticePlanBody(merged.plan)) {
+    merged.plan = stampLevelTimes(merged.plan, stored?.plan, now)
+  }
   if (stored?.offersPutAway || body.offersPutAway) {
     merged.offersPutAway = { ...(stored?.offersPutAway ?? {}), ...(body.offersPutAway ?? {}) }
   }
   return merged
+}
+
+/** A part's `settings.level` (a kind's level nudge, K6b), when it has one */
+function levelSettingOf(part: PlanPart | undefined): { level: number; at?: unknown } | null {
+  const level = (part?.settings as { level?: unknown } | undefined)?.level
+  if (typeof level !== 'object' || level === null) return null
+  const n = (level as { level?: unknown }).level
+  return typeof n === 'number' ? (level as { level: number; at?: unknown }) : null
+}
+
+/**
+ * The nudge times the server keeps (K7 review E2), for every kind: a part
+ * whose `settings.level` is new or names another level than the stored one
+ * is stamped with the server's `now`; an unchanged level keeps its stored
+ * `at`. The browser's clock never decides which sessions a nudge outlives.
+ */
+export function stampLevelTimes(
+  plan: PracticePlan,
+  stored: PracticePlan | undefined,
+  now: Date
+): PracticePlan {
+  const before = new Map<string, PlanPart>()
+  if (stored && isPracticePlanBody(stored)) for (const p of stored.parts) before.set(planKey(p), p)
+  let changed = false
+  const parts = plan.parts.map((part) => {
+    const level = levelSettingOf(part)
+    if (!level) return part
+    const was = levelSettingOf(before.get(planKey(part)))
+    const at = was && was.level === level.level && was.at !== undefined ? was.at : now.toISOString()
+    if (level.at === at) return part
+    changed = true
+    const settings = part.settings as Record<string, unknown>
+    return { ...part, settings: { ...settings, level: { ...level, at } } }
+  })
+  return changed ? { ...plan, parts } : plan
 }
 
 /** Thrown when a save could not be merged because the row kept changing under it. */

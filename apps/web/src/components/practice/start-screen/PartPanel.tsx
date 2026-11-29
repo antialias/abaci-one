@@ -86,6 +86,7 @@ export function PartPanel({
     const settings = settingsOf<Record<string, unknown>>(view.part) ?? {}
     plan.setSettings(view.key, {
       ...settings,
+      // A placeholder: the save stamps the server's time (stampLevelTimes)
       level: { level: next, at: now().toISOString() } satisfies LevelSetting,
     })
   }
