@@ -58,7 +58,7 @@ export function AddList({ kinds, draft, onAdd }: AddListProps) {
               className={css({
                 display: 'flex',
                 alignItems: 'center',
-                gap: '0.75rem',
+                gap: '0.625rem',
                 padding: '0.625rem 0',
               })}
               style={{ borderTop: i === 0 ? undefined : `1px solid ${divider}` }}
@@ -86,7 +86,7 @@ export function AddList({ kinds, draft, onAdd }: AddListProps) {
                 <div
                   data-element="add-row-sentence"
                   className={css({
-                    fontSize: '0.8125rem',
+                    fontSize: '0.75rem',
                     lineHeight: 1.35,
                     marginTop: '0.125rem',
                   })}
@@ -105,11 +105,11 @@ export function AddList({ kinds, draft, onAdd }: AddListProps) {
                   onClick={() => onAdd(kind)}
                   className={css({
                     flexShrink: 0,
-                    padding: '0.375rem 1.25rem',
+                    padding: '0.25rem 0.875rem',
                     borderRadius: '8px',
                     border: '2px solid',
                     background: 'none',
-                    fontSize: '0.9375rem',
+                    fontSize: '0.875rem',
                     fontWeight: '600',
                     cursor: 'pointer',
                   })}
