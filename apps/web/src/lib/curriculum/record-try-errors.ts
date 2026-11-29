@@ -91,14 +91,9 @@ export class UnknownKindError extends Error {
   }
 }
 
-/** A `record_try` body that is not a `TrySubmission`: a client bug; the route answers 400. */
-export class MalformedTrySubmissionError extends Error {
-  readonly code = 'MALFORMED_TRY'
-  constructor(reason: string) {
-    super(`Malformed try submission: ${reason}`)
-    this.name = 'MalformedTrySubmissionError'
-  }
-}
+// A kind's server refuses a malformed answer with it, so it lives where the
+// registry is not imported (no cycle through the kinds)
+export { MalformedTrySubmissionError } from './malformed-try-error'
 
 /** The part's kind, or UnknownKindError (409 `unknown_kind`). */
 export function knownKindOf(part: SessionPlan['parts'][number]): AnyPartKind {

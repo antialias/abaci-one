@@ -10,7 +10,7 @@
  * arithmetic's evidence or the skill model sees them (plan of record A32).
  */
 
-import { MalformedTrySubmissionError } from '../../record-try-errors'
+import { MalformedTrySubmissionError } from '../../malformed-try-error'
 import { retryRoundsCursor } from '../cursor/retry-rounds'
 import type { PartKind } from '../kind'
 import {
