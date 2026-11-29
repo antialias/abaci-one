@@ -37,6 +37,7 @@ const {
 } = await import('../planner')
 const { listeningPayloadOf } = await import('../server')
 const { utterancesOf, clipIdsOfProblems } = await import('../utterances')
+const { isSelfPacedTry, itemTimeMsOf, pacedTries } = await import('../../../../presentations')
 
 const AT = '2026-10-01T00:00:00.000Z'
 
@@ -329,6 +330,30 @@ describe('a try (recorded, not counted)', () => {
         payload: snapshot.payload,
       })
     ).toBeNull()
+  })
+})
+
+describe("the readers of tries (A33's F2, F4)", () => {
+  const listeningTry = {
+    payload: { kind: 'arithmetic', presentation: 'listening', level: 4 },
+    responseTimeMs: 3000,
+    problem: { terms: [3, 4, 1] },
+  }
+  const abacusTry = {
+    payload: { kind: 'arithmetic' },
+    responseTimeMs: 3000,
+    problem: { terms: [3, 4] },
+  }
+
+  it('a Listening try paces itself: no pace, threshold or speed reads it', () => {
+    expect(isSelfPacedTry(listeningTry)).toBe(true)
+    expect(pacedTries([listeningTry, abacusTry])).toEqual([abacusTry])
+  })
+
+  it("its whole time on the item is the answer time plus the part's perTermMs a number", () => {
+    const part = { pacing: { gapMs: 500, perTermMs: 1400 } }
+    expect(itemTimeMsOf(listeningTry, part)).toBe(3000 + 3 * 1400)
+    expect(itemTimeMsOf(abacusTry, part)).toBe(3000)
   })
 })
 
