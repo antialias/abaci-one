@@ -12,9 +12,11 @@
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SessionPlan } from '@/db/schema/session-plans'
+import type { SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import type { FriendsPart } from '@/lib/curriculum/parts/friends/content'
+import { applyFlowEvent } from '@/lib/curriculum/session-flow'
 import { tenProblemSession } from '@/test/fixtures/session-report'
 import { SessionShell, UNATTENDED_TIMEOUTS } from '../SessionShell'
 import type { RecordReply } from '../sessionKind'
@@ -63,6 +65,8 @@ function friendsPlan(items: number): SessionPlan {
   return {
     ...tenProblemSession().plan,
     id: 'unattended-plan',
+    status: 'in_progress',
+    flowState: 'practicing',
     parts: [part],
     currentPartIndex: 0,
     results: [],
@@ -72,16 +76,61 @@ function friendsPlan(items: number): SessionPlan {
 
 type Sent = { outcome?: string; studentAnswer: number; isCorrect: boolean; slotId: string }
 
+let showPlan: (plan: SessionPlan) => void = () => {}
+
+/** The page: it holds the plan, and shows the server's when a test hands it one */
+function Page({
+  initial,
+  onAnswer,
+}: {
+  initial: SessionPlan
+  onAnswer: (r: Sent) => Promise<RecordReply | null>
+}) {
+  const [plan, setPlan] = useState(initial)
+  showPlan = setPlan
+  return <SessionShell plan={plan} student={student} onAnswer={onAnswer} onEndEarly={vi.fn()} />
+}
+
 function renderShell(plan = friendsPlan(12)) {
   // Every write is held (its reply never comes): mid-part tries go on at once
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   // The paused screen reads the session report
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SessionShell plan={plan} student={student} onAnswer={onAnswer} onEndEarly={vi.fn()} />
+      <Page initial={plan} onAnswer={onAnswer} />
     </QueryClientProvider>
   )
   return onAnswer
+}
+
+/** The plan the server holds once each sent try is recorded, as its flow machine moves it */
+function serverPlanAfter(initial: SessionPlan, sent: Sent[]): SessionPlan {
+  let plan = initial
+  sent.forEach((t, n) => {
+    const row = {
+      ...t,
+      itemId: t.slotId,
+      kind: 'first',
+      round: 0,
+      practiceOnly: false,
+      partIndex: 0,
+      tryId: `00000000-0000-4000-8000-${String(n + 1).padStart(12, '0')}`,
+    } as unknown as SlotResult
+    const { patch } = applyFlowEvent(plan, {
+      type: 'TRY_RECORDED',
+      row,
+      try: {
+        itemId: t.slotId,
+        kind: 'first',
+        round: 0,
+        practiceOnly: false,
+        isCorrect: false,
+        partIndex: 0,
+      },
+    })
+    plan = { ...plan, ...patch, rowVersion: (plan.rowVersion ?? 0) + 1 } as SessionPlan
+  })
+  return plan
 }
 
 const itemOnScreen = () =>
@@ -216,5 +265,38 @@ describe('an unattended part stops itself', () => {
     letTimeOut()
     expect(onAnswer).toHaveBeenCalledTimes(6)
     expect(paused()).not.toBeNull()
+  })
+
+  it('stays paused when the server’s plan for the third arrives behind the paused screen', () => {
+    const initial = friendsPlan(12)
+    const onAnswer = renderShell(initial)
+    letTimeOut()
+    passFeedback()
+    letTimeOut()
+    passFeedback()
+    letTimeOut()
+    expect(paused()).not.toBeNull()
+    // The replies land: the page shows the server's plan, its cursor past the third
+    act(() => {
+      showPlan(
+        serverPlanAfter(
+          initial,
+          onAnswer.mock.calls.map((c) => c[0])
+        )
+      )
+    })
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(paused()).not.toBeNull()
+    expect(onAnswer).toHaveBeenCalledTimes(3)
+    act(() => {
+      fireEvent.click(screen.getByText('▶️ Keep Going!'))
+    })
+    expect(paused()).toBeNull()
+    expect(itemOnScreen()).toBe('f3')
+    letTimeOut()
+    expect(onAnswer).toHaveBeenCalledTimes(4)
+    expect(onAnswer.mock.calls[3][0].slotId).toBe('f3')
   })
 })

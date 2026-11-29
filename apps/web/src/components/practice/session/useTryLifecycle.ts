@@ -458,6 +458,8 @@ export function useTryLifecycle<I, A extends TryClock, O, X extends EntryPhase<A
   // 2. Phase becomes 'loading' (need to reload current problem after incorrect answer or part transition)
   const prevActiveItemKeyRef = useRef<string | null>(null)
   const hasMountedRef = useRef(false)
+  // The phase the flow is in: a paused phase's own (the one it resumes to)
+  const flowPhase = isPausedPhase(phase) ? phase.resumePhase.phase : phase.phase
 
   useEffect(() => {
     // Skip on initial mount - let the initial item handle hydration
@@ -492,10 +494,12 @@ export function useTryLifecycle<I, A extends TryClock, O, X extends EntryPhase<A
       // CRITICAL: Don't interrupt normal progression flow
       // If we're in showingFeedback, submitting, or transitioning, the normal flow
       // (startTransition → completeTransition) handles advancing to the next item.
+      // A pause over that flow holds it (its advance runs on the resume), so
+      // the paused phase's own is what counts: loading over it would drop the pause
       const isInProgressionFlow =
-        phase.phase === 'showingFeedback' ||
-        phase.phase === 'submitting' ||
-        phase.phase === 'transitioning'
+        flowPhase === 'showingFeedback' ||
+        flowPhase === 'submitting' ||
+        flowPhase === 'transitioning'
 
       if (isInProgressionFlow) {
         // Still update the ref so we track the change
@@ -508,7 +512,7 @@ export function useTryLifecycle<I, A extends TryClock, O, X extends EntryPhase<A
       setPhase({ phase: 'inputting', attempt: newAttempt })
       prevActiveItemKeyRef.current = currentKey
     }
-  }, [activeItem, phase.phase, setPhase])
+  }, [activeItem, phase.phase, flowPhase, setPhase])
 
   const startSubmit = useCallback(() => {
     setPhase((prev) => {
