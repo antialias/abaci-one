@@ -35,6 +35,39 @@ export function findPresentation(id: string): Presentation | undefined {
 }
 
 /**
+ * Whether a try was of a presentation that paces its own items (`autoPause`
+ * false; K8's Flash): its response time measures the screen's clock, not the
+ * kid's pace, so no pace, timing-review or auto-pause statistic reads it. A
+ * try whose payload names no presentation, or one no registry knows, is not.
+ */
+export function isSelfPacedTry(result: { payload?: unknown }): boolean {
+  const id = (result.payload as { presentation?: unknown } | null | undefined)?.presentation
+  return typeof id === 'string' && findPresentation(id)?.autoPause === false
+}
+
+/**
+ * The tries whose response time is the kid's own pace: every reader of a
+ * pace, a threshold or a speed takes its tries through this (K8 review F2).
+ */
+export function pacedTries<T extends { payload?: unknown }>(results: readonly T[]): T[] {
+  return results.filter((r) => !isSelfPacedTry(r))
+}
+
+/**
+ * A try's whole time on its item: the answer time, plus, for a self-paced
+ * try, the display its part paces (`pacing.perTermMs` a term; K8 review F4).
+ */
+export function itemTimeMsOf(
+  result: { payload?: unknown; responseTimeMs: number; problem?: { terms?: readonly unknown[] } },
+  part: object | undefined
+): number {
+  const perTermMs = (part as { pacing?: { perTermMs?: unknown } } | undefined)?.pacing?.perTermMs
+  const terms = result.problem?.terms?.length ?? 0
+  if (!isSelfPacedTry(result) || typeof perTermMs !== 'number') return result.responseTimeMs
+  return result.responseTimeMs + perTermMs * terms
+}
+
+/**
  * The mastery mode a presentation's evidence counts toward: the registered
  * presentation's `masteryMode` (null = not evidence), or, for an id no
  * registry knows (a newer image's presentation, read after a rollback), the

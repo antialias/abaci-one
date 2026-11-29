@@ -111,6 +111,26 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     })
   })
 
+  it('setupOnly for a kid who already has preferences replaces them (K8 review F6)', async () => {
+    const first = await post({ preset: 'minimal', setupOnly: true })
+    expect(first.status, JSON.stringify(first.json)).toBe(200)
+    const again = await post({
+      preset: 'game-break',
+      setupOnly: true,
+      playerId: first.json.playerId,
+    })
+    expect(again.status, JSON.stringify(again.json)).toBe(200)
+    expect(again.json.playerId).toBe(first.json.playerId)
+    const rows = await getCurrentEphemeralDb()
+      .select()
+      .from(playerSessionPreferences)
+      .where(eq(playerSessionPreferences.playerId, first.json.playerId as string))
+    expect(rows).toHaveLength(1)
+    expect(
+      JSON.parse(rows[0].config).plan.parts.map((p: { presentation: string }) => p.presentation)
+    ).toEqual(['abacus', 'visualization'])
+  })
+
   it('?kind=&presentation= runs that one part with the preset (K6a-1), traced as the dev route', async () => {
     const { status, json } = await post(
       { preset: 'game-break' },

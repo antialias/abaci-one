@@ -107,6 +107,13 @@ export interface PartPlanner<Ctx, Part extends StoredPart = StoredPart> {
    */
   readonly flag?: string
   /**
+   * The feature flags that turn single presentations of this kind on (K8),
+   * by presentation id; a presentation not named here follows the kind. An
+   * off presentation is absent from `/offers`, and its plan parts sit out
+   * with reason `off`, as an off kind's do (`availableKinds`).
+   */
+  readonly presentationFlags?: Readonly<Record<string, string>>
+  /**
    * The kid's context. With a request, the session's load; without one,
    * `/offers`' read of the standing alone. Never throws for want of the
    * kind's own content: the context records it, the standing answers
@@ -118,7 +125,8 @@ export interface PartPlanner<Ctx, Part extends StoredPart = StoredPart> {
   /** Pure; the readiness and mastered rules */
   standing(ctx: Ctx, presentation: string, facts: KidFacts): Standing
   level?(ctx: Ctx, presentation: string, settings: unknown, facts: KidFacts): LevelInfo | null
-  secondsPerItem?(ctx: Ctx, presentation: string): number
+  /** The seconds one item takes; `settings` are the plan part's, when it is in the plan (a level nudge) */
+  secondsPerItem?(ctx: Ctx, presentation: string, settings?: unknown): number | null
   /**
    * Why none of this kind's parts can run, in the kind's own error (arithmetic:
    * `NoSkillsEnabledError`); null when they could. When no part of a plan
@@ -148,16 +156,35 @@ export const partPlanners: ReadonlyMap<string, AnyPartPlanner> = new Map<string,
 ])
 
 /**
- * Which kinds are on (A28.5): a kind is off when its planner names a flag
- * that is off; a kind with no planner or no flag is on. Reads only the
- * flags some planner names.
+ * Whether a kind is on, or, given a presentation, whether that presentation
+ * of it is (A28.5, K8)
  */
-export async function availableKinds(): Promise<(kind: string) => boolean> {
-  const flagged = [...partPlanners.values()].filter((p) => p.flag !== undefined)
-  if (flagged.length === 0) return () => true
-  const flags = await Promise.all(flagged.map((p) => getFlag(p.flag!)))
-  const off = new Set(flagged.filter((_, i) => !flags[i]?.enabled).map((p) => p.kind))
-  return (kind) => !off.has(kind)
+export type IsKindOn = (kind: string, presentation?: string) => boolean
+
+/**
+ * Which kinds and presentations are on (A28.5, K8): a kind is off when its
+ * planner names a flag that is off; a presentation is off when its kind is,
+ * or when its planner names a presentation flag for it that is off. A kind
+ * with no planner or no flag is on. Reads only the flags some planner names.
+ */
+export async function availableKinds(): Promise<IsKindOn> {
+  const flags: { kind: string; presentation?: string; flag: string }[] = []
+  for (const planner of partPlanners.values()) {
+    if (planner.flag !== undefined) flags.push({ kind: planner.kind, flag: planner.flag })
+    for (const [presentation, flag] of Object.entries(planner.presentationFlags ?? {})) {
+      flags.push({ kind: planner.kind, presentation, flag })
+    }
+  }
+  if (flags.length === 0) return () => true
+  const read = await Promise.all(flags.map((f) => getFlag(f.flag)))
+  const off = flags.filter((_, i) => !read[i]?.enabled)
+  const offKinds = new Set(off.filter((f) => f.presentation === undefined).map((f) => f.kind))
+  const offPresentations = new Set(
+    off.filter((f) => f.presentation !== undefined).map((f) => `${f.kind}:${f.presentation}`)
+  )
+  return (kind, presentation) =>
+    !offKinds.has(kind) &&
+    (presentation === undefined || !offPresentations.has(`${kind}:${presentation}`))
 }
 
 /** Every registered planner's context and the merged facts. */
@@ -174,7 +201,7 @@ export async function loadPlanners(
   playerId: string,
   now: Date,
   request?: LoadRequest,
-  isKindOn: (kind: string) => boolean = () => true
+  isKindOn: IsKindOn = () => true
 ): Promise<LoadedPlanners> {
   const planners = [...partPlanners.values()].filter((p) => isKindOn(p.kind))
   const loaded = await Promise.all(planners.map((p) => p.loadContext(playerId, now, request)))
@@ -222,10 +249,11 @@ export function levelOf(
 export function secondsPerItemOf(
   loaded: LoadedPlanners,
   kind: string,
-  presentation: string
+  presentation: string,
+  settings?: unknown
 ): number | null {
   const own = loadedPlanner(loaded, kind)
-  return own?.planner.secondsPerItem?.(own.ctx, presentation) ?? null
+  return own?.planner.secondsPerItem?.(own.ctx, presentation, settings) ?? null
 }
 
 /** The distinct kinds of some plan parts, in plan order. */

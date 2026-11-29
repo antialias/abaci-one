@@ -28,6 +28,7 @@
 
 import type { SessionPart } from '@/db/schema/session-plans'
 import type { Presentation } from '../kind'
+import { flashAnzan } from './presentations/flash-anzan/presentation'
 
 /** Linear's Abacus choice (A28.7): `automatic` is the ramp; `half` is two parts, with then without. */
 export type LinearAbacusChoice = 'automatic' | 'with' | 'without' | 'half'
@@ -104,9 +105,17 @@ const linear: Presentation<SessionPart, LinearSettings> = {
   },
 }
 
-/** Arithmetic's presentations, in canonical order (abacus, visualization, linear; `standing.ts`) */
+/**
+ * Arithmetic's presentations, in canonical order (abacus, visualization,
+ * linear; `standing.ts`), then Flash (K8, its own folder)
+ */
 export const arithmeticPresentations: ReadonlyMap<string, Presentation<SessionPart>> = new Map(
-  [abacus, visualization, linear as Presentation<SessionPart>].map((p) => [p.id, p])
+  [
+    abacus,
+    visualization,
+    linear as Presentation<SessionPart>,
+    flashAnzan as Presentation<SessionPart>,
+  ].map((p) => [p.id, p])
 )
 
 /**

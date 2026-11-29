@@ -70,6 +70,18 @@ import {
   identifyWeakSkills,
 } from './plan'
 import {
+  buildFlashPart,
+  FLASH_FLAG,
+  type FlashContext,
+  flashContextOf,
+  flashLevelInfo,
+  flashOutline,
+  flashSecondsPerItemOf,
+  flashStanding,
+  loadFlashHistory,
+} from './presentations/flash-anzan/planner'
+import { FLASH_ANZAN } from './presentations/flash-anzan/presentation'
+import {
   type ArithmeticStandingInput,
   arithmeticStanding,
   arithmeticStandingInputOf,
@@ -112,6 +124,49 @@ export interface ArithmeticContext {
   session: ArithmeticSessionContext | null
   /** Its fact for other kinds (`KidFacts`), from the history it loaded; absent with no skills */
   widestAnswerDigits?: number
+  /** Flash's (K8); null when its flag is off or no skill is turned on */
+  flash: FlashContext | null
+}
+
+/**
+ * Flash's context, when its flag is on: its history, and the linear-readiness
+ * explanation it stands on, read whatever `linear_readiness.enabled` says
+ * (`explanation` when the caller already computed one, else computed here
+ * over the same inputs `/offers` reads)
+ */
+async function loadFlash(
+  playerId: string,
+  params: {
+    flashOn: boolean
+    skillMastery: PlayerSkillMastery[]
+    problemHistory: Awaited<ReturnType<typeof getRecentSessionResults>> | null
+    bktResults: Map<string, SkillBktResult> | undefined
+    vetoes: ReadonlySet<string>
+    policyConfig: unknown
+    explanation: ReturnType<typeof explainLinearReadiness> | null
+  }
+): Promise<FlashContext | null> {
+  if (!params.flashOn) return null
+  const [history, problemHistory] = await Promise.all([
+    loadFlashHistory(playerId),
+    params.explanation || params.problemHistory
+      ? Promise.resolve(params.problemHistory ?? [])
+      : getRecentSessionResults(playerId, BKT_INTEGRATION_CONFIG.sessionHistoryDepth),
+  ])
+  const explanation =
+    params.explanation ??
+    explainLinearReadiness({
+      skillMastery: params.skillMastery,
+      problemHistory,
+      bktResults:
+        params.bktResults ??
+        (problemHistory.length > 0
+          ? new Map(computeBktFromHistory(problemHistory).skills.map((s) => [s.skillId, s]))
+          : undefined),
+      vetoedCategories: params.vetoes,
+      policy: resolveLinearEntryPolicy(params.policyConfig),
+    })
+  return flashContextOf(history, explanation, params.skillMastery)
 }
 
 /**
@@ -120,11 +175,12 @@ export interface ArithmeticContext {
  * mode; never throws for want of skills.
  */
 async function loadStandingContext(playerId: string): Promise<ArithmeticContext> {
-  const [skillMastery, problemHistory, vetoes, linearFlag] = await Promise.all([
+  const [skillMastery, problemHistory, vetoes, linearFlag, flashFlag] = await Promise.all([
     getAllSkillMastery(playerId),
     getRecentSessionResults(playerId, BKT_INTEGRATION_CONFIG.sessionHistoryDepth),
     getLinearReadinessVetoes(playerId),
     getFlag('linear_readiness.enabled'),
+    getFlag(FLASH_FLAG),
   ])
   const linearReadinessEnabled = linearFlag?.enabled ?? false
   const bktResults =
@@ -140,6 +196,15 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
         policy: resolveLinearEntryPolicy(linearFlag?.config),
       })
     : null
+  const flash = await loadFlash(playerId, {
+    flashOn: flashFlag?.enabled ?? false,
+    skillMastery,
+    problemHistory,
+    bktResults,
+    vetoes,
+    policyConfig: linearFlag?.config,
+    explanation,
+  })
   return {
     standing: arithmeticStandingInputOf({
       hasVisualSkills: skillMastery.some((s) => isVisualReady(s.practiceLevel)),
@@ -150,6 +215,7 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
     noSkills: false,
     session: null,
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
+    flash,
   }
 }
 
@@ -174,6 +240,7 @@ async function loadSessionContext(
     dbSettings,
     linearVetoes,
     linearReadinessFlag,
+    flashFlag,
   ] = await Promise.all([
     getPlayerCurriculum(playerId),
     getAllSkillMastery(playerId),
@@ -187,6 +254,7 @@ async function loadSessionContext(
     // L3: teacher vetoes + feature gate for derived linear-readiness
     getLinearReadinessVetoes(playerId),
     getFlag('linear_readiness.enabled'),
+    getFlag(FLASH_FLAG),
   ])
 
   const loadDataMs = performance.now() - loadDataStart
@@ -337,6 +405,7 @@ async function loadSessionContext(
       }),
       noSkills: true,
       session: null,
+      flash: null,
     }
   }
 
@@ -418,7 +487,21 @@ async function loadSessionContext(
     vetoedCategories: linearVetoes,
   })
 
+  // Flash (K8) reads the same explanation, computed for it when the flag
+  // above is off; the history it is computed over is the one loaded here
+  // when the mode loaded one
+  const flash = await loadFlash(playerId, {
+    flashOn: flashFlag?.enabled ?? false,
+    skillMastery,
+    problemHistory: usesBktTargeting ? problemHistory : null,
+    bktResults,
+    vetoes: linearVetoes,
+    policyConfig: linearReadinessFlag?.config,
+    explanation: linearExplanation,
+  })
+
   return {
+    flash,
     standing,
     noSkills: false,
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
@@ -514,6 +597,7 @@ function structuresOf(spec: PlanSpec, ctx: ArithmeticContext, request: PlanReque
 
 export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
   kind: 'arithmetic',
+  presentationFlags: { [FLASH_ANZAN]: FLASH_FLAG },
 
   loadContext: (playerId, _now, request) =>
     request ? loadSessionContext(playerId, request) : loadStandingContext(playerId),
@@ -521,13 +605,27 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
   facts: (ctx) => arithmeticFacts(ctx.widestAnswerDigits),
 
   standing: (ctx, presentation) =>
-    ctx.noSkills ? NO_SKILLS_STANDING : arithmeticStanding(ctx.standing, presentation),
+    ctx.noSkills
+      ? NO_SKILLS_STANDING
+      : presentation === FLASH_ANZAN
+        ? flashStanding(ctx.flash)
+        : arithmeticStanding(ctx.standing, presentation),
+
+  // Flash's ladder (K8); the other presentations have none
+  level: (ctx, presentation, settings) =>
+    presentation === FLASH_ANZAN ? flashLevelInfo(ctx.flash, settings) : null,
+
+  secondsPerItem: (ctx, presentation, settings) =>
+    presentation === FLASH_ANZAN ? flashSecondsPerItemOf(ctx.flash, settings) : null,
 
   blocker: (ctx) => (ctx.noSkills ? new NoSkillsEnabledError() : null),
 
   remedy: 'Enable abacus practice, or advance skills to visual/linear readiness.',
 
   outline(spec, ctx, request): PartOutline[] {
+    if (spec.part.presentation === FLASH_ANZAN) {
+      return flashOutline(spec, request.overrideProblemsPerPart)
+    }
     const { avgTimeSeconds } = sessionOf(ctx)
     return structuresOf(spec, ctx, request).map(({ partType, normalizedWeight }) => {
       const partDurationMinutes = request.durationMinutes * normalizedWeight
@@ -541,6 +639,23 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
   async plan(spec, ctx, request): Promise<PlannedPart<SessionPart>[]> {
     const session = sessionOf(ctx)
     const { config, onProgress } = request
+    if (spec.part.presentation === FLASH_ANZAN) {
+      if (!ctx.flash) throw new Error("arithmetic's planner: Flash needs its context (flag on)")
+      const start = performance.now()
+      const part = buildFlashPart(
+        spec,
+        ctx.flash,
+        session.costCalculator,
+        request.overrideProblemsPerPart
+      )
+      onProgress?.({
+        type: 'plan_part_complete',
+        partType: FLASH_ANZAN,
+        problemCount: part.slots.length,
+        durationMs: performance.now() - start,
+      })
+      return [part]
+    }
     const parts: PlannedPart<SessionPart>[] = []
     let partNumber = spec.firstPartNumber
     for (const {

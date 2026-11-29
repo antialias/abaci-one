@@ -19,6 +19,8 @@ import {
   formatProblemExpression,
 } from './describe'
 import { arithmeticPresentationOf, arithmeticPresentations } from './presentations'
+import { isFlashPart } from './presentations/flash-anzan/presentation'
+import { flashPayloadOf } from './presentations/flash-anzan/server'
 import {
   type ArithmeticContent,
   type ArithmeticItem,
@@ -147,7 +149,10 @@ export const arithmeticKind: PartKind<
     return problem !== undefined && answer === problem.answer
   },
 
-  evidenceOf: (part, t: KindTryRecord) => arithmeticEvidenceOf(part, t.result),
+  // A Flash try is recorded, not counted (K8, A33): its skills stay on the
+  // stored problem, and no reader of arithmetic's evidence sees it
+  evidenceOf: (part, t: KindTryRecord) =>
+    isFlashPart(part) ? null : arithmeticEvidenceOf(part, t.result),
 
   describe(_part, t) {
     const problem = t.payload.problem as SlotResult['problem'] | undefined
@@ -186,7 +191,7 @@ export const arithmeticKind: PartKind<
 
   // A `record_try` row keeps the top-level snapshot every older reader reads
   // (K6, K14); a skip or timeout in today's frozen projection (§3.1, S4)
-  snapshotOf(slots, itemId, t) {
+  snapshotOf(slots, itemId, t, part) {
     const slotIndex = slots.findIndex((s) => s.slotId === itemId)
     const problem = slots[slotIndex]?.problem
     if (!problem) return null
@@ -201,7 +206,8 @@ export const arithmeticKind: PartKind<
         usedOnScreenAbacus: t.payload.usedOnScreenAbacus === true,
         ...(answered ? {} : { hadHelp: true, helpTrigger: 'manual' as const }),
       },
-      payload: { kind: 'arithmetic' },
+      // Flash's payload carries its level and pacing from the part (K8)
+      payload: part && isFlashPart(part) ? flashPayloadOf(part, t.payload) : { kind: 'arithmetic' },
     }
   },
 }

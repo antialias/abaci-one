@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { type NextRequest, NextResponse } from 'next/server'
 import { db, schema } from '@/db'
 import { generateFamilyCode, parentChild } from '@/db/schema'
@@ -30,7 +30,7 @@ import { getUserId } from '@/lib/viewer'
  * names arithmetic's presentations.
  */
 type PresetPart = (
-  | { kind: 'arithmetic'; presentation: 'abacus' | 'visualization' | 'linear' }
+  | { kind: 'arithmetic'; presentation: 'abacus' | 'visualization' | 'linear' | 'flash_anzan' }
   | { kind: 'read_abacus'; presentation: 'static' }
 ) & {
   /** A game after the part (default true) */
@@ -133,6 +133,56 @@ const PRESETS = {
       useAdaptiveSelection: false,
     } satisfies GameBreakSettings,
   },
+  /**
+   * Abacus, a game, then Flash at level 3 (K8): two items each. Flash is
+   * planned only with `practice_kinds.flash_anzan` on and for a kid with
+   * linear-ready skills (`playerId`: a seeded one).
+   */
+  flash: {
+    durationMinutes: 4,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus' },
+      {
+        kind: 'arithmetic',
+        presentation: 'flash_anzan',
+        settings: { level: { level: 3, at: '2000-01-01T00:00:00.000Z' } },
+      },
+    ],
+    overrideProblemsPerPart: 2,
+    gameBreakSettings: {
+      enabled: true,
+      maxDurationMinutes: 2,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
+  /**
+   * Abacus straight into Flash at level 3 (K8): no game between them, so the
+   * part transition covers the first flash, which starts only once the kid
+   * can see it.
+   */
+  'flash-no-game': {
+    durationMinutes: 4,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus', gameAfter: false },
+      {
+        kind: 'arithmetic',
+        presentation: 'flash_anzan',
+        settings: { level: { level: 3, at: '2000-01-01T00:00:00.000Z' } },
+      },
+    ],
+    overrideProblemsPerPart: 2,
+    gameBreakSettings: {
+      enabled: true,
+      maxDurationMinutes: 2,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
   /** 1 part (abacus only), 1 problem, no game break */
   minimal: {
     durationMinutes: 1,
@@ -223,25 +273,56 @@ export const POST = withAuth(
       // 1. Get current viewer's database user ID
       const userId = await getUserId()
 
-      // 2. Create debug player
-      const [player] = await db
-        .insert(schema.players)
-        .values({
-          userId,
-          name: `Debug-${Date.now()}`,
-          emoji: '🐛',
-          color: '#ff6b6b',
-          isActive: false,
-          isExpungeable: true,
-          familyCode: generateFamilyCode(),
-        })
-        .returning()
+      // 2. Create debug player, or take the viewer's own (`playerId`: a
+      //    seeded student, whose skills and history the session is built
+      //    on as they are; K8's Flash needs a kid with linear-ready skills)
+      const existingPlayerId = typeof body.playerId === 'string' ? body.playerId : null
+      let player: typeof schema.players.$inferSelect
+      if (existingPlayerId) {
+        const [link] = await db
+          .select()
+          .from(parentChild)
+          .where(
+            and(
+              eq(parentChild.parentUserId, userId),
+              eq(parentChild.childPlayerId, existingPlayerId)
+            )
+          )
+          .limit(1)
+        const [own] = link
+          ? await db
+              .select()
+              .from(schema.players)
+              .where(eq(schema.players.id, existingPlayerId))
+              .limit(1)
+          : []
+        if (!own) {
+          return NextResponse.json(
+            { error: `Not your player: ${existingPlayerId}` },
+            { status: 404 }
+          )
+        }
+        player = own
+      } else {
+        ;[player] = await db
+          .insert(schema.players)
+          .values({
+            userId,
+            name: `Debug-${Date.now()}`,
+            emoji: '🐛',
+            color: '#ff6b6b',
+            isActive: false,
+            isExpungeable: true,
+            familyCode: generateFamilyCode(),
+          })
+          .returning()
 
-      // 2b. Create parent-child relationship (required for access control)
-      await db.insert(parentChild).values({
-        parentUserId: userId,
-        childPlayerId: player.id,
-      })
+        // 2b. Create parent-child relationship (required for access control)
+        await db.insert(parentChild).values({
+          parentUserId: userId,
+          childPlayerId: player.id,
+        })
+      }
 
       // 2c. Ensure the user has a family subscription for debug testing
       if (simulateFamilyTier) {
@@ -268,17 +349,19 @@ export const POST = withAuth(
         }
       }
 
-      // 3. Initialize curriculum
-      await initializeStudent(player.id)
+      if (!existingPlayerId) {
+        // 3. Initialize curriculum
+        await initializeStudent(player.id)
 
-      // 4. Enable basic skills
-      await setPracticingSkills(player.id, ['basic.+1', 'basic.+2', 'basic.+3'])
+        // 4. Enable basic skills
+        await setPracticingSkills(player.id, ['basic.+1', 'basic.+2', 'basic.+3'])
+      }
 
       // If setupOnly, save preset config as player session preferences
       // so the StartPracticeModal initializes with the preset's settings
       if (setupOnly) {
-        await db.insert(playerSessionPreferences).values({
-          playerId: player.id,
+        // An existing kid may already have preferences: replace them (K8 review F6)
+        const prefs = {
           config: JSON.stringify({
             ...DEFAULT_SESSION_PREFERENCES,
             durationMinutes: config.durationMinutes,
@@ -292,7 +375,11 @@ export const POST = withAuth(
             gameBreakEnabledGames: [...PRACTICE_APPROVED_GAMES],
           }),
           updatedAt: Date.now(),
-        })
+        }
+        await db
+          .insert(playerSessionPreferences)
+          .values({ playerId: player.id, ...prefs })
+          .onConflictDoUpdate({ target: playerSessionPreferences.playerId, set: prefs })
 
         return NextResponse.json({
           playerId: player.id,

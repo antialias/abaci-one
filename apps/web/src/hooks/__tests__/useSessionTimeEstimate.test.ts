@@ -94,6 +94,21 @@ describe('calculateTimingStats', () => {
     expect(slowStats.threshold).toBe(5 * 60 * 1000)
   })
 
+  it('times a self-paced (Flash) item as its display plus its answer (K8 review F4)', () => {
+    const flashPart = { ...makePart('visualization', 3, 1), pacing: { perTermMs: 1000 } }
+    const flashTry = (ms: number) =>
+      ({
+        ...makeResult(ms, 1),
+        problem: { terms: [3, 4, 5], answer: 12 },
+        payload: { kind: 'arithmetic', presentation: 'flash_anzan' },
+      }) as unknown as SlotResult
+    const stats = calculateTimingStats([flashTry(2000), flashTry(4000)], [flashPart])
+    expect(stats.mean).toBe(6000) // 3 terms × 1 s shown, then a 3 s answer
+    // A paced try in the same part is its answer alone
+    const paced = { ...flashTry(2000), payload: undefined } as unknown as SlotResult
+    expect(calculateTimingStats([paced], [flashPart]).mean).toBe(2000)
+  })
+
   it('filters by part type when specified', () => {
     const parts = [makePart('abacus', 3, 1), makePart('visualization', 3, 2)]
 

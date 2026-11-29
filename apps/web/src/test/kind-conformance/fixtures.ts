@@ -84,6 +84,32 @@ export const arithmeticFixtures: KindFixtures = {
   },
 }
 
+/**
+ * Arithmetic's Flash (K8): a flash_anzan part of slots with fixed problems
+ * (`p<part>s<slot>`), level 3. Its tries are recorded and not counted
+ * (evidence null), so no try bumps a skill; the server builds the payload's
+ * level and pacing from the part; no legacy rows.
+ */
+export const flashFixtures: KindFixtures = {
+  part(items, partNumber) {
+    const part = {
+      ...arithmeticFixtures.part(items, partNumber),
+      type: 'flash_anzan',
+      presentation: 'flash_anzan',
+      useAbacus: false,
+      level: 3,
+      pacing: { perTermMs: 1000 },
+    } as SessionPart
+    return part
+  },
+  answer: arithmeticFixtures.answer,
+  payload: () => ({ kind: 'arithmetic', termsRevealedAtMs: [700, 1700, 2700], replays: 0 }),
+  skillsOf: () => [],
+  retryRounds: 2,
+  doOverAfterDivulged: 'refused',
+  legacyRow: null,
+}
+
 /** The stub `read_abacus` kind: bead pictures to read (`p<part>i<item>`). */
 export const readAbacusFixtures: KindFixtures = {
   part(items, partNumber) {

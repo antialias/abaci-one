@@ -394,7 +394,7 @@ function locateEnvelope(plan: SessionPlan, s: TrySubmission): Target {
     tryKind = 'do_over'
   }
   const snapshot = kind.snapshotOf
-    ? kind.snapshotOf(content, s.itemId, s)
+    ? kind.snapshotOf(content, s.itemId, s, part)
     : { fields: {}, payload: s.payload }
   if (!snapshot) throw new SlotResultMismatchError(s.itemId, null, 'unknown_item')
   return {

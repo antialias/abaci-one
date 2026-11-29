@@ -92,12 +92,13 @@ export interface CanonicalPlan {
 /**
  * The plan in canonical order (A28.2a), with what cannot run dropped: a key
  * this image does not register (`unknown`), a repeated key, a share that is
- * not a positive number, and a part whose kind is turned off (`off`). A part's
+ * not a positive number, and a part whose kind or presentation is turned off
+ * (`off`). A part's
  * settings the kind refuses are dropped (the kind's defaults then apply).
  */
 export function canonicalize(
   plan: PracticePlan,
-  isKindOn: (kind: string) => boolean = () => true
+  isKindOn: (kind: string, presentation?: string) => boolean = () => true
 ): CanonicalPlan {
   const dropped: DroppedPart[] = []
   const seen = new Set<string>()
@@ -117,7 +118,7 @@ export function canonicalize(
       dropped.push({ key, reason: 'unknown', detail: 'share' })
       continue
     }
-    if (!isKindOn(part.kind)) {
+    if (!isKindOn(part.kind, part.presentation)) {
       dropped.push({ key, reason: 'off' })
       continue
     }

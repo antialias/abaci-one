@@ -202,7 +202,12 @@ describe('arithmeticKind, the K3 widening', () => {
       purpose: 'focus',
     })
     expect(arithmeticKind.itemOf(slots, 'nope')).toBeNull()
-    expect([...arithmeticKind.presentations.keys()]).toEqual(['abacus', 'visualization', 'linear'])
+    expect([...arithmeticKind.presentations.keys()]).toEqual([
+      'abacus',
+      'visualization',
+      'linear',
+      'flash_anzan',
+    ])
   })
 
   it('reads the presentation from `presentation`, else `type`, else linear; an unknown id is its own', () => {
@@ -212,12 +217,12 @@ describe('arithmeticKind, the K3 widening', () => {
     expect(arithmeticKind.presentationOf({ ...part('linear'), type: undefined as never }).id).toBe(
       'linear'
     )
-    const flash = arithmeticKind.presentationOf({ ...part('visualization'), type: 'flash_anzan' })
-    expect(flash).toMatchObject({
-      id: 'flash_anzan',
-      label: 'flash_anzan',
-      masteryMode: 'flash_anzan',
-      axes: { layer: 'flash_anzan', abacusAvailable: false },
+    const unknown = arithmeticKind.presentationOf({ ...part('visualization'), type: 'dictation' })
+    expect(unknown).toMatchObject({
+      id: 'dictation',
+      label: 'dictation',
+      masteryMode: 'dictation',
+      axes: { layer: 'dictation', abacusAvailable: false },
     })
   })
 
