@@ -321,12 +321,15 @@ export interface PartKind<Content, State, Item, Part extends StoredPart = Stored
    * The row fields a try sent in the envelope (`record_try`) stores beside the
    * envelope, and the payload stored (K2, amendment A12). Arithmetic: its
    * top-level snapshot and a skip's frozen projection (§3.1, K14). Default: no
-   * fields, the submitted payload. null = no such item.
+   * fields, the submitted payload. null = no such item. `part` is the stored
+   * part the try answered (K8: what a presentation keeps on its part, such
+   * as Flash's level and pacing, goes on the payload).
    */
   snapshotOf?(
     content: Content,
     itemId: string,
-    t: { outcome: TryOutcome; answer: unknown; payload: TryPayload }
+    t: { outcome: TryOutcome; answer: unknown; payload: TryPayload },
+    part?: Part
   ): { fields: Partial<StoredTry>; payload: TryPayload } | null
   /**
    * What the try gives the song beyond `describe` (K5b); null when the row

@@ -76,6 +76,7 @@ export type ScreenTry = Pick<
       | 'capThresholdMs'
       | 'capSource'
       | 'hiddenTimeExcludedMs'
+      | 'payload'
     >
   > & { tryId: string; outcome?: TryOutcome }
 
@@ -105,7 +106,13 @@ export function envelopeOfScreenTry(
     ...(at.mode === 'first_or_retry' ? { round: result.epochNumber ?? 0 } : {}),
     outcome,
     answer: outcome === 'answered' ? result.studentAnswer : null,
-    payload: { kind: 'arithmetic', usedOnScreenAbacus: result.usedOnScreenAbacus === true },
+    // What the screen observed beyond arithmetic's fields (K8: a timed
+    // presentation's reveal times); the server keeps what its kind accepts
+    payload: {
+      ...result.payload,
+      kind: 'arithmetic',
+      usedOnScreenAbacus: result.usedOnScreenAbacus === true,
+    },
     timing: timing as TrySubmission['timing'],
     help: {
       hadHelp: result.hadHelp,

@@ -8,6 +8,7 @@
 import type { ProgressiveAssistanceTimingConfig } from '@/constants/helpTiming'
 import { countedTries } from '@/db/schema/session-plan-helpers'
 import type { SlotResult } from '@/db/schema/session-plans'
+import { isSelfPacedTry } from '@/lib/curriculum/parts/presentations'
 import { MAX_RESPONSE_TIME_CAP_MS } from '@/lib/curriculum/timing/constants'
 
 // ============================================================================
@@ -92,8 +93,9 @@ export interface ResponseTimeStats {
  * Calculate mean and standard deviation of response times
  */
 export function calculateResponseTimeStats(allResults: SlotResult[]): ResponseTimeStats {
-  // Practice-only do-overs are not timing evidence either
-  const results = countedTries(allResults)
+  // Practice-only do-overs are not timing evidence either, nor a try whose
+  // screen paced its items (K8)
+  const results = countedTries(allResults).filter((r) => !isSelfPacedTry(r))
   if (results.length === 0) {
     return { mean: 0, stdDev: 0, count: 0 }
   }

@@ -35,6 +35,17 @@ export function findPresentation(id: string): Presentation | undefined {
 }
 
 /**
+ * Whether a try was of a presentation that paces its own items (`autoPause`
+ * false; K8's Flash): its response time measures the screen's clock, not the
+ * kid's pace, so no pace, timing-review or auto-pause statistic reads it. A
+ * try whose payload names no presentation, or one no registry knows, is not.
+ */
+export function isSelfPacedTry(result: { payload?: unknown }): boolean {
+  const id = (result.payload as { presentation?: unknown } | null | undefined)?.presentation
+  return typeof id === 'string' && findPresentation(id)?.autoPause === false
+}
+
+/**
  * The mastery mode a presentation's evidence counts toward: the registered
  * presentation's `masteryMode` (null = not evidence), or, for an id no
  * registry knows (a newer image's presentation, read after a rollback), the

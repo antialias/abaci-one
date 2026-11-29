@@ -18,6 +18,7 @@ import {
   type SkillTutorialProgress,
 } from '@/db/schema/skill-tutorial-progress'
 import { DEFAULT_SECONDS_PER_PROBLEM } from '@/lib/curriculum/config'
+import { isSelfPacedTry } from '@/lib/curriculum/parts/presentations'
 import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 import {
   type SessionReport,
@@ -600,11 +601,12 @@ const PACE_WINDOW_SESSIONS = 10
 /**
  * Pace is arithmetic's statistic: its planner sizes a part by it (K7 review
  * D), so only arithmetic's tries are timed into it, and the timing review
- * lists only them. A row without a payload is arithmetic's (legacy).
+ * lists only them. A row without a payload is arithmetic's (legacy). A try
+ * of a presentation that paces its own items (Flash, K8) is not timed into it.
  */
 const PACE_KIND = 'arithmetic'
 function isPaceTry(result: SlotResult): boolean {
-  return (result.payload?.kind ?? PACE_KIND) === PACE_KIND
+  return (result.payload?.kind ?? PACE_KIND) === PACE_KIND && !isSelfPacedTry(result)
 }
 
 /** A session's counted tries that pace reads */

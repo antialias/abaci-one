@@ -112,12 +112,12 @@ export function buildOffers(params: {
   prefs: PlayerSessionPreferencesConfig | null
   standingOf: (kind: string, presentation: string) => Standing
   completedAt: readonly Date[]
-  /** A kind whose flag is off is absent (A28.5); default every kind on */
-  isKindOn?: (kind: string) => boolean
+  /** A kind or presentation whose flag is off is absent (A28.5, K8); default every kind on */
+  isKindOn?: (kind: string, presentation?: string) => boolean
   /** The kind's level for a presentation and the plan's settings for it (A28.8); default none */
   levelOf?: (kind: string, presentation: string, settings: unknown) => LevelInfo | null
-  /** The kind's pace; default none (the screen keeps today's estimate) */
-  secondsPerItemOf?: (kind: string, presentation: string) => number | null
+  /** The kind's pace, with the plan's settings for it; default none (the screen keeps today's estimate) */
+  secondsPerItemOf?: (kind: string, presentation: string, settings: unknown) => number | null
 }): OffersResponse {
   const {
     prefs,
@@ -133,8 +133,10 @@ export function buildOffers(params: {
   for (const [kindId, kind] of partKinds) {
     if (!isKindOn(kindId)) continue
     for (const presentation of kind.presentations.values()) {
+      if (!isKindOn(kindId, presentation.id)) continue
       const key = planKey({ kind: kindId, presentation: presentation.id })
       const planned = plan.parts.find((p) => planKey(p) === key)
+      const settings = planned ? settingsOf(planned) : undefined
       kinds.push({
         key,
         kind: kindId,
@@ -145,10 +147,10 @@ export function buildOffers(params: {
         sentence: presentation.sentence,
         inPlan: inPlan.has(key),
         standing: standingOf(kindId, presentation.id),
-        level: levelOf(kindId, presentation.id, planned ? settingsOf(planned) : undefined),
+        level: levelOf(kindId, presentation.id, settings),
         startingMinutes: presentation.startingMinutes,
         hasSettings: kindId === 'arithmetic' || presentation.settings !== undefined,
-        secondsPerItem: secondsPerItemOf(kindId, presentation.id),
+        secondsPerItem: secondsPerItemOf(kindId, presentation.id, settings),
       })
     }
   }
@@ -203,7 +205,8 @@ export async function getOffers(playerId: string): Promise<OffersResponse> {
     completedAt,
     isKindOn,
     levelOf: (kind, presentation, settings) => levelOf(loaded, kind, presentation, settings),
-    secondsPerItemOf: (kind, presentation) => secondsPerItemOf(loaded, kind, presentation),
+    secondsPerItemOf: (kind, presentation, settings) =>
+      secondsPerItemOf(loaded, kind, presentation, settings),
     // A kind without a planner is ready (A28.5)
     standingOf: (kind, presentation) =>
       standingOf(loaded, kind, presentation) ?? { state: 'ready' },
