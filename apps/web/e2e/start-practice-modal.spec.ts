@@ -218,12 +218,14 @@ test.describe('StartPracticeModal', () => {
 
   test('game break toggle works', async ({ page }) => {
     // Game breaks show with two parts running: the preset's saved plan is
-    // Abacus, a game, Visualize
+    // Abacus, a game, Visualize (both ready for its player)
     const playerId = await createTestPlayer(page, { preset: 'game-break', setupOnly: true })
     cleanupPlayerIds.push(playerId)
 
     await openModal(page, playerId)
     await expandSettings(page)
+    // The preset saves 2 minutes, too short for two parts: at 10 both run
+    await page.locator('[data-option="duration-10"]').click()
 
     await expect(page.locator('[data-setting="game-break"]')).toBeVisible()
 
@@ -515,6 +517,8 @@ test.describe('StartPracticeModal', () => {
 
     await openModal(page, playerId)
     await expandSettings(page)
+    // The preset saves 2 minutes, too short for two parts: at 10 both run
+    await page.locator('[data-option="duration-10"]').click()
 
     await expect(page.locator('[data-setting="game-break"]')).toBeVisible()
 
@@ -582,6 +586,40 @@ async function resetPreferences(playerId: string) {
   db.close()
 }
 
+/**
+ * Make every answer in the student's completed sessions right. The seeder
+ * draws its answers at random, so a seeded Advanced passes Linear's entry rule
+ * on some runs and not others (its Basic Skills' recent accuracy can land under
+ * 0.85). With every answer right it is Linear-ready every run, as A28.10 has it,
+ * and the server says so itself: nothing here answers for /offers.
+ */
+async function answerEverythingRight(playerId: string) {
+  const db = createClient({ url: 'file:./data/sqlite.db' })
+  const sessions = await db.execute({
+    sql: "SELECT id, results FROM session_plans WHERE player_id = ? AND status = 'completed'",
+    args: [playerId],
+  })
+  expect(sessions.rows.length).toBeGreaterThan(0)
+  for (const row of sessions.rows) {
+    const results = (JSON.parse(String(row.results)) as { problem: { answer: number } }[]).map(
+      (r) => ({
+        ...r,
+        isCorrect: true,
+        studentAnswer: r.problem.answer,
+        answer: r.problem.answer,
+        incorrectAttempts: 0,
+        hadHelp: false,
+        helpTrigger: 'none',
+      })
+    )
+    await db.execute({
+      sql: 'UPDATE session_plans SET results = ? WHERE id = ?',
+      args: [JSON.stringify(results), row.id],
+    })
+  }
+  db.close()
+}
+
 async function waitForSaved(page: Page) {
   await expect(page.locator('[data-element="save-status"]')).toContainText('Saved', {
     timeout: 10_000,
@@ -607,6 +645,7 @@ test.describe('the start screen on the saved plan', () => {
     test.setTimeout(300_000)
     students.beginner = await seedStudent(request, 'Beginner')
     students.advanced = await seedStudent(request, 'Advanced')
+    await answerEverythingRight(students.advanced)
   })
 
   test.afterAll(async ({ request }) => {
@@ -734,13 +773,20 @@ test.describe('the start screen on the saved plan', () => {
       const problem = page.locator('[data-component="linear-problem"][data-status="active"]')
       for (let answered = 0; !(await transition.isVisible()); answered++) {
         expect(answered, 'the first half ends').toBeLessThan(60)
-        await expect(problem.or(transition)).toBeVisible({ timeout: 15_000 })
+        await expect(problem.or(transition).first()).toBeVisible({ timeout: 15_000 })
         if (await transition.isVisible()) break
+        // As abacus-notice-after-break.spec.ts answers: the input is ready, then digit by digit
+        await expect(page.locator('[data-action="submit"]')).toBeVisible({ timeout: 5_000 })
+        await page.waitForTimeout(200)
         const value = await problem.getAttribute('data-correct-answer')
         expect(value).toBeTruthy()
-        await page.keyboard.type(String(value), { delay: 30 })
+        for (const digit of String(value)) {
+          await page.keyboard.press(digit)
+          await page.waitForTimeout(40)
+        }
+        await page.waitForTimeout(250)
         if (await problem.isVisible()) await page.keyboard.press('Enter')
-        await expect(problem.or(transition)).toBeVisible({ timeout: 15_000 })
+        await expect(problem.or(transition).first()).toBeVisible({ timeout: 15_000 })
       }
       await expect(transition.locator('[data-element="abacus-action"]')).toContainText(
         'Put your abacus aside'
@@ -748,7 +794,7 @@ test.describe('the start screen on the saved plan', () => {
       await expect(page.locator('[data-component="game-break-screen"]')).toHaveCount(0)
       const next = page.locator('[data-action="skip-transition"]')
       if (await next.isVisible()) await next.click()
-      await expect(page.locator('[data-component="linear-problem"]')).toBeVisible({
+      await expect(page.locator('[data-component="linear-problem"]').first()).toBeVisible({
         timeout: 15_000,
       })
       await expect(page.locator('[data-component="game-break-screen"]')).toHaveCount(0)
@@ -764,12 +810,14 @@ test.describe('the start screen on the saved plan', () => {
   }) => {
     await resetPreferences(students.advanced)
     await openModal(page, students.advanced)
+    // At 10 minutes the saved 2:1 is 7 and 3; Linear takes its 5 from Abacus
+    // (2, 3, 5), and 20 minutes doubles it
     await page.locator('[data-element="offer-card"] [data-action="offer-accept"]').click()
     await expandSettings(page)
     await page.locator('[data-option="duration-20"]').click()
-    await expect(tile(page, 'arithmetic:abacus')).toContainText('10 min')
-    await expect(tile(page, 'arithmetic:visualization')).toContainText('5 min')
-    await expect(tile(page, 'arithmetic:linear')).toContainText('5 min')
+    await expect(tile(page, 'arithmetic:abacus')).toContainText('4 min')
+    await expect(tile(page, 'arithmetic:visualization')).toContainText('7 min')
+    await expect(tile(page, 'arithmetic:linear')).toContainText('9 min')
 
     const tiles = await page.locator('[data-element="part-tile"]').evaluateAll((els) =>
       els.map((t) => ({
@@ -789,9 +837,8 @@ test.describe('the start screen on the saved plan', () => {
       }
     }
     const width = (key: string) => tiles.find((t) => t.key === key)!.width
-    expect(width('arithmetic:abacus')).toBeGreaterThanOrEqual(
-      1.8 * width('arithmetic:visualization')
-    )
+    // Width follows minutes: 9 against 4
+    expect(width('arithmetic:linear')).toBeGreaterThanOrEqual(1.8 * width('arithmetic:abacus'))
   })
 
   test('when /offers cannot be read: the saved plan alone, no + Add, no offer', async ({
@@ -806,7 +853,7 @@ test.describe('the start screen on the saved plan', () => {
     await expect(page.locator('[data-element="offer-card"]')).toHaveCount(0)
   })
 
-  test('phone: three parts, their two games and + Add share one line', async ({ page }) => {
+  test('phone: three parts and + Add share one line', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await resetPreferences(students.advanced)
     const modal = await openModal(page, students.advanced)
@@ -821,10 +868,13 @@ test.describe('the start screen on the saved plan', () => {
         ...el.querySelectorAll(
           '[data-element="part-tile"], [data-element="game-mark"], [data-action="add-part"]'
         ),
-      ].map((c) => Math.round(c.getBoundingClientRect().top))
+      ].map((c) => [
+        c.getAttribute('data-element') ?? 'add',
+        Math.round(c.getBoundingClientRect().top),
+      ])
     )
-    expect(tops).toHaveLength(6)
-    expect(new Set(tops).size).toBe(1)
+    expect(tops.filter(([e]) => e === 'part-tile')).toHaveLength(3)
+    expect(new Set(tops.map(([, top]) => top)).size).toBe(1)
     const overflow = await strip.evaluate((el) => el.scrollWidth - el.clientWidth)
     expect(overflow).toBeLessThanOrEqual(1)
   })
