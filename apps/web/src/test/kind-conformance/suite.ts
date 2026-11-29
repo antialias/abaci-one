@@ -999,9 +999,14 @@ export async function failingChecks(
   return failed
 }
 
-/** Register the suite for `kind`: one test a check. */
-export function conformanceSuite(kind: AnyPartKind, fx: KindFixtures, skillBump: Mock) {
-  describe(`kind conformance: ${kind.id}`, () => {
+/** Register the suite for `kind`: one test a check (`label` names a second fixture set of one kind). */
+export function conformanceSuite(
+  kind: AnyPartKind,
+  fx: KindFixtures,
+  skillBump: Mock,
+  label?: string
+) {
+  describe(`kind conformance: ${kind.id}${label ? ` (${label})` : ''}`, () => {
     beforeEach(() => skillBump.mockClear())
     afterEach(() => skillBump.mockClear())
     for (const check of conformanceChecks(kind, fx)) {
