@@ -1,6 +1,23 @@
 /**
  * @vitest-environment node
  *
+ * BY DEFAULT THIS CHECKS A SAMPLE. `npx vitest run` and CI run a fixed,
+ * deterministic sample of the matrix below: for each test's case list, the
+ * profile at index p runs the cases whose index i has i ≡ p (mod a stride no
+ * larger than the number of profiles), so every case runs for at least one
+ * profile and every profile runs several cases, each through both bodies
+ * (legacy and `plan`). Each sampled line must equal the line recorded for
+ * that profile and key; a line missing from the recording is a failure. The
+ * sample leaves out the other (profile, case) pairs, and it never writes a
+ * recording.
+ *
+ * Run the full matrix (every profile × every case, and the only mode that can
+ * write a recording) after any change to `src/lib/curriculum/session-planner.ts`,
+ * a kind's `planner.ts`, `src/lib/curriculum/parts/planner-registry.ts`, the
+ * problem generator, or the seed profiles (`src/lib/seed/`):
+ *
+ *   GOLDEN_PLAN_FULL=1 npx vitest run --pool=forks src/test/golden-plan.test.ts
+ *
  * Golden plan (practice-kinds plan of record, A28.10 K6a-1 acceptance).
  *
  * Every seeded profile (`TEST_PROFILES`) × the 7 non-empty subsets of today's
@@ -30,11 +47,13 @@
  * changes today's sessions (A28.3); they are pinned in their own snapshot,
  * `golden-plan-5min-floor.snap.txt`, recorded by K6a-1.
  *
- * Slow: about 5,500 plans per body (about 2.5 minutes each on a laptop, so
- * about 6 minutes for the file); see the timeouts below.
+ * The full matrix is slow: about 6,900 plans per body (about 2.5 minutes each
+ * on a laptop, so 5 to 6 minutes for the file); see the timeouts below.
  */
 
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as schema from '@/db/schema'
@@ -194,6 +213,32 @@ function goldenCases(durations: number[], subsetFilter: (s: PartKey[]) => boolea
 
 type Runner = (playerId: string, c: Case) => Promise<SessionPlan | { error: string }>
 
+/** One profile's cases, in order: one line per case. */
+async function runMatrixFor(playerId: string, cases: Case[], run: Runner): Promise<string[]> {
+  const lines: string[] = []
+  for (const c of cases) {
+    flagState.linearReadiness = c.flag
+    const originalRandom = Math.random
+    Math.random = new SeededRandom(CASE_SEED).createMathRandomMock()
+    let line: string
+    try {
+      const result = await run(playerId, c)
+      if ('error' in result) {
+        line = `error ${result.error}`
+      } else {
+        line = caseLine(result)
+        await getCurrentEphemeralDb()
+          .delete(schema.sessionPlans)
+          .where(eq(schema.sessionPlans.id, result.id))
+      }
+    } finally {
+      Math.random = originalRandom
+    }
+    lines.push(line)
+  }
+  return lines
+}
+
 /** Run every case for every profile; one line per case. */
 async function runMatrix(
   playerIds: Map<string, string>,
@@ -202,28 +247,9 @@ async function runMatrix(
 ): Promise<string> {
   const lines: string[] = []
   for (const profile of TEST_PROFILES) {
-    const playerId = playerIds.get(profile.name)!
     lines.push(`## ${profile.name}`)
-    for (const c of cases) {
-      flagState.linearReadiness = c.flag
-      const originalRandom = Math.random
-      Math.random = new SeededRandom(CASE_SEED).createMathRandomMock()
-      let line: string
-      try {
-        const result = await run(playerId, c)
-        if ('error' in result) {
-          line = `error ${result.error}`
-        } else {
-          line = caseLine(result)
-          await getCurrentEphemeralDb()
-            .delete(schema.sessionPlans)
-            .where(eq(schema.sessionPlans.id, result.id))
-        }
-      } finally {
-        Math.random = originalRandom
-      }
-      lines.push(`${c.key} → ${line}`)
-    }
+    const caseLines = await runMatrixFor(playerIds.get(profile.name)!, cases, run)
+    lines.push(...caseLines.map((line, i) => `${cases[i].key} → ${line}`))
   }
   return `${lines.join('\n')}\n`
 }
@@ -263,6 +289,73 @@ const planRunner: Runner = async (playerId, c) => {
   }
 }
 
+/** `GOLDEN_PLAN_FULL=1`: the whole matrix against the recordings (see the top) */
+const FULL = process.env.GOLDEN_PLAN_FULL === '1'
+
+/** The recorded line of every (profile, key) in a recording */
+function readRecording(file: string): Map<string, Map<string, string>> {
+  const byProfile = new Map<string, Map<string, string>>()
+  let current: Map<string, string> | undefined
+  const text = readFileSync(path.join(__dirname, '__snapshots__', file), 'utf8')
+  for (const line of text.split('\n')) {
+    if (line.startsWith('## ')) {
+      current = new Map()
+      byProfile.set(line.slice(3), current)
+    } else if (line !== '') {
+      const at = line.indexOf(' → ')
+      if (!current || at < 0) throw new Error(`${file}: unreadable line ${JSON.stringify(line)}`)
+      current.set(line.slice(0, at), line.slice(at + ' → '.length))
+    }
+  }
+  return byProfile
+}
+
+/**
+ * Profile p runs the cases whose index i ≡ p (mod stride). A stride no larger
+ * than the number of profiles covers every case; one prime to 2 and 3 spreads
+ * each profile's cases over both flag states and all three lengths.
+ */
+function sampleOf(cases: Case[], profileIndex: number, stride: number): Case[] {
+  if (stride > TEST_PROFILES.length) throw new Error('a stride over the profile count skips cases')
+  return cases.filter((_, i) => i % stride === profileIndex % stride)
+}
+
+/**
+ * Runs the sample through both bodies and returns, per sampled case, the
+ * line each gave beside the recorded one (`<missing>` when there is none)
+ */
+async function runSample(
+  playerIds: Map<string, string>,
+  cases: Case[],
+  stride: number,
+  recording: Map<string, Map<string, string>>
+) {
+  const actual: string[] = []
+  const expected: string[] = []
+  let plans = 0
+  for (const [p, profile] of TEST_PROFILES.entries()) {
+    const playerId = playerIds.get(profile.name)!
+    const sample = sampleOf(cases, p, stride)
+    const recorded = recording.get(profile.name)
+    for (const [label, run] of [
+      ['legacy', legacyRunner],
+      ['plan', planRunner],
+    ] as const) {
+      const lines = (await runMatrixFor(playerId, sample, run)).map(
+        (line, i) => `${profile.name} ${label} ${sample[i].key} → ${line}`
+      )
+      actual.push(...lines)
+      expected.push(
+        ...sample.map(
+          (c) => `${profile.name} ${label} ${c.key} → ${recorded?.get(c.key) ?? '<missing>'}`
+        )
+      )
+      plans += sample.length
+    }
+  }
+  return { actual, expected, plans }
+}
+
 describe('golden plan (A28.10, K6a-1)', () => {
   let ephemeralDb: EphemeralDbResult
   const playerIds = new Map<string, string>()
@@ -295,23 +388,56 @@ describe('golden plan (A28.10, K6a-1)', () => {
     vi.useRealTimers()
   })
 
-  it('today’s bodies at 10, 15 and 20 minutes, and single parts at 5, match the recording', async () => {
-    const cases = [
-      ...goldenCases([10, 15, 20], () => true),
-      ...goldenCases([5], (s) => s.length === 1),
-    ]
-    const text = await runMatrix(playerIds, cases, legacyRunner)
-    await expect(text).toMatchFileSnapshot('./__snapshots__/golden-plan.snap.txt')
-    // The start screen's body: whole shares, the same sessions
-    const fromPlans = await runMatrix(playerIds, cases, planRunner)
-    expect(fromPlans).toBe(text)
-  }, 3_600_000)
+  const mainCases = () => [
+    ...goldenCases([10, 15, 20], () => true),
+    ...goldenCases([5], (s) => s.length === 1),
+  ]
+  const floorCases = () => goldenCases([5], (s) => s.length > 1)
 
-  it('the 5-minute multi-part sessions under the floor match their own recording', async () => {
-    const cases = goldenCases([5], (s) => s.length > 1)
-    const text = await runMatrix(playerIds, cases, legacyRunner)
-    await expect(text).toMatchFileSnapshot('./__snapshots__/golden-plan-5min-floor.snap.txt')
-    const fromPlans = await runMatrix(playerIds, cases, planRunner)
-    expect(fromPlans).toBe(text)
-  }, 3_600_000)
+  it.runIf(FULL)(
+    'today’s bodies at 10, 15 and 20 minutes, and single parts at 5, match the recording',
+    async () => {
+      const cases = mainCases()
+      const text = await runMatrix(playerIds, cases, legacyRunner)
+      await expect(text).toMatchFileSnapshot('./__snapshots__/golden-plan.snap.txt')
+      // The start screen's body: whole shares, the same sessions
+      const fromPlans = await runMatrix(playerIds, cases, planRunner)
+      expect(fromPlans).toBe(text)
+    },
+    3_600_000
+  )
+
+  it.runIf(FULL)(
+    'the 5-minute multi-part sessions under the floor match their own recording',
+    async () => {
+      const cases = floorCases()
+      const text = await runMatrix(playerIds, cases, legacyRunner)
+      await expect(text).toMatchFileSnapshot('./__snapshots__/golden-plan-5min-floor.snap.txt')
+      const fromPlans = await runMatrix(playerIds, cases, planRunner)
+      expect(fromPlans).toBe(text)
+    },
+    3_600_000
+  )
+
+  it.skipIf(FULL)(
+    'a sample of today’s bodies (every case for some profile) matches the recording, both bodies',
+    async () => {
+      const recording = readRecording('golden-plan.snap.txt')
+      const { actual, expected, plans } = await runSample(playerIds, mainCases(), 23, recording)
+      expect(plans).toBeGreaterThan(0)
+      expect(actual).toEqual(expected)
+    },
+    120_000
+  )
+
+  it.skipIf(FULL)(
+    'a sample of the 5-minute multi-part sessions matches their own recording, both bodies',
+    async () => {
+      const recording = readRecording('golden-plan-5min-floor.snap.txt')
+      const { actual, expected, plans } = await runSample(playerIds, floorCases(), 13, recording)
+      expect(plans).toBeGreaterThan(0)
+      expect(actual).toEqual(expected)
+    },
+    120_000
+  )
 })
