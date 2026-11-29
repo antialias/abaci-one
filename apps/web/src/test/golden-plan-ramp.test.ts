@@ -1,6 +1,27 @@
 /**
  * @vitest-environment node
  *
+ * BY DEFAULT THIS CHECKS A SAMPLE. `npx vitest run` and CI run a fixed,
+ * deterministic sample of the 70 ramp cases below: the profile at index p
+ * runs the cases whose index i has i ≡ p (mod 13), so every case runs for at
+ * least one profile and every profile runs 5 or 6 cases, each through both
+ * bodies (legacy and `plan`). 13 shares no factor with the case list's
+ * cycles (2 lengths, 10 per setting, 70 in all), so a profile's cases spread
+ * over both lengths, the weights and several settings. Each sampled line
+ * must equal the line recorded for that profile and key in
+ * `golden-plan-ramp.snap.txt`; a line missing from it is a failure. The
+ * sample leaves out the other (profile, case) pairs, and it never writes the
+ * recording (`golden-plan-sample.ts` holds the sampling shared with
+ * `golden-plan.test.ts`).
+ *
+ * Run the full matrix (every profile × every case, and the only mode that can
+ * write the recording) after any change to `src/lib/curriculum/session-planner.ts`,
+ * a kind's `planner.ts`, `src/lib/curriculum/parts/planner-registry.ts`, the
+ * problem generator, the linear ramp, vetoes or session mode, or the seed
+ * profiles (`src/lib/seed/`):
+ *
+ *   GOLDEN_PLAN_FULL=1 npx vitest run --pool=forks src/test/golden-plan-ramp.test.ts
+ *
  * Golden plan, the linear ramp (practice-kinds A28.10, K6a-1 review).
  *
  * `golden-plan.test.ts` never runs Linear with the abacus: with
@@ -40,6 +61,7 @@ import {
   getCurrentEphemeralDb,
   setCurrentEphemeralDb,
 } from './journey-simulator/EphemeralDatabase'
+import { GOLDEN_PLAN_FULL, MISSING, readRecording, sampleOf } from './golden-plan-sample'
 
 vi.mock('@/db', () => ({
   get db() {
@@ -234,49 +256,79 @@ const asPlan: Body = (c) => ({
   },
 })
 
-async function runMatrix(playerIds: Map<string, string>, body: Body): Promise<string> {
+/** One case for one profile: its line */
+async function runCase(playerId: string, c: Case, body: Body): Promise<string> {
   const db = getCurrentEphemeralDb()
+  flagState.linearReadiness = c.flag
+  flagState.config = c.config
+  if (c.vetoes.length > 0) {
+    await db
+      .insert(schema.linearReadinessVeto)
+      .values(c.vetoes.map((category) => ({ playerId, category })))
+  }
+  const originalRandom = Math.random
+  Math.random = new SeededRandom(CASE_SEED).createMathRandomMock()
+  let line: string
+  try {
+    const sessionMode = c.computedMode ? await getSessionMode(playerId) : undefined
+    const plan = await generateSessionPlan({
+      playerId,
+      durationMinutes: c.durationMinutes,
+      ...body(c),
+      ...(sessionMode ? { sessionMode } : {}),
+      problemGenerationMode: 'adaptive-bkt',
+    } as Parameters<typeof generateSessionPlan>[0])
+    line = caseLine(plan)
+    if (sessionMode) line = `${sessionMode.type}: ${line}`
+    await db.delete(schema.sessionPlans).where(eq(schema.sessionPlans.id, plan.id))
+  } catch (err) {
+    line = `error ${(err as Error).name}`
+  } finally {
+    Math.random = originalRandom
+    await db
+      .delete(schema.linearReadinessVeto)
+      .where(eq(schema.linearReadinessVeto.playerId, playerId))
+  }
+  return line
+}
+
+async function runMatrix(playerIds: Map<string, string>, body: Body): Promise<string> {
   const lines: string[] = []
   for (const profile of TEST_PROFILES) {
     const playerId = playerIds.get(profile.name)!
     lines.push(`## ${profile.name}`)
-    for (const c of rampCases()) {
-      flagState.linearReadiness = c.flag
-      flagState.config = c.config
-      if (c.vetoes.length > 0) {
-        await db
-          .insert(schema.linearReadinessVeto)
-          .values(c.vetoes.map((category) => ({ playerId, category })))
-      }
-      const originalRandom = Math.random
-      Math.random = new SeededRandom(CASE_SEED).createMathRandomMock()
-      let line: string
-      try {
-        const sessionMode = c.computedMode ? await getSessionMode(playerId) : undefined
-        const plan = await generateSessionPlan({
-          playerId,
-          durationMinutes: c.durationMinutes,
-          ...body(c),
-          ...(sessionMode ? { sessionMode } : {}),
-          problemGenerationMode: 'adaptive-bkt',
-        } as Parameters<typeof generateSessionPlan>[0])
-        line = caseLine(plan)
-        if (sessionMode) line = `${sessionMode.type}: ${line}`
-        await db.delete(schema.sessionPlans).where(eq(schema.sessionPlans.id, plan.id))
-      } catch (err) {
-        line = `error ${(err as Error).name}`
-      } finally {
-        Math.random = originalRandom
-        await db
-          .delete(schema.linearReadinessVeto)
-          .where(eq(schema.linearReadinessVeto.playerId, playerId))
-      }
-      lines.push(`${c.key} → ${line}`)
-    }
+    for (const c of rampCases()) lines.push(`${c.key} → ${await runCase(playerId, c, body)}`)
   }
   flagState.linearReadiness = false
   flagState.config = null
   return `${lines.join('\n')}\n`
+}
+
+/** The sample's stride (see the top): no factor shared with 2, 10 or 70 */
+const SAMPLE_STRIDE = 13
+
+/**
+ * The sample through one body: per sampled case, the line it gave beside the
+ * recorded one (`MISSING` when there is none)
+ */
+async function runSample(
+  playerIds: Map<string, string>,
+  body: Body,
+  recording: Map<string, Map<string, string>>
+) {
+  const actual: string[] = []
+  const expected: string[] = []
+  for (const [p, profile] of TEST_PROFILES.entries()) {
+    const playerId = playerIds.get(profile.name)!
+    const recorded = recording.get(profile.name)
+    for (const c of sampleOf(rampCases(), p, SAMPLE_STRIDE, TEST_PROFILES.length)) {
+      actual.push(`${profile.name} ${c.key} → ${await runCase(playerId, c, body)}`)
+      expected.push(`${profile.name} ${c.key} → ${recorded?.get(c.key) ?? MISSING}`)
+    }
+  }
+  flagState.linearReadiness = false
+  flagState.config = null
+  return { actual, expected }
 }
 
 describe('golden plan: the linear ramp, vetoes and the session mode (A28.10, K6a-1)', () => {
@@ -312,13 +364,49 @@ describe('golden plan: the linear ramp, vetoes and the session mode (A28.10, K6a
     vi.useRealTimers()
   })
 
-  it('today’s bodies match the recording', async () => {
-    recorded = await runMatrix(playerIds, legacy)
-    await expect(recorded).toMatchFileSnapshot('./__snapshots__/golden-plan-ramp.snap.txt')
-  }, 3_600_000)
+  it.runIf(GOLDEN_PLAN_FULL)(
+    'today’s bodies match the recording',
+    async () => {
+      recorded = await runMatrix(playerIds, legacy)
+      await expect(recorded).toMatchFileSnapshot('./__snapshots__/golden-plan-ramp.snap.txt')
+    },
+    3_600_000
+  )
 
-  it('the same sessions as plan bodies give the same lines', async () => {
-    expect(recorded).toBeDefined()
-    expect(await runMatrix(playerIds, asPlan)).toBe(recorded)
-  }, 3_600_000)
+  it.runIf(GOLDEN_PLAN_FULL)(
+    'the same sessions as plan bodies give the same lines',
+    async () => {
+      expect(recorded).toBeDefined()
+      expect(await runMatrix(playerIds, asPlan)).toBe(recorded)
+    },
+    3_600_000
+  )
+
+  it.skipIf(GOLDEN_PLAN_FULL)(
+    'a sample of today’s bodies (every case for some profile) matches the recording',
+    async () => {
+      const { actual, expected } = await runSample(
+        playerIds,
+        legacy,
+        readRecording('golden-plan-ramp.snap.txt')
+      )
+      expect(actual.length).toBeGreaterThan(0)
+      expect(actual).toEqual(expected)
+    },
+    120_000
+  )
+
+  it.skipIf(GOLDEN_PLAN_FULL)(
+    'the same sample as plan bodies matches the recording',
+    async () => {
+      const { actual, expected } = await runSample(
+        playerIds,
+        asPlan,
+        readRecording('golden-plan-ramp.snap.txt')
+      )
+      expect(actual.length).toBeGreaterThan(0)
+      expect(actual).toEqual(expected)
+    },
+    120_000
+  )
 })

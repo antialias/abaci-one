@@ -52,8 +52,6 @@
  */
 
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as schema from '@/db/schema'
@@ -67,6 +65,7 @@ import {
   getCurrentEphemeralDb,
   setCurrentEphemeralDb,
 } from './journey-simulator/EphemeralDatabase'
+import { GOLDEN_PLAN_FULL as FULL, MISSING, readRecording, sampleOf } from './golden-plan-sample'
 
 vi.mock('@/db', () => ({
   get db() {
@@ -289,40 +288,10 @@ const planRunner: Runner = async (playerId, c) => {
   }
 }
 
-/** `GOLDEN_PLAN_FULL=1`: the whole matrix against the recordings (see the top) */
-const FULL = process.env.GOLDEN_PLAN_FULL === '1'
-
-/** The recorded line of every (profile, key) in a recording */
-function readRecording(file: string): Map<string, Map<string, string>> {
-  const byProfile = new Map<string, Map<string, string>>()
-  let current: Map<string, string> | undefined
-  const text = readFileSync(path.join(__dirname, '__snapshots__', file), 'utf8')
-  for (const line of text.split('\n')) {
-    if (line.startsWith('## ')) {
-      current = new Map()
-      byProfile.set(line.slice(3), current)
-    } else if (line !== '') {
-      const at = line.indexOf(' → ')
-      if (!current || at < 0) throw new Error(`${file}: unreadable line ${JSON.stringify(line)}`)
-      current.set(line.slice(0, at), line.slice(at + ' → '.length))
-    }
-  }
-  return byProfile
-}
-
 /**
- * Profile p runs the cases whose index i ≡ p (mod stride). A stride no larger
- * than the number of profiles covers every case; one prime to 2 and 3 spreads
- * each profile's cases over both flag states and all three lengths.
- */
-function sampleOf(cases: Case[], profileIndex: number, stride: number): Case[] {
-  if (stride > TEST_PROFILES.length) throw new Error('a stride over the profile count skips cases')
-  return cases.filter((_, i) => i % stride === profileIndex % stride)
-}
-
-/**
- * Runs the sample through both bodies and returns, per sampled case, the
- * line each gave beside the recorded one (`<missing>` when there is none)
+ * Runs the sample (profile p: the cases i ≡ p mod stride) through both
+ * bodies and returns, per sampled case, the line each gave beside the
+ * recorded one (`MISSING` when there is none)
  */
 async function runSample(
   playerIds: Map<string, string>,
@@ -335,7 +304,7 @@ async function runSample(
   let plans = 0
   for (const [p, profile] of TEST_PROFILES.entries()) {
     const playerId = playerIds.get(profile.name)!
-    const sample = sampleOf(cases, p, stride)
+    const sample = sampleOf(cases, p, stride, TEST_PROFILES.length)
     const recorded = recording.get(profile.name)
     for (const [label, run] of [
       ['legacy', legacyRunner],
@@ -347,7 +316,7 @@ async function runSample(
       actual.push(...lines)
       expected.push(
         ...sample.map(
-          (c) => `${profile.name} ${label} ${c.key} → ${recorded?.get(c.key) ?? '<missing>'}`
+          (c) => `${profile.name} ${label} ${c.key} → ${recorded?.get(c.key) ?? MISSING}`
         )
       )
       plans += sample.length
