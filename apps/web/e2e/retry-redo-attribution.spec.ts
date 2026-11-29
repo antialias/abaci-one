@@ -107,7 +107,10 @@ async function startSession(
 ): Promise<Plan> {
   const gen = await request.post(`/api/curriculum/${playerId}/sessions/plans`, {
     data: {
-      durationMinutes: 1,
+      // A part under the 2-minute floor sits out (practice-kinds A28.3): at
+      // today's default weights (0.625 / 0.375 of the length) 6 minutes is the
+      // shortest that keeps both parts
+      durationMinutes: 6,
       enabledParts: { abacus: true, visualization: true, linear: false },
       gameBreakSettings: {
         enabled: opts.breaks ?? true,
@@ -864,14 +867,22 @@ test.describe('retry / do-over attribution', () => {
     expect(retryOf(server)?.pendingRetries ?? []).toHaveLength(0)
     expect(await skillsPracticedAt(request, playerId)).toEqual(practicedBefore)
 
-    // Slot 2 is attributed to slot 2, and no retry round follows
+    // Slot 2 is attributed to slot 2; the rest of the part, and no retry round follows
     await answer(page, plan.id, true)
+    server = await getPlan(request, playerId, plan.id)
+    const slot2 = server.results.filter((r) => r.kind !== 'do_over').at(-1)!
+    expect(slot2).toMatchObject({ slotId: plan.parts[0].slots[2].slotId, slotIndex: 2 })
+    for (let i = 3; i < plan.parts[0].slots.length; i++) await answer(page, plan.id, true)
     await expect(page.locator('[data-component="part-transition-screen"]')).toBeVisible({
       timeout: 20_000,
     })
     server = await getPlan(request, playerId, plan.id)
     const last = server.results.filter((r) => r.kind !== 'do_over').at(-1)!
-    expect(last).toMatchObject({ slotId: plan.parts[0].slots[2].slotId, slotIndex: 2 })
+    const lastSlot = plan.parts[0].slots.length - 1
+    expect(last).toMatchObject({
+      slotId: plan.parts[0].slots[lastSlot].slotId,
+      slotIndex: lastSlot,
+    })
     expect(server.currentPartIndex).toBe(1)
     expect(await toasts(page)).toEqual([])
   })
@@ -1070,12 +1081,15 @@ test.describe('the client renders from the server flow state (Phase 3c)', () => 
 
     releaseResend()
     await slot2Reply
+    // The rest of the part
+    for (let i = 3; i < plan.parts[0].slots.length; i++) await answer(page, plan.id, true)
     await expect(transitionScreen(page)).toBeVisible({ timeout: 20_000 })
     const end = await getPlan(request, playerId, plan.id)
     const part1 = end.results.filter((r) => r.partNumber === 1)
     expect(part1.map((r) => r.slotId)).toEqual(plan.parts[0].slots.map((s) => s.slotId))
     expect(recordTryIds[2]).toBe(recordTryIds[1])
-    expect(recordCount).toBe(4)
+    // One write per slot, and the one resend
+    expect(recordCount).toBe(plan.parts[0].slots.length + 1)
     expect(end).toMatchObject({ flowState: 'part_transition', currentPartIndex: 1 })
     expect(await toasts(page)).toEqual([])
   })
