@@ -18,9 +18,9 @@ import { db } from '@/db'
 import { backgroundTasks } from '@/db/schema/background-tasks'
 import { practiceAttachments } from '@/db/schema/practice-attachments'
 import { withAuth } from '@/lib/auth/withAuth'
-import { canPerformAction } from '@/lib/classroom'
-import { getLimitsForUser } from '@/lib/subscription'
-import { countTasksWithin, TaskAllowanceExceededError } from '@/lib/task-manager'
+import { canPerformAction, isParentOf } from '@/lib/classroom'
+import { getEffectiveTierForStudent, getLimitsForTier, getLimitsForUser } from '@/lib/subscription'
+import { TaskAllowanceExceededError, usedUpTaskCap } from '@/lib/task-manager'
 import { startWorksheetParsing } from '@/lib/tasks/worksheet-parse'
 import { worksheetParseAllowance } from '@/lib/tasks/worksheet-parse-allowance'
 import { getUserId } from '@/lib/viewer'
@@ -85,13 +85,20 @@ export const POST = withAuth(async (request, { userId, params }) => {
       })
     }
 
-    // Enforce the monthly parsing allowance: parses that did not fail, by
-    // this user, this month. The count here turns most requests away early;
-    // the task's creation checks it again atomically (two requests at once)
-    const limits = await getLimitsForUser(userId)
-    const allowance = worksheetParseAllowance(limits.maxOfflineParsingPerMonth)
-    const used = await countTasksWithin('worksheet-parse', userId, allowance)
-    if (used >= allowance.max) return parsingLimitReached(allowance.max, used)
+    // Enforce the monthly parsing allowance: the student's, by the best plan
+    // among the student's parents, whoever scans; a scanner who is not a
+    // parent (a teacher) is also held to their own plan's number. Parses
+    // that did not fail, this month. The count here turns most requests away
+    // early; the task's creation checks it again atomically
+    const { tier: studentTier } = await getEffectiveTierForStudent(playerId, userId)
+    const allowance = worksheetParseAllowance({
+      studentMax: getLimitsForTier(studentTier).maxOfflineParsingPerMonth,
+      scannerMax: (await isParentOf(userId, playerId))
+        ? undefined
+        : (await getLimitsForUser(userId)).maxOfflineParsingPerMonth,
+    })
+    const usedUp = await usedUpTaskCap('worksheet-parse', { userId, playerId }, allowance)
+    if (usedUp) return parsingLimitReached(usedUp.max, usedUp.used)
 
     // Parse request body
     let additionalContext: string | undefined
@@ -131,7 +138,7 @@ export const POST = withAuth(async (request, { userId, params }) => {
       )
     } catch (error) {
       if (error instanceof TaskAllowanceExceededError) {
-        return parsingLimitReached(allowance.max, allowance.max)
+        return parsingLimitReached(error.max, error.max)
       }
       throw error
     }

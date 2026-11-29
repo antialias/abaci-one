@@ -221,9 +221,10 @@ export async function startWorksheetReparse(input: WorksheetReparseInput): Promi
         throw error
       }
     },
-    // The owner; re-parsing selected problems does not count against the
-    // monthly parsing allowance
-    input._userId
+    // The owner and the student; re-parsing selected problems does not
+    // count against the monthly parsing allowance
+    input._userId,
+    { playerId: input.playerId }
   )
 }
 

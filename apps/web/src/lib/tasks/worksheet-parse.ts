@@ -89,8 +89,9 @@ export interface WorksheetParseOutput {
  * })
  * ```
  *
- * The task's owner is `input._userId`. With `allowance`, the task is created
- * only while that owner is under it (`TaskAllowanceExceededError` otherwise).
+ * The task's owner is `input._userId` and it is about `input.playerId`. With
+ * `allowance`, the task is created only while every cap has room
+ * (`TaskAllowanceExceededError` otherwise).
  */
 export async function startWorksheetParsing(
   input: WorksheetParseInput,
@@ -151,7 +152,7 @@ export async function startWorksheetParsing(
       }
     },
     input._userId,
-    allowance
+    { playerId: input.playerId, allowance }
   )
 }
 

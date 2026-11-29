@@ -1,6 +1,13 @@
 /**
  * The monthly worksheet-parsing allowance (`maxOfflineParsingPerMonth`).
  *
+ * It is the student's: the best plan among the student's parents
+ * (`getEffectiveTierForStudent`) sets it, and every parse of that student's
+ * sheets counts, whichever adult scans. A scanner who is not the student's
+ * parent (a teacher of a present student) is also held to their own plan's
+ * number across every student they scan for, so a class of family-plan
+ * students does not lend the teacher thirty scans each.
+ *
  * Only parses that did not fail use it up: scanning is often wrong and needs
  * retries, so a parse that errored or was cancelled is free. One that is
  * still pending or running counts, so a burst cannot run past the cap.
@@ -17,7 +24,20 @@ export function monthStartOf(now: Date): Date {
   return new Date(now.getFullYear(), now.getMonth(), 1)
 }
 
-/** A user's allowance of `max` worksheet parses this month. */
-export function worksheetParseAllowance(max: number, now = new Date()): TaskAllowance {
-  return { max, since: monthStartOf(now), statuses: COUNTED_PARSE_STATUSES }
+/**
+ * This month's parsing allowance: `studentMax` per student, and, for a
+ * scanner who is not the student's parent, `scannerMax` per scanner too.
+ */
+export function worksheetParseAllowance(
+  { studentMax, scannerMax }: { studentMax: number; scannerMax?: number },
+  now = new Date()
+): TaskAllowance {
+  return {
+    since: monthStartOf(now),
+    statuses: COUNTED_PARSE_STATUSES,
+    caps: [
+      { scope: 'player', max: studentMax },
+      ...(scannerMax === undefined ? [] : [{ scope: 'user' as const, max: scannerMax }]),
+    ],
+  }
 }
