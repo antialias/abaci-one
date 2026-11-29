@@ -128,31 +128,25 @@ async function loadModel(): Promise<SupportedModel | null> {
 /**
  * Preprocess an image for classification
  *
- * @param imageData - Raw image data from canvas
+ * @param tf - TensorFlow.js instance
+ * @param imageData - Raw image data from canvas (grayscale, R=G=B)
  * @returns Preprocessed tensor ready for inference
  */
-async function preprocessImage(imageData: ImageData): Promise<import('@tensorflow/tfjs').Tensor4D> {
-  const tf = await loadTensorFlow()
+function preprocessImage(
+  tf: TFLite,
+  imageData: ImageData
+): import('@tensorflow/tfjs').Tensor4D {
+  return tf.tidy(() => {
+    // One channel: takes the red channel, which equals the gray value of the
+    // grayscale crops the vision pipeline produces
+    const tensor = tf.browser.fromPixels(imageData, 1)
 
-  // Convert ImageData to tensor
-  const tensor = tf.browser.fromPixels(imageData, 1) // Grayscale
+    // Resize to model input size
+    const resized = tf.image.resizeBilinear(tensor, [INPUT_HEIGHT, INPUT_WIDTH])
 
-  // Resize to model input size
-  const resized = tf.image.resizeBilinear(tensor, [INPUT_HEIGHT, INPUT_WIDTH])
-
-  // Normalize to [0,1]. The model has an internal Rescaling layer that converts
-  // to [-1,1] for MobileNetV2, so we don't need to do that here.
-  const normalized = resized.div(255)
-
-  // Add batch dimension
-  const batched = normalized.expandDims(0) as import('@tensorflow/tfjs').Tensor4D
-
-  // Clean up intermediate tensors
-  tensor.dispose()
-  resized.dispose()
-  normalized.dispose()
-
-  return batched
+    // Normalize to [0,1], the range the model was trained on.
+    return resized.div(255).expandDims(0) as import('@tensorflow/tfjs').Tensor4D
+  })
 }
 
 /** Bead position result from two-head model */
@@ -234,61 +228,8 @@ function extractOutputs(
  * @returns Classification result with digit and bead positions, or null if model not available
  */
 export async function classifyColumn(imageData: ImageData): Promise<ClassificationResult | null> {
-  const model = await loadModel()
-  if (!model) return null
-
-  // Preprocess
-  const input = await preprocessImage(imageData)
-
-  // Run inference - two-head model outputs heaven and earth
-  const output = model.predict(input)
-  const { heavenOutput, earthOutput } = extractOutputs(
-    output as
-      | import('@tensorflow/tfjs').Tensor
-      | import('@tensorflow/tfjs').Tensor[]
-      | Record<string, import('@tensorflow/tfjs').Tensor>
-  )
-
-  const heavenProb = await heavenOutput.data()
-  const earthProbs = await earthOutput.data()
-
-  // Heaven: sigmoid output, threshold at 0.5
-  const heavenConfidence = heavenProb[0]
-  const heaven = heavenConfidence > 0.5 ? 1 : 0
-
-  // Earth: softmax output, find max
-  let earthConfidence = 0
-  let earth = 0
-  for (let i = 0; i < NUM_EARTH_CLASSES; i++) {
-    if (earthProbs[i] > earthConfidence) {
-      earthConfidence = earthProbs[i]
-      earth = i
-    }
-  }
-
-  // Derive digit from bead positions
-  const digit = beadsToDigit(heaven, earth)
-
-  // Overall confidence: geometric mean of both heads
-  // Adjust heaven confidence to be distance from 0.5 (uncertainty)
-  const adjustedHeavenConf = Math.abs(heavenConfidence - 0.5) * 2 // 0-1 scale
-  const confidence = Math.sqrt(adjustedHeavenConf * earthConfidence)
-
-  // Clean up tensors
-  input.dispose()
-  heavenOutput.dispose()
-  earthOutput.dispose()
-
-  return {
-    digit,
-    confidence,
-    beadPosition: {
-      heaven,
-      earth,
-      heavenConfidence,
-      earthConfidence,
-    },
-  }
+  const results = await classifyColumns([imageData])
+  return results ? results[0] : null
 }
 
 /**
@@ -306,9 +247,23 @@ export async function classifyColumns(
   if (!model) return null
 
   const tf = await loadTensorFlow()
+  return classifyColumnsWithModel(tf, model, columnImages)
+}
+
+/**
+ * The inference core: preprocess, predict, read the two heads.
+ * Exported so the training scripts can check an exported model through
+ * exactly this code in Node (scripts/train-column-classifier/check-browser-path.ts).
+ */
+export async function classifyColumnsWithModel(
+  tf: TFLite,
+  model: SupportedModel,
+  columnImages: ImageData[]
+): Promise<ClassificationResult[]> {
+  if (columnImages.length === 0) return []
 
   // Preprocess all images and stack into a batch
-  const preprocessed = await Promise.all(columnImages.map((img) => preprocessImage(img)))
+  const preprocessed = columnImages.map((img) => preprocessImage(tf, img))
   const batch = tf.concat(preprocessed, 0)
 
   // Run inference on batch - two-head model outputs heaven and earth
@@ -346,6 +301,8 @@ export async function classifyColumns(
 
     // Derive digit and confidence
     const digit = beadsToDigit(heaven, earth)
+    // Overall confidence: geometric mean of both heads, with heaven confidence
+    // taken as distance from 0.5 (0-1 scale)
     const adjustedHeavenConf = Math.abs(heavenConfidence - 0.5) * 2
     const confidence = Math.sqrt(adjustedHeavenConf * earthConfidence)
 
