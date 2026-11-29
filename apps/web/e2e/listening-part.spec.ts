@@ -334,7 +334,25 @@ test.describe('Listening in a session (K10)', () => {
 
     const s = session(page)
     await expect(s).not.toHaveAttribute('data-listening', 'done', { timeout: 15000 })
-    await expect(s).toHaveAttribute('data-listening', 'speaking', { timeout: 15000 })
+    // Mid-speech: a number said and the last not yet (on the page's own mutations)
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const midSpeech = () => {
+            const step = document
+              .querySelector('[data-component="active-session"][data-presentation="listening"]')
+              ?.getAttribute('data-listening')
+            return step === 'speaking' || step === 'between'
+          }
+          if (midSpeech()) return resolve()
+          const watch = new MutationObserver(() => {
+            if (!midSpeech()) return
+            watch.disconnect()
+            resolve()
+          })
+          watch.observe(document, { subtree: true, attributes: true, childList: true })
+        })
+    )
     await page.locator('[data-element="session-controls"]').click()
     await page.getByRole('menuitem', { name: /Pause/ }).click()
     const paused = page.locator('[data-component="session-paused-modal"]')
