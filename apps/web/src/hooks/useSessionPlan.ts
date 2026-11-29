@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { planHasPendingTries } from '@/components/practice/session/outbox'
+import type { PracticePlan } from '@/db/schema/player-session-preferences'
 import type {
   GameBreakSettings,
   SessionPlan,
@@ -329,6 +330,8 @@ interface GenerateSessionPlanParams {
   abacusTermCount?: { min: number; max: number }
   enabledParts?: EnabledParts
   partTimeWeights?: { abacus: number; visualization: number; linear: number }
+  /** The plan on the start screen (practice-kinds A28.11); the route checks it */
+  plan?: PracticePlan
   purposeTimeWeights?: { focus: number; reinforce: number; review: number; challenge: number }
   shufflePurposes?: boolean
   problemGenerationMode?: ProblemGenerationMode
@@ -351,6 +354,7 @@ async function createSessionPlanTask(params: GenerateSessionPlanParams): Promise
       abacusTermCount: params.abacusTermCount,
       enabledParts: params.enabledParts,
       partTimeWeights: params.partTimeWeights,
+      plan: params.plan,
       purposeTimeWeights: params.purposeTimeWeights,
       shufflePurposes: params.shufflePurposes,
       problemGenerationMode: params.problemGenerationMode,

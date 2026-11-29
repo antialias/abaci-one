@@ -11,11 +11,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { ProblemSlot, SessionPart } from '@/db/schema/session-plans'
+import { TryPreviewProblem } from '@/lib/curriculum/parts/browser-registry'
+import { presentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../styled-system/css'
 import { AbacusDock } from './input/AbacusDock'
-import { useHasPhysicalKeyboard } from './input/useDeviceDetection'
 import { NumericKeypad } from './input/NumericKeypad'
-import { TryPreviewProblem } from '@/lib/curriculum/parts/browser-registry'
+import { useHasPhysicalKeyboard } from './input/useDeviceDetection'
 
 export interface PracticePreviewProps {
   /** The problem slot to practice */
@@ -259,7 +260,7 @@ export function PracticePreview({
               borderRadius: '4px',
             })}
           >
-            {part.type}
+            {presentationLabelOf(part.type).label}
           </div>
         </div>
       )}

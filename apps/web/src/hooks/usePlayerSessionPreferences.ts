@@ -1,9 +1,17 @@
 'use client'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { practiceOffersKeys } from '@/components/practice/start-screen/usePracticeOffers'
 import type { PlayerSessionPreferencesConfig } from '@/db/schema/player-session-preferences'
 import { api } from '@/lib/queryClient'
 import { sessionPreferencesKeys } from '@/lib/queryKeys'
+
+/**
+ * What a save carries: only the fields that changed are required to be
+ * there; the server merges them onto the stored row (one level deep,
+ * `offersPutAway` by key).
+ */
+export type PreferencesSave = Partial<PlayerSessionPreferencesConfig>
 
 interface SessionPreferencesResponse {
   preferences: PlayerSessionPreferencesConfig | null
@@ -20,7 +28,7 @@ async function fetchSessionPreferences(
 
 async function saveSessionPreferences(
   playerId: string,
-  preferences: PlayerSessionPreferencesConfig
+  preferences: PreferencesSave
 ): Promise<PlayerSessionPreferencesConfig> {
   const res = await api(`curriculum/${playerId}/session-preferences`, {
     method: 'PUT',
@@ -52,8 +60,7 @@ export function useSavePlayerSessionPreferences(playerId: string) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (preferences: PlayerSessionPreferencesConfig) =>
-      saveSessionPreferences(playerId, preferences),
+    mutationFn: (preferences: PreferencesSave) => saveSessionPreferences(playerId, preferences),
     onMutate: async (preferences) => {
       await queryClient.cancelQueries({
         queryKey: sessionPreferencesKeys.detail(playerId),
@@ -63,7 +70,19 @@ export function useSavePlayerSessionPreferences(playerId: string) {
         sessionPreferencesKeys.detail(playerId)
       )
 
-      queryClient.setQueryData(sessionPreferencesKeys.detail(playerId), preferences)
+      // A save carries only what changed; the server merges it onto the stored
+      // row (one level deep, `offersPutAway` by key), and so does the cache
+      queryClient.setQueryData<PlayerSessionPreferencesConfig | null>(
+        sessionPreferencesKeys.detail(playerId),
+        (stored) =>
+          stored
+            ? {
+                ...stored,
+                ...preferences,
+                offersPutAway: { ...stored.offersPutAway, ...preferences.offersPutAway },
+              }
+            : (preferences as PlayerSessionPreferencesConfig)
+      )
 
       return { previous }
     },
@@ -76,6 +95,8 @@ export function useSavePlayerSessionPreferences(playerId: string) {
       if (savedPreferences) {
         queryClient.setQueryData(sessionPreferencesKeys.detail(playerId), savedPreferences)
       }
+      // The plan and the put-away offers live in /offers' answer too
+      return queryClient.invalidateQueries({ queryKey: practiceOffersKeys.detail(playerId) })
     },
   })
 }

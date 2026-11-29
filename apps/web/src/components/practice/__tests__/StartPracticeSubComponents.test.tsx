@@ -1,17 +1,17 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { vi, describe, it, expect, beforeEach } from 'vitest'
-import type { SessionMode } from '@/lib/curriculum/session-mode'
-import type { CurriculumPhase } from '@/lib/curriculum/definitions'
-import { StartPracticeModalProvider } from '../StartPracticeModalContext'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SESSION_PREFERENCES } from '@/db/schema/player-session-preferences'
-import {
-  DurationSelector,
-  PracticeModesSelector,
-  PurposeDistributionBar,
-  GameBreakSettings,
-  SessionFocusInfo,
-} from '../start-practice-modal'
+import type { CurriculumPhase } from '@/lib/curriculum/definitions'
+import { PurposeDistributionBar } from '@/lib/curriculum/parts/arithmetic/browser/settings/PurposeDistributionBar'
+import type { OffersResponse } from '@/lib/curriculum/plan/offers'
+import type { SessionMode } from '@/lib/curriculum/session-mode'
+import { StartPracticeModalProvider } from '../StartPracticeModalContext'
+import { DurationSelector, GameBreakSettings, SessionFocusInfo } from '../start-practice-modal'
+import { PlanStrip } from '../start-screen/PlanStrip'
+import { THREE_PART_OFFERS } from '../start-screen/pictureFixtures'
+import { fallbackOffers } from '../start-screen/plan-view'
+import { SummaryRow } from '../start-screen/SummaryRow'
 
 // Mock ThemeContext
 vi.mock('@/contexts/ThemeContext', () => ({
@@ -39,13 +39,6 @@ vi.mock('@tanstack/react-query', () => ({
     setQueryData: vi.fn(),
     invalidateQueries: vi.fn(),
   }),
-}))
-
-// The linear graduation nudge (rendered inside PracticeModesSelector) reads
-// react-query hooks; keep it inert here so these sub-component tests stay focused.
-vi.mock('@/hooks/useLinearReadiness', () => ({
-  useLinearReadiness: () => ({ data: undefined }),
-  useLinearReadinessVeto: () => ({ setVeto: { mutate: vi.fn(), isPending: false } }),
 }))
 
 vi.mock('@/hooks/useTier', () => ({
@@ -184,6 +177,7 @@ const remediationSessionMode: SessionMode = {
 interface WrapperProps {
   children: ReactNode
   sessionMode?: SessionMode
+  offers?: OffersResponse | null
 }
 
 function createWrapper(overrides: Partial<WrapperProps> = {}) {
@@ -194,6 +188,7 @@ function createWrapper(overrides: Partial<WrapperProps> = {}) {
         studentName="Test Student"
         focusDescription="Test focus"
         sessionMode={overrides.sessionMode ?? defaultSessionMode}
+        offers={overrides.offers ?? null}
         savedPreferences={{
           ...DEFAULT_SESSION_PREFERENCES,
           gameBreakEnabledGames: ['game1', 'game2'],
@@ -242,81 +237,97 @@ describe('DurationSelector', () => {
   })
 })
 
-describe('PracticeModesSelector', () => {
+describe('PlanStrip (practice-kinds A28.11)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('should render all practice mode segments', () => {
-    render(<PracticeModesSelector />, { wrapper: createWrapper() })
+  it('draws a tile per part with its minutes, and the add tile', () => {
+    render(<PlanStrip dialogWidth={null} />, { wrapper: createWrapper() })
 
-    // All 3 modes should be shown as segments (even linear with weight 0)
-    expect(screen.getByText('Abacus')).toBeInTheDocument()
-    expect(screen.getByText('Visualize')).toBeInTheDocument()
-    expect(screen.getByText('Linear')).toBeInTheDocument()
+    expect(screen.getByText('Practice plan')).toBeInTheDocument()
+    const tiles = document.querySelectorAll('[data-element="part-tile"]')
+    expect(Array.from(tiles).map((t) => t.getAttribute('data-part'))).toEqual([
+      'arithmetic:abacus',
+      'arithmetic:visualization',
+    ])
+    expect(tiles[0]).toHaveTextContent('Abacus7 min')
+    expect(tiles[1]).toHaveTextContent('Visualize3 min')
+    expect(screen.getByRole('button', { name: 'Remove Abacus' })).toBeInTheDocument()
+    expect(screen.getByText('Tap a part to change it.')).toBeInTheDocument()
   })
 
-  it('should show abacus and visualization as enabled by default, linear as disabled', () => {
-    render(<PracticeModesSelector />, { wrapper: createWrapper() })
+  it("opens a part's panel with its time on tap", () => {
+    render(<PlanStrip dialogWidth={null} />, { wrapper: createWrapper() })
 
-    const abacusButton = screen.getByRole('button', { name: /abacus/i })
-    const visualizeButton = screen.getByRole('button', { name: /visualize/i })
-    const linearButton = screen.getByRole('button', { name: /linear/i })
+    fireEvent.click(
+      document.querySelector('[data-part="arithmetic:visualization"] [data-action="select-part"]')!
+    )
 
-    expect(abacusButton).toHaveAttribute('data-enabled', 'true')
-    expect(abacusButton).toHaveAttribute('data-weight', '2')
-    expect(visualizeButton).toHaveAttribute('data-enabled', 'true')
-    expect(visualizeButton).toHaveAttribute('data-weight', '1')
-    expect(linearButton).toHaveAttribute('data-enabled', 'false')
-    expect(linearButton).toHaveAttribute('data-weight', '0')
+    const panel = document.querySelector('[data-element="part-panel"]')!
+    expect(panel).toHaveTextContent('The same problems, picturing the beads in your head.')
+    expect(panel.querySelector('[data-element="part-time-minutes"]')).toHaveTextContent('3 min')
+    fireEvent.click(panel.querySelector('[data-action="minute-more"]')!)
+    expect(panel.querySelector('[data-element="part-time-minutes"]')).toHaveTextContent('4 min')
   })
 
-  it('should render as a proportion bar', () => {
-    const { container } = render(<PracticeModesSelector />, { wrapper: createWrapper() })
+  /** The saved plan as `/offers` would answer it, with Linear ready to add */
+  function offersWithLinear(): OffersResponse {
+    const saved = fallbackOffers(DEFAULT_SESSION_PREFERENCES)
+    const linear = THREE_PART_OFFERS.kinds.find((k) => k.key === 'arithmetic:linear')!
+    return { ...saved, kinds: [...saved.kinds, { ...linear, inPlan: false }] }
+  }
 
-    const bar = container.querySelector('[data-element="proportion-bar"]')
-    expect(bar).toBeInTheDocument()
+  it('lists the parts to add, and adds one', () => {
+    render(<PlanStrip dialogWidth={null} />, {
+      wrapper: createWrapper({ offers: offersWithLinear() }),
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /Add/ }))
+    expect(screen.getByText('Add a part')).toBeInTheDocument()
+    const row = document.querySelector('[data-element="add-row"][data-part="arithmetic:linear"]')!
+    expect(row).toHaveTextContent('Number sentences, like 45 + 27 = ?')
+    fireEvent.click(row.querySelector('[data-action="add-kind"]')!)
+
+    const tiles = document.querySelectorAll('[data-element="part-tile"]')
+    expect(tiles).toHaveLength(3)
   })
 
-  it('should display practice modes label', () => {
-    render(<PracticeModesSelector />, { wrapper: createWrapper() })
+  it('names its controls for assistive tech: time, games, and each Add', () => {
+    render(<PlanStrip dialogWidth={null} />, {
+      wrapper: createWrapper({ offers: offersWithLinear() }),
+    })
+    const mark = screen.getByRole('button', { name: 'Game after Abacus' })
+    expect(mark).toHaveAttribute('aria-pressed', 'true')
 
-    expect(screen.getByText('Practice Modes')).toBeInTheDocument()
+    fireEvent.click(
+      document.querySelector('[data-part="arithmetic:abacus"] [data-action="select-part"]')!
+    )
+    expect(screen.getByRole('button', { name: 'Less time for Abacus' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'More time for Abacus' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^\+?\s*Add$/ }))
+    expect(screen.getByRole('button', { name: 'Add Linear' })).toBeInTheDocument()
   })
 
-  it('should cycle weight when clicking (1 → 2)', () => {
-    render(<PracticeModesSelector />, { wrapper: createWrapper() })
-
-    const visualizeButton = screen.getByRole('button', { name: /visualize/i })
-    fireEvent.click(visualizeButton)
-
-    expect(visualizeButton).toHaveAttribute('data-weight', '2')
+  it("the summary strip's tiles carry each part's name and minutes", () => {
+    render(<SummaryRow />, { wrapper: createWrapper() })
+    expect(screen.getByRole('img', { name: 'Abacus, 7 min' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Visualize, 3 min' })).toBeInTheDocument()
   })
 
-  it('should show ×2 label when weights are mixed', () => {
-    render(<PracticeModesSelector />, { wrapper: createWrapper() })
+  it('shows the saved plan alone when /offers could not be read: no + Add, no offer', () => {
+    render(<PlanStrip dialogWidth={null} />, { wrapper: createWrapper({ offers: null }) })
 
-    // Abacus=2, visualization=1 → mixed weights, abacus should show ×2
-    const abacusButton = screen.getByRole('button', { name: /abacus/i })
-    expect(abacusButton.querySelector('[data-element="weight-label"]')).toHaveTextContent('×2')
-  })
-
-  it('should show + hint on disabled segments', () => {
-    render(<PracticeModesSelector />, { wrapper: createWrapper() })
-
-    // Linear starts at weight 0
-    const linearButton = screen.getByRole('button', { name: /linear/i })
-    expect(linearButton.querySelector('[data-element="add-hint"]')).toHaveTextContent('+')
-  })
-
-  it('should show toggle badge on active non-last segments as remove hint', () => {
-    render(<PracticeModesSelector />, { wrapper: createWrapper() })
-
-    // Both abacus and visualization are active (2 active), so both get remove hints
-    const abacusButton = screen.getByRole('button', { name: /abacus/i })
-    const badge = abacusButton.querySelector('[data-element="remove-hint"]')
-    expect(badge).toBeInTheDocument()
-    expect(badge).toHaveAttribute('data-action', 'disable-mode')
+    const saved = fallbackOffers(DEFAULT_SESSION_PREFERENCES)
+    const keys = [...document.querySelectorAll('[data-element="part-tile"]')].map(
+      (t) => (t as HTMLElement).dataset.part
+    )
+    expect(keys).toEqual(saved.plan.parts.map((p) => `${p.kind}:${p.presentation}`))
+    expect(saved.kinds.map((k) => k.key)).toEqual(keys)
+    expect(saved.offer).toBeNull()
+    expect(screen.queryByRole('button', { name: /Add/ })).toBeNull()
+    expect(document.querySelector('[data-element="offer-card"]')).toBeNull()
   })
 })
 

@@ -18,7 +18,7 @@ vi.mock('@/hooks/useLinearReadiness', () => ({
   useLinearReadinessVeto: () => ({ clearVeto: mockClearVeto, setVeto: { mutate: vi.fn() } }),
 }))
 
-import { NumberSentencesPanel } from '../NumberSentencesPanel'
+import { describeLinearLock, NumberSentencesPanel } from '../NumberSentencesPanel'
 
 function readiness(skillId: string, solid: boolean): SkillReadinessResult {
   return {
@@ -215,5 +215,20 @@ describe('NumberSentencesPanel', () => {
       'false'
     )
     expect(report!.querySelector('[data-dimension="speed"]')).toBeNull()
+  })
+})
+
+// The lock line moved here from the start dialog's retired lock note (practice-kinds K6b)
+describe('describeLinearLock', () => {
+  it('names the frontier stage and how close it is', () => {
+    expect(describeLinearLock(lockedState())).toBe(
+      'Number sentences unlock when your Basic Skills are practiced and mastered. 1 of 2 there.'
+    )
+  })
+
+  it('prefers the veto explanation when the teacher said "not yet"', () => {
+    const s = lockedState()
+    s.categories = [{ ...s.categories[0], status: 'vetoed', vetoed: true }]
+    expect(describeLinearLock(s)).toBe("You said 'not yet' to number sentences for Basic Skills.")
   })
 })

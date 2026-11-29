@@ -1,8 +1,9 @@
 /**
- * Today's start dialog still starts a session after K6a-1 (practice-kinds
- * A28.10): its body (`enabledParts` and divided weights) derives the plan on
- * the server, the session runs both parts with a game after the first, and
- * the plan's trace says it came from an older body.
+ * The start dialog starts a session from the plan it shows (practice-kinds
+ * A28.10 K6b): its body carries `plan`, the server builds the session from it,
+ * both parts run with a game after the first, and the plan's trace says it
+ * came from the body. (An older tab's `enabledParts` body is K6a-1's route
+ * test.)
  */
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
 
@@ -22,10 +23,12 @@ async function cleanupPlayer(request: APIRequestContext, playerId: string) {
   await request.delete(`/api/players/${playerId}`).catch(() => {})
 }
 
-test.describe('the old start dialog on the plan server', () => {
+test.describe('the start dialog on the plan server', () => {
   test.setTimeout(90_000)
 
-  test('Start builds both parts from the dialog body, a game after the first', async ({ page }) => {
+  test('Start builds both parts from the plan it shows, a game after the first', async ({
+    page,
+  }) => {
     const playerId = await createSetupOnlyPlayer(page)
     try {
       await page.goto(`/practice/${playerId}/dashboard?startPractice=true`)
@@ -60,7 +63,7 @@ test.describe('the old start dialog on the plan server', () => {
       }
       expect(plan.parts.map((p) => p.type)).toEqual(['abacus', 'visualization'])
       expect(plan.parts.map((p) => p.gameAfter)).toEqual([true, true])
-      expect(plan.summary.composition).toMatchObject({ source: 'legacy-body', floorMinutes: 2 })
+      expect(plan.summary.composition).toMatchObject({ source: 'body', floorMinutes: 2 })
     } finally {
       await cleanupPlayer(page.request, playerId)
     }

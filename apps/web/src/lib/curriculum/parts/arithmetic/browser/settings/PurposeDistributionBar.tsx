@@ -1,17 +1,17 @@
 'use client'
 
-import { useMemo, useState } from 'react'
 import * as Popover from '@radix-ui/react-popover'
-import { useTheme } from '@/contexts/ThemeContext'
-import { useIsTouchDevice } from '@/hooks/useDeviceCapabilities'
-import { purposeConfigs } from '../purposeExplanations'
+import { useMemo, useState } from 'react'
+import { purposeConfigs } from '@/components/practice/purposeExplanations'
 import {
-  useStartPracticeModal,
   PURPOSE_TYPES,
   type PurposeWeightType,
-} from '../StartPracticeModalContext'
+  useStartPracticeModal,
+} from '@/components/practice/StartPracticeModalContext'
+import { useTheme } from '@/contexts/ThemeContext'
+import { useIsTouchDevice } from '@/hooks/useDeviceCapabilities'
+import { css } from '../../../../../../../styled-system/css'
 import { ProportionBar, type ProportionBarSegment } from './ProportionBar'
-import { css } from '../../../../styled-system/css'
 
 /**
  * Purpose-specific color palettes matching purposeExplanations.ts colors.
