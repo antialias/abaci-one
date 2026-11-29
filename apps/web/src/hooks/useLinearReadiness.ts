@@ -27,15 +27,6 @@ export type {
   LinearReadyCategory,
 }
 
-/**
- * True when the readiness flag is on and no category currently feeds number
- * sentences. Client-safe (the service module is server-only).
- */
-export function isLinearLocked(state: LinearReadinessState | undefined | null): boolean {
-  if (!state?.enabled) return false
-  return !state.categories.some((c) => c.status === 'ready')
-}
-
 async function fetchLinearReadiness(playerId: string): Promise<LinearReadinessState> {
   const response = await api(`curriculum/${playerId}/linear-veto`)
   if (!response.ok) {

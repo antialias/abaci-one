@@ -133,6 +133,7 @@ const existingPlan = sessionFrom(planOnScreen)
 function createWrapper(
   overrides: { existingPlan?: SessionPlan | null; startFresh?: boolean } = {}
 ) {
+  // biome-ignore lint/correctness/noComponentHookFactories: a test wrapper closes over its overrides
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <StartPracticeModalProvider

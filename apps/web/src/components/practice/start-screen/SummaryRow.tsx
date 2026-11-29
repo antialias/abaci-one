@@ -252,6 +252,10 @@ function SummaryStrip() {
               data-element="summary-tile"
               data-part={view.key}
               data-sitting-out={sitting || undefined}
+              role="img"
+              aria-label={
+                sitting ? `${view.name}, sits out` : `${view.name}, ${tileMinutes(view)} min`
+              }
               className={css({
                 display: 'flex',
                 alignItems: 'center',

@@ -11,6 +11,7 @@ import { DurationSelector, GameBreakSettings, SessionFocusInfo } from '../start-
 import { PlanStrip } from '../start-screen/PlanStrip'
 import { THREE_PART_OFFERS } from '../start-screen/pictureFixtures'
 import { fallbackOffers } from '../start-screen/plan-view'
+import { SummaryRow } from '../start-screen/SummaryRow'
 
 // Mock ThemeContext
 vi.mock('@/contexts/ThemeContext', () => ({
@@ -38,13 +39,6 @@ vi.mock('@tanstack/react-query', () => ({
     setQueryData: vi.fn(),
     invalidateQueries: vi.fn(),
   }),
-}))
-
-// The problem-length readout (in arithmetic's panel) reads react-query hooks;
-// keep them inert here so these sub-component tests stay focused.
-vi.mock('@/hooks/useLinearReadiness', () => ({
-  useLinearReadiness: () => ({ data: undefined }),
-  useLinearReadinessVeto: () => ({ setVeto: { mutate: vi.fn(), isPending: false } }),
 }))
 
 vi.mock('@/hooks/useTier', () => ({
@@ -298,6 +292,29 @@ describe('PlanStrip (practice-kinds A28.11)', () => {
 
     const tiles = document.querySelectorAll('[data-element="part-tile"]')
     expect(tiles).toHaveLength(3)
+  })
+
+  it('names its controls for assistive tech: time, games, and each Add', () => {
+    render(<PlanStrip dialogWidth={null} />, {
+      wrapper: createWrapper({ offers: offersWithLinear() }),
+    })
+    const mark = screen.getByRole('button', { name: 'Game after Abacus' })
+    expect(mark).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(
+      document.querySelector('[data-part="arithmetic:abacus"] [data-action="select-part"]')!
+    )
+    expect(screen.getByRole('button', { name: 'Less time for Abacus' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'More time for Abacus' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^\+?\s*Add$/ }))
+    expect(screen.getByRole('button', { name: 'Add Linear' })).toBeInTheDocument()
+  })
+
+  it("the summary strip's tiles carry each part's name and minutes", () => {
+    render(<SummaryRow />, { wrapper: createWrapper() })
+    expect(screen.getByRole('img', { name: 'Abacus, 7 min' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Visualize, 3 min' })).toBeInTheDocument()
   })
 
   it('shows the saved plan alone when /offers could not be read: no + Add, no offer', () => {

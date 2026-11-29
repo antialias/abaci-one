@@ -128,6 +128,7 @@ export function PartPanel({
         <button
           type="button"
           data-action="minute-less"
+          aria-label={`Less time for ${view.name}`}
           disabled={!canLess}
           onClick={() => plan.moveMinute(view.key, -1)}
           className={circle}
@@ -150,6 +151,7 @@ export function PartPanel({
         <button
           type="button"
           data-action="minute-more"
+          aria-label={`More time for ${view.name}`}
           disabled={!canMore}
           onClick={() => plan.moveMinute(view.key, 1)}
           className={circle}

@@ -25,7 +25,7 @@ export function GameMark({ name, on, onToggle }: GameMarkProps) {
       type="button"
       data-element="game-mark"
       data-on={on}
-      aria-label={`Game after ${name}: ${on ? 'on' : 'off'}`}
+      aria-label={`Game after ${name}`}
       aria-pressed={on}
       onClick={onToggle}
       className={css({

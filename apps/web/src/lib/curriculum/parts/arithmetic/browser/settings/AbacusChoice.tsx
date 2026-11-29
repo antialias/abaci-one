@@ -57,7 +57,7 @@ export function AbacusChoice({
         aria-label="Abacus"
         className={css({ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' })}
       >
-        {CHOICES.map((choice) => {
+        {CHOICES.map((choice, index) => {
           const selected = choice.id === chosen.id
           return (
             <button
@@ -65,8 +65,24 @@ export function AbacusChoice({
               type="button"
               role="radio"
               aria-checked={selected}
+              // One tab stop; the arrow keys move the choice (a radio group)
+              tabIndex={selected ? 0 : -1}
               data-option={`abacus-${choice.id}`}
               onClick={() => onChange(choice.id)}
+              onKeyDown={(event) => {
+                const step =
+                  event.key === 'ArrowRight' || event.key === 'ArrowDown'
+                    ? 1
+                    : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+                      ? -1
+                      : 0
+                if (step === 0) return
+                event.preventDefault()
+                const next = CHOICES[(index + step + CHOICES.length) % CHOICES.length]
+                onChange(next.id)
+                const group = event.currentTarget.parentElement
+                group?.querySelector<HTMLElement>(`[data-option="abacus-${next.id}"]`)?.focus()
+              }}
               className={css({
                 padding: '0.5rem 0.5rem',
                 borderRadius: '8px',
