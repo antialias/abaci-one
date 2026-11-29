@@ -78,6 +78,12 @@ export interface BroadcastState {
    */
   note?: BroadcastNote | null
   holding?: boolean
+  /**
+   * What the kind's presentation shows beyond the problem, for a live view
+   * that draws it in step (K8: Flash's card). Opaque to the host; a watcher
+   * that does not know it ignores it. Absent = nothing.
+   */
+  presentationState?: unknown
 }
 
 /** The item on screen, as `BroadcastState` names it. */

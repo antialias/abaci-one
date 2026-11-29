@@ -14,6 +14,7 @@ import { useTheme } from '@/contexts/ThemeContext'
 import { css } from '../../../../../../../styled-system/css'
 import type { SettingsPanelProps } from '../../../browser-registry'
 import { type LinearSettings, parseLinearSettings } from '../../presentations'
+import { isFlashPart } from '../../presentations/flash-anzan/presentation'
 import { AbacusChoice } from './AbacusChoice'
 import { ProblemLengthSelector } from './MaxTermsSelector'
 import { PurposeDistributionBar } from './PurposeDistributionBar'
@@ -24,9 +25,18 @@ export function ArithmeticSettingsPanel({ part, setSettings, wide }: SettingsPan
   const { planView } = useStartPracticeModal()
   const isLinear = part.presentation === 'linear'
   const linear: LinearSettings = parseLinearSettings(part.settings) ?? { abacus: 'automatic' }
+  // Flash (K8) shares none of it: its problems are its level's, and its only
+  // setting is the level's nudge (the level panel above)
   const others = planView.parts
-    .filter((v) => v.part.kind === 'arithmetic' && v.part.presentation !== part.presentation)
+    .filter(
+      (v) =>
+        v.part.kind === 'arithmetic' &&
+        v.part.presentation !== part.presentation &&
+        !isFlashPart(v.part)
+    )
     .map((v) => v.name)
+
+  if (isFlashPart(part)) return null
 
   const shared = (
     <div

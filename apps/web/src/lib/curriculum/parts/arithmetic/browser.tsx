@@ -11,7 +11,11 @@
  */
 
 import { RetryTransitionScreen } from '@/components/practice/session/RetryTransitionScreen'
-import type { InterludeProps, SessionKind } from '@/components/practice/session/sessionKind'
+import type {
+  InterludeProps,
+  ObserverViewProps,
+  SessionKind,
+} from '@/components/practice/session/sessionKind'
 import type {
   ActiveRedo,
   BroadcastComplexity,
@@ -22,7 +26,11 @@ import { sameProblem } from '@/db/schema/session-plan-helpers'
 import type { GeneratedProblem, ProblemSlot, SlotResult } from '@/db/schema/session-plans'
 import type { BrowserKind } from '../browser-kind'
 import { ArithmeticItemCard } from './browser/ItemCard'
-import { ArithmeticItemView, answeredProblemIdentity } from './browser/ItemView'
+import {
+  ArithmeticItemView,
+  type ArithmeticItemViewProps,
+  answeredProblemIdentity,
+} from './browser/ItemView'
 import { ArithmeticObserverView } from './browser/ObserverView'
 import { extractTargetSkillName } from './browser/PurposeBadge'
 import { ArithmeticTryCard } from './browser/TryCard'
@@ -33,6 +41,9 @@ import {
   type InitialProblemData,
   type OutgoingAttempt,
 } from './browser/useDigitEntry'
+import { FlashItemView } from './presentations/flash-anzan/browser/FlashItemView'
+import { FlashObserverView } from './presentations/flash-anzan/browser/FlashObserverView'
+import { FLASH_ANZAN, isFlashPart } from './presentations/flash-anzan/presentation'
 import {
   arithmeticRetryRoundSize,
   arithmeticSlotAt,
@@ -139,7 +150,33 @@ export function observedStateOf(display: unknown): BroadcastState | null {
     purpose: PURPOSES.has(d.purpose as string) ? (d.purpose as BroadcastState['purpose']) : 'focus',
     complexity: (d.complexity as BroadcastComplexity | undefined) ?? undefined,
     item: item ?? { partIndex: 0, itemId: '', doOver: false, round: 0 },
+    ...(d.presentationState !== undefined ? { presentationState: d.presentationState } : {}),
   }
+}
+
+/**
+ * The item view of the part on screen (the attempt's, a do-over's, else the
+ * plan's): Flash's own (K8), else arithmetic's. Another view at a part
+ * boundary remounts, as another kind's does.
+ */
+function ArithmeticPartItemView(props: ArithmeticItemViewProps) {
+  const { plan, lifecycle, redo } = props
+  const partIndex =
+    lifecycle.attempt?.partIndex ?? (redo?.isActive ? redo.partIndex : plan.currentPartIndex)
+  return isFlashPart(plan.parts[partIndex]) ? (
+    <FlashItemView {...props} />
+  ) : (
+    <ArithmeticItemView {...props} />
+  )
+}
+
+/** The live view of the presentation watched: Flash's own (K8), else arithmetic's */
+function ArithmeticPartObserverView(props: ObserverViewProps) {
+  return props.presentation === FLASH_ANZAN ? (
+    <FlashObserverView {...props} />
+  ) : (
+    <ArithmeticObserverView {...props} />
+  )
 }
 
 /** The round interlude: the retry round's transition screen. */
@@ -217,6 +254,8 @@ export const arithmeticSessionKind: SessionKind<
       purpose: slot?.purpose ?? 'focus',
       complexity: complexityOf(slot),
       item,
+      // Flash's card, for a live view that draws it in step (K8)
+      ...(attempt.flash ? { presentationState: attempt.flash } : {}),
     }
   },
 
@@ -259,8 +298,8 @@ export const arithmeticSessionKind: SessionKind<
   // The mirror has a column per digit of the answer (as the kid's dock)
   mirrorColumnsOf: (state) => String(Math.abs(state.currentProblem.answer)).length,
 
-  ItemView: ArithmeticItemView,
-  ObserverView: ArithmeticObserverView,
+  ItemView: ArithmeticPartItemView,
+  ObserverView: ArithmeticPartObserverView,
   TryCard: ArithmeticTryCard,
   ItemCard: ArithmeticItemCard,
   Interlude: ArithmeticInterlude,

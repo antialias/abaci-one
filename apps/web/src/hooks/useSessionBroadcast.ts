@@ -397,6 +397,10 @@ export function useSessionBroadcast(
     broadcastFlowState()
   }, [broadcastFlowState, flowState, breakContext])
 
+  // A presentation's own state (K8), by value: each change is sent
+  const presentationStateKey =
+    state?.presentationState === undefined ? undefined : JSON.stringify(state.presentationState)
+
   // Broadcast practice state changes
   useEffect(() => {
     broadcastState()
@@ -414,6 +418,7 @@ export function useSessionBroadcast(
     state?.note?.placement,
     state?.note?.itemNumber,
     state?.holding,
+    presentationStateKey,
   ])
 
   // Broadcast part transition to observers
