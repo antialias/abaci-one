@@ -364,3 +364,23 @@ export function removePart(plan: PracticePlan, key: string, durationMinutes: num
   parts.splice(index, 1)
   return { parts }
 }
+
+/**
+ * The plan with the game after the part of `key` turned on or off (the
+ * start screen's game mark, A28.4). Shares and order are untouched; an
+ * unknown key leaves the plan as it is.
+ */
+export function setGameAfter(plan: PracticePlan, key: string, gameAfter: boolean): PracticePlan {
+  if (!plan.parts.some((p) => planKey(p) === key)) return plan
+  return { parts: plan.parts.map((p) => (planKey(p) === key ? { ...p, gameAfter } : p)) }
+}
+
+/**
+ * The plan with the part of `key` holding `settings` (the kind's own, A28.7;
+ * the server checks them with the kind's `parse`). Shares, order and game
+ * marks are untouched; an unknown key leaves the plan as it is.
+ */
+export function setPartSettings(plan: PracticePlan, key: string, settings: unknown): PracticePlan {
+  if (!plan.parts.some((p) => planKey(p) === key)) return plan
+  return { parts: plan.parts.map((p) => (planKey(p) === key ? { ...p, settings } : p)) }
+}
