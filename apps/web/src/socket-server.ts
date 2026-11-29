@@ -1708,6 +1708,10 @@ export function initializeSocketServer(httpServer: HTTPServer) {
   // Committed session-row writes now push their session report (§4 "Push")
   registerSessionReportPush()
 
+  // Drop vision recordings past their retention, in the background (start-up
+  // is not held up; errors are logged). Also runs when a recording is saved.
+  VisionRecorder.getInstance().cleanupExpiredRecordingsInBackground()
+
   // Initialize task manager for distributed operation
   import('./lib/task-manager')
     .then(

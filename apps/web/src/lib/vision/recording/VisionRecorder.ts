@@ -1,6 +1,6 @@
 import { createId } from '@paralleldrive/cuid2'
-import { eq } from 'drizzle-orm'
-import { mkdir, rm, writeFile } from 'fs/promises'
+import { eq, inArray, lt } from 'drizzle-orm'
+import { mkdir, rm, rmdir, stat, writeFile } from 'fs/promises'
 import path from 'path'
 import { db } from '@/db'
 import {
@@ -160,6 +160,22 @@ export interface VisionRecorderConfig {
   dvrBufferSeconds: number
 }
 
+/** At most one expired-recordings cleanup per process per this interval */
+const CLEANUP_MIN_INTERVAL_MS = 60 * 60 * 1000
+/** Rows per DELETE ... WHERE id IN (...) (well under SQLite's variable limit) */
+const CLEANUP_DELETE_BATCH = 500
+
+/** Whether a path exists; any error other than "not there" is thrown */
+async function pathExists(p: string): Promise<boolean> {
+  try {
+    await stat(p)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
 const DEFAULT_CONFIG: VisionRecorderConfig = {
   uploadDir: 'data/uploads/vision-recordings',
   targetFps: 5,
@@ -222,6 +238,10 @@ export class VisionRecorder {
   // Callbacks for notifying observers when videos are ready
   private onVideoReady: VideoReadyCallback | null = null
   private onVideoFailed: VideoFailedCallback | null = null
+
+  // Expired-recordings cleanup state (see cleanupExpiredRecordingsInBackground)
+  private cleanupRunning = false
+  private lastCleanupAt = 0
 
   private constructor(config: Partial<VisionRecorderConfig> = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config }
@@ -557,6 +577,10 @@ export class VisionRecorder {
 
     // Clear current problem
     session.currentProblem = null
+
+    // A problem's recording was saved (video or not): a good moment to drop
+    // expired ones (throttled, in the background)
+    this.cleanupExpiredRecordingsInBackground()
 
     // Only trigger encoding if we have frames
     if (hasVideo) {
@@ -899,77 +923,107 @@ export class VisionRecorder {
   }
 
   /**
-   * Clean up expired recordings.
-   * Should be called periodically (e.g., by a cron job).
+   * Run cleanupExpiredRecordings in the background, at most once an hour per
+   * server process and never twice at once. Called at server start and when a
+   * problem's recording is saved; errors are logged and swallowed. No timer: a quiet
+   * server simply cleans up at its next start or next recording.
    */
-  async cleanupExpiredRecordings(): Promise<number> {
-    const now = new Date()
+  cleanupExpiredRecordingsInBackground(): void {
+    const now = Date.now()
+    if (this.cleanupRunning || now - this.lastCleanupAt < CLEANUP_MIN_INTERVAL_MS) return
+    this.cleanupRunning = true
+    this.lastCleanupAt = now
+    this.cleanupExpiredRecordings()
+      .catch((error) => {
+        console.error('[VisionRecorder] Expired-recordings cleanup failed:', error)
+      })
+      .finally(() => {
+        this.cleanupRunning = false
+      })
+  }
 
-    // Find expired videos
-    const expired = await db.query.visionProblemVideos.findMany({
-      where: (table, { lt }) => lt(table.expiresAt, now),
-    })
+  /**
+   * Delete recordings past their expiry (retentionDays after they started):
+   * the video, its frames folder and its metadata file, then the database
+   * rows, then the session and player folders if they are left empty.
+   *
+   * Rows of any status go, including ones stuck in 'recording' (their
+   * frames folder goes with them). Work is per session folder: a session
+   * with no folder on disk costs no file calls, and rows are deleted in
+   * bulk. A row whose files could not be removed is kept for the next run.
+   * Several replicas running this at once is harmless: removing a missing
+   * file or deleting a gone row does nothing.
+   *
+   * @returns how many rows were deleted
+   */
+  async cleanupExpiredRecordings(now: Date = new Date()): Promise<number> {
+    const expired = await db
+      .select({
+        id: visionProblemVideos.id,
+        playerId: visionProblemVideos.playerId,
+        sessionId: visionProblemVideos.sessionId,
+        filename: visionProblemVideos.filename,
+      })
+      .from(visionProblemVideos)
+      .where(lt(visionProblemVideos.expiresAt, now))
 
-    let deletedCount = 0
-
-    // Group by session to clean up directories efficiently
+    // Group by session folder
     const sessionGroups = new Map<string, typeof expired>()
     for (const video of expired) {
-      const key = `${video.playerId}/${video.sessionId}`
-      if (!sessionGroups.has(key)) {
-        sessionGroups.set(key, [])
-      }
-      sessionGroups.get(key)!.push(video)
+      // Never touch a session this process is still recording
+      if (this.activeSessions.has(video.sessionId)) continue
+      const key = path.join(video.playerId, video.sessionId)
+      const group = sessionGroups.get(key)
+      if (group) group.push(video)
+      else sessionGroups.set(key, [video])
     }
 
-    for (const [, videos] of sessionGroups) {
+    const deletableIds: string[] = []
+    const playerDirs = new Set<string>()
+
+    for (const [key, videos] of sessionGroups) {
+      const sessionDir = path.join(this.config.uploadDir, key)
+      let onDisk: boolean
+      try {
+        onDisk = await pathExists(sessionDir)
+      } catch (error) {
+        console.error(`[VisionRecorder] Cannot check ${sessionDir}; keeping its rows:`, error)
+        continue
+      }
+      if (!onDisk) {
+        // Nothing on disk for this session (most rows: no video was recorded)
+        for (const video of videos) deletableIds.push(video.id)
+        continue
+      }
+
       for (const video of videos) {
+        const baseName = video.filename.replace('.mp4', '')
         try {
-          // Delete video file, frames directory, and metadata file
-          const videoPath = path.join(
-            this.config.uploadDir,
-            video.playerId,
-            video.sessionId,
-            video.filename
-          )
-          // Derive framesDir and metadataPath from filename
-          const baseName = video.filename.replace('.mp4', '')
-          const framesDir = path.join(
-            this.config.uploadDir,
-            video.playerId,
-            video.sessionId,
-            `${baseName}.frames`
-          )
-          const metadataPath = path.join(
-            this.config.uploadDir,
-            video.playerId,
-            video.sessionId,
-            `${baseName}.meta.json`
-          )
-
-          await rm(videoPath, { force: true })
-          await rm(framesDir, { recursive: true, force: true })
-          await rm(metadataPath, { force: true })
-
-          // Delete database record
-          await db.delete(visionProblemVideos).where(eq(visionProblemVideos.id, video.id))
-
-          deletedCount++
-          console.log(
-            `[VisionRecorder] Deleted expired video ${video.id} (problem ${video.problemNumber})`
-          )
+          await rm(path.join(sessionDir, video.filename), { force: true })
+          await rm(path.join(sessionDir, `${baseName}.frames`), { recursive: true, force: true })
+          await rm(path.join(sessionDir, `${baseName}.meta.json`), { force: true })
+          deletableIds.push(video.id)
         } catch (error) {
-          console.error(`[VisionRecorder] Failed to delete video ${video.id}:`, error)
+          console.error(`[VisionRecorder] Failed to delete files of video ${video.id}:`, error)
         }
       }
 
-      // Try to clean up session directory if empty
-      try {
-        const sessionDir = path.join(this.config.uploadDir, videos[0].playerId, videos[0].sessionId)
-        await rm(sessionDir, { recursive: true, force: true })
-      } catch {
-        // Directory might not be empty or might not exist, that's ok
-      }
+      // Remove the session folder only if nothing else is left in it
+      await rmdir(sessionDir).catch(() => {})
+      playerDirs.add(path.dirname(sessionDir))
+    }
+
+    for (const playerDir of playerDirs) {
+      await rmdir(playerDir).catch(() => {})
+    }
+
+    let deletedCount = 0
+    for (let i = 0; i < deletableIds.length; i += CLEANUP_DELETE_BATCH) {
+      const batch = deletableIds.slice(i, i + CLEANUP_DELETE_BATCH)
+      const result = await db
+        .delete(visionProblemVideos)
+        .where(inArray(visionProblemVideos.id, batch))
+      deletedCount += result.rowsAffected
     }
 
     if (deletedCount > 0) {
