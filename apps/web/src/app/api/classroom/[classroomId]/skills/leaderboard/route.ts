@@ -26,7 +26,7 @@ import {
   type PlayerLeaderboardData,
   type SkillCategory,
 } from '@/lib/curriculum/skill-metrics'
-import { getRecentSessionResults } from '@/lib/curriculum/session-planner'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 
 /**
  * GET /api/classroom/[classroomId]/skills/leaderboard

@@ -12,7 +12,7 @@ import * as schema from '@/db/schema'
 import { withAuth } from '@/lib/auth/withAuth'
 import { canPerformAction } from '@/lib/classroom'
 import { computeStudentSkillMetrics } from '@/lib/curriculum/skill-metrics'
-import { getRecentSessionResults } from '@/lib/curriculum/session-planner'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 import { getUserId } from '@/lib/viewer'
 
 /**

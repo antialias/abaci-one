@@ -18,7 +18,7 @@ import {
   type SkillTutorialProgress,
 } from '@/db/schema/skill-tutorial-progress'
 import { DEFAULT_SECONDS_PER_PROBLEM } from '@/lib/curriculum/config'
-import { getRecentSessionResults } from '@/lib/curriculum/session-planner'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 import {
   type SessionReport,
   type SessionReportSummary,

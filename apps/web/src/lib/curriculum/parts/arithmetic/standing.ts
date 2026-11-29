@@ -46,6 +46,16 @@ export interface ArithmeticStandingInput {
 
 const NO_VISUAL = 'no skill is marked ready for it yet.'
 
+/**
+ * Every presentation's standing in a session's load that found no skill
+ * turned on (the planner's `noSkills`, §8 A31); `/offers` never answers it.
+ */
+export const NO_SKILLS_STANDING: Standing = {
+  state: 'not-yet',
+  code: 'no-skills',
+  reason: 'no skill is turned on yet.',
+}
+
 function notYet(
   code: SkippedPartReason,
   reason: string,

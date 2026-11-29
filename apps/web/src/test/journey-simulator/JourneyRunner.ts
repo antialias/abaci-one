@@ -18,13 +18,13 @@ import { computeBktFromHistory } from '@/lib/curriculum/bkt'
 // These imports will use the mocked database
 import { getCurrentProblemInfo } from '@/lib/curriculum/parts/arithmetic/state'
 import { setPracticingSkills } from '@/lib/curriculum/progress-manager'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 import {
   acknowledgeGameBreakResults,
   approveSessionPlan,
   completePartTransition,
   finishGameBreak,
   generateSessionPlan,
-  getRecentSessionResults,
   startSessionPlan,
 } from '@/lib/curriculum/session-planner'
 import { sendRecord } from '@/test/fixtures/legacy-try-bodies'

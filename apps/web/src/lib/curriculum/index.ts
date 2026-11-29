@@ -28,6 +28,8 @@ export {
   type PhaseSkillConstraints,
   parsePhaseId,
 } from './definitions'
+// The errors a plan ends in when nothing of it can run
+export { NoEligiblePartsError, NoSkillsEnabledError } from './plan/errors'
 
 // Progress management (CRUD operations)
 export {
@@ -75,8 +77,6 @@ export {
   generateSessionPlan,
   getActiveSessionPlan,
   getSessionPlan,
-  NoEligiblePartsError,
-  NoSkillsEnabledError,
   type RecordTryResult,
   type RedoContext,
   recordTry,

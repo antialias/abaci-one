@@ -61,8 +61,8 @@ import { readTriesSync } from '@/lib/curriculum/read-tries'
 import {
   batchGetRecentSessionResults,
   getRecentSessionResults,
-  type ProblemResultWithContext,
-} from '@/lib/curriculum/session-planner'
+} from '@/lib/curriculum/session-history'
+import type { ProblemResultWithContext } from '@/lib/curriculum/session-planner'
 import { buildSessionReport } from '@/lib/curriculum/session-report'
 import { computeStudentSkillMetrics } from '@/lib/curriculum/skill-metrics'
 import { assessAllSkillsReadiness } from '@/lib/curriculum/skill-readiness'

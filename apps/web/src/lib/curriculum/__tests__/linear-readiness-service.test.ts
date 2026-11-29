@@ -18,7 +18,7 @@ vi.mock('../progress-manager', () => ({
   getAllSkillMastery: mocks.getAllSkillMastery,
   getLinearReadinessVetoes: mocks.getLinearReadinessVetoes,
 }))
-vi.mock('../session-planner', () => ({
+vi.mock('../session-history', () => ({
   getRecentSessionResults: mocks.getRecentSessionResults,
 }))
 vi.mock('../linear-readiness', async (importOriginal) => {

@@ -38,6 +38,7 @@ import {
   resolveLinearGateThresholds,
 } from '../../linear-gate'
 import { explainLinearReadiness } from '../../linear-readiness'
+import { NoSkillsEnabledError } from '../../plan/errors'
 import { settingsOf } from '../../plan/practice-plan'
 import {
   getAllSkillMastery,
@@ -45,8 +46,8 @@ import {
   getPaceAssessment,
   getPlayerCurriculum,
 } from '../../progress-manager'
+import { getRecentSessionResults } from '../../session-history'
 import { getWeakSkillIds } from '../../session-mode'
-import { getRecentSessionResults, NoSkillsEnabledError } from '../../session-planner'
 import type {
   LoadRequest,
   PartOutline,
@@ -71,6 +72,7 @@ import {
   type ArithmeticStandingInput,
   arithmeticStanding,
   arithmeticStandingInputOf,
+  NO_SKILLS_STANDING,
 } from './standing'
 
 type Constraints = ReturnType<typeof buildConstraintsFromPracticingSkills>
@@ -99,7 +101,13 @@ interface ArithmeticSessionContext {
 
 export interface ArithmeticContext {
   standing: ArithmeticStandingInput
-  /** null under `/offers`, which reads the standing alone */
+  /**
+   * The session's load found no skill turned on: every presentation sits out
+   * `no-skills` and the blocker is `NoSkillsEnabledError` (§8 A31). Never set
+   * under `/offers`, whose standings are today's gates.
+   */
+  noSkills: boolean
+  /** null under `/offers`, which reads the standing alone, and with no skills */
   session: ArithmeticSessionContext | null
 }
 
@@ -136,14 +144,15 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
       explanation,
       vetoedCategories: vetoes,
     }),
+    noSkills: false,
     session: null,
   }
 }
 
 /**
- * The session's load (`generateSessionPlan`'s, before K6a-2).
- *
- * @throws {NoSkillsEnabledError} If the player has no skills enabled for practice
+ * The session's load (`generateSessionPlan`'s, before K6a-2). With no skill
+ * turned on it stops where that load threw `NoSkillsEnabledError`, and the
+ * context records it (`noSkills`) for the standing and the blocker.
  */
 async function loadSessionContext(
   playerId: string,
@@ -312,9 +321,19 @@ async function loadSessionContext(
   const activeSkills = skillMastery.filter((s) => isActive(s.practiceLevel))
   const visualReadySkills = skillMastery.filter((s) => isVisualReady(s.practiceLevel))
 
-  // Cannot generate a session without any skills enabled
+  // Cannot generate a session without any skills enabled: every part sits
+  // out, and the blocker says why
   if (activeSkills.length === 0) {
-    throw new NoSkillsEnabledError()
+    return {
+      standing: arithmeticStandingInputOf({
+        hasVisualSkills: visualReadySkills.length > 0,
+        linearReadinessEnabled,
+        explanation: null,
+        vetoedCategories: linearVetoes,
+      }),
+      noSkills: true,
+      session: null,
+    }
   }
 
   // L3: linear-readiness is DERIVED (not the manual visual gate) and gated by a flag.
@@ -397,6 +416,7 @@ async function loadSessionContext(
 
   return {
     standing,
+    noSkills: false,
     session: {
       avgTimeSeconds,
       activeSkills,
@@ -431,7 +451,8 @@ interface PartStructure {
 }
 
 function sessionOf(ctx: ArithmeticContext): ArithmeticSessionContext {
-  if (!ctx.session) throw new Error("arithmetic's planner: a session needs the session's load")
+  if (!ctx.session)
+    throw new Error("arithmetic's planner: a session needs the session's load, with skills")
   return ctx.session
 }
 
@@ -492,7 +513,12 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
   loadContext: (playerId, _now, request) =>
     request ? loadSessionContext(playerId, request) : loadStandingContext(playerId),
 
-  standing: (ctx, presentation) => arithmeticStanding(ctx.standing, presentation),
+  standing: (ctx, presentation) =>
+    ctx.noSkills ? NO_SKILLS_STANDING : arithmeticStanding(ctx.standing, presentation),
+
+  blocker: (ctx) => (ctx.noSkills ? new NoSkillsEnabledError() : null),
+
+  remedy: 'Enable abacus practice, or advance skills to visual/linear readiness.',
 
   outline(spec, ctx, request): PartOutline[] {
     const { avgTimeSeconds } = sessionOf(ctx)

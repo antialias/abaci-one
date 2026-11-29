@@ -208,7 +208,14 @@ export interface PartSummary {
 }
 
 /** Why a requested part type was left out of the plan */
-export type SkippedPartReason = 'not-ready' | 'vetoed' | 'no-visual-skills' | 'too-short' | 'off'
+export type SkippedPartReason =
+  | 'not-ready'
+  | 'vetoed'
+  | 'no-visual-skills'
+  | 'too-short'
+  | 'off'
+  /** Arithmetic, in a plan where another kind ran: no skill is turned on (§8 A31) */
+  | 'no-skills'
 
 /**
  * A part of the plan that sat out: its readiness gate dropped it, or it was

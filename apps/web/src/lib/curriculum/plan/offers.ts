@@ -22,9 +22,15 @@ import {
   type PracticePlan,
 } from '@/db/schema/player-session-preferences'
 import type { Family, LevelInfo, Standing } from '../parts/kind'
-import { loadPlanners, standingOf } from '../parts/planner-registry'
+import {
+  availableKinds,
+  levelOf,
+  loadPlanners,
+  secondsPerItemOf,
+  standingOf,
+} from '../parts/planner-registry'
 import { partKinds } from '../parts/registry'
-import { canonicalize, planKey } from './practice-plan'
+import { canonicalize, planKey, settingsOf } from './practice-plan'
 import { loadPreferences, planOfPreferences } from './preferences'
 import { type PlanTrace, traceOf } from './trace'
 
@@ -106,14 +112,29 @@ export function buildOffers(params: {
   prefs: PlayerSessionPreferencesConfig | null
   standingOf: (kind: string, presentation: string) => Standing
   completedAt: readonly Date[]
+  /** A kind whose flag is off is absent (A28.5); default every kind on */
+  isKindOn?: (kind: string) => boolean
+  /** The kind's level for a presentation and the plan's settings for it (A28.8); default none */
+  levelOf?: (kind: string, presentation: string, settings: unknown) => LevelInfo | null
+  /** The kind's pace; default none (the screen keeps today's estimate) */
+  secondsPerItemOf?: (kind: string, presentation: string) => number | null
 }): OffersResponse {
-  const { prefs, standingOf, completedAt } = params
-  const { plan } = canonicalize(planOfPreferences(prefs).plan)
+  const {
+    prefs,
+    standingOf,
+    completedAt,
+    isKindOn = () => true,
+    levelOf = () => null,
+    secondsPerItemOf = () => null,
+  } = params
+  const { plan } = canonicalize(planOfPreferences(prefs).plan, isKindOn)
   const inPlan = new Set(plan.parts.map(planKey))
   const kinds: KindOffer[] = []
   for (const [kindId, kind] of partKinds) {
+    if (!isKindOn(kindId)) continue
     for (const presentation of kind.presentations.values()) {
       const key = planKey({ kind: kindId, presentation: presentation.id })
+      const planned = plan.parts.find((p) => planKey(p) === key)
       kinds.push({
         key,
         kind: kindId,
@@ -124,10 +145,10 @@ export function buildOffers(params: {
         sentence: presentation.sentence,
         inPlan: inPlan.has(key),
         standing: standingOf(kindId, presentation.id),
-        level: null,
+        level: levelOf(kindId, presentation.id, planned ? settingsOf(planned) : undefined),
         startingMinutes: presentation.startingMinutes,
         hasSettings: kindId === 'arithmetic' || presentation.settings !== undefined,
-        secondsPerItem: null,
+        secondsPerItem: secondsPerItemOf(kindId, presentation.id),
       })
     }
   }
@@ -171,14 +192,18 @@ export function buildOffers(params: {
 
 /** `GET /api/curriculum/[playerId]/offers` and MCP's `get_practice_plan`. */
 export async function getOffers(playerId: string): Promise<OffersResponse> {
+  const isKindOn = await availableKinds()
   const [prefs, loaded] = await Promise.all([
     loadPreferences(playerId),
-    loadPlanners(playerId, new Date()),
+    loadPlanners(playerId, new Date(), undefined, isKindOn),
   ])
   const completedAt = await completedSince(playerId, prefs?.offersPutAway)
   return buildOffers({
     prefs,
     completedAt,
+    isKindOn,
+    levelOf: (kind, presentation, settings) => levelOf(loaded, kind, presentation, settings),
+    secondsPerItemOf: (kind, presentation) => secondsPerItemOf(loaded, kind, presentation),
     // A kind without a planner is ready (A28.5)
     standingOf: (kind, presentation) =>
       standingOf(loaded, kind, presentation) ?? { state: 'ready' },

@@ -11,11 +11,16 @@
  *    imports are erased): the seed-bundle hazard and the client-bundle hazard.
  * 3. **The planner registry is server-side** (K6a-2): only
  *    `generateSessionPlan`'s module, `plan/offers.ts` (which the `/offers`
- *    route and MCP call) and the dev route import it at runtime. Server by
- *    convention, not by `import 'server-only'` (§8 A31 (2)): the package is
- *    not installed, and the seed script and the unit tests load
- *    `session-planner.ts` under plain Node. Its checker is tested on planted
- *    sources.
+ *    route and MCP call) and the dev route import it at runtime, and no
+ *    `'use client'` module reaches it, a kind's `planner.ts` or `plan.ts`
+ *    through any chain of runtime imports. Server by convention, not by
+ *    `import 'server-only'` (§8 A31 (2)): the package is not installed, and
+ *    the unit tests load `session-planner.ts` under plain Node. The registry
+ *    reaches neither `session-planner.ts` (no cycle) nor anything the seed
+ *    script cannot load. Its checkers are tested on planted sources.
+ *
+ * An exemption marked `typeOnly` may import its modules only with
+ * `import type` (erased at runtime).
  *
  * Tests, stories and test fixtures are out of scope: they reach into a kind
  * by design.
@@ -51,7 +56,7 @@ const PLANNER_IMPORTERS = [
  * fails the gate, as does an exemption whose import is gone.
  */
 const A = `${PARTS}/arithmetic`
-const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string }> = {
+const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string; typeOnly?: true }> = {
   [`${PARTS}/legacy-wire.ts`]: {
     modules: [`${A}/legacy-wire`],
     why: "the legacy wire's seam: record/record_redo bodies are arithmetic's (retired by an owner decision, K14)",
@@ -68,10 +73,12 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string }> = {
   'db/schema/session-plans.ts': {
     modules: [`${A}/config/term-count-scaling`],
     why: "a stored slot's term-count explanation is arithmetic's type (type only; K6a-2)",
+    typeOnly: true,
   },
   'lib/curriculum/comfort-level.ts': {
     modules: [`${A}/config/term-count-scaling`],
     why: "the comfort level explains arithmetic's term counts (type only; K6a-2)",
+    typeOnly: true,
   },
   'utils/skillComplexity.ts': {
     modules: [`${A}/config/complexity-budgets`],
@@ -88,6 +95,7 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string }> = {
   'hooks/usePracticeConfig.ts': {
     modules: [`${A}/config/term-count-scaling`],
     why: "the admin config hook's type is arithmetic's term-count scaling (type only; K6a-2)",
+    typeOnly: true,
   },
   'components/practice/StartPracticeModalContext.tsx': {
     modules: [`${A}/config/term-count-scaling`],
@@ -335,6 +343,72 @@ function plannerRegistryProblems(sources: Record<string, string>): string[] {
 const resolvesTo = (target: string, file: string) =>
   target === file || `${target}.ts` === file || `${target}.tsx` === file
 
+/** The planner side no browser module may reach: the registry, a kind's planner and plan. */
+const isPlannerSide = (file: string) =>
+  file === PLANNER_REGISTRY || new RegExp(`^${PARTS}/[^/]+/(planner|plan)\\.ts$`).test(file)
+
+const directiveOf = (source: string) =>
+  /^(?:\s*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/))*\s*['"](use client|use server)['"]/.exec(source)?.[1]
+
+/**
+ * Every runtime chain from a `'use client'` module to the planner side,
+ * one per client module (its first), as `client -> spec -> …`. Follows
+ * runtime imports only (type-only ones are erased) through `src`, as
+ * `serverHazards` does; a `'use server'` module is a boundary (the client
+ * gets a reference, not the module). `files` lists the modules to start
+ * from; `read` and `resolve` supply sources so a test can plant one.
+ */
+function clientPlannerReach(
+  files: readonly string[],
+  readSource: (relative: string) => string,
+  resolve: (target: string) => string | null = resolveFile
+): string[] {
+  /** file → the first chain from it to the planner side, or null (memoized) */
+  const reach = new Map<string, string[] | null>()
+  const onStack = new Set<string>()
+  const chainFrom = (file: string): string[] | null => {
+    if (reach.has(file)) return reach.get(file)!
+    if (onStack.has(file)) return null
+    onStack.add(file)
+    let found: string[] | null = null
+    for (const { spec, typeOnly } of importsOf(file, readSource(file))) {
+      if (typeOnly) continue
+      const target = targetOf(file, spec)
+      if (target === null) continue
+      const resolved = resolve(target)
+      if (resolved === null) continue
+      if (isPlannerSide(resolved)) {
+        found = [spec]
+        break
+      }
+      if (directiveOf(readSource(resolved)) === 'use server') continue
+      const rest = chainFrom(resolved)
+      if (rest) {
+        found = [spec, ...rest]
+        break
+      }
+    }
+    onStack.delete(file)
+    reach.set(file, found)
+    return found
+  }
+  const problems: string[] = []
+  for (const file of files) {
+    if (isTestFile(file) || directiveOf(readSource(file)) !== 'use client') continue
+    const chain = chainFrom(file)
+    if (chain) problems.push([file, ...chain].join(' -> '))
+  }
+  return problems
+}
+
+/** Runtime imports of an exemption marked `typeOnly` into its modules, as `file line:spec`. */
+function typeOnlyBreaches(relative: string, source: string, kinds: string[]): string[] {
+  if (!FOLDER_EXEMPT[relative]?.typeOnly) return []
+  return folderImports(relative, source, kinds)
+    .filter((i) => !i.typeOnly)
+    .map((i) => `${relative} ${i.line}:${i.spec}`)
+}
+
 // ============================================================================
 // The gates
 // ============================================================================
@@ -362,6 +436,30 @@ describe('kind-folder gate: a kind folder is imported only by the registries and
     ).toEqual([])
   })
 
+  it('fails on a runtime import from an exemption marked type only', () => {
+    const kinds = [`${PARTS}/arithmetic`]
+    const runtime =
+      "import { parseTermCountScaling } from '@/lib/curriculum/parts/arithmetic/config/term-count-scaling'"
+    expect(typeOnlyBreaches('hooks/usePracticeConfig.ts', runtime, kinds)).toEqual([
+      'hooks/usePracticeConfig.ts 1:@/lib/curriculum/parts/arithmetic/config/term-count-scaling',
+    ])
+    expect(
+      typeOnlyBreaches(
+        'hooks/usePracticeConfig.ts',
+        runtime.replace('import {', 'import type {'),
+        kinds
+      )
+    ).toEqual([])
+    // An exemption not marked type only may import at runtime
+    expect(
+      typeOnlyBreaches(
+        'utils/skillComplexity.ts',
+        "import { X } from '@/lib/curriculum/parts/arithmetic/config/complexity-budgets'",
+        kinds
+      )
+    ).toEqual([])
+  })
+
   it('no production file reaches into a kind folder but the registries and the exemptions', () => {
     const kinds = kindFolders()
     expect(kinds).toContain(`${PARTS}/arithmetic`)
@@ -382,6 +480,12 @@ describe('kind-folder gate: a kind folder is imported only by the registries and
     }
     expect(scanned).toBeGreaterThan(500)
     expect(offenders).toEqual([])
+    // An exemption marked type only imports its modules with `import type`
+    const breaches = Object.keys(FOLDER_EXEMPT).flatMap((file) =>
+      typeOnlyBreaches(file, read(file), kinds)
+    )
+    expect(breaches).toEqual([])
+    expect(Object.values(FOLDER_EXEMPT).filter((e) => e.typeOnly)).toHaveLength(3)
     // Each exemption still imports each module it names: a fixed import leaves the list
     const stale = Object.entries(FOLDER_EXEMPT).flatMap(([file, { modules }]) =>
       modules.filter((m) => !imported.get(file)?.has(m)).map((m) => `${file} -> ${m}`)
@@ -456,5 +560,72 @@ describe('planner-registry gate (K6a): imported by three modules', () => {
     const sources: Record<string, string> = {}
     for (const full of sourceFiles(SRC)) sources[rel(full)] = fs.readFileSync(full, 'utf8')
     expect(plannerRegistryProblems(sources)).toEqual([])
+  })
+
+  it("fails on a 'use client' module that reaches the planner side through any chain", () => {
+    const planted = (extra: Record<string, string>) => {
+      const read2 = (r: string) => extra[r] ?? read(r)
+      const resolve2 = (target: string) =>
+        [target, `${target}.ts`, `${target}.tsx`].find((c) => c in extra) ?? resolveFile(target)
+      return clientPlannerReach(Object.keys(extra), read2, resolve2)
+    }
+    // arithmetic's browser half importing its planner
+    const browser = `${PARTS}/arithmetic/browser.tsx`
+    expect(
+      planted({ [browser]: `${read(browser)}\nimport { arithmeticPlanner } from './planner'\n` })
+    ).toEqual([`${browser} -> ./planner`])
+    // a client file with a value import of an error class from the host
+    expect(
+      planted({
+        'components/practice/PlantedError.tsx': [
+          "'use client'",
+          "import { ActiveSessionExistsError } from '@/lib/curriculum/session-planner'",
+        ].join('\n'),
+      })
+    ).toEqual([
+      'components/practice/PlantedError.tsx -> @/lib/curriculum/session-planner -> ./parts/planner-registry',
+    ])
+    // ... and not for its type, a leaf's error, a plan.ts by way of a server action, or a non-client file
+    expect(
+      planted({
+        'components/practice/PlantedType.tsx': [
+          "'use client'",
+          "import type { SessionPlanProgressEvent } from '@/lib/curriculum/session-planner'",
+          "import { NoSkillsEnabledError } from '@/lib/curriculum/plan/errors'",
+          "import { act } from './planted-action'",
+        ].join('\n'),
+        'components/practice/planted-action.ts': [
+          "'use server'",
+          "import { buildSessionPartAsync } from '@/lib/curriculum/parts/arithmetic/plan'",
+        ].join('\n'),
+        'hooks/plantedServer.ts':
+          "import { partPlanners } from '@/lib/curriculum/parts/planner-registry'",
+      })
+    ).toEqual([])
+  })
+
+  it("no 'use client' module reaches the planner side", () => {
+    const files = sourceFiles(SRC).map(rel)
+    expect(
+      files.filter((f) => !isTestFile(f) && directiveOf(read(f)) === 'use client').length
+    ).toBeGreaterThan(500)
+    expect(clientPlannerReach(files, read)).toEqual([])
+  })
+
+  it('the registry reaches neither the host (no cycle) nor a module the seed script cannot load', () => {
+    const reached = new Set<string>()
+    const walk = (file: string) => {
+      if (reached.has(file)) return
+      reached.add(file)
+      for (const { spec, typeOnly } of importsOf(file, read(file))) {
+        const target = typeOnly ? null : targetOf(file, spec)
+        const resolved = target === null ? null : resolveFile(target)
+        if (resolved) walk(resolved)
+      }
+    }
+    walk(PLANNER_REGISTRY)
+    expect(reached).toContain(`${PARTS}/arithmetic/planner.ts`)
+    expect(reached).not.toContain('lib/curriculum/session-planner.ts')
+    expect([...reached].filter((f) => f.endsWith('.tsx'))).toEqual([])
   })
 })

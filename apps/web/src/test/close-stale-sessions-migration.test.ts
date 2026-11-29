@@ -19,7 +19,8 @@ import type {
   SessionSummary,
   SlotResult,
 } from '@/db/schema/session-plans'
-import { abandonSessionPlan, getRecentSessionResults } from '@/lib/curriculum/session-planner'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
+import { abandonSessionPlan } from '@/lib/curriculum/session-planner'
 import {
   createEphemeralDatabase,
   createTestStudent,

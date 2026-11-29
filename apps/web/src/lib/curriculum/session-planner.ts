@@ -12,11 +12,9 @@
  */
 
 import { createId } from '@paralleldrive/cuid2'
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { db, schema } from '@/db'
 import type { PlanPart, PracticePlan } from '@/db/schema/player-session-preferences'
-import { isCountedTry } from '@/db/schema/session-plan-helpers'
-import { evidencePartsOf, resolvedEvidenceOfRow } from '@/db/schema/session-plan-normalize'
 import {
   calculateSessionHealth,
   DEFAULT_GAME_BREAK_SETTINGS,
@@ -39,18 +37,24 @@ import { DEFAULT_PROBLEM_GENERATION_MODE, type ProblemGenerationMode } from './c
 import type { Standing } from './parts/kind'
 import {
   type AnyPartPlanner,
+  availableKinds,
+  blockerOf,
   type LoadRequest,
+  levelOf,
   loadPlanners,
   type PartOutline,
   type PlannedPart,
   type PlanRequest,
   type PlanSpec,
   partPlanners,
+  remediesOf,
+  type SessionFields,
   sessionFieldsOf,
   standingOf,
 } from './parts/planner-registry'
 import { presentationLabelOf } from './parts/presentations'
 import { isPartPlayable, plannedItemCount } from './parts/registry'
+import { NoEligiblePartsError } from './plan/errors'
 import { allotMinutes, displayMinutes, FLOOR_MINUTES } from './plan/minutes'
 import { canonicalize, planFromLegacy, planKey, settingsOf } from './plan/practice-plan'
 import { loadPreferences, planOfPreferences } from './plan/preferences'
@@ -64,7 +68,7 @@ import {
   type SessionFlowEvent,
 } from './session-flow'
 import type { SessionMode } from './session-mode'
-import { describeSkippedPart, legacySkippedParts } from './skipped-parts'
+import { legacySkippedParts } from './skipped-parts'
 
 // ============================================================================
 // Plan Generation
@@ -166,48 +170,12 @@ export class ActiveSessionExistsError extends Error {
 }
 
 /**
- * Error thrown when trying to generate a session for a student with no skills enabled
- */
-export class NoSkillsEnabledError extends Error {
-  code = 'NO_SKILLS_ENABLED' as const
-
-  constructor() {
-    super(
-      'Cannot generate a practice session: no skills are enabled for this student. ' +
-        'Please enable at least one skill in the skill selector before starting a session.'
-    )
-    this.name = 'NoSkillsEnabledError'
-  }
-}
-
-/**
- * Error thrown when every requested part type gates out (e.g. abacus was disabled
- * by the caller and there are no visual-ready / linear-ready skills). Previously
- * this produced a 0-part plan that crashed downstream with a NaN weight.
- */
-export class NoEligiblePartsError extends Error {
-  code = 'NO_ELIGIBLE_PARTS' as const
-  /** Why each requested part was gated out — the same reasons a successful plan reports. */
-  skippedParts: SkippedPart[]
-
-  constructor(skippedParts: SkippedPart[] = []) {
-    const detail =
-      skippedParts.length > 0 ? ` ${skippedParts.map(describeSkippedPart).join('. ')}.` : ''
-    super(
-      'Cannot generate a practice session: none of the requested part types have ' +
-        `eligible skills.${detail} Enable abacus practice, or advance skills to visual/linear readiness.`
-    )
-    this.skippedParts = skippedParts
-    this.name = 'NoEligiblePartsError'
-  }
-}
-
-/**
  * Generate a session plan for a student from a practice plan (A28.2)
  *
  * @throws {ActiveSessionExistsError} If the player already has an active session that hasn't timed out
- * @throws {NoSkillsEnabledError} If the player has no skills enabled for practice (arithmetic's load)
- * @throws {NoEligiblePartsError} If every part of the plan sits out
+ * @throws The first blocker among the plan's kinds, in plan order, when no part runs
+ *   (arithmetic's: `NoSkillsEnabledError`, no skill turned on; §8 A31)
+ * @throws {NoEligiblePartsError} If every part of the plan sits out and no kind names a blocker
  */
 export async function generateSessionPlan(
   options: GenerateSessionPlanOptions
@@ -260,14 +228,17 @@ export async function generateSessionPlan(
     requestedPlan = stored.plan
     planSource = stored.source
   }
-  const { plan: practicePlan, dropped } = canonicalize(requestedPlan)
+  // A kind whose flag is off sits out `off` (A28.5)
+  const isKindOn = await availableKinds()
+  const { plan: practicePlan, dropped } = canonicalize(requestedPlan, isKindOn)
 
   onProgress?.({ type: 'plan_loading_data', message: 'Loading student data...' })
 
   // 1. Every registered planner's context (A28.2), in one `Promise.all`, and
   // the facts they tell each other. A planner reports its own progress; the
-  // host keeps each built part's timing for `plan_complete`. No callback
-  // without the caller's: a planner yields to the event loop only for one.
+  // host keeps each built part's timing for `plan_complete` and the debug
+  // log. No callback without the caller's or the debug log: a planner yields
+  // to the event loop only for one.
   const partTimings: Array<{
     type: string
     totalMs: number
@@ -283,22 +254,23 @@ export async function generateSessionPlan(
     shufflePurposes,
     comfortAdjustment,
     overrideProblemsPerPart,
-    onProgress: onProgress
-      ? (event) => {
-          if (event.type === 'plan_part_complete') {
-            partTimings.push({
-              type: event.partType,
-              totalMs: event.durationMs,
-              problemCount: event.problemCount,
-              avgProblemMs: event.problemCount > 0 ? event.durationMs / event.problemCount : 0,
-            })
+    onProgress:
+      onProgress || process.env.DEBUG_SESSION_PLANNER === 'true'
+        ? (event) => {
+            if (event.type === 'plan_part_complete') {
+              partTimings.push({
+                type: event.partType,
+                totalMs: event.durationMs,
+                problemCount: event.problemCount,
+                avgProblemMs: event.problemCount > 0 ? event.durationMs / event.problemCount : 0,
+              })
+            }
+            onProgress?.(event)
           }
-          onProgress(event)
-        }
-      : undefined,
+        : undefined,
   }
   const loadStart = performance.now()
-  const loaded = await loadPlanners(playerId, new Date(), loadRequest)
+  const loaded = await loadPlanners(playerId, new Date(), loadRequest, isKindOn)
   const hostLoadMs = performance.now() - loadStart
   const request: PlanRequest = { ...loadRequest, facts: loaded.facts }
 
@@ -348,9 +320,13 @@ export async function generateSessionPlan(
   }
 
   // Every plan part sat out (e.g. abacus left out and no visual/linear skills).
-  // Fail loudly instead of persisting a 0-part plan.
+  // Fail loudly instead of persisting a 0-part plan: the first kind that
+  // names why (its blocker, in plan order), else the plan's own error.
   if (allotted.running.length === 0) {
-    throw new NoEligiblePartsError(skippedParts)
+    throw (
+      blockerOf(loaded, practicePlan.parts) ??
+      new NoEligiblePartsError(skippedParts, remediesOf(practicePlan.parts))
+    )
   }
 
   // 3. Each running plan part's spec, and its session parts' outline (fast)
@@ -360,14 +336,14 @@ export async function generateSessionPlan(
   let firstPartNumber = 1
   for (const allotment of allotted.running) {
     const planPart = candidates.find((p) => planKey(p) === allotment.key)!
-    const planner = partPlanners().get(planPart.kind)!
+    const planner = partPlanners.get(planPart.kind)!
     const ctx = loaded.contexts.get(planPart.kind)
     const spec: PlanSpec = {
       part: planPart,
       firstPartNumber,
       minutes: allotment.minutes,
       fraction: allotment.fraction,
-      level: null,
+      level: levelOf(loaded, planPart.kind, planPart.presentation, settingsOf(planPart)),
     }
     const outline = planner.outline(spec, ctx, request)
     specs.push({ planner, ctx, spec })
@@ -401,7 +377,7 @@ export async function generateSessionPlan(
       minutes: allotment.minutes,
       estimatedMinutes: displayMinutes(allotment.minutes),
       gameAfter: planPart.gameAfter,
-      level: null,
+      level: specs[i].spec.level,
       settings: settingsOf(planPart) ?? null,
       sessionParts: sessionPartsOf[i],
     }
@@ -416,7 +392,15 @@ export async function generateSessionPlan(
     satOut,
     standing: standings,
   }
-  const fields = sessionFieldsOf(loaded)
+  // The session-wide fields from the running parts' planners, in plan order,
+  // else the host's own defaults
+  const fields: Required<SessionFields> = {
+    ...hostSessionFields(config.defaultSecondsPerProblem, hostLoadMs),
+    ...sessionFieldsOf(
+      loaded,
+      specs.map(({ spec }) => spec.part)
+    ),
+  }
   const summary: SessionSummary = {
     ...buildSummary(parts, fields.focusDescription, durationMinutes, skippedParts),
     composition,
@@ -433,12 +417,12 @@ export async function generateSessionPlan(
     playerId,
     targetDurationMinutes: durationMinutes,
     estimatedProblemCount: totalProblemCount,
-    avgTimePerProblemSeconds: fields.avgTimePerProblemSeconds ?? config.defaultSecondsPerProblem,
+    avgTimePerProblemSeconds: fields.avgTimePerProblemSeconds,
     gameBreakSettings,
     // The column's type is arithmetic's part; every kind's part is a StoredPart (A14)
     parts: parts as unknown as SessionPart[],
     summary,
-    masteredSkillIds: fields.masteredSkillIds ?? [],
+    masteredSkillIds: fields.masteredSkillIds,
     status: 'draft',
     currentPartIndex: 0,
     sessionHealth: null,
@@ -451,8 +435,7 @@ export async function generateSessionPlan(
 
   const saveMs = performance.now() - saveStart
   const totalMs = performance.now() - totalStartTime
-  const loadDataMs = fields.loadDataMs ?? hostLoadMs
-  const bktMs = fields.bktMs ?? 0
+  const { loadDataMs, bktMs } = fields
 
   const timing = {
     totalMs,
@@ -584,121 +567,6 @@ export interface HistoryTry extends SlotResult {
 
 /** The history row's name before K1b, kept for its readers */
 export type ProblemResultWithContext = HistoryTry
-
-/**
- * Get recent problem results across multiple sessions for skills analysis
- *
- * Returns a flat list of problem results with session context,
- * ordered by most recent first.
- *
- * @param playerId - The player to fetch results for
- * @param sessionCount - Number of recent sessions to include (default 50)
- */
-export async function getRecentSessionResults(
-  playerId: string,
-  sessionCount = 50
-): Promise<ProblemResultWithContext[]> {
-  const map = await batchGetRecentSessionResults([playerId], sessionCount)
-  return map.get(playerId) ?? []
-}
-
-/**
- * Batch-fetch recent problem results for multiple players in a single query.
- *
- * Returns a Map<playerId, ProblemResultWithContext[]> with results ordered
- * by timestamp descending (most recent first).
- *
- * @param playerIds - The players to fetch results for
- * @param sessionCountPerPlayer - Max sessions per player (default 50)
- */
-export async function batchGetRecentSessionResults(
-  playerIds: string[],
-  sessionCountPerPlayer = 50
-): Promise<Map<string, ProblemResultWithContext[]>> {
-  const resultMap = new Map<string, ProblemResultWithContext[]>()
-  if (playerIds.length === 0) return resultMap
-
-  // Include both 'completed' sessions and 'recency-refresh' sentinels
-  // Recency-refresh sessions contain sentinel records that update lastPracticedAt
-  // but are zero-weight for BKT mastery calculation
-  //
-  // Use .select() instead of .findMany() to skip the massive `parts` column
-  // (which contains full problem generation traces, 10-50KB per session).
-  // Instead, extract just the partNumber→type mapping via a SQLite JSON subquery.
-  const sessions = await db
-    .select({
-      id: schema.sessionPlans.id,
-      playerId: schema.sessionPlans.playerId,
-      completedAt: schema.sessionPlans.completedAt,
-      results: schema.sessionPlans.results,
-      // Extract lightweight [{n: partNumber, t: type, k: kind}, ...] from the
-      // parts JSON, in order (a row's `partIndex` is a position in it),
-      // instead of fetching the entire parts column with all slots/problems
-      partTypeMap: sql<string>`(
-        SELECT json_group_array(json_object(
-          'n', json_extract(value, '$.partNumber'),
-          't', json_extract(value, '$.type'),
-          'k', json_extract(value, '$.kind')
-        )) FROM json_each(${schema.sessionPlans.parts})
-      )`,
-    })
-    .from(schema.sessionPlans)
-    .where(
-      and(
-        inArray(schema.sessionPlans.playerId, playerIds),
-        inArray(schema.sessionPlans.status, ['completed', 'recency-refresh'])
-      )
-    )
-    .orderBy(desc(schema.sessionPlans.completedAt))
-
-  // Cap sessions per player and flatten results with session context
-  const sessionCountByPlayer = new Map<string, number>()
-
-  for (const session of sessions) {
-    if (!session.completedAt) continue
-
-    const count = sessionCountByPlayer.get(session.playerId) ?? 0
-    if (count >= sessionCountPerPlayer) continue
-    sessionCountByPlayer.set(session.playerId, count + 1)
-
-    let list = resultMap.get(session.playerId)
-    if (!list) {
-      list = []
-      resultMap.set(session.playerId, list)
-    }
-
-    // The parts as the evidence derivation reads them, from the extraction
-    const parts = evidencePartsOf(session.partTypeMap)
-
-    for (const result of session.results) {
-      // What the row is evidence of and the mode it counts toward: stamped,
-      // else derived from its part (§3.1), as the SQL path derives it. A row
-      // with none counts toward nothing and is left out, as SQL leaves it:
-      // a stamped `null` (recorded, not counted, §1.3), a kind this image
-      // does not know (never called 'linear'), and pre-schema fixtures
-      // (e.g. validation seed plans) with no `skillsExercised` array.
-      const resolved = resolvedEvidenceOfRow(result, parts)
-      if (!resolved) continue
-      // Practice-only do-overs (Phase 1) carry no evidence for any history
-      // reader: readiness, the linear gate, skill metrics, leaderboards, MCP.
-      if (!isCountedTry(result)) continue
-
-      list.push({
-        ...result,
-        sessionId: session.id,
-        sessionCompletedAt: session.completedAt,
-        ...resolved,
-      })
-    }
-  }
-
-  // Sort each player's results by timestamp descending (most recent first)
-  for (const list of resultMap.values()) {
-    list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-  }
-
-  return resultMap
-}
 
 /**
  * Approve a plan (teacher says "Let's Go!")
@@ -948,6 +816,24 @@ export async function updateSessionPlanRemoteCamera(
 function getPartDescription(type: string): string {
   // The pause screen's name (K5b): 'Use Abacus', 'Mental Math (Visualization)', 'Linear Math'
   return presentationLabelOf(type, 'pause').label
+}
+
+/**
+ * The session-wide fields when no running part's planner gives one (§8 A31):
+ * the configured pace, no mastered skills, the summary's general focus, the
+ * host's own load time, no BKT time.
+ */
+function hostSessionFields(
+  defaultSecondsPerProblem: number,
+  hostLoadMs: number
+): Required<SessionFields> {
+  return {
+    avgTimePerProblemSeconds: defaultSecondsPerProblem,
+    masteredSkillIds: [],
+    focusDescription: 'General practice',
+    loadDataMs: hostLoadMs,
+    bktMs: 0,
+  }
 }
 
 function buildSummary(
