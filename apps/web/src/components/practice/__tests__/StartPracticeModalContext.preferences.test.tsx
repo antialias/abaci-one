@@ -145,7 +145,6 @@ const defaultSavedPreferences: PlayerSessionPreferencesConfig = {
 }
 
 function createWrapper(overrides: WrapperOverrides = {}) {
-  // biome-ignore lint/correctness/noComponentHookFactories: a test wrapper closes over its overrides
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <StartPracticeModalProvider

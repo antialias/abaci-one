@@ -95,7 +95,6 @@ function setup(
     callbacks.onSuccess()
   )
   let flush: () => void = () => {}
-  // biome-ignore lint/correctness/noComponentHookFactories: a test wrapper closes over its overrides
   function Wrapper({ children }: { children: ReactNode }) {
     const debounced = useDebouncedSave<PreferencesSave>(save)
     flush = debounced.flush
