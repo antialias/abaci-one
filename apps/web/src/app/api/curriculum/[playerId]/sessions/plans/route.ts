@@ -13,29 +13,12 @@ import {
   NoSkillsEnabledError,
 } from '@/lib/curriculum'
 import type { ProblemGenerationMode } from '@/lib/curriculum/config'
+import { isPracticePlanBody } from '@/lib/curriculum/plan/practice-plan'
 import type { SessionMode } from '@/lib/curriculum/session-mode'
+import { legacySkippedParts } from '@/lib/curriculum/skipped-parts'
 import { getEffectiveTierForStudent, getLimitsForTier } from '@/lib/subscription'
 import { startSessionPlanGeneration } from '@/lib/tasks/session-plan'
 import { getUserId } from '@/lib/viewer'
-
-/** Whether a body's `plan` has the shape of a `PracticePlan` (the planner checks the kinds). */
-function isPracticePlanBody(value: unknown): value is PracticePlan {
-  if (typeof value !== 'object' || value === null) return false
-  const parts = (value as { parts?: unknown }).parts
-  if (!Array.isArray(parts)) return false
-  return parts.every((part) => {
-    if (typeof part !== 'object' || part === null) return false
-    const p = part as Record<string, unknown>
-    return (
-      typeof p.kind === 'string' &&
-      typeof p.presentation === 'string' &&
-      typeof p.share === 'number' &&
-      Number.isFinite(p.share) &&
-      p.share > 0 &&
-      typeof p.gameAfter === 'boolean'
-    )
-  })
-}
 
 /**
  * Serialize a SessionPlan for JSON response.
@@ -275,7 +258,9 @@ export const POST = withAuth(async (request, { params }) => {
         {
           error: error.message,
           code: 'NO_ELIGIBLE_PARTS',
-          skippedParts: error.skippedParts,
+          // The previous bundle reads `skippedParts`; only reasons it can name go there
+          skippedParts: legacySkippedParts(error.skippedParts),
+          satOut: error.skippedParts,
         },
         { status: 400 }
       )

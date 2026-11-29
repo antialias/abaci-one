@@ -272,7 +272,7 @@ export const MCP_TOOLS = [
         },
         sessions: {
           type: 'number',
-          description: 'How many recent completed sessions to trace (1-50, default: 5)',
+          description: 'How many recent completed sessions to trace (1-20, default: 5)',
         },
       },
       required: ['player_id'],
@@ -988,7 +988,7 @@ export async function getActiveSession(playerId: string) {
  * A student's practice plan, the start screen's offers, and the trace of the
  * last completed sessions (practice-kinds A28.9)
  */
-export async function getPracticePlan(playerId: string, sessions?: number) {
+export async function getPracticePlan(playerId: string, sessions?: unknown) {
   return getPracticePlanReadout(playerId, sessions)
 }
 

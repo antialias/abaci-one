@@ -46,7 +46,9 @@ vi.mock('@/lib/subscription', () => ({
 }))
 
 const { generateSessionPlan } = await import('@/lib/curriculum/session-planner')
-const { getOffers, getPracticePlanReadout, isPutAway } = await import('../offers')
+const { getOffers, getPracticePlanReadout, isPutAway, readoutSessionsOf } = await import(
+  '../offers'
+)
 const { traceOf } = await import('../trace')
 const { describeSkippedPart } = await import('../../skipped-parts')
 const { loadPreferences, savePreferences } = await import('../preferences')
@@ -229,6 +231,29 @@ describe('the practice plan on the skill ladder (K6a-1)', () => {
     ])
   })
 
+  it("the structure event keeps too-short out of skippedParts (the previous bundle can't name it) and in satOut", async () => {
+    const playerId = ids.get('Advanced')!
+    const events: Array<{ type: string; skippedParts?: unknown; satOut?: unknown }> = []
+    const session = await generateSessionPlan({
+      playerId,
+      durationMinutes: 5,
+      plan: { parts: [part('abacus', 2), part('visualization', 1)] },
+      onProgress: (e) => events.push(e),
+    })
+    await deletePlan(session.id)
+    expect(session.parts.map((p) => p.type)).toEqual(['abacus'])
+    const ready = events.find((e) => e.type === 'plan_structure_ready')!
+    expect(ready.skippedParts).toEqual([])
+    expect(ready.satOut).toEqual([
+      {
+        type: 'visualization',
+        reason: 'too-short',
+        key: 'arithmetic:visualization',
+        detail: 'too short at 5 min',
+      },
+    ])
+  })
+
   it('Start with no body plan runs the stored plan; an older tab’s save keeps it', async () => {
     const playerId = ids.get('Beginner')!
     const put = await call(prefsRoute.PUT, playerId, {
@@ -295,6 +320,51 @@ describe('the practice plan on the skill ladder (K6a-1)', () => {
       .where((await import('drizzle-orm')).eq(schema.playerSessionPreferences.playerId, playerId))
   })
 
+  it("the preferences PUT refuses a plan without a plan's shape; a stored one reads as absent", async () => {
+    const playerId = ids.get('Beginner')!
+    const { eq } = await import('drizzle-orm')
+    const clear = () =>
+      getCurrentEphemeralDb()
+        .delete(schema.playerSessionPreferences)
+        .where(eq(schema.playerSessionPreferences.playerId, playerId))
+    const kept = await loadPreferences(playerId)
+    await clear()
+    const put = (preferences: unknown) =>
+      call(prefsRoute.PUT, playerId, { method: 'PUT', body: { preferences } })
+    expect((await put({ plan: { parts: [null] } })).status).toBe(400)
+    expect((await put({ plan: { parts: [{ kind: 'arithmetic' }] } })).status).toBe(400)
+    expect(await loadPreferences(playerId)).toBeNull()
+
+    // A row written before the PUT checked: GET, /offers and MCP start read it as derived
+    await getCurrentEphemeralDb()
+      .insert(schema.playerSessionPreferences)
+      .values({
+        playerId,
+        config: JSON.stringify({ durationMinutes: 10, plan: { parts: [null] } }),
+        updatedAt: Date.now(),
+      })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const got = await call(prefsRoute.GET, playerId)
+    expect(got.status).toBe(200)
+    expect((got.json.preferences as { plan: PracticePlan }).plan).toEqual({
+      parts: [part('abacus', 2), part('visualization', 1)],
+    })
+    const offers = await call(offersRoute.GET, playerId)
+    expect(offers.status).toBe(200)
+    const started = await mcp.startPracticeSession(playerId, 'plan-user', { durationMinutes: 10 })
+    expect(
+      ((await mcp.getActiveSession(playerId)) as { trace?: { source: string } }).trace?.source
+    ).toBe('derived')
+    await deletePlan(started.sessionId)
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+    // A good plan saved over it is stored
+    expect((await put({ plan: { parts: [part('abacus', 1)] } })).status).toBe(200)
+    expect((await loadPreferences(playerId))?.plan).toEqual({ parts: [part('abacus', 1)] })
+    await clear()
+    if (kept) await savePreferences(playerId, kept)
+  })
+
   it('MCP: start without enabled_parts runs the stored plan; get_active_session carries the trace', async () => {
     const playerId = ids.get('Beginner')!
     await savePreferences(playerId, { plan: { parts: [part('visualization', 1)] } })
@@ -338,7 +408,7 @@ describe('the practice plan on the skill ladder (K6a-1)', () => {
   it("get_practice_plan's readout carries the last completed sessions' traces", async () => {
     const playerId = ids.get('Advanced')!
     const { eq } = await import('drizzle-orm')
-    const before = await getPracticePlanReadout(playerId, 50)
+    const before = await getPracticePlanReadout(playerId, 20)
     const session = await generateSessionPlan({
       playerId,
       durationMinutes: 10,
@@ -356,5 +426,16 @@ describe('the practice plan on the skill ladder (K6a-1)', () => {
     expect(before.recent.length).toBeGreaterThan(0)
     expect(before.recent.every((r) => r.trace === null)).toBe(true)
     await deletePlan(session.id)
+  })
+
+  it("get_practice_plan's sessions: an integer from 1 to 20, 5 for anything not a number", () => {
+    expect(readoutSessionsOf(undefined)).toBe(5)
+    expect(readoutSessionsOf('lots')).toBe(5)
+    expect(readoutSessionsOf(Number.NaN)).toBe(5)
+    expect(readoutSessionsOf(Number.POSITIVE_INFINITY)).toBe(5)
+    expect(readoutSessionsOf(0)).toBe(1)
+    expect(readoutSessionsOf(-3)).toBe(1)
+    expect(readoutSessionsOf(7.9)).toBe(7)
+    expect(readoutSessionsOf(500)).toBe(20)
   })
 })

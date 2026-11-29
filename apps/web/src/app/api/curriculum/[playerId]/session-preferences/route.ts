@@ -18,7 +18,7 @@ import { NextResponse } from 'next/server'
 import type { PlayerSessionPreferencesConfig } from '@/db/schema/player-session-preferences'
 import { withAuth } from '@/lib/auth/withAuth'
 import { canPerformAction } from '@/lib/classroom'
-import { canonicalize } from '@/lib/curriculum/plan/practice-plan'
+import { canonicalize, isPracticePlanBody } from '@/lib/curriculum/plan/practice-plan'
 import {
   loadPreferences,
   PreferencesConflictError,
@@ -70,6 +70,10 @@ export const PUT = withAuth(async (request, { params }) => {
     const body = (await request.json()) as { preferences?: Partial<PlayerSessionPreferencesConfig> }
     if (!body.preferences || typeof body.preferences !== 'object') {
       return NextResponse.json({ error: 'preferences is required' }, { status: 400 })
+    }
+    const { plan } = body.preferences
+    if (plan !== undefined && !isPracticePlanBody(plan)) {
+      return NextResponse.json({ error: 'plan is not a practice plan' }, { status: 400 })
     }
 
     const preferences = await savePreferences(playerId, body.preferences)

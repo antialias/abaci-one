@@ -304,7 +304,7 @@ async function executeTool(
       return getActiveSession(playerId)
 
     case 'get_practice_plan':
-      return getPracticePlan(playerId, args.sessions as number | undefined)
+      return getPracticePlan(playerId, args.sessions)
 
     case 'control_session':
       return controlSession(

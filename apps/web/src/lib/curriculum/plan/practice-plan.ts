@@ -26,6 +26,29 @@ export type LegacyEnabled = Partial<Record<LegacyPartKey, boolean>>
 
 const ARITHMETIC = 'arithmetic'
 
+/**
+ * Whether a value has the shape of a `PracticePlan` (the planner checks the
+ * kinds): the plans route's body check, the preferences PUT's, and the read
+ * of a stored plan, which treats one without it as absent.
+ */
+export function isPracticePlanBody(value: unknown): value is PracticePlan {
+  if (typeof value !== 'object' || value === null) return false
+  const parts = (value as { parts?: unknown }).parts
+  if (!Array.isArray(parts)) return false
+  return parts.every((part) => {
+    if (typeof part !== 'object' || part === null) return false
+    const p = part as Record<string, unknown>
+    return (
+      typeof p.kind === 'string' &&
+      typeof p.presentation === 'string' &&
+      typeof p.share === 'number' &&
+      Number.isFinite(p.share) &&
+      p.share > 0 &&
+      typeof p.gameAfter === 'boolean'
+    )
+  })
+}
+
 /** A plan part's key: unique in a plan (A28.1). */
 export function planKey(part: Pick<PlanPart, 'kind' | 'presentation'>): string {
   return `${part.kind}:${part.presentation}`

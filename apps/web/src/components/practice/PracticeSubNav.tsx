@@ -9,7 +9,7 @@ import { FamilyCodeDisplay } from '@/components/family'
 import { PlayerStuffModal } from '@/components/my-stuff/PlayerStuffModal'
 import { Z_INDEX } from '@/constants/zIndex'
 import { useTheme } from '@/contexts/ThemeContext'
-import { countedTries, nextBreakAfter } from '@/db/schema/session-plan-helpers'
+import { breaksEnabled, countedTries, nextBreakAfter } from '@/db/schema/session-plan-helpers'
 import type {
   GameBreakSettings,
   SessionPart,
@@ -1506,7 +1506,9 @@ export function PracticeSubNav({
                 redoLinearIndex={sessionHud.redoLinearIndex}
                 isDark={isDark}
                 compact={true}
-                gameBreakEnabled={gameBreakInfo?.enabled ?? false}
+                // The plan's break setting, not "a game is still ahead": the
+                // dots mark every game, the ones already played too
+                gameBreakEnabled={sessionHud.plan ? breaksEnabled(sessionHud.plan) : false}
               />
             </div>
 

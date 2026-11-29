@@ -25,3 +25,21 @@ export const SKIP_REASONS: Record<SkippedPart['reason'], string> = {
 export function describeSkippedPart(part: SkippedPart): string {
   return `${partNameOf(part.type)} skipped — ${part.detail ?? SKIP_REASONS[part.reason] ?? part.reason}`
 }
+
+/** The reasons the bundle before K6a-1 has words for. */
+const LEGACY_REASONS: ReadonlySet<SkippedPart['reason']> = new Set([
+  'not-ready',
+  'vetoed',
+  'no-visual-skills',
+])
+
+/**
+ * The sit-outs an open tab on the previous bundle can name. That bundle looks
+ * the reason up in its own table, which has no `too-short` or `off`, and would
+ * print "skipped — undefined". Wire fields the previous bundle reads carry only
+ * these; every sit-out travels alongside as `satOut` (and in the trace,
+ * `summary.composition.satOut`).
+ */
+export function legacySkippedParts(parts: readonly SkippedPart[]): SkippedPart[] {
+  return parts.filter((p) => LEGACY_REASONS.has(p.reason))
+}

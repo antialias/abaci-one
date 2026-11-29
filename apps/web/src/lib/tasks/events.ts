@@ -544,7 +544,10 @@ export type SessionPlanEvent =
       type: 'plan_structure_ready'
       message: string
       parts: Array<{ type: string; problemCount: number }>
+      /** Only the reasons every bundle can name (`legacySkippedParts`) */
       skippedParts?: SkippedPart[]
+      /** Every part that sat out, `too-short` included */
+      satOut?: SkippedPart[]
     }
   | {
       type: 'plan_generating_problem'

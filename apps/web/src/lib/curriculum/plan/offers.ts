@@ -230,10 +230,21 @@ export interface RecentPlanTrace {
   trace: PlanTrace | null
 }
 
+/**
+ * How many completed sessions `get_practice_plan` traces: an integer from 1 to
+ * 20, and 5 for anything that is not a finite number (MCP's argument is
+ * whatever the caller sent).
+ */
+export function readoutSessionsOf(sessions: unknown): number {
+  const n = typeof sessions === 'number' ? sessions : Number.NaN
+  if (!Number.isFinite(n)) return 5
+  return Math.max(1, Math.min(20, Math.floor(n)))
+}
+
 /** MCP's `get_practice_plan`: the offers, and the trace of the kid's last completed plans. */
 export async function getPracticePlanReadout(
   playerId: string,
-  sessions = 5
+  sessions?: unknown
 ): Promise<{ offers: OffersResponse; recent: RecentPlanTrace[] }> {
   const [offers, rows] = await Promise.all([
     getOffers(playerId),
@@ -248,7 +259,7 @@ export async function getPracticePlanReadout(
         and(eq(schema.sessionPlans.playerId, playerId), eq(schema.sessionPlans.status, 'completed'))
       )
       .orderBy(desc(schema.sessionPlans.completedAt))
-      .limit(Math.max(1, Math.min(50, Math.floor(sessions))))
+      .limit(readoutSessionsOf(sessions))
       .all(),
   ])
   return {

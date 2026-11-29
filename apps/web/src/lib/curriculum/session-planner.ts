@@ -104,7 +104,7 @@ import {
   type SessionFlowEvent,
 } from './session-flow'
 import { getWeakSkillIds, type SessionMode } from './session-mode'
-import { describeSkippedPart } from './skipped-parts'
+import { describeSkippedPart, legacySkippedParts } from './skipped-parts'
 
 // ============================================================================
 // Plan Generation
@@ -156,8 +156,14 @@ export type SessionPlanProgressEvent =
       type: 'plan_structure_ready'
       message: string
       parts: Array<{ type: string; problemCount: number }>
-      /** Requested parts the readiness gates dropped */
+      /**
+       * Requested parts that sat out, limited to the reasons every bundle can
+       * name (`legacySkippedParts`): an open tab on the previous bundle reads
+       * this and looks the reason up in its own table.
+       */
       skippedParts?: SkippedPart[]
+      /** Every part that sat out, `too-short` included; this bundle reads it when present */
+      satOut?: SkippedPart[]
     }
   | {
       type: 'plan_generating_problem'
@@ -687,7 +693,8 @@ export async function generateSessionPlan(
     type: 'plan_structure_ready',
     message: `Generating ${previewParts.reduce((s, p) => s + p.problemCount, 0)} problems...`,
     parts: previewParts,
-    skippedParts,
+    skippedParts: legacySkippedParts(skippedParts),
+    satOut: skippedParts,
   })
 
   for (const {

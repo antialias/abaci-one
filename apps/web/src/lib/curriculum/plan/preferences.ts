@@ -13,7 +13,7 @@ import {
   type PracticePlan,
   playerSessionPreferences,
 } from '@/db/schema/player-session-preferences'
-import { canonicalize, planFromWeights } from './practice-plan'
+import { canonicalize, isPracticePlanBody, planFromWeights } from './practice-plan'
 
 function samePlan(a: PracticePlan, b: PracticePlan): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
@@ -45,12 +45,18 @@ export async function loadPreferences(
 /**
  * The plan the preferences hold: the stored `plan`, else one derived from the
  * stored `partWeights`, else from the defaults' (A28.1). Nothing is written.
+ * A stored plan without a plan's shape (written before the PUT checked it)
+ * is treated as absent and logged, never thrown, so the kid's preferences,
+ * offers and Start keep working.
  */
 export function planOfPreferences(prefs: PlayerSessionPreferencesConfig | null): {
   plan: PracticePlan
   source: 'stored' | 'derived'
 } {
-  if (prefs?.plan && Array.isArray(prefs.plan.parts)) return { plan: prefs.plan, source: 'stored' }
+  if (prefs?.plan !== undefined && prefs.plan !== null) {
+    if (isPracticePlanBody(prefs.plan)) return { plan: prefs.plan, source: 'stored' }
+    console.warn('[preferences] stored plan is malformed; reading it as absent', prefs.plan)
+  }
   const weights = prefs?.partWeights ?? DEFAULT_SESSION_PREFERENCES.partWeights
   return { plan: planFromWeights(weights), source: 'derived' }
 }
@@ -73,7 +79,7 @@ export function mergePreferences(
   body: Partial<PlayerSessionPreferencesConfig>
 ): PlayerSessionPreferencesConfig {
   const merged = { ...(stored ?? {}), ...body } as PlayerSessionPreferencesConfig
-  if (!stored?.plan && body.plan) {
+  if (!(stored?.plan && isPracticePlanBody(stored.plan)) && body.plan) {
     const derived = canonicalize(planOfPreferences({ ...merged, plan: undefined }).plan).plan
     if (samePlan(canonicalize(body.plan).plan, derived)) delete merged.plan
   }

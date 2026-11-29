@@ -120,13 +120,6 @@ export function gameFollowsPart(
 }
 
 /**
- * Whether a game break runs after part `partIndex` (practice-kinds A28.4):
- * breaks are on and the part's `gameAfter` says so. Every reader of "a game
- * follows this part" asks this: the flow machine (`session-flow.ts`), the
- * abacus notice (`abacus-notice.ts`), the sub-nav's problems-until-game count
- * and the progress dots' game marks, so a per-gap choice changes them all.
- */
-/**
  * The first part at or after `fromIndex` that a game follows, or null when no
  * game is left in the session (breaks off, or no later part marked).
  */
@@ -141,6 +134,13 @@ export function nextBreakAfter(
   return null
 }
 
+/**
+ * Whether a game break runs after part `partIndex` (practice-kinds A28.4):
+ * breaks are on and the part's `gameAfter` says so. Every reader of "a game
+ * follows this part" asks this: the flow machine (`session-flow.ts`), the
+ * abacus notice (`abacus-notice.ts`), the sub-nav's problems-until-game count
+ * and the progress dots' game marks, so a per-gap choice changes them all.
+ */
 export function breakAfterPart(
   plan: Pick<SessionPlan, 'gameBreakSettings'> & { parts: readonly { gameAfter?: boolean }[] },
   partIndex: number

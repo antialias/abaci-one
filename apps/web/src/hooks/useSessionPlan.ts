@@ -379,7 +379,10 @@ async function createSessionPlanTask(params: GenerateSessionPlanParams): Promise
 
     // Handle 400 - every requested part gated out by readiness
     if (res.status === 400 && errorData.code === 'NO_ELIGIBLE_PARTS') {
-      throw new NoEligiblePartsClientError(errorData.error, errorData.skippedParts ?? [])
+      throw new NoEligiblePartsClientError(
+        errorData.error,
+        errorData.satOut ?? errorData.skippedParts ?? []
+      )
     }
     // Handle 403 - session limit reached (free tier)
     if (res.status === 403 && errorData.code === 'SESSION_LIMIT_REACHED') {
