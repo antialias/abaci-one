@@ -129,6 +129,15 @@ describe('the standing (C44 = C41)', () => {
     expect(flashStanding(flashCtx())).toEqual({ state: 'ready' })
   })
 
+  it('looks mastered once held at level 9 three sessions running', () => {
+    const at9 = (id: string) => ({ sessionId: id, completedAt: AT, level: 9, firstTries: [true] })
+    expect(flashStanding(flashCtx([at9('a'), at9('b')]))).toEqual({ state: 'ready' })
+    expect(flashStanding(flashCtx([at9('a'), at9('b'), at9('c')]))).toEqual({
+      state: 'looks-mastered',
+      detail: 'At the top level for three sessions in a row.',
+    })
+  })
+
   it("not yet with the frontier's sentence and progress", () => {
     const frontier = {
       rank: 0,

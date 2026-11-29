@@ -19,7 +19,7 @@ import type { LinearReadinessExplanation } from '../../../../linear-readiness'
 import { generateProblemFromConstraints } from '../../../../problem-generator'
 import { slimPartsSql } from '../../../../session-report-batch'
 import type { LevelInfo, Standing } from '../../../kind'
-import { type LevelSession, nextLevel } from '../../../ladder'
+import { heldTop, type LevelSession, nextLevel } from '../../../ladder'
 import type { PartOutline, PlannedPart, PlanSpec } from '../../../planner-registry'
 import { buildConstraintsFromPracticingSkills } from '../../plan'
 import { type FlashHistoryRow, flashLevelSessionsOf } from './history'
@@ -74,8 +74,16 @@ export function flashContextOf(
 }
 
 /** C44 (= C41): the frontier's sentence and progress */
+/** Read the abacus's detail for the same offer (C15) */
+const HELD_TOP_DETAIL = 'At the top level for three sessions in a row.'
+
 export function flashStanding(flash: FlashContext | null): Standing {
-  if (flash && flash.readySkillIds.size > 0) return { state: 'ready' }
+  if (flash && flash.readySkillIds.size > 0) {
+    // Held at the top step three sessions running: Read the abacus's offer and words
+    return heldTop(flash.history, FLASH_STEPS)
+      ? { state: 'looks-mastered', detail: HELD_TOP_DETAIL }
+      : { state: 'ready' }
+  }
   const frontier = flash?.frontier
   if (!frontier) {
     return { state: 'not-yet', code: 'not-ready', reason: 'no skill is marked ready for it yet.' }
