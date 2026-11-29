@@ -9,10 +9,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { findTryIndex, tryIdOf } from '@/db/schema/session-plan-normalize'
-import {
-  type ArithmeticItemStatus,
-  arithmeticItemCells,
-} from '@/lib/curriculum/parts/arithmetic/result-view'
+import { tryCellsOf as itemCells } from '@/lib/curriculum/parts/browser-registry'
+import type { ItemStatus } from '@/lib/curriculum/parts/item-cells'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import {
   abandonedSession,
@@ -36,14 +34,14 @@ import { attemptHistoryOf, browseCells } from '../BrowseModeView'
 import { SessionPlanOverview } from '../SessionPlanOverview'
 
 function statusCounts(fixture: SessionReportFixture, report: SessionReport) {
-  const counts: Record<ArithmeticItemStatus, number> = {
+  const counts: Record<ItemStatus, number> = {
     correct: 0,
     incorrect: 0,
     'not-counted': 0,
     'practice-only': 0,
     unanswered: 0,
   }
-  for (const cell of arithmeticItemCells(fixture.plan, report).flat()) counts[cell.status]++
+  for (const cell of itemCells(fixture.plan, report).flat()) counts[cell.status]++
   return counts
 }
 
@@ -63,7 +61,7 @@ function expectCellsMatchTotals(fixture: SessionReportFixture) {
       counts.unanswered
   ).toBe(totals.plannedProblems)
   // Every try the report lists sits in exactly one cell
-  const tries = arithmeticItemCells(fixture.plan, report)
+  const tries = itemCells(fixture.plan, report)
     .flat()
     .reduce((sum, cell) => sum + cell.tries.length, 0)
   expect(tries).toBe(totals.tries)
@@ -101,7 +99,7 @@ describe('arithmetic result cells: the report decides every verdict', () => {
 
   it('an excluded retry is not the verdict: the item stays wrong', () => {
     const fixture = gridSession()
-    const cell = arithmeticItemCells(fixture.plan, reportOf(fixture))[0][1]
+    const cell = itemCells(fixture.plan, reportOf(fixture))[0][1]
     expect(cell.tries.map((t) => [t.row.isCorrect, t.row.excluded])).toEqual([
       [false, false],
       [true, true],
@@ -112,7 +110,7 @@ describe('arithmetic result cells: the report decides every verdict', () => {
 
   it('every try is joined to its stored row, pre-Phase-1 rows without a tryId too', () => {
     for (const fixture of [legacyTenProblemSession(), tenProblemSession(), doOverSession()]) {
-      const cells = arithmeticItemCells(fixture.plan, reportOf(fixture)).flat()
+      const cells = itemCells(fixture.plan, reportOf(fixture)).flat()
       for (const cell of cells) {
         for (const t of cell.tries) {
           expect(t.resultIndex).toBeGreaterThanOrEqual(0)
@@ -140,7 +138,7 @@ describe('arithmetic result cells: the report decides every verdict', () => {
       // Its first try voided (voided rows are never listed); a practice-only do-over remains
       { ...last, kind: 'do_over' as const, round: 1, practiceOnly: true },
     ]
-    const cell = arithmeticItemCells(fixture.plan, { tries })[2][2]
+    const cell = itemCells(fixture.plan, { tries })[2][2]
     expect(cell.status).toBe('practice-only')
     expect(cell.firstTry).toBeNull()
     expect(cell.shown).not.toBeNull()
@@ -149,21 +147,21 @@ describe('arithmetic result cells: the report decides every verdict', () => {
   it('a practice-only do-over is a try of its item but not its verdict', () => {
     const fixture = doOverSession()
     const report = reportOf(fixture)
-    const first = arithmeticItemCells(fixture.plan, report)[0][0]
+    const first = itemCells(fixture.plan, report)[0][0]
     expect(first.tries.map((t) => t.row.practiceOnly)).toEqual([false, true])
     expect(first.verdict?.row.practiceOnly).toBe(false)
   })
 
   it('without a report every cell is unanswered: nothing is recounted from results', () => {
     const fixture = tenProblemSession()
-    const cells = arithmeticItemCells(fixture.plan, null).flat()
+    const cells = itemCells(fixture.plan, null).flat()
     expect(cells).toHaveLength(10)
     expect(cells.every((c) => c.status === 'unanswered' && c.shown === null)).toBe(true)
   })
 
   it('old sessions without slots have no cells: offline, sentinel', () => {
     for (const fixture of [offlineSession(), sentinelSession()]) {
-      expect(arithmeticItemCells(fixture.plan, reportOf(fixture)).flat()).toEqual([])
+      expect(itemCells(fixture.plan, reportOf(fixture)).flat()).toEqual([])
     }
   })
 })

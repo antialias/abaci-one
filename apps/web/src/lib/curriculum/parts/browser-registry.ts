@@ -8,13 +8,10 @@
 
 import { type ComponentType, createElement, type ReactElement } from 'react'
 import { AnnotatedProblem } from '@/components/practice/AnnotatedProblem'
-import {
-  CompactLinearProblem,
-  CompactVerticalProblem,
-} from '@/components/practice/CompactProblemDisplay'
 import type { AnySessionKind } from '@/components/practice/session/sessionKind'
 import type { BroadcastState } from '@/components/practice/session/types'
 import type { PlanPart } from '@/db/schema/player-session-preferences'
+import { type PartStateSource, partStateOf } from '@/db/schema/session-plan-normalize'
 import type { ProblemSlot, SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import type {
   KindBroadcast,
@@ -31,21 +28,26 @@ import { extractTargetSkillName } from './arithmetic/browser/PurposeBadge'
 import { ArithmeticSettingsPanel } from './arithmetic/browser/settings/ArithmeticSettingsPanel'
 import { VerticalProblem } from './arithmetic/browser/VerticalProblem'
 import {
-  type ArithmeticCellsPlan,
-  type ArithmeticItemCell,
-  type ArithmeticItemStatus,
   type ArithmeticPurpose,
-  arithmeticItemCells,
   arithmeticPartOverview,
   arithmeticSlotsOf,
-  triesBeforeItem,
 } from './arithmetic/result-view'
-import { arithmeticCursorLinearIndex, arithmeticItemNumber } from './arithmetic/session-view'
+import {
+  type CellsPlan,
+  type ItemCell,
+  type ItemStatus,
+  itemCells,
+  triesBeforeItem,
+} from './item-cells'
 import type { StoredPart } from './kind'
-import { kindIdOf, partItemsOf } from './registry'
+import { partPresentationLabelOf } from './presentations'
+import { readAbacusSessionKind } from './read-abacus/browser'
+import { findPartKind, kindIdOf, partItemsOf } from './registry'
 
 const browserKinds: ReadonlyMap<string, AnySessionKind> = new Map([
   [arithmeticSessionKind.id, arithmeticSessionKind as AnySessionKind],
+  // `unknown`: its entry phases are `never` (it has none), which `any` is not assignable to
+  [readAbacusSessionKind.id, readAbacusSessionKind as unknown as AnySessionKind],
 ])
 
 /** The part's browser half; undefined for a kind this image does not know (the shell shows loading). */
@@ -55,20 +57,61 @@ export function browserKindOf(
   return part ? browserKinds.get(kindIdOf(part)) : undefined
 }
 
-/**
- * The dots' index of the plan's cursor (the "Back to #N" number and the
- * browse start). Arithmetic's dots today; K5b draws the dots from `items()`.
- */
-export function cursorDotsIndexOf(plan: SessionPlan): number {
-  return arithmeticCursorLinearIndex(plan)
+// The dots number every part's items in part order (`items()`, R9), whatever
+// their kinds: an item's number is the items of the parts before it plus its
+// position in its own part, plus one.
+
+/** Items of the parts before part `partIndex` (the dots before its first). */
+function itemsBefore(parts: readonly StoredPart[], partIndex: number): number {
+  let n = 0
+  for (let i = 0; i < partIndex && i < parts.length; i++) n += partItemsOf(parts[i]).length
+  return n
 }
 
 /**
- * An item's number on screen (the dots' number, "Redoing Problem #N"); null
- * when part `partIndex` has no such item. Arithmetic's dots today, as above.
+ * The dots' index of position `index` of part `partIndex` (an item the plan
+ * no longer names keeps the number of its place).
  */
-export function itemNumberOf(plan: SessionPlan, partIndex: number, itemId: string): number | null {
-  return arithmeticItemNumber(plan.parts, partIndex, itemId)
+export function itemDotsIndexOf(
+  parts: readonly StoredPart[],
+  partIndex: number,
+  index: number
+): number {
+  return itemsBefore(parts, partIndex) + index
+}
+
+/**
+ * The dots' index of the plan's cursor (the "Back to #N" number, the browse
+ * start, the recording's problem marker): the current part's progress
+ * (`progress().done`, its cursor through its items) after the parts before it.
+ */
+export function cursorDotsIndexOf(plan: PartStateSource): number {
+  const partIndex = plan.currentPartIndex
+  const part = plan.parts[partIndex]
+  const kind = part ? findPartKind(part) : undefined
+  let done = 0
+  if (part && kind) {
+    try {
+      done = kind.progress(kind.contentOf(part), partStateOf(plan, partIndex), []).done
+    } catch {
+      done = 0
+    }
+  }
+  return itemDotsIndexOf(plan.parts, partIndex, done)
+}
+
+/**
+ * An item's number on screen (the dots' number, "Redoing Problem #N", a late
+ * note's "problem N"); null when part `partIndex` has no such item.
+ */
+export function itemNumberOf(
+  plan: Pick<SessionPlan, 'parts'>,
+  partIndex: number,
+  itemId: string
+): number | null {
+  const part = plan.parts[partIndex]
+  const index = part ? partItemsOf(part).findIndex((i) => i.itemId === itemId) : -1
+  return index < 0 ? null : itemDotsIndexOf(plan.parts, partIndex, index) + 1
 }
 
 // ============================================================================
@@ -199,27 +242,27 @@ export function observerDotsOf(
 // Try cards: history, review, browse (K5b)
 // ============================================================================
 
-// The history, review and browse panels draw a recorded try through these,
-// never through a kind's own views. Each is arithmetic's view with the props
-// its panel passed it before K5b (so nothing on screen changed); a part of
-// another kind draws nothing and its grid has no cells. They become the
-// kind's `TryCard` variants when `TryCard` takes them (§8).
+// The grids and browse have a cell for every item of every part (`items()`,
+// in part order), and each kind draws its own (`ItemCard`). The review and
+// browse panels' rich arithmetic views (an annotated problem, a try-out
+// preview) stay arithmetic's: a part of another kind is drawn by its
+// `ItemCard` and `TryCard` instead.
 
-/** One item of a part in a result grid, with the report's tries of it (arithmetic's slots). */
-export type TryCell = ArithmeticItemCell
+/** One item of a part in a result grid, with the report's tries of it */
+export type TryCell = ItemCell
 /** How a grid cell counts in the report */
-export type TryCellStatus = ArithmeticItemStatus
+export type TryCellStatus = ItemStatus
 
 /**
- * One cell per item, per part, with the report's tries of each item: a part
- * of a kind without a result grid has none. Without a report every cell is
- * unanswered.
+ * One cell per item, per part, with the report's tries of each item (a part
+ * of a kind this image does not know has none). Without a report every cell
+ * is unanswered.
  */
 export function tryCellsOf(
-  plan: ArithmeticCellsPlan,
+  plan: CellsPlan,
   report: Pick<SessionReport, 'tries'> | null | undefined
 ): TryCell[][] {
-  return arithmeticItemCells(plan, report)
+  return itemCells(plan, report, arithmeticSlotsOf)
 }
 
 /** The stored tries recorded before a cell's item was first answered (its auto-pause history). */
@@ -237,6 +280,7 @@ export function triesBeforeCell(
 export function tryCellEquationOf(
   cell: Pick<TryCell, 'slot'> & { shown?: TryCell['shown'] }
 ): { expression: string; answer: number } | null {
+  if (!cell.slot) return null
   const problem = cell.shown?.problem ?? cell.slot.problem
   if (!problem) return null
   return {
@@ -269,34 +313,39 @@ export function tryAnswerTextOf(row: Pick<SlotResult, 'payload' | 'studentAnswer
     : String(row.studentAnswer)
 }
 
-/** A grid cell's problem, compact (the all-problems grid); green / red by `isCorrect`. */
+/**
+ * A grid cell's item (the all-problems grid, browse), drawn by its kind's
+ * `ItemCard`; green / red by `isCorrect`. Nothing for a kind this image does
+ * not know.
+ */
 export function TryCellProblem({
   cell,
   isCorrect,
   isDark,
+  size = 'compact',
 }: {
-  cell: Pick<TryCell, 'part' | 'slot' | 'shown'>
+  cell: Pick<TryCell, 'part' | 'slotIndex' | 'itemId' | 'shown'>
   isCorrect?: boolean
   isDark: boolean
+  size?: 'compact' | 'large'
 }): ReactElement | null {
-  if (kindIdOf(cell.part) !== arithmeticSessionKind.id) return null
-  const result = cell.shown ?? undefined
-  const problem = result?.problem ?? cell.slot.problem
-  if (!problem) return null
-  const type = cell.part.type
-  return createElement(
-    type === 'abacus' || type === 'visualization' ? CompactVerticalProblem : CompactLinearProblem,
-    {
-      terms: problem.terms,
-      answer: problem.answer,
-      studentAnswer: result?.studentAnswer,
-      isCorrect,
-      isDark,
-    }
-  )
+  const kind = browserKindOf(cell.part)
+  if (!kind) return null
+  return createElement(kind.ItemCard, {
+    part: cell.part,
+    index: cell.slotIndex,
+    itemId: cell.itemId,
+    shown: cell.shown,
+    isCorrect,
+    isDark,
+    size,
+  })
 }
 
-/** A try to review (the summary's problems to review): annotated, by its skills' mastery when expanded. */
+/**
+ * A try to review (the summary's problems to review): arithmetic's annotated
+ * problem, by its skills' mastery when expanded; another kind's try card.
+ */
 export function TryReviewProblem({
   part,
   slot,
@@ -306,14 +355,23 @@ export function TryReviewProblem({
   isDark,
 }: {
   part: SessionPart
-  slot: ProblemSlot
+  /** Arithmetic's slot of the try's item; null for an item of another kind */
+  slot: ProblemSlot | null
   result: SlotResult
   skillMasteries?: Map<string, SkillBktResult> | Record<string, SkillBktResult>
   expanded: boolean
   isDark: boolean
 }): ReactElement | null {
-  if (kindIdOf(part) !== arithmeticSessionKind.id) return null
-  const problem = slot.problem
+  if (kindIdOf(part) !== arithmeticSessionKind.id) {
+    const kind = browserKindOf(part)
+    if (!kind) return null
+    return createElement(kind.TryCard, {
+      result,
+      presentation: partPresentationLabelOf(part).id,
+      isDark,
+    })
+  }
+  const problem = slot?.problem
   if (!problem) return null
   return createElement(AnnotatedProblem, {
     terms: problem.terms,

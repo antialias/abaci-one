@@ -63,11 +63,32 @@ async function seedStudent(request: APIRequestContext): Promise<string> {
   return playerId
 }
 
-async function startSession(request: APIRequestContext, playerId: string): Promise<Plan> {
+/**
+ * A one-minute session is one part: under the two-minute floor (A28.3) the
+ * second part sits out. `twoParts` asks for four minutes split evenly, the
+ * shortest session in which both parts run.
+ */
+async function startSession(
+  request: APIRequestContext,
+  playerId: string,
+  { twoParts = false }: { twoParts?: boolean } = {}
+): Promise<Plan> {
   const gen = await request.post(`/api/curriculum/${playerId}/sessions/plans`, {
     data: {
-      durationMinutes: 1,
-      enabledParts: { abacus: true, visualization: true, linear: false },
+      ...(twoParts
+        ? {
+            durationMinutes: 4,
+            plan: {
+              parts: [
+                { kind: 'arithmetic', presentation: 'abacus', share: 1, gameAfter: false },
+                { kind: 'arithmetic', presentation: 'visualization', share: 1, gameAfter: false },
+              ],
+            },
+          }
+        : {
+            durationMinutes: 1,
+            enabledParts: { abacus: true, visualization: true, linear: false },
+          }),
       gameBreakSettings: {
         enabled: false,
         maxDurationMinutes: 1,
@@ -485,7 +506,8 @@ test.describe('glitch notes (A23 R2)', () => {
     request,
   }) => {
     playerId = await seedStudent(request)
-    const plan = await startSession(request, playerId)
+    const plan = await startSession(request, playerId, { twoParts: true })
+    expect(plan.parts.length).toBe(2)
     await openSession(page, playerId)
     const last = plan.parts[0].slots.length - 1
     const lastSlot = plan.parts[0].slots[last].slotId

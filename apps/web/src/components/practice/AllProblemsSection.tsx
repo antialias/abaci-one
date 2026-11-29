@@ -25,10 +25,10 @@ import {
   tryCellEquationOf,
   tryCellsOf,
 } from '@/lib/curriculum/parts/browser-registry'
+import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import { css } from '../../../styled-system/css'
 import { calculateAutoPauseInfo, formatMs } from './autoPauseCalculator'
-import { getPartTypeLabel } from './sessionSummaryUtils'
 
 export interface AllProblemsSectionProps {
   /** The session plan: the problems themselves */
@@ -87,13 +87,15 @@ function CompactProblemItem({
 }: {
   cell: TryCell
   isDark: boolean
-  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void
+  /** Opens the problem's details; absent for an item without them (its card is all there is) */
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void
 }) {
   const { number: problemNumber, status } = cell
   const result = cell.shown ?? undefined
   // Green / red only for a verdict the report counts
   const verdict = isCounted(status) ? result : undefined
-  if (!tryCellEquationOf(cell)) return null
+  // An arithmetic slot without a problem (an old plan) has nothing to draw
+  if (cell.slot && !tryCellEquationOf(cell)) return null
 
   return (
     <button
@@ -103,6 +105,7 @@ function CompactProblemItem({
       data-status={status}
       title={STATUS_TITLE[status]}
       onClick={onClick}
+      disabled={!onClick}
       className={css({
         display: 'flex',
         alignItems: 'center',
@@ -132,12 +135,14 @@ function CompactProblemItem({
           : isDark
             ? 'gray.600'
             : 'gray.200',
-        cursor: 'pointer',
+        cursor: onClick ? 'pointer' : 'default',
         transition: 'all 0.15s ease',
-        _hover: {
-          borderColor: isDark ? 'blue.500' : 'blue.400',
-          boxShadow: 'sm',
-        },
+        _hover: onClick
+          ? {
+              borderColor: isDark ? 'blue.500' : 'blue.400',
+              boxShadow: 'sm',
+            }
+          : {},
         _active: {
           transform: 'scale(0.98)',
         },
@@ -452,7 +457,7 @@ function ProblemDetailPopover({
                 color: isDark ? 'gray.200' : 'gray.800',
               })}
             >
-              {getPartTypeLabel(part.type)}
+              {partPresentationLabelOf(part, 'summary').label}
             </span>
           </div>
 
@@ -604,7 +609,7 @@ export function AllProblemsSection({ plan, report, isDark }: AllProblemsSectionP
     report ? (report.parts[partIndex]?.plannedProblems ?? 0) : (cells[partIndex]?.length ?? 0)
 
   const handleProblemClick = useCallback(
-    (cell: TryCell) => {
+    (cell: TryCell & { slot: ProblemSlot }) => {
       setSelectedProblem({
         slot: cell.slot,
         part: cell.part,
@@ -715,7 +720,7 @@ export function AllProblemsSection({ plan, report, isDark }: AllProblemsSectionP
                     letterSpacing: '0.05em',
                   })}
                 >
-                  Part {part.partNumber}: {getPartTypeLabel(part.type)}
+                  Part {part.partNumber}: {partPresentationLabelOf(part, 'summary').label}
                   <span
                     className={css({
                       fontWeight: 'normal',
@@ -735,14 +740,17 @@ export function AllProblemsSection({ plan, report, isDark }: AllProblemsSectionP
                     gap: '0.5rem',
                   })}
                 >
-                  {(cells[partIndex] ?? []).map((cell) => (
-                    <CompactProblemItem
-                      key={cell.itemId}
-                      cell={cell}
-                      isDark={isDark}
-                      onClick={() => handleProblemClick(cell)}
-                    />
-                  ))}
+                  {(cells[partIndex] ?? []).map((cell) => {
+                    const slot = cell.slot
+                    return (
+                      <CompactProblemItem
+                        key={cell.itemId}
+                        cell={cell}
+                        isDark={isDark}
+                        onClick={slot ? () => handleProblemClick({ ...cell, slot }) : undefined}
+                      />
+                    )
+                  })}
                 </div>
               </section>
             ))}

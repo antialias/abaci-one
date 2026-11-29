@@ -151,6 +151,12 @@ export interface ItemViewProps<I, A extends TryClock, O, X extends EntryPhase<A>
   handle: MutableRefObject<ItemViewHandle | null>
   /** Loading or browsing: the view stays mounted (its hooks run) and draws nothing */
   hidden: boolean
+  /**
+   * Whether the kid can see the item now: one is on screen and nothing
+   * covers it (no part transition, no round interlude, no pause). A kind
+   * that times what the kid sees counts only while this is true.
+   */
+  showing: boolean
   /** The shell's do-over banner, drawn at the top of the item */
   banner: ReactNode
   /** The shell's overlays (the pause modal, the round interlude), drawn last */
@@ -190,6 +196,25 @@ export interface InterludeProps {
   itemCount: number
   student: { name: string; emoji: string }
   onComplete: () => void
+}
+
+/**
+ * One item as a result grid or browse shows it (K7): the item and, when it
+ * was answered, the try the cell shows. Each kind draws its own; the host
+ * lays the cells out in part order and never reads an item.
+ */
+export interface ItemCardProps {
+  part: SessionPlan['parts'][number]
+  /** The item's position in its part's `items()` */
+  index: number
+  itemId: string
+  /** The try the cell shows (its verdict's); null when unanswered */
+  shown: SlotResult | null
+  /** The cell's verdict colour; undefined = none */
+  isCorrect?: boolean
+  isDark: boolean
+  /** `compact` in a grid; `large` alone in browse */
+  size: 'compact' | 'large'
 }
 
 /** A kind's browser half for the session shell. */
@@ -241,6 +266,7 @@ export interface SessionKind<I, A extends TryClock, O, X extends EntryPhase<A>, 
   ItemView: ComponentType<ItemViewProps<I, A, O, X, Answer>>
   ObserverView: ComponentType<ObserverViewProps>
   TryCard: ComponentType<{ result: SlotResult; presentation: string; isDark: boolean }>
+  ItemCard: ComponentType<ItemCardProps>
   Interlude: ComponentType<InterludeProps>
 }
 

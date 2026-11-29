@@ -53,8 +53,8 @@ const OTHER_RECORDS: Record<string, string> = {
     "the try item of a shown item and its round (practice-kinds K5a-3b: the session kind's tryItemOf, positionOf, doOverWriteOf)",
   'lib/curriculum/parts/arithmetic/browser/useDigitEntry.ts':
     'the attempt on screen (practice-kinds K5a-1: moved from useInteractionPhase.ts)',
-  'lib/curriculum/parts/arithmetic/browser/RetryTransitionScreen.tsx':
-    'its epochNumber prop (the retry round shown; practice-kinds K5a-2: moved from components/practice/)',
+  'components/practice/session/RetryTransitionScreen.tsx':
+    'its epochNumber prop (the retry round shown; K5a-2 moved it into arithmetic, K7 to the shared session folder for every kind)',
   'app/practice/[studentId]/PracticeClient.tsx':
     "the submission's round and the do-over's redoContext",
   'hooks/useSessionBroadcast.ts': "the broadcast's retry context",

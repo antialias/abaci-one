@@ -16,6 +16,11 @@ export interface ProblemsToReviewPanelProps {
   skillMasteries: Record<string, SkillBktResult>
   /** Total problems in the session */
   totalProblems: number
+  /**
+   * Whether every problem's first try was right, in every part whatever its
+   * kind (the report's `firstTryCorrect` = `problems`): "Perfect!" says so
+   */
+  allFirstTriesRight: boolean
   /** Dark mode */
   isDark: boolean
 }
@@ -27,13 +32,14 @@ export interface ProblemsToReviewPanelProps {
  * - Auto-pause timing summary section
  * - All problems needing attention (no limit)
  * - ProblemToReview cards with annotations
- * - "All correct" celebration when no problems need attention
+ * - "All correct" celebration when no problem needs attention and every first try was right
  */
 export function ProblemsToReviewPanel({
   problems,
   results,
   skillMasteries,
   totalProblems,
+  allFirstTriesRight,
   isDark,
 }: ProblemsToReviewPanelProps) {
   // Calculate auto-pause info for timing summary
@@ -172,7 +178,7 @@ export function ProblemsToReviewPanel({
 
               return (
                 <ProblemToReview
-                  key={`${problem.part.partNumber}-${problem.slot.index}`}
+                  key={`${problem.part.partNumber}-${problem.index}`}
                   problem={problem}
                   allResultsBeforeThis={resultsBeforeThis}
                   skillMasteries={skillMasteries}
@@ -182,7 +188,7 @@ export function ProblemsToReviewPanel({
             })}
           </div>
         </section>
-      ) : (
+      ) : allFirstTriesRight ? (
         <div
           data-section="all-correct"
           className={css({
@@ -213,7 +219,7 @@ export function ProblemsToReviewPanel({
             Perfect! All problems answered correctly.
           </h3>
         </div>
-      )}
+      ) : null}
     </div>
   )
 }

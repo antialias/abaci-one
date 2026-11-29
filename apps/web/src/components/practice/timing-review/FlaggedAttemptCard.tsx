@@ -530,7 +530,10 @@ export function FlaggedAttemptCard({ playerId, attempt }: FlaggedAttemptCardProp
               _dark: { color: 'gray.50' },
             })}
           >
-            {formatProblem(result.problem.terms)} = {result.problem.answer}
+            {/* A try without an arithmetic problem (another kind's) has no line */}
+            {Array.isArray(result.problem?.terms)
+              ? `${formatProblem(result.problem.terms)} = ${result.problem.answer}`
+              : null}
           </span>
         </div>
         <span

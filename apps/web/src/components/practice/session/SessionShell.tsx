@@ -77,6 +77,8 @@ import {
 
 export interface SessionShellProps {
   plan: SessionPlan
+  /** A screen of the page's covers the item (the part transition): the item is not showing */
+  covered?: boolean
   /** Historical results from prior completed sessions for threshold calculation */
   historicalResults?: SlotResult[]
   /** Student info for display in pause modal */
@@ -230,6 +232,7 @@ export function SessionShell(props: SessionShellProps) {
 function KindSession({
   kind,
   plan,
+  covered = false,
   historicalResults,
   student,
   onAnswer,
@@ -1243,6 +1246,13 @@ function KindSession({
         slidePending={slidePending}
         handle={viewHandle}
         hidden={isLoading || isBrowseModeProp || holdOnOpen}
+        showing={
+          activeItem !== null &&
+          !(isLoading || isBrowseModeProp || holdOnOpen) &&
+          !covered &&
+          !isInInterlude &&
+          !isPaused
+        }
         banner={banner}
         overlays={overlays}
         note={underNote}

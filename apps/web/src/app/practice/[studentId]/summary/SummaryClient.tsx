@@ -683,6 +683,11 @@ export function SummaryClient({
                             results={sessionResults}
                             skillMasteries={skillMasteries}
                             totalProblems={report?.totals.problems ?? 0}
+                            allFirstTriesRight={
+                              report
+                                ? report.totals.firstTryCorrect === report.totals.problems
+                                : false
+                            }
                             isDark={isDark}
                           />
                         </div>

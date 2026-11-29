@@ -17,18 +17,15 @@
 'use client'
 
 import { useState } from 'react'
-import { css } from '../../../styled-system/css'
 import type { SkillBktResult } from '@/lib/curriculum/bkt'
 import { TryReviewProblem } from '@/lib/curriculum/parts/browser-registry'
+import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
+import { css } from '../../../styled-system/css'
 import { calculateAutoPauseInfo, formatMs } from './autoPauseCalculator'
 import { getPurposeColors, getPurposeConfig } from './purposeExplanations'
-import {
-  type AttentionReason,
-  getPartTypeLabel,
-  type ProblemNeedingAttention,
-} from './sessionSummaryUtils'
-import { getWeakSkillsForProblem } from './weakSkillUtils'
+import type { AttentionReason, ProblemNeedingAttention } from './sessionSummaryUtils'
 import { WeakSkillsSummary } from './WeakSkillsSummary'
+import { getWeakSkillsForProblem } from './weakSkillUtils'
 
 export interface ProblemToReviewProps {
   /** The problem that needs attention */
@@ -39,22 +36,6 @@ export interface ProblemToReviewProps {
   skillMasteries?: Map<string, SkillBktResult> | Record<string, SkillBktResult>
   /** Dark mode */
   isDark: boolean
-}
-
-/**
- * Get emoji for part type
- */
-function getPartTypeEmoji(type: string): string {
-  switch (type) {
-    case 'abacus':
-      return '🧮'
-    case 'visualization':
-      return '🧠'
-    case 'linear':
-      return '📝'
-    default:
-      return '📝'
-  }
 }
 
 /**
@@ -152,7 +133,7 @@ export function ProblemToReview({
   const [isExpanded, setIsExpanded] = useState(false)
 
   const { result, slot, part, problemNumber, reasons } = problem
-  const { problem: generatedProblem } = slot
+  const partName = partPresentationLabelOf(part, 'summary')
   const isIncorrect = !result.isCorrect
 
   // Calculate auto-pause stats for timing info
@@ -165,7 +146,8 @@ export function ProblemToReview({
     3 // Max display in collapsed mode
   )
 
-  if (!generatedProblem) return null
+  // An arithmetic slot without a problem (an old plan) has nothing to review
+  if (slot && !slot.problem) return null
 
   return (
     <div
@@ -248,7 +230,7 @@ export function ProblemToReview({
               color: isDark ? 'gray.300' : 'gray.600',
             })}
           >
-            {getPartTypeEmoji(part.type)} {getPartTypeLabel(part.type)}
+            {partName.emoji} {partName.label}
           </span>
         </div>
 
@@ -378,27 +360,29 @@ export function ProblemToReview({
                 transition: 'opacity 0.2s ease-out',
               })}
             >
-              {/* Purpose explanation */}
-              <div
-                className={css({
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.25rem',
-                })}
-              >
-                <span
+              {/* Purpose explanation (an arithmetic slot's) */}
+              {slot && (
+                <div
                   className={css({
-                    fontSize: '0.6875rem',
-                    fontWeight: '600',
-                    color: isDark ? 'gray.400' : 'gray.500',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.05em',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.25rem',
                   })}
                 >
-                  Purpose
-                </span>
-                <PurposeBadge purpose={slot.purpose} isDark={isDark} showExplanation />
-              </div>
+                  <span
+                    className={css({
+                      fontSize: '0.6875rem',
+                      fontWeight: '600',
+                      color: isDark ? 'gray.400' : 'gray.500',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.05em',
+                    })}
+                  >
+                    Purpose
+                  </span>
+                  <PurposeBadge purpose={slot.purpose} isDark={isDark} showExplanation />
+                </div>
+              )}
 
               {/* Timing info */}
               <div

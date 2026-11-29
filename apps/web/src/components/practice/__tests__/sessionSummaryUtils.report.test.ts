@@ -24,7 +24,7 @@ describe('reportedProblems', () => {
     expect(report.totals.problems).toBe(9)
 
     const all = filterProblemsNeedingAttention(getProblemsWithContext(plan), Infinity)
-    expect(all.map((p) => p.slot.slotId)).toEqual(['fx-p2s0'])
+    expect(all.map((p) => p.slot?.slotId)).toEqual(['fx-p2s0'])
 
     const counted = filterProblemsNeedingAttention(
       reportedProblems(getProblemsWithContext(plan), results),

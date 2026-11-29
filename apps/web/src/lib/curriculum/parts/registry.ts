@@ -11,9 +11,11 @@
 import type { SlotResult } from '@/db/schema/session-plans'
 import { arithmeticKind } from './arithmetic/server'
 import type { AnyPartKind, ItemRef, StoredPart } from './kind'
+import { readAbacusKind } from './read-abacus/server'
 
 export const partKinds: ReadonlyMap<string, AnyPartKind> = new Map([
   [arithmeticKind.id, arithmeticKind as AnyPartKind],
+  [readAbacusKind.id, readAbacusKind as unknown as AnyPartKind],
 ])
 
 /** The kind id of a stored part; absent = arithmetic (old plans). */
@@ -56,11 +58,17 @@ export function describeTry(part: StoredPart | undefined, row: SlotResult): stri
 
 /**
  * A part's items in order (its kind's `items()`): one dot each, position =
- * index (R9). Empty for a kind this image does not know (K5b).
+ * index (R9). Empty for a kind this image does not know (K5b) and for a
+ * part whose content cannot be read (an old slot-less part).
  */
 export function partItemsOf(part: StoredPart): ItemRef[] {
   const kind = findPartKind(part)
-  return kind ? kind.items(kind.contentOf(part)) : []
+  if (!kind) return []
+  try {
+    return kind.items(kind.contentOf(part))
+  } catch {
+    return []
+  }
 }
 
 /** Items planned for a part (its `items()`); 0 for an unknown kind. */

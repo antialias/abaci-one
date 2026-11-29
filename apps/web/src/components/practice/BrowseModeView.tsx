@@ -15,6 +15,7 @@ import type { SessionPlan } from '@/db/schema/session-plans'
 import { useSessionReport } from '@/hooks/useSessionReport'
 import {
   type TryCell,
+  TryCellProblem,
   triesBeforeCell,
   tryCellEquationOf,
   tryCellsOf,
@@ -104,6 +105,8 @@ export function BrowseModeView({
 
   // The planned item's equation (its answer heads the attempt history)
   const plannedEquation = currentCell ? tryCellEquationOf({ slot: currentCell.slot }) : null
+  // Arithmetic's slot: its detailed card and try-out panel; any other item is its kind's card
+  const slot = currentCell?.slot ?? null
 
   // Is this the current practice problem?
   const isCurrentPractice = browseIndex === currentPracticeIndex
@@ -157,61 +160,102 @@ export function BrowseModeView({
       )}
 
       {/* Problem Display */}
-      <DetailedProblemCard
-        slot={currentCell.slot}
-        part={currentCell.part}
-        result={result}
-        autoPauseStats={autoPauseStats}
-        isDark={isDark}
-        problemNumber={browseIndex + 1}
-      />
-
-      {/* Action Button - Toggle practice mode */}
-      <div
-        data-element="browse-action"
-        className={css({
-          display: 'flex',
-          justifyContent: 'center',
-          gap: '0.75rem',
-          padding: '0.5rem 0',
-        })}
-      >
-        <button
-          type="button"
-          data-action={isPracticing ? 'close-practice' : 'practice-this-problem'}
-          onClick={() => setIsPracticing((prev) => !prev)}
+      {slot ? (
+        <DetailedProblemCard
+          slot={slot}
+          part={currentCell.part}
+          result={result}
+          autoPauseStats={autoPauseStats}
+          isDark={isDark}
+          problemNumber={browseIndex + 1}
+        />
+      ) : (
+        <div
+          data-element="browse-item-card"
+          data-problem-number={browseIndex + 1}
+          data-status={currentCell.status}
           className={css({
-            padding: '0.75rem 1.5rem',
-            fontSize: '1rem',
-            fontWeight: 'bold',
-            borderRadius: '8px',
-            border: isPracticing ? '2px solid' : 'none',
-            borderColor: isPracticing ? (isDark ? 'gray.500' : 'gray.400') : undefined,
-            cursor: 'pointer',
-            backgroundColor: isPracticing ? 'transparent' : isDark ? 'green.600' : 'green.500',
-            color: isPracticing ? (isDark ? 'gray.300' : 'gray.600') : 'white',
-            transition: 'all 0.15s ease',
-            _hover: {
-              backgroundColor: isPracticing
-                ? isDark
-                  ? 'gray.700'
-                  : 'gray.100'
-                : isDark
-                  ? 'green.500'
-                  : 'green.600',
-              transform: 'scale(1.02)',
-            },
-            _active: {
-              transform: 'scale(0.98)',
-            },
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '1rem',
+            borderRadius: '12px',
+            border: '1px solid',
+            borderColor: isDark ? 'gray.700' : 'gray.200',
+            backgroundColor: isDark ? 'gray.800' : 'white',
           })}
         >
-          {isPracticing ? 'Close Practice Panel' : 'Practice This Problem'}
-        </button>
-      </div>
+          <span
+            className={css({
+              fontSize: '0.875rem',
+              fontWeight: 'bold',
+              color: isDark ? 'gray.400' : 'gray.600',
+            })}
+          >
+            #{browseIndex + 1}
+          </span>
+          <TryCellProblem
+            cell={currentCell}
+            isCorrect={
+              currentCell.status === 'correct' || currentCell.status === 'incorrect'
+                ? currentCell.status === 'correct'
+                : undefined
+            }
+            isDark={isDark}
+            size="large"
+          />
+        </div>
+      )}
+
+      {/* Action Button - Toggle practice mode */}
+      {slot && (
+        <div
+          data-element="browse-action"
+          className={css({
+            display: 'flex',
+            justifyContent: 'center',
+            gap: '0.75rem',
+            padding: '0.5rem 0',
+          })}
+        >
+          <button
+            type="button"
+            data-action={isPracticing ? 'close-practice' : 'practice-this-problem'}
+            onClick={() => setIsPracticing((prev) => !prev)}
+            className={css({
+              padding: '0.75rem 1.5rem',
+              fontSize: '1rem',
+              fontWeight: 'bold',
+              borderRadius: '8px',
+              border: isPracticing ? '2px solid' : 'none',
+              borderColor: isPracticing ? (isDark ? 'gray.500' : 'gray.400') : undefined,
+              cursor: 'pointer',
+              backgroundColor: isPracticing ? 'transparent' : isDark ? 'green.600' : 'green.500',
+              color: isPracticing ? (isDark ? 'gray.300' : 'gray.600') : 'white',
+              transition: 'all 0.15s ease',
+              _hover: {
+                backgroundColor: isPracticing
+                  ? isDark
+                    ? 'gray.700'
+                    : 'gray.100'
+                  : isDark
+                    ? 'green.500'
+                    : 'green.600',
+                transform: 'scale(1.02)',
+              },
+              _active: {
+                transform: 'scale(0.98)',
+              },
+            })}
+          >
+            {isPracticing ? 'Close Practice Panel' : 'Practice This Problem'}
+          </button>
+        </div>
+      )}
 
       {/* Inline Practice Preview - shown when practicing */}
-      {isPracticing && (
+      {isPracticing && slot && (
         <div
           data-element="practice-panel"
           className={css({
@@ -252,7 +296,7 @@ export function BrowseModeView({
             </span>
           </div>
           <PracticePreview
-            slot={currentCell.slot}
+            slot={slot}
             part={currentCell.part}
             problemNumber={browseIndex + 1}
             onBack={() => setIsPracticing(false)}

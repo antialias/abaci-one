@@ -10,10 +10,10 @@
  * the feedback (`note`).
  */
 
+import { PracticeFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ObserverViewProps } from '@/components/practice/session/sessionKind'
 import { css } from '../../../../../../styled-system/css'
 import { LinearProblem } from './LinearProblem'
-import { PracticeFeedback } from './PracticeFeedback'
 import { PurposeBadge } from './PurposeBadge'
 import { VerticalProblem } from './VerticalProblem'
 

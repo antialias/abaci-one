@@ -304,3 +304,19 @@ describe('FlaggedAttemptCard — idle-capped attempt with a raw span', () => {
     expect(screen.getByRole('button', { name: /Reset to automatic/i })).toBeInTheDocument()
   })
 })
+
+describe('FlaggedAttemptCard — a try without an arithmetic problem (K7)', () => {
+  it('draws the card without a problem line instead of crashing', () => {
+    const { problem: _problem, ...withoutProblem } = legacyResult
+    const attempt: FlaggedAttempt = {
+      ...legacyAttempt,
+      result: {
+        ...withoutProblem,
+        payload: { kind: 'read_abacus' },
+      } as unknown as SerializedSlotResult,
+    }
+    render(<FlaggedAttemptCard playerId="player-1" attempt={attempt} />, { wrapper })
+    expect(screen.getByText('Unrealistic')).toBeInTheDocument()
+    expect(document.querySelector('[data-element="problem"]')?.textContent).toBe('')
+  })
+})

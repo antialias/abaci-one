@@ -155,7 +155,7 @@ vi.mock('../../practice/MobileResultsSummary', () => ({
 vi.mock('../../practice/ObserverTransitionView', () => ({
   ObserverTransitionView: () => null,
 }))
-vi.mock('@/lib/curriculum/parts/arithmetic/browser/PracticeFeedback', () => ({
+vi.mock('@/components/practice/session/PracticeFeedback', () => ({
   PracticeFeedback: () => null,
 }))
 vi.mock('@/lib/curriculum/parts/arithmetic/browser/PurposeBadge', () => ({

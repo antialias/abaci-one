@@ -16,6 +16,7 @@ describe('arithmetic presentations', () => {
       ['abacus', 'abacus'],
       ['visualization', 'visualization'],
       ['linear', 'linear'],
+      ['static', 'read_abacus'],
     ])
   })
 

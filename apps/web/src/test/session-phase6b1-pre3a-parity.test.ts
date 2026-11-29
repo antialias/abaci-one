@@ -22,10 +22,8 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as schema from '@/db/schema'
 import type { GeneratedProblem, SessionPart, SlotResult } from '@/db/schema/session-plans'
-import {
-  arithmeticItemCells,
-  arithmeticPartOverview,
-} from '@/lib/curriculum/parts/arithmetic/result-view'
+import { arithmeticPartOverview } from '@/lib/curriculum/parts/arithmetic/result-view'
+import { tryCellsOf as itemCells } from '@/lib/curriculum/parts/browser-registry'
 import {
   getPaginatedSessions,
   getRecentSessionDates,
@@ -346,7 +344,7 @@ describe('Phase 6b-1: finished pre-3a sessions render as they did under 6b-0', (
         report,
         summary: summarizeSessionReport(report),
         listReport,
-        grid: arithmeticItemCells(plan, report),
+        grid: itemCells(plan, report),
         overview: plan.parts.map((part) => arithmeticPartOverview(part)),
         song: song.promptInput,
       }

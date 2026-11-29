@@ -52,14 +52,14 @@ import type {
 import type { GameResultsReport } from '@/lib/arcade/game-sdk/types'
 import { abacusNoticeOnTransition } from '@/lib/curriculum/abacus-notice'
 import {
-  arithmeticCursorLinearIndex,
   arithmeticDotsPosition,
-  arithmeticItemNumber,
-  arithmeticLinearIndex,
   arithmeticSlotOf,
   arithmeticTryCount,
 } from '@/lib/curriculum/parts/arithmetic/session-view'
 import {
+  cursorDotsIndexOf,
+  itemDotsIndexOf,
+  itemNumberOf,
   kindBroadcastFromScreen,
   observerPositionOf,
 } from '@/lib/curriculum/parts/browser-registry'
@@ -417,8 +417,8 @@ export function PracticeClient({
       }
       // (an item the plan does not name still gets its marker, numbered by its slot)
       const problemNumber =
-        arithmeticItemNumber(currentPlan.parts, item.partIndex, item.itemId) ??
-        arithmeticLinearIndex(currentPlan.parts, item.partIndex, result.slotIndex) + 1
+        itemNumberOf(currentPlan, item.partIndex, item.itemId) ??
+        itemDotsIndexOf(currentPlan.parts, item.partIndex, result.slotIndex) + 1
       sendProblemMarkerRef.current?.(
         problemNumber,
         item.partIndex,
@@ -544,8 +544,8 @@ export function PracticeClient({
         doOver: true,
       }
       const problemNumber =
-        arithmeticItemNumber(currentPlan.parts, item.partIndex, item.itemId) ??
-        arithmeticLinearIndex(currentPlan.parts, item.partIndex, redoContext.originalSlotIndex) + 1
+        itemNumberOf(currentPlan, item.partIndex, item.itemId) ??
+        itemDotsIndexOf(currentPlan.parts, item.partIndex, redoContext.originalSlotIndex) + 1
       sendProblemMarkerRef.current?.(
         problemNumber,
         item.partIndex,
@@ -748,7 +748,7 @@ export function PracticeClient({
   sendProblemMarkerRef.current = sendProblemMarker
   // The problem number the DVR markers key on: the plan's cursor (a do-over
   // does not move it, and has its own marker below)
-  const shownProblemNumber = broadcastState ? arithmeticCursorLinearIndex(currentPlan) + 1 : null
+  const shownProblemNumber = broadcastState ? cursorDotsIndexOf(currentPlan) + 1 : null
 
   // When recording starts, emit problem-shown marker for the current problem
   // This handles the case where recording starts mid-session after the first problem-shown was dropped
@@ -1147,6 +1147,11 @@ export function PracticeClient({
             >
               <SessionShell
                 plan={currentPlan}
+                covered={
+                  transitionKey !== null &&
+                  transitionParts !== null &&
+                  transitionShown?.key === transitionKey
+                }
                 historicalResults={historicalResults}
                 student={{
                   id: player.id,

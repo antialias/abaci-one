@@ -1,0 +1,392 @@
+/**
+ * Read the abacus (practice-kinds K7) in a real session: a plan holding
+ * Abacus then Read the abacus, the game break between them, one wrong read
+ * on purpose. The server judges every try and stores the part's level on
+ * each; the wrong read comes back in a retry round; the summary follows the
+ * last part with no game after it.
+ *
+ * Turns `practice_kinds.read_abacus` on for the run and puts it back after.
+ *
+ *   BASE_URL=http://localhost:3032 npx playwright test read-abacus-part --workers=1
+ */
+import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
+
+const FLAG = 'practice_kinds.read_abacus'
+const SHOTS = process.env.K7_SHOTS_DIR
+
+interface ReadItem {
+  itemId: string
+  value: number
+  columns: number
+}
+interface Part {
+  kind?: string
+  presentation?: string
+  gameAfter?: boolean
+  slots?: unknown[]
+  content?: { level: number; items: ReadItem[] }
+}
+interface Result {
+  partNumber: number
+  slotId?: string
+  itemId?: string
+  isCorrect: boolean
+  studentAnswer: number
+  kind?: 'first' | 'retry' | 'do_over'
+  round?: number
+  payload?: { kind?: string; level?: number; item?: { value: number } }
+}
+interface Plan {
+  id: string
+  status: string
+  parts: Part[]
+  results: Result[]
+  breaks?: { afterPartIndex: number }[]
+}
+
+/** The flag's state before the run, to put back after */
+let flagBefore: { exists: boolean; enabled: boolean } = { exists: false, enabled: false }
+
+async function setFlag(request: APIRequestContext, enabled: boolean) {
+  const list = await request.get('/api/admin/feature-flags')
+  expect(list.ok(), await list.text()).toBeTruthy()
+  const { flags } = (await list.json()) as { flags: { key: string; enabled: boolean }[] }
+  const existing = flags.find((f) => f.key === FLAG)
+  if (existing) {
+    const r = await request.patch(`/api/admin/feature-flags/${FLAG}`, { data: { enabled } })
+    expect(r.ok(), await r.text()).toBeTruthy()
+  } else {
+    const r = await request.post('/api/admin/feature-flags', { data: { key: FLAG, enabled } })
+    expect(r.ok(), await r.text()).toBeTruthy()
+  }
+  return existing ? { exists: true, enabled: existing.enabled } : { exists: false, enabled: false }
+}
+
+async function restoreFlag(request: APIRequestContext) {
+  if (flagBefore.exists) {
+    await request.patch(`/api/admin/feature-flags/${FLAG}`, {
+      data: { enabled: flagBefore.enabled },
+    })
+  } else {
+    await request.delete(`/api/admin/feature-flags/${FLAG}`)
+  }
+}
+
+async function getPlan(request: APIRequestContext, playerId: string, planId: string) {
+  const r = await request.get(`/api/curriculum/${playerId}/sessions/plans/${planId}`)
+  expect(r.ok()).toBeTruthy()
+  return (await r.json()).plan as Plan
+}
+
+async function shot(page: Page, name: string) {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` })
+}
+
+/** Types the shown arithmetic problem's answer and waits for the server to store the try */
+async function answerArithmetic(
+  page: Page,
+  request: APIRequestContext,
+  playerId: string,
+  planId: string
+) {
+  await expect(page.locator('[data-component="active-session"]')).toHaveAttribute(
+    'data-phase',
+    'inputting',
+    { timeout: 20000 }
+  )
+  const problem = page.locator('[data-component="vertical-problem"][data-status="active"]')
+  await expect(problem).toBeVisible({ timeout: 15000 })
+  const value = await problem.getAttribute('data-correct-answer')
+  if (!value) throw new Error('No data-correct-answer on vertical problem')
+  const before = (await getPlan(request, playerId, planId)).results.length
+  // Keys go to the item once the last one has slid off
+  await expect(page.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
+  // The item listens for keys once it knows the device has a keyboard: the
+  // first key is pressed until its digit shows (as glitch-notes' pressFirstKey)
+  const cells = problem.locator('[data-element="answer-cell"]')
+  await expect(async () => {
+    if ((await cells.count()) === 0) await page.keyboard.press(value[0])
+    await expect(cells).not.toHaveCount(0, { timeout: 1000 })
+  }).toPass({ timeout: 10000 })
+  for (const digit of value.slice(1)) await page.keyboard.press(digit)
+  // Arithmetic submits a right answer by itself; Enter when it waits for one
+  if (await problem.isVisible()) await page.keyboard.press('Enter')
+  await expect
+    .poll(async () => (await getPlan(request, playerId, planId)).results.length, {
+      timeout: 15000,
+    })
+    .toBe(before + 1)
+}
+
+/** Reads the shown number: right, or one more than it (wrong) */
+async function answerRead(page: Page, right: boolean, last = false) {
+  const session = page.locator('[data-component="active-session"][data-kind="read_abacus"]')
+  const item = session.locator('[data-element="problem-container"]')
+  await expect(session).toHaveAttribute('data-phase', 'inputting', { timeout: 15000 })
+  await expect(session.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
+  const value = Number(await item.getAttribute('data-correct-answer'))
+  const typed = String(right ? value : value + 1)
+  for (const digit of typed) await page.keyboard.press(digit)
+  await expect(session.locator('[data-element="read-abacus-answer"]')).toHaveText(
+    Number(typed).toLocaleString('en-US')
+  )
+  await page.keyboard.press('Enter')
+  // A part's (or the session's) last try goes straight on to what follows
+  if (last) return value
+  const verdict = session.locator(
+    `[data-element="read-abacus-answer"][data-verdict="${right ? 'correct' : 'incorrect'}"]`
+  )
+  await expect(verdict.first()).toBeVisible({ timeout: 15000 })
+  return value
+}
+
+/**
+ * From the end of a part to the next one's first item: skips the transition
+ * and the game break, and puts the abacus away or picks it up when asked.
+ */
+async function throughBreak(page: Page) {
+  const transition = page.locator('[data-component="part-transition-screen"]')
+  await expect(transition).toBeVisible({ timeout: 15000 })
+  await page.locator('[data-action="skip-transition"]').click()
+  await expect(page.locator('[data-component="game-break-screen"]')).toBeVisible({
+    timeout: 15000,
+  })
+  await page.locator('[data-action="skip-break"]').click()
+  const notice = page.locator('[data-component="abacus-notice-screen"]')
+  const item = page.locator('[data-component="active-session"]')
+  await expect(notice.or(item).first()).toBeVisible({ timeout: 15000 })
+  if (await notice.isVisible()) await page.locator('[data-action="continue-abacus-notice"]').click()
+}
+
+test.describe('Read the abacus in a session (K7)', () => {
+  test.setTimeout(120_000)
+  test.beforeAll(async ({ request }) => {
+    flagBefore = await setFlag(request, true)
+  })
+  test.afterAll(async ({ request }) => {
+    await restoreFlag(request)
+  })
+
+  test('abacus → break → read the abacus with one wrong read → summary', async ({
+    page,
+    request,
+  }) => {
+    const created = await request.post('/api/debug/practice-session', {
+      data: { preset: 'read-abacus' },
+    })
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const { playerId, sessionId, redirectUrl } = await created.json()
+    try {
+      const plan = await getPlan(request, playerId, sessionId)
+      expect(plan.parts.map((p) => p.kind ?? 'arithmetic')).toEqual(['arithmetic', 'read_abacus'])
+      const read = plan.parts[1]
+      expect(read.presentation).toBe('static')
+      const level = read.content?.level
+      expect(level).toBeGreaterThanOrEqual(1)
+      const items = read.content?.items ?? []
+      expect(items).toHaveLength(2)
+      for (const it of items) expect(String(it.value)).toHaveLength(it.columns)
+
+      await page.goto(redirectUrl)
+      await page.waitForLoadState('networkidle')
+      for (let i = 0; i < (plan.parts[0].slots?.length ?? 0); i++) {
+        await answerArithmetic(page, request, playerId, sessionId)
+      }
+
+      // Abacus → the transition, then the break the plan puts after part 1
+      const transition = page.locator('[data-component="part-transition-screen"]')
+      await expect(transition).toBeVisible({ timeout: 15000 })
+      await page.locator('[data-action="skip-transition"]').click()
+      await expect(page.locator('[data-component="game-break-screen"]')).toBeVisible({
+        timeout: 15000,
+      })
+      await page.locator('[data-action="skip-break"]').click()
+
+      // The read part needs no abacus in the hand: put it aside
+      const notice = page.locator('[data-component="abacus-notice-screen"]')
+      await expect(notice).toBeVisible({ timeout: 15000 })
+      await expect(notice.locator('[data-element="abacus-action"]')).toHaveText(
+        /Put your abacus aside/
+      )
+      await shot(page, 'e2e-transition')
+      await page.locator('[data-action="continue-abacus-notice"]').click()
+
+      // Item 1 wrong, item 2 right, then item 1 again in the retry round
+      const first = await answerRead(page, false)
+      await answerRead(page, true)
+      await expect(page.locator('[data-element="retry-indicator"]')).toBeVisible({
+        timeout: 15000,
+      })
+      const again = await answerRead(page, true, true)
+      expect(again).toBe(first)
+
+      // No game after the last part: the summary
+      await expect(page.locator('[data-component="practice-summary-page"]')).toBeVisible({
+        timeout: 30_000,
+      })
+      await expect(page.locator('[data-component="game-break-screen"]')).toHaveCount(0)
+
+      const server = await getPlan(request, playerId, sessionId)
+      expect(server.status).toBe('completed')
+      expect((server.breaks ?? []).map((b) => b.afterPartIndex)).toEqual([0])
+
+      // Every read try: the server's verdict, the part's level on its payload
+      const tries = server.results.filter((r) => r.partNumber === 2)
+      expect(tries).toHaveLength(3)
+      for (const t of tries) {
+        expect(t.payload?.kind).toBe('read_abacus')
+        expect(t.payload?.level).toBe(level)
+        expect(t.isCorrect).toBe(t.studentAnswer === t.payload?.item?.value)
+      }
+      expect(tries.map((t) => [t.kind, t.isCorrect])).toEqual([
+        ['first', false],
+        ['first', true],
+        ['retry', true],
+      ])
+      expect(tries[0].studentAnswer).toBe(first + 1)
+
+      // The part's line in the session's report, and on the summary
+      const report = await request.get(
+        `/api/curriculum/${playerId}/sessions/plans/${sessionId}/report`
+      )
+      expect(report.ok()).toBeTruthy()
+      const { parts } = (await report.json()).report as {
+        parts: { kind: string; presentation: string; tries: number; problems: number }[]
+      }
+      expect(parts[1]).toMatchObject({
+        kind: 'read_abacus',
+        presentation: 'static',
+        problems: 2,
+        tries: 3,
+        firstTryCorrect: 1,
+        fixedInRetries: 1,
+        unresolved: 0,
+      })
+      const summary = page.locator('[data-component="practice-summary-page"]')
+      await expect(summary).toContainText('Read the abacus')
+      // A misread fixed in a retry is no "Perfect!"
+      await expect(summary.locator('[data-component="problems-to-review-panel"]')).toBeVisible()
+      await expect(summary.locator('[data-section="all-correct"]')).toHaveCount(0)
+      // All Problems names the read part and draws its cells
+      await summary.getByText(/All Session Problems/).click()
+      const readSection = summary.locator('[data-section="part-2"]')
+      await expect(readSection.locator('h3')).toContainText('Read the abacus')
+      await expect(readSection.locator('[data-component="read-abacus-item-card"]')).toHaveCount(2)
+      await shot(page, 'e2e-summary')
+    } finally {
+      await request.delete(`/api/players/${playerId}`).catch(() => {})
+    }
+  })
+  test('Abacus → Read → Visualize: the dots, "Back to #N" and browse count every kind', async ({
+    page,
+    request,
+  }) => {
+    const created = await request.post('/api/debug/practice-session', {
+      data: { preset: 'read-abacus-three' },
+    })
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const { playerId, sessionId, redirectUrl } = await created.json()
+    try {
+      const plan = await getPlan(request, playerId, sessionId)
+      expect(plan.parts.map((p) => p.kind ?? 'arithmetic')).toEqual([
+        'arithmetic',
+        'read_abacus',
+        'arithmetic',
+      ])
+      const counts = plan.parts.map((p) => p.slots?.length ?? p.content?.items.length ?? 0)
+      expect(counts).toEqual([2, 2, 2])
+
+      await page.goto(redirectUrl)
+      await page.waitForLoadState('networkidle')
+      for (let i = 0; i < counts[0]; i++) await answerArithmetic(page, request, playerId, sessionId)
+      await throughBreak(page)
+      await answerRead(page, true)
+      // The part's last try goes straight on to its transition
+      await answerRead(page, true, true)
+      await throughBreak(page)
+      // Visualize #1 answered: the kid is on Visualize #2, dot 6
+      await answerArithmetic(page, request, playerId, sessionId)
+      const onDot = counts[0] + counts[1] + 1
+      await expect(
+        page.locator(`[data-linear-index="${onDot}"][data-status="current"]`)
+      ).toBeVisible()
+
+      // Browse opens on the kid's own dot, and shows that Visualize problem
+      await page.locator('[data-action="toggle-browse"]').click()
+      const browse = page.locator('[data-component="browse-mode-view"]')
+      await expect(browse).toHaveAttribute('data-browse-index', String(onDot))
+      const visualize = plan.parts[2].slots as { problem: { terms: number[] } }[]
+      const termsShown = async () =>
+        (await browse.locator('[data-element="term-display"]').allTextContents()).map((t) =>
+          t.replace(/\D/g, '')
+        )
+      await expect(browse).toContainText('This is your current practice problem')
+      expect(await termsShown()).toEqual(visualize[1].problem.terms.map((t) => String(Math.abs(t))))
+
+      // A Visualize dot shows its Visualize problem; a read dot its picture
+      await page.locator(`[data-linear-index="${onDot - 1}"]`).click()
+      await expect(browse).toHaveAttribute('data-browse-index', String(onDot - 1))
+      expect(await termsShown()).toEqual(visualize[0].problem.terms.map((t) => String(Math.abs(t))))
+      await page.locator(`[data-linear-index="${counts[0]}"]`).click()
+      const readCard = browse.locator('[data-component="read-abacus-item-card"]')
+      await expect(readCard).toHaveAttribute(
+        'data-value',
+        String(plan.parts[1].content?.items[0].value)
+      )
+      await shot(page, 'browse-read')
+      await page.locator('[data-action="toggle-browse"]').click()
+
+      // Redoing Visualize #1 (dot 5), the way back names the kid's dot
+      await page.locator(`[data-linear-index="${onDot - 1}"]`).click()
+      const banner = page.locator('[data-element="redo-mode-banner"]')
+      await expect(banner).toContainText(`Redoing Problem #${onDot}`)
+      await expect(banner).toContainText(`Back to #${onDot + 1}`)
+      await shot(page, 'back-to-n')
+    } finally {
+      await request.delete(`/api/players/${playerId}`).catch(() => {})
+    }
+  })
+  test('level 5 through a part transition: the first picture is still there when it ends', async ({
+    page,
+    request,
+  }) => {
+    const created = await request.post('/api/debug/practice-session', {
+      data: { preset: 'read-abacus-level5' },
+    })
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const { playerId, sessionId, redirectUrl } = await created.json()
+    try {
+      const plan = await getPlan(request, playerId, sessionId)
+      expect(plan.parts[1].content?.level).toBe(5)
+      await page.goto(redirectUrl)
+      await page.waitForLoadState('networkidle')
+      for (let i = 0; i < (plan.parts[0].slots?.length ?? 0); i++) {
+        await answerArithmetic(page, request, playerId, sessionId)
+      }
+
+      // No game between the parts: the transition covers the read item
+      // until its own countdown ends (7 s, past the 2 s the picture shows)
+      const transition = page.locator('[data-component="part-transition-screen"]')
+      await expect(transition).toBeVisible({ timeout: 15000 })
+      await expect(transition).toBeHidden({ timeout: 20000 })
+      const notice = page.locator('[data-component="abacus-notice-screen"]')
+      if (await notice.isVisible())
+        await page.locator('[data-action="continue-abacus-notice"]').click()
+
+      const session = page.locator('[data-component="active-session"][data-kind="read_abacus"]')
+      await expect(session).toHaveAttribute('data-level', '5')
+      const frame = session.locator('[data-element="read-abacus-frame"]')
+      await expect(frame).toHaveAttribute('data-picture', 'shown')
+      // ...and hides once the kid has seen it for its 2 s
+      await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 5000 })
+
+      await answerRead(page, true)
+      await answerRead(page, true, true)
+      await expect(page.locator('[data-component="practice-summary-page"]')).toBeVisible({
+        timeout: 30_000,
+      })
+    } finally {
+      await request.delete(`/api/players/${playerId}`).catch(() => {})
+    }
+  })
+})
