@@ -2,6 +2,35 @@ import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { players } from './players'
 
 /**
+ * The practice plan (practice-kinds A28.1): saved with the kid and used until
+ * a grown-up changes it. Parts in canonical order (A28.2a), one per
+ * `(kind, presentation)`, so `${kind}:${presentation}` is a part's key.
+ */
+export interface PracticePlan {
+  parts: PlanPart[]
+}
+
+export interface PlanPart {
+  /** 'arithmetic' | 'read_abacus' | … */
+  kind: string
+  /** 'abacus' | 'visualization' | 'linear' | … */
+  presentation: string
+  /** > 0; minutes = durationMinutes × (share / Σ shares), the division first (A28.3) */
+  share: number
+  /** A game follows this part when breaks are on; ignored on the last part (A28.4) */
+  gameAfter: boolean
+  /** The kind's own (A28.7); absent = the kind's defaults */
+  settings?: unknown
+}
+
+/** An offer a grown-up put away (A28.6): when, and whether for good (`times: 2`). */
+export interface OfferPutAway {
+  /** ISO time of the last "Not yet" / "Keep" */
+  at: string
+  times: 1 | 2
+}
+
+/**
  * Configuration stored in the player_session_preferences JSON config column.
  * These are the settings that persist between StartPracticeModal opens.
  */
@@ -27,6 +56,14 @@ export interface PlayerSessionPreferencesConfig {
   sessionSongEnabled?: boolean
   /** Preferred genre for celebration songs. 'shuffle' picks a fresh 2-3 genre mix each song, 'any' rotates single genres. */
   sessionSongGenre?: SessionSongGenre
+  /**
+   * The practice plan (A28.1). Absent = derived from `partWeights` at every
+   * read; written on the first change. `partWeights` is then its projection,
+   * what an older tab's dialog reads.
+   */
+  plan?: PracticePlan
+  /** Offers put away, by `${kind}:${presentation}:${'ready' | 'mastered'}` (A28.6) */
+  offersPutAway?: Record<string, OfferPutAway>
 }
 
 export type KidLanguageStyle = 'simple' | 'standard' | 'classical'

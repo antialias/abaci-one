@@ -17,12 +17,14 @@ import {
   type ModeScalingConfig,
 } from '@/lib/curriculum/config/term-count-scaling'
 import type { SessionPartType } from '@/db/schema/session-plans'
+import { presentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../../styled-system/css'
 
+// The registered names (practice-kinds A28.0: Abacus, Visualize, Linear)
 const MODE_LABELS: Record<SessionPartType, { emoji: string; label: string }> = {
-  abacus: { emoji: '\u{1F9EE}', label: 'Abacus' },
-  visualization: { emoji: '\u{1F9E0}', label: 'Visualization' },
-  linear: { emoji: '\u{1F4AD}', label: 'Linear' },
+  abacus: presentationLabelOf('abacus'),
+  visualization: presentationLabelOf('visualization'),
+  linear: presentationLabelOf('linear'),
 }
 
 const MODES: SessionPartType[] = ['abacus', 'visualization', 'linear']

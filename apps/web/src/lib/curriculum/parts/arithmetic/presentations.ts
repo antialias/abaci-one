@@ -19,16 +19,39 @@
  * (K5b moved their switches here unchanged, §8 A27): the dots, the plan
  * overview and the HUD say `compact`, the pause screen says `pause`.
  *
+ * `family`, `sentence`, `startingMinutes` and linear's `settings` are the
+ * practice plan's (practice-kinds A28.0, A28.3, A28.7): the labels are the
+ * owner's names, Abacus, Visualize, Linear.
+ *
  * Client-safe: data only.
  */
 
 import type { SessionPart } from '@/db/schema/session-plans'
 import type { Presentation } from '../kind'
 
+/** Linear's Abacus choice (A28.7): `automatic` is the ramp; `half` is two parts, with then without. */
+export type LinearAbacusChoice = 'automatic' | 'with' | 'without' | 'half'
+export interface LinearSettings {
+  abacus: LinearAbacusChoice
+}
+const LINEAR_ABACUS_CHOICES: readonly LinearAbacusChoice[] = ['automatic', 'with', 'without', 'half']
+
+/** A stored value as linear's settings, or null when it is not one (the server then keeps the defaults). */
+export function parseLinearSettings(value: unknown): LinearSettings | null {
+  if (typeof value !== 'object' || value === null) return null
+  const abacus = (value as { abacus?: unknown }).abacus
+  if (typeof abacus !== 'string') return null
+  if (!(LINEAR_ABACUS_CHOICES as readonly string[]).includes(abacus)) return null
+  return { abacus: abacus as LinearAbacusChoice }
+}
+
 const abacus: Presentation<SessionPart> = {
   id: 'abacus',
   label: 'Abacus',
   emoji: '🧮',
+  family: 'abacus',
+  sentence: 'Problems on the abacus, column by column.',
+  startingMinutes: 5,
   masteryMode: 'abacus',
   axes: { layer: 'abacus', modality: 'visual', abacusAvailable: true, input: 'keypad' },
   needsPhysicalAbacus: () => true,
@@ -41,8 +64,11 @@ const abacus: Presentation<SessionPart> = {
 
 const visualization: Presentation<SessionPart> = {
   id: 'visualization',
-  label: 'Visualization',
+  label: 'Visualize',
   emoji: '🧠',
+  family: 'head',
+  sentence: 'The same problems, picturing the beads in your head.',
+  startingMinutes: 5,
   masteryMode: 'visualization',
   axes: { layer: 'visualization', modality: 'visual', abacusAvailable: false, input: 'keypad' },
   needsPhysicalAbacus: () => false,
@@ -53,10 +79,14 @@ const visualization: Presentation<SessionPart> = {
   },
 }
 
-const linear: Presentation<SessionPart> = {
+const linear: Presentation<SessionPart, LinearSettings> = {
   id: 'linear',
-  label: 'Equations',
-  emoji: '✏️',
+  label: 'Linear',
+  emoji: '📝',
+  family: 'sentences',
+  sentence: 'Number sentences, like 45 + 27 = ?',
+  startingMinutes: 5,
+  settings: { defaults: { abacus: 'automatic' }, parse: parseLinearSettings },
   masteryMode: 'linear',
   axes: { layer: 'linear', modality: 'visual', abacusAvailable: false, input: 'keypad' },
   needsPhysicalAbacus: (part) => part.useAbacus === true,
@@ -67,9 +97,9 @@ const linear: Presentation<SessionPart> = {
   },
 }
 
-/** Arithmetic's presentations, in offer order (abacus, visualization, linear; `part-gating.ts`) */
+/** Arithmetic's presentations, in canonical order (abacus, visualization, linear; `standing.ts`) */
 export const arithmeticPresentations: ReadonlyMap<string, Presentation<SessionPart>> = new Map(
-  [abacus, visualization, linear].map((p) => [p.id, p])
+  [abacus, visualization, linear as Presentation<SessionPart>].map((p) => [p.id, p])
 )
 
 /**

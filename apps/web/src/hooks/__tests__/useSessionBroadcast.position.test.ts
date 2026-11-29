@@ -260,7 +260,7 @@ describe('useSessionBroadcast — position from the plan (Phase 5b)', () => {
     expect(event).toEqual({
       sessionId: SESSION_ID,
       previous: { kind: 'arithmetic', label: 'Abacus', emoji: '🧮' },
-      next: { kind: 'arithmetic', label: 'Equations', emoji: '✏️' },
+      next: { kind: 'arithmetic', label: 'Linear', emoji: '📝' },
       countdownStartTime: 5000,
       countdownDurationMs: 7000,
     })
@@ -269,7 +269,7 @@ describe('useSessionBroadcast — position from the plan (Phase 5b)', () => {
     act(() => observer.handlers.get('part-transition')?.(event))
     expect(obs.result.current.transitionState).toMatchObject({
       previous: { kind: 'arithmetic', label: 'Abacus', emoji: '🧮' },
-      next: { kind: 'arithmetic', label: 'Equations', emoji: '✏️' },
+      next: { kind: 'arithmetic', label: 'Linear', emoji: '📝' },
       countdownStartTime: 5000,
       countdownDurationMs: 7000,
     })

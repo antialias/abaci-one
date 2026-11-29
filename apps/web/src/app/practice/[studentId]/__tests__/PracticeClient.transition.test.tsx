@@ -248,11 +248,11 @@ describe('PracticeClient — the transition screen comes from flowState', () => 
     renderPage(plan({ flowState: 'part_transition', currentPartIndex: 1 }))
     const shown = screen.getByTestId('transition-screen')
     expect(shown).toHaveAttribute('data-previous', 'Abacus')
-    expect(shown).toHaveAttribute('data-next', 'Equations')
+    expect(shown).toHaveAttribute('data-next', 'Linear')
     expect(h.sendPartTransition).toHaveBeenCalledTimes(1)
     expect(h.sendPartTransition).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'arithmetic', label: 'Abacus', presentation: 'abacus' }),
-      expect.objectContaining({ kind: 'arithmetic', label: 'Equations', presentation: 'linear' }),
+      expect.objectContaining({ kind: 'arithmetic', label: 'Linear', presentation: 'linear' }),
       expect.any(Number),
       7000
     )
@@ -359,14 +359,14 @@ describe('PracticeClient — the abacus notice sits right before its part', () =
     const notice = screen.getByTestId('transition-screen')
     expect(notice).toHaveAttribute('data-variant', 'abacus-notice')
     expect(notice).toHaveAttribute('data-notice', 'put_away')
-    expect(notice).toHaveAttribute('data-next', 'Equations')
+    expect(notice).toHaveAttribute('data-next', 'Linear')
     // The session is not mounted under the notice: its first item (and clock) waits
     expect(screen.queryByTestId('active-session')).toBeNull()
     expect(h.commits).toEqual([])
     expect(h.sendPartTransition).toHaveBeenCalledTimes(1)
     expect(h.sendPartTransition).toHaveBeenCalledWith(
       expect.objectContaining({ label: 'Abacus' }),
-      expect.objectContaining({ label: 'Equations' }),
+      expect.objectContaining({ label: 'Linear' }),
       expect.any(Number),
       7000
     )

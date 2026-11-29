@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveEnabledPartTypes } from '../part-gating'
+import { arithmeticStanding, resolveEnabledPartTypes } from '../standing'
 
 const ALL = { abacus: true, visualization: true, linear: true }
 
@@ -64,5 +64,75 @@ describe('resolveEnabledPartTypes', () => {
     })
     expect(r.enabledPartTypes).toEqual(['abacus'])
     expect(r.skippedParts).toEqual([])
+  })
+})
+
+const BASE = {
+  hasVisualSkills: true,
+  linearReadinessEnabled: true,
+  linearReadyCount: 0,
+  linearReadyBeforeVetoCount: 0,
+}
+
+describe('arithmeticStanding (A28.5)', () => {
+  it('abacus is always ready', () => {
+    expect(arithmeticStanding({ ...BASE, hasVisualSkills: false }, 'abacus')).toEqual({
+      state: 'ready',
+    })
+  })
+
+  it('visualization without visual skills is not-yet with the C40 sentence', () => {
+    expect(arithmeticStanding({ ...BASE, hasVisualSkills: false }, 'visualization')).toEqual({
+      state: 'not-yet',
+      code: 'no-visual-skills',
+      reason: 'no skill is marked ready for it yet.',
+    })
+  })
+
+  it('linear at the frontier carries its progress and LinearLockNote’s words', () => {
+    expect(
+      arithmeticStanding(
+        { ...BASE, frontier: { name: 'Basic Skills', solidCount: 1, total: 6 } },
+        'linear'
+      )
+    ).toEqual({
+      state: 'not-yet',
+      code: 'not-ready',
+      reason: 'opens when Basic Skills are practiced and mastered. 1 of 6 there.',
+      progress: { done: 1, of: 6 },
+    })
+  })
+
+  it('linear vetoed names the categories', () => {
+    expect(
+      arithmeticStanding(
+        {
+          ...BASE,
+          linearReadyBeforeVetoCount: 3,
+          vetoedCategoryNames: ['Basic Skills', 'Five Complements'],
+        },
+        'linear'
+      )
+    ).toEqual({
+      state: 'not-yet',
+      code: 'vetoed',
+      reason: "you said 'not yet' for Basic Skills and Five Complements.",
+    })
+  })
+
+  it('linear with the flag off rides the visual coupling (C43 = C40)', () => {
+    const off = { ...BASE, linearReadinessEnabled: false }
+    expect(arithmeticStanding(off, 'linear')).toEqual({ state: 'ready' })
+    expect(arithmeticStanding({ ...off, hasVisualSkills: false }, 'linear')).toEqual({
+      state: 'not-yet',
+      code: 'no-visual-skills',
+      reason: 'no skill is marked ready for it yet.',
+    })
+  })
+
+  it('linear ready after vetoes is ready', () => {
+    expect(arithmeticStanding({ ...BASE, linearReadyCount: 2 }, 'linear')).toEqual({
+      state: 'ready',
+    })
   })
 })

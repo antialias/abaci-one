@@ -47,8 +47,8 @@ describe('PartTransitionScreen — the part kind answers', () => {
       emoji: '🧮',
       presentation: 'abacus',
     })
-    expect(view('visualization')).toMatchObject({ label: 'Visualization', emoji: '🧠' })
-    expect(view('linear')).toMatchObject({ label: 'Equations', emoji: '✏️' })
+    expect(view('visualization')).toMatchObject({ label: 'Visualize', emoji: '🧠' })
+    expect(view('linear')).toMatchObject({ label: 'Linear', emoji: '📝' })
   })
 
   it('gives another kind a plain view', () => {
@@ -86,6 +86,9 @@ describe('PartTransitionScreen — the part kind answers', () => {
   it('never tells the kid what to do with the abacus between two parts (the notice does)', () => {
     for (const previous of TYPES) {
       for (const next of TYPES) {
+        // Linear's half-and-half pool names the change itself (A28.7's line,
+        // "Same number sentences, no abacus"); the notice still carries the instruction
+        if (previous === 'linear' && next === 'linear') continue
         for (let seed = 0; seed < 10; seed++) {
           const { headline, subtitle } = selectTransitionMessage(previous, next, seed)
           expect(`${headline} ${subtitle ?? ''}`).not.toMatch(/abacus/i)

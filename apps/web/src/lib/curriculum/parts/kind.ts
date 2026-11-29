@@ -40,6 +40,11 @@ export interface StoredPart {
   partNumber: number
   presentation?: string
   estimatedMinutes?: number
+  /**
+   * Whether a game follows this part when breaks are on (practice-kinds A28.4):
+   * absent means true, as every part was before K6a-1. Ignored on the last part.
+   */
+  gameAfter?: boolean
 }
 
 /** One item of a part, in the order `items()` lists them (position = index; R9). */
@@ -96,11 +101,23 @@ export interface AttemptPresentation {
  * Looked up by id across kinds in `parts/presentations.ts`. `Part` is the
  * kind's stored part, as in `PartKind`.
  */
-export interface Presentation<Part extends StoredPart = StoredPart> {
+export interface Presentation<Part extends StoredPart = StoredPart, S = unknown> {
   /** Stored on a try's evidence (`evidence.presentation`) and, from K3, on a part */
   id: string
   label: string
   emoji: string
+  /** Where the part sits in a plan (A28.2a): abacus → head → sentences */
+  family: Family
+  /** The one sentence that says what the part is (A28.11 C20–C24) */
+  sentence: string
+  /** Minutes a part of it starts with when added to a plan (A28.3) */
+  startingMinutes: number
+  /**
+   * The presentation's own settings (A28.7): what a plan part stores in
+   * `settings`, and the kind's check of it. `parse` answers null for a value
+   * it refuses; the server then keeps `defaults`. Absent = no settings.
+   */
+  settings?: PresentationSettings<S>
   /**
    * The mode this presentation's evidence counts toward, resolved at read
    * time (`masteryModeOf`), never stamped; null = its tries are not evidence
@@ -122,6 +139,46 @@ export interface Presentation<Part extends StoredPart = StoredPart> {
    */
   styles?: Partial<Record<PresentationStyle, PresentationName>>
 }
+
+/** A presentation's settings and the check of what may be stored (A28.7). */
+export interface PresentationSettings<S> {
+  defaults: S
+  parse(value: unknown): S | null
+}
+
+/**
+ * The plan's families, in plan order (A28.2a): the parts on the abacus, the
+ * parts in the head, the number sentences.
+ */
+export type Family = 'abacus' | 'head' | 'sentences'
+export const FAMILY_ORDER: readonly Family[] = ['abacus', 'head', 'sentences']
+
+/** Where a kid stands with one part of the plan (A28.5). */
+export type Standing =
+  | { state: 'ready' }
+  | {
+      state: 'not-yet'
+      /** The locked sentence shown to a grown-up (A28.11 C40–C44) */
+      reason: string
+      /** Why, as a stable code the planner's trace and `skippedParts` carry */
+      code: string
+      progress?: { done: number; of: number }
+    }
+  | { state: 'looks-mastered'; detail: string }
+
+/** A kind's place on its ladder (A28.8); kinds without one have none. */
+export interface LevelInfo {
+  level: number
+  of: number
+  label: string
+}
+
+/**
+ * What one kind may tell another (A28.7), by name, here in the contract: no
+ * kind imports another's folder. The first fact arrives with K7.
+ */
+// biome-ignore lint/suspicious/noEmptyInterface: facts are added one named field at a time; K7 adds the first
+export interface KidFacts {}
 
 /** A presentation's name on screen. */
 export interface PresentationName {

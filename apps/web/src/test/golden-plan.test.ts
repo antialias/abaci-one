@@ -24,8 +24,14 @@
  * K6a-1 production change (parent `6c34f5eb6`). Never update it to make this
  * pass: a difference is a behaviour change and needs its own decision.
  *
- * Slow: the full matrix is several thousand plans (about 5,500); see the
- * timeout below.
+ * From K6a-1 the same cases also go in as `plan` bodies (the start screen's:
+ * whole shares, 1 or 2, a game after every part) and must give the same
+ * lines. The 5-minute multi-part cases are the one place the 2-minute floor
+ * changes today's sessions (A28.3); they are pinned in their own snapshot,
+ * `golden-plan-5min-floor.snap.txt`, recorded by K6a-1.
+ *
+ * Slow: about 5,500 plans per body (about 2.5 minutes each on a laptop, so
+ * about 6 minutes for the file); see the timeouts below.
  */
 
 import { createHash } from 'node:crypto'
@@ -234,6 +240,26 @@ const legacyRunner: Runner = async (playerId, c) => {
   }
 }
 
+const planRunner: Runner = async (playerId, c) => {
+  try {
+    return await generateSessionPlan({
+      playerId,
+      durationMinutes: c.durationMinutes,
+      plan: {
+        parts: c.subset.map((presentation) => ({
+          kind: 'arithmetic',
+          presentation,
+          share: c.weights[presentation],
+          gameAfter: true,
+        })),
+      },
+      problemGenerationMode: 'adaptive-bkt',
+    })
+  } catch (err) {
+    return { error: (err as Error).name }
+  }
+}
+
 describe('golden plan (A28.10, K6a-1)', () => {
   let ephemeralDb: EphemeralDbResult
   const playerIds = new Map<string, string>()
@@ -273,5 +299,16 @@ describe('golden plan (A28.10, K6a-1)', () => {
     ]
     const text = await runMatrix(playerIds, cases, legacyRunner)
     await expect(text).toMatchFileSnapshot('./__snapshots__/golden-plan.snap.txt')
+    // The start screen's body: whole shares, the same sessions
+    const fromPlans = await runMatrix(playerIds, cases, planRunner)
+    expect(fromPlans).toBe(text)
+  }, 3_600_000)
+
+  it('the 5-minute multi-part sessions under the floor match their own recording', async () => {
+    const cases = goldenCases([5], (s) => s.length > 1)
+    const text = await runMatrix(playerIds, cases, legacyRunner)
+    await expect(text).toMatchFileSnapshot('./__snapshots__/golden-plan-5min-floor.snap.txt')
+    const fromPlans = await runMatrix(playerIds, cases, planRunner)
+    expect(fromPlans).toBe(text)
   }, 3_600_000)
 })
