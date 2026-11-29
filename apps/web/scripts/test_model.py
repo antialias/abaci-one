@@ -180,7 +180,7 @@ def test_normalization_comparison(model_path, data_dir, digit=0):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", default="./public/models/abacus-column-classifier/column-classifier.keras")
+    parser.add_argument("--model", default="./data/vision-training/models/column-classifier/local/column-classifier.keras")
     parser.add_argument("--data-dir", default="./data/vision-training/collected")
     parser.add_argument("--digit", type=int, default=None, help="Test specific digit")
     parser.add_argument("--count", type=int, default=5, help="Number of images to test per digit")

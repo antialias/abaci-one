@@ -30,7 +30,7 @@ except ImportError:
 
 def load_model():
     """Load the boundary detector model."""
-    model_dir = Path(__file__).parent.parent / "public/models/abacus-boundary-detector"
+    model_dir = Path(__file__).parent.parent / "data/vision-training/models/boundary-detector/local"
     model_path = model_dir / "model.json"
 
     if not model_path.exists():

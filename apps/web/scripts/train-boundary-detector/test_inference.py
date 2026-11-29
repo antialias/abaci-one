@@ -328,7 +328,7 @@ def main():
     parser.add_argument(
         "--model-dir",
         type=str,
-        default="./public/models/abacus-boundary-detector",
+        default="./data/vision-training/models/boundary-detector/local",
         help="Directory containing the trained model"
     )
     parser.add_argument(

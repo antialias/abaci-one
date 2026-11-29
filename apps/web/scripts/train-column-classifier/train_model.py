@@ -12,7 +12,7 @@ Usage:
 
 Options:
     --data-dir DIR      Training data directory (default: ./data/vision-training/collected)
-    --output-dir DIR    Output directory for model (default: ./public/models/abacus-column-classifier)
+    --output-dir DIR    Output directory for model (default: ./data/vision-training/models/column-classifier/local)
     --epochs N          Number of training epochs (default: 50)
     --batch-size N      Batch size (default: 32)
     --validation-split  Validation split ratio (default: 0.2)
@@ -59,7 +59,7 @@ def parse_args():
     parser.add_argument(
         "--output-dir",
         type=str,
-        default="./public/models/abacus-column-classifier",
+        default="./data/vision-training/models/column-classifier/local",
         help="Output directory for model",
     )
     parser.add_argument(
