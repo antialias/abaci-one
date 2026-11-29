@@ -233,7 +233,7 @@ describe("cells and slots through the registry are arithmetic's", () => {
     const fixture = tenProblemSession()
     const report = reportOf(fixture)
     const cells = tryCellsOf(fixture.plan, report)
-    expect(cells).toEqual(itemCells(fixture.plan, report))
+    expect(cells).toEqual(itemCells(fixture.plan, report, arithmeticSlotsOf))
     for (const cell of cells.flat()) {
       expect(triesBeforeCell(fixture.plan, cell)).toEqual(triesBeforeItem(fixture.plan, cell))
     }

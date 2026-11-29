@@ -262,7 +262,7 @@ export function tryCellsOf(
   plan: CellsPlan,
   report: Pick<SessionReport, 'tries'> | null | undefined
 ): TryCell[][] {
-  return itemCells(plan, report)
+  return itemCells(plan, report, arithmeticSlotsOf)
 }
 
 /** The stored tries recorded before a cell's item was first answered (its auto-pause history). */

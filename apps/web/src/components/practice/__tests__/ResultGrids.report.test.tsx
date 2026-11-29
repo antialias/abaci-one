@@ -9,7 +9,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { findTryIndex, tryIdOf } from '@/db/schema/session-plan-normalize'
-import { type ItemStatus, itemCells } from '@/lib/curriculum/parts/item-cells'
+import { tryCellsOf as itemCells } from '@/lib/curriculum/parts/browser-registry'
+import type { ItemStatus } from '@/lib/curriculum/parts/item-cells'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import {
   abandonedSession,

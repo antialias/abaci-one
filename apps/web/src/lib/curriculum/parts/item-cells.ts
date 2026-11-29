@@ -20,7 +20,6 @@ import {
   type SessionReport,
   type TryRow,
 } from '@/lib/curriculum/session-report'
-import { arithmeticSlotsOf } from './arithmetic/result-view'
 import { partItemsOf } from './registry'
 
 /** One of an item's tries: the report's row joined to the stored try. */
@@ -97,7 +96,9 @@ function cellItemIdOf(
  */
 export function itemCells(
   plan: CellsPlan,
-  report: Pick<SessionReport, 'tries'> | null | undefined
+  report: Pick<SessionReport, 'tries'> | null | undefined,
+  /** A part's arithmetic slots (the browser registry's; none for another kind) */
+  slotsOf: (part: SessionPart) => readonly ProblemSlot[]
 ): ItemCell[][] {
   const results = plan.results ?? []
   const stored = new Map<string, { result: SlotResult; index: number }>()
@@ -127,7 +128,7 @@ export function itemCells(
 
   let number = 0
   return (plan.parts ?? []).map((part, partIndex) => {
-    const slots = arithmeticSlotsOf(part)
+    const slots = slotsOf(part)
     return partItemsOf(part).map((ref, slotIndex): ItemCell => {
       number++
       const itemId = cellItemIdOf(partIndex, part, ref.itemId, slotIndex, byItem, byPlace)
