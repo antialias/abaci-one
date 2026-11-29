@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as schema from '@/db/schema'
 import type { GeneratedProblem, SessionPart, SlotResult } from '@/db/schema/session-plans'
 import { arithmeticPartOverview } from '@/lib/curriculum/parts/arithmetic/result-view'
-import { itemCells } from '@/lib/curriculum/parts/item-cells'
+import { tryCellsOf as itemCells } from '@/lib/curriculum/parts/browser-registry'
 import {
   getPaginatedSessions,
   getRecentSessionDates,
