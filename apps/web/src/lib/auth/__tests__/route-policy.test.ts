@@ -9,6 +9,23 @@ import { describe, expect, it } from 'vitest'
 import { getRouteEnforcer } from '../enforcer'
 
 describe('route RBAC policy', () => {
+  it('only admins reach the camera-model session routes', async () => {
+    const enforcer = await getRouteEnforcer()
+    const routes = [
+      ['/api/vision/sessions', 'GET'],
+      ['/api/vision/sessions', 'POST'],
+      ['/api/vision/sessions/s1', 'GET'],
+      ['/api/vision/sessions/s1', 'PUT'],
+      ['/api/vision/sessions/s1', 'DELETE'],
+      ['/api/vision/sessions/s1/activate', 'PUT'],
+    ] as const
+    for (const [path, method] of routes) {
+      expect(await enforcer.enforce('guest', path, method), `guest ${method} ${path}`).toBe(false)
+      expect(await enforcer.enforce('user', path, method), `user ${method} ${path}`).toBe(false)
+      expect(await enforcer.enforce('admin', path, method), `admin ${method} ${path}`).toBe(true)
+    }
+  })
+
   it('guests reach the abacus print proxy family', async () => {
     const enforcer = await getRouteEnforcer()
     for (const [path, method] of [
