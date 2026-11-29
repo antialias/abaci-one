@@ -10,6 +10,7 @@ import type {
   SessionSummary,
 } from '@/db/schema/session-plans'
 import { arithmeticSlotsOf } from '@/lib/curriculum/parts/arithmetic/result-view'
+import { presentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../styled-system/css'
 import { AllProblemsSection } from './AllProblemsSection'
 
@@ -18,23 +19,6 @@ interface PlanReviewProps {
   studentName: string
   onApprove: () => void
   onCancel: () => void
-}
-
-/**
- * Get part type emoji
- */
-function getPartTypeEmoji(type: SessionPart['type']): string {
-  switch (type) {
-    case 'abacus':
-      return '🧮'
-    case 'visualization':
-      return '🧠'
-    case 'linear':
-      return '📝'
-    default:
-      // A presentation this image does not know (practice-kinds K3: `type` is a string)
-      return '⭐'
-  }
 }
 
 /**
@@ -228,7 +212,7 @@ export function PlanReview({ plan, studentName, onApprove, onCancel }: PlanRevie
                   })}
                 >
                   <span className={css({ fontSize: '1.5rem' })}>
-                    {getPartTypeEmoji(partSummary.type)}
+                    {presentationLabelOf(partSummary.type).emoji}
                   </span>
                   <div className={css({ flex: 1 })}>
                     <div
