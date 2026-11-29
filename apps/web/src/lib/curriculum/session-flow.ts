@@ -20,7 +20,7 @@
  * legacy cursor (§10 P6b-1 (1)).
  */
 
-import { breaksEnabled, isCountedTry } from '@/db/schema/session-plan-helpers'
+import { breakAfterPart, isCountedTry } from '@/db/schema/session-plan-helpers'
 import {
   adjustmentsOf,
   normalizeTries,
@@ -238,7 +238,8 @@ export function applyFlowEvent(plan: SessionPlan, event: SessionFlowEvent): Appl
         )
       }
 
-      if (!breaksEnabled(plan)) {
+      // The index has already moved to the next part: the gap is after the previous one
+      if (!breakAfterPart(plan, plan.currentPartIndex - 1)) {
         return commit({
           flowState: 'practicing',
         })

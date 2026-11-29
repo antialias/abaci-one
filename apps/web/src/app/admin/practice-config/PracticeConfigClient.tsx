@@ -1,28 +1,30 @@
 'use client'
 
 import { useCallback, useMemo, useState } from 'react'
-import { PageWithNav } from '@/components/PageWithNav'
 import { AdminNav } from '@/components/AdminNav'
+import { PageWithNav } from '@/components/PageWithNav'
 import { useTheme } from '@/contexts/ThemeContext'
+import type { SessionPartType } from '@/db/schema/session-plans'
 import {
   usePracticeConfig,
-  useUpdatePracticeConfig,
   useResetPracticeConfig,
+  useUpdatePracticeConfig,
 } from '@/hooks/usePracticeConfig'
 import {
   computeTermCountRange,
   DEFAULT_TERM_COUNT_SCALING,
-  validateTermCountScaling,
-  type TermCountScalingConfig,
   type ModeScalingConfig,
+  type TermCountScalingConfig,
+  validateTermCountScaling,
 } from '@/lib/curriculum/config/term-count-scaling'
-import type { SessionPartType } from '@/db/schema/session-plans'
+import { presentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../../styled-system/css'
 
+// The registered names (practice-kinds A28.0: Abacus, Visualize, Linear)
 const MODE_LABELS: Record<SessionPartType, { emoji: string; label: string }> = {
-  abacus: { emoji: '\u{1F9EE}', label: 'Abacus' },
-  visualization: { emoji: '\u{1F9E0}', label: 'Visualization' },
-  linear: { emoji: '\u{1F4AD}', label: 'Linear' },
+  abacus: presentationLabelOf('abacus'),
+  visualization: presentationLabelOf('visualization'),
+  linear: presentationLabelOf('linear'),
 }
 
 const MODES: SessionPartType[] = ['abacus', 'visualization', 'linear']
@@ -875,7 +877,7 @@ function NumberStepper({
           value={value}
           onChange={(e) => {
             const v = parseInt(e.target.value, 10)
-            if (!isNaN(v)) onChange(Math.max(2, v))
+            if (!Number.isNaN(v)) onChange(Math.max(2, v))
           }}
           className={css({
             width: '44px',

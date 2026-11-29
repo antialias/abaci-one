@@ -4,6 +4,7 @@ import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { PracticeTypeId } from '@/constants/practiceTypes'
 import type { GameResultsReport } from '@/lib/arcade/game-sdk/types'
 import type { TermCountExplanation } from '@/lib/curriculum/config/term-count-scaling'
+import type { PlanTrace } from '@/lib/curriculum/plan/trace'
 import type { SkillSet } from '@/types/tutorial'
 import { players } from './players'
 
@@ -52,6 +53,12 @@ export interface SessionPart {
   slots: ProblemSlot[]
   /** Estimated duration in minutes for this part */
   estimatedMinutes: number
+  /**
+   * Whether a game follows this part when breaks are on (practice-kinds
+   * A28.4): written from K6a-1 on, copied from the plan part; absent means
+   * true, as every part was before.
+   */
+  gameAfter?: boolean
 }
 
 /**
@@ -201,12 +208,20 @@ export interface PartSummary {
 }
 
 /** Why a requested part type was left out of the plan */
-export type SkippedPartReason = 'not-ready' | 'vetoed' | 'no-visual-skills'
+export type SkippedPartReason = 'not-ready' | 'vetoed' | 'no-visual-skills' | 'too-short' | 'off'
 
-/** A part type the caller asked for that the planner's readiness gates dropped */
+/**
+ * A part of the plan that sat out: its readiness gate dropped it, or it was
+ * under the 2-minute floor (practice-kinds A28.3, `too-short`). `key` and
+ * `detail` are written from K6a-1 on (A28.9).
+ */
 export interface SkippedPart {
   type: SessionPartType
   reason: SkippedPartReason
+  /** The plan part's key, `${kind}:${presentation}` */
+  key?: string
+  /** The words to show in place of the reason's own (`too short at 5 min`) */
+  detail?: string
 }
 
 /**
@@ -223,6 +238,8 @@ export interface SessionSummary {
   parts: PartSummary[]
   /** Requested parts the readiness gates dropped (absent on plans saved before this field existed) */
   skippedParts?: SkippedPart[]
+  /** How the plan became this session (practice-kinds A28.9); absent on plans from before K6a-1 */
+  composition?: PlanTrace
 }
 
 /**

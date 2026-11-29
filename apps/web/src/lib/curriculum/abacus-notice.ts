@@ -3,15 +3,15 @@
  * decisions of 2026-11-28, practice-kinds plan §8 A19).
  *
  * The notice belongs right before the part it is about. Between two parts the
- * server runs `part_transition`, then a game break when breaks are on
- * (`session-flow.ts`; both read `breaksEnabled`), so:
+ * server runs `part_transition`, then a game break when one follows the part
+ * before (`session-flow.ts`; both read `breakAfterPart`), so:
  * - with a break, the transition screen carries no notice; the shell shows
  *   it after the break, before the next part's first item;
  * - with no break, the transition screen carries it, as before.
  *
  * Whether a part needs the abacus is its presentation's answer
  * (`needsPhysicalAbacus`, through the registry): "with abacus" always means
- * the physical abacus, so a ramp equations part (`useAbacus`) needs it too.
+ * the physical abacus, so a ramp linear part (`useAbacus`) needs it too.
  *
  * Derived from the plan alone, with no flow state of its own: a reload
  * derives it again.
@@ -19,7 +19,7 @@
  * Client-safe and kind-blind: kinds are reached through the registry only.
  */
 
-import { breaksEnabled } from '@/db/schema/session-plan-helpers'
+import { breakAfterPart } from '@/db/schema/session-plan-helpers'
 import { normalizeTries } from '@/db/schema/session-plan-normalize'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import type { StoredPart } from './parts/kind'
@@ -59,7 +59,7 @@ export function abacusNoticeOnTransition(
   plan: Pick<SessionPlan, 'parts' | 'gameBreakSettings'>,
   partIndex: number
 ): AbacusNotice | null {
-  if (breaksEnabled(plan)) return null
+  if (breakAfterPart(plan, partIndex - 1)) return null
   return abacusNoticeBefore(plan, partIndex)
 }
 

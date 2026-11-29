@@ -775,8 +775,12 @@ export function StartPracticeModalProvider({
     for (let i = events.length - 1; i >= 0; i--) {
       const event = events[i]
       if (event.eventType !== 'plan_structure_ready') continue
-      const payload = event.payload as { skippedParts?: SkippedPart[] } | null
-      return payload?.skippedParts ?? []
+      const payload = event.payload as {
+        skippedParts?: SkippedPart[]
+        satOut?: SkippedPart[]
+      } | null
+      // `satOut` carries every sit-out; a server from before it sends `skippedParts` only
+      return payload?.satOut ?? payload?.skippedParts ?? []
     }
     return []
   }, [generatePlan.taskState?.events])

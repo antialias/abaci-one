@@ -20,7 +20,8 @@
  *
  * Practice kinds K4 (plan of record §4 K4) adds the kind-blind gate: the
  * session shell (`components/practice/session/`, K5), the flow machine, the
- * report, the recorder, the composer (`lib/curriculum/compose/`, K6a) and the
+ * report, the recorder, the practice plan (`lib/curriculum/plan/`, K6a-1;
+ * the never-built `compose/` of the first K6 draft) and the
  * curriculum API read none of arithmetic's try fields either (`problem`,
  * `studentAnswer`, `skillsExercised`, `usedOnScreenAbacus`, `terms`), nor the
  * names above. A path that does not exist yet is listed with the phase that
@@ -66,13 +67,11 @@ const KIND_BLIND_PATHS = [
   'lib/curriculum/observer-report.ts',
   // the glitch record (K5a-3c R1, §8 A23.3); its route is under app/api/curriculum
   'lib/curriculum/glitches.ts',
-  'lib/curriculum/compose',
+  'lib/curriculum/plan',
   'app/api/curriculum',
 ]
 /** Gated paths not written yet, by the phase that writes them. */
-const NOT_YET: Record<string, string> = {
-  'lib/curriculum/compose': 'K6a (the composer)',
-}
+const NOT_YET: Record<string, string> = {}
 /**
  * Kind-blind files that read a gated name today, each with why (§8 A16). The
  * gate asserts each still does, so a fixed one leaves the list.

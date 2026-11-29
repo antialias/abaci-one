@@ -18,7 +18,7 @@
 
 import { useMemo } from 'react'
 import { itemSlotIndexOfRow } from '@/db/schema/legacy-try-fields'
-import { isCountedTry } from '@/db/schema/session-plan-helpers'
+import { gameFollowsPart, isCountedTry } from '@/db/schema/session-plan-helpers'
 import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
 import { answerShownIn } from '@/lib/curriculum/parts/answer-shown'
 import { type ItemDotInfo, partItemDotsOf } from '@/lib/curriculum/parts/browser-registry'
@@ -754,9 +754,9 @@ export function SessionProgressIndicator({
           // In practice mode: collapse non-current sections (both completed and future)
           const shouldCollapse = !isBrowseMode && !isCurrentPart
 
-          // Determine if we should show a game break icon AFTER this part
-          // Only show between parts (not after the last part)
-          const showGameBreakAfter = gameBreakEnabled && partIndex < parts.length - 1
+          // A game before this part: breaks on and the previous part marked
+          // for one (practice-kinds A28.4; unmarked = every gap)
+          const gameBefore = gameBreakEnabled && gameFollowsPart(parts, partIndex - 1)
 
           // Game break icon state for the icon after this part
           const gameBreakState: 'upcoming' | 'current' | 'passed' = isCompletedPart
@@ -774,8 +774,8 @@ export function SessionProgressIndicator({
                 gap: '0.25rem',
               })}
             >
-              {/* Part separator for non-first parts (when game breaks disabled) */}
-              {partIndex > 0 && !gameBreakEnabled && (
+              {/* Part separator for non-first parts (no game in this gap) */}
+              {partIndex > 0 && !gameBefore && (
                 <div
                   className={css({
                     width: '1px',
@@ -787,7 +787,7 @@ export function SessionProgressIndicator({
               )}
 
               {/* Game break icon BEFORE this part (from previous part) */}
-              {partIndex > 0 && gameBreakEnabled && (
+              {gameBefore && (
                 <GameBreakIcon
                   state={
                     partIndex - 1 < currentPartIndex

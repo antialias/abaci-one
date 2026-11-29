@@ -1,23 +1,45 @@
 import type { SkippedPart } from '@/db/schema/session-plans'
+import { presentationLabelOf } from './parts/presentations'
 
 /**
- * Student-facing copy for a part the planner's readiness gates dropped. Shared by
- * the planner (its "nothing left to practise" error) and the start modal (the
- * skipped-part note while a plan generates), so both paths read the same.
+ * Student-facing copy for a part of the plan that sat out: its readiness gate
+ * dropped it, or it was under the 2-minute floor (practice-kinds A28.3).
+ * Shared by the planner (its "nothing left to practise" error) and the start
+ * modal (the skipped-part note while a plan generates), so both paths read
+ * the same. The part is named by its registered label (A28.0: Abacus,
+ * Visualize, Linear).
  */
-export const PART_NAMES: Record<SkippedPart['type'], string> = {
-  abacus: 'Abacus',
-  visualization: 'Visualization',
-  linear: 'Number sentences',
+export function partNameOf(type: string): string {
+  return presentationLabelOf(type).label
 }
 
 export const SKIP_REASONS: Record<SkippedPart['reason'], string> = {
   'not-ready': 'not ready yet',
   vetoed: "you said 'not yet'",
   'no-visual-skills': 'no visual skills yet',
+  'too-short': 'too short',
+  off: 'turned off',
 }
 
-/** e.g. "Number sentences skipped — not ready yet" */
+/** e.g. "Linear skipped — not ready yet", "Visualize skipped — too short at 5 min" */
 export function describeSkippedPart(part: SkippedPart): string {
-  return `${PART_NAMES[part.type]} skipped — ${SKIP_REASONS[part.reason]}`
+  return `${partNameOf(part.type)} skipped — ${part.detail ?? SKIP_REASONS[part.reason] ?? part.reason}`
+}
+
+/** The reasons the bundle before K6a-1 has words for. */
+const LEGACY_REASONS: ReadonlySet<SkippedPart['reason']> = new Set([
+  'not-ready',
+  'vetoed',
+  'no-visual-skills',
+])
+
+/**
+ * The sit-outs an open tab on the previous bundle can name. That bundle looks
+ * the reason up in its own table, which has no `too-short` or `off`, and would
+ * print "skipped — undefined". Wire fields the previous bundle reads carry only
+ * these; every sit-out travels alongside as `satOut` (and in the trace,
+ * `summary.composition.satOut`).
+ */
+export function legacySkippedParts(parts: readonly SkippedPart[]): SkippedPart[] {
+  return parts.filter((p) => LEGACY_REASONS.has(p.reason))
 }

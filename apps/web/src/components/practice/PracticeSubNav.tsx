@@ -9,7 +9,7 @@ import { FamilyCodeDisplay } from '@/components/family'
 import { PlayerStuffModal } from '@/components/my-stuff/PlayerStuffModal'
 import { Z_INDEX } from '@/constants/zIndex'
 import { useTheme } from '@/contexts/ThemeContext'
-import { countedTries } from '@/db/schema/session-plan-helpers'
+import { breaksEnabled, countedTries, nextBreakAfter } from '@/db/schema/session-plan-helpers'
 import type {
   GameBreakSettings,
   SessionPart,
@@ -498,15 +498,16 @@ export function PracticeSubNav({
     if (!sessionHud?.plan) return null
 
     const gameBreakSettings = sessionHud.plan.gameBreakSettings as GameBreakSettings | null
-    const enabled = gameBreakSettings?.enabled ?? false
-    if (!enabled) return null
+    // No game left: breaks off, the last part, or no later part marked for
+    // one (practice-kinds A28.4)
+    const next = nextBreakAfter(
+      { gameBreakSettings, parts: sessionHud.parts },
+      sessionHud.currentPartIndex
+    )
+    if (next === null) return null
 
-    // Check if we're on the last part (no game break after last part)
-    const isLastPart = sessionHud.currentPartIndex >= sessionHud.parts.length - 1
-    if (isLastPart) return null
-
-    // Problems left in the current part until the game break: the report's
-    // items left less those of the later parts (no badge until it loads)
+    // Problems left until the game break: the report's items left less those
+    // of the parts after the game (no badge until it loads)
     const { progress, laterPartItems } = sessionHud
     const problemsUntilBreak =
       progress && laterPartItems !== undefined ? progress.total - progress.done - laterPartItems : 0
@@ -1505,7 +1506,9 @@ export function PracticeSubNav({
                 redoLinearIndex={sessionHud.redoLinearIndex}
                 isDark={isDark}
                 compact={true}
-                gameBreakEnabled={gameBreakInfo?.enabled ?? false}
+                // The plan's break setting, not "a game is still ahead": the
+                // dots mark every game, the ones already played too
+                gameBreakEnabled={sessionHud.plan ? breaksEnabled(sessionHud.plan) : false}
               />
             </div>
 

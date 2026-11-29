@@ -97,13 +97,55 @@ export function isExcludedTry(result: Pick<SlotResult, 'source'>): boolean {
 }
 
 /**
- * Whether a game break runs when a part transition completes: the plan's
- * break setting. The flow machine (`session-flow.ts`) and the abacus notice
- * (`abacus-notice.ts`) both ask this, so a per-gap break choice (plan §8
- * A19 (4)) changes them together.
+ * Whether the plan has game breaks at all: its break setting. Off means no
+ * game anywhere, whatever the parts' marks. Whether one follows a given part
+ * is `breakAfterPart`.
  */
 export function breaksEnabled(plan: Pick<SessionPlan, 'gameBreakSettings'>): boolean {
   return (plan.gameBreakSettings as GameBreakSettings | null)?.enabled ?? false
+}
+
+/**
+ * Whether part `partIndex` is followed by a game when breaks are on
+ * (practice-kinds A28.4): its `gameAfter`, absent = true (every part before
+ * K6a-1), and never after the last part. Read with the break setting by
+ * `breakAfterPart`; alone by a screen that knows breaks are on.
+ */
+export function gameFollowsPart(
+  parts: readonly { gameAfter?: boolean }[],
+  partIndex: number
+): boolean {
+  if (partIndex < 0 || partIndex >= parts.length - 1) return false
+  return parts[partIndex]?.gameAfter ?? true
+}
+
+/**
+ * The first part at or after `fromIndex` that a game follows, or null when no
+ * game is left in the session (breaks off, or no later part marked).
+ */
+export function nextBreakAfter(
+  plan: Pick<SessionPlan, 'gameBreakSettings'> & { parts: readonly { gameAfter?: boolean }[] },
+  fromIndex: number
+): number | null {
+  if (!breaksEnabled(plan)) return null
+  for (let i = Math.max(0, fromIndex); i < plan.parts.length - 1; i++) {
+    if (gameFollowsPart(plan.parts, i)) return i
+  }
+  return null
+}
+
+/**
+ * Whether a game break runs after part `partIndex` (practice-kinds A28.4):
+ * breaks are on and the part's `gameAfter` says so. Every reader of "a game
+ * follows this part" asks this: the flow machine (`session-flow.ts`), the
+ * abacus notice (`abacus-notice.ts`), the sub-nav's problems-until-game count
+ * and the progress dots' game marks, so a per-gap choice changes them all.
+ */
+export function breakAfterPart(
+  plan: Pick<SessionPlan, 'gameBreakSettings'> & { parts: readonly { gameAfter?: boolean }[] },
+  partIndex: number
+): boolean {
+  return breaksEnabled(plan) && gameFollowsPart(plan.parts, partIndex)
 }
 
 /** The tries that count (see `isCountedTry`), in recorded order. */

@@ -18,6 +18,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { getSkillCategory, type SkillCategoryKey } from '@/constants/skillCategories'
 import { db, schema } from '@/db'
 import { appSettings } from '@/db/schema'
+import type { PlanPart, PracticePlan } from '@/db/schema/player-session-preferences'
 import { isActive, isVisualReady, type PlayerSkillMastery } from '@/db/schema/player-skill-mastery'
 import { isCountedTry } from '@/db/schema/session-plan-helpers'
 import { evidencePartsOf, resolvedEvidenceOfRow } from '@/db/schema/session-plan-normalize'
@@ -79,8 +80,14 @@ import {
   resolveLinearGateThresholds,
 } from './linear-gate'
 import { explainLinearReadiness } from './linear-readiness'
-import { resolveEnabledPartTypes } from './part-gating'
+import { arithmeticStanding, arithmeticStandingInputOf } from './parts/arithmetic/standing'
+import type { Standing } from './parts/kind'
+import { presentationLabelOf } from './parts/presentations'
 import { isPartPlayable } from './parts/registry'
+import { allotMinutes, displayMinutes, FLOOR_MINUTES } from './plan/minutes'
+import { canonicalize, planFromLegacy, planKey, settingsOf } from './plan/practice-plan'
+import { loadPreferences, planOfPreferences } from './plan/preferences'
+import type { PlanSource, PlanTrace, PlanTracePart, PlanTraceSatOut } from './plan/trace'
 import { generateProblemFromConstraints } from './problem-generator'
 import {
   getAllSkillMastery,
@@ -97,7 +104,7 @@ import {
   type SessionFlowEvent,
 } from './session-flow'
 import { getWeakSkillIds, type SessionMode } from './session-mode'
-import { describeSkippedPart } from './skipped-parts'
+import { describeSkippedPart, legacySkippedParts } from './skipped-parts'
 
 // ============================================================================
 // Plan Generation
@@ -116,6 +123,16 @@ export interface GenerateSessionPlanOptions {
   playerId: string
   durationMinutes: number
   config?: Partial<PlanGenerationConfig>
+  /**
+   * The practice plan to build the session from (practice-kinds A28.2): the
+   * start screen's draft, MCP's or the dev route's. When absent, an older
+   * tab's `enabledParts` / `config.partTimeWeights` derive one; else the
+   * kid's stored plan (A28.1's precedence).
+   */
+  plan?: PracticePlan
+  /** Where the plan came from, for the trace, when the caller knows better than the precedence ('mcp', 'debug') */
+  planSource?: PlanSource
+  /** An older tab's toggles; with `config.partTimeWeights` they derive the plan when `plan` is absent */
   enabledParts?: EnabledParts
   confidenceThreshold?: number
   problemGenerationMode?: ProblemGenerationMode
@@ -139,8 +156,14 @@ export type SessionPlanProgressEvent =
       type: 'plan_structure_ready'
       message: string
       parts: Array<{ type: string; problemCount: number }>
-      /** Requested parts the readiness gates dropped */
+      /**
+       * Requested parts that sat out, limited to the reasons every bundle can
+       * name (`legacySkippedParts`): an open tab on the previous bundle reads
+       * this and looks the reason up in its own table.
+       */
       skippedParts?: SkippedPart[]
+      /** Every part that sat out, `too-short` included; this bundle reads it when present */
+      satOut?: SkippedPart[]
     }
   | {
       type: 'plan_generating_problem'
@@ -245,13 +268,6 @@ export async function generateSessionPlan(
   const totalStartTime = performance.now()
   const config = { ...DEFAULT_PLAN_CONFIG, ...configOverrides }
 
-  // Default: all parts enabled
-  const partsToInclude: EnabledParts = enabledParts ?? {
-    abacus: true,
-    visualization: true,
-    linear: true,
-  }
-
   // Check for existing active session (one active session per kid rule)
   const existingActive = await getActiveSessionPlan(playerId)
   if (existingActive) {
@@ -266,6 +282,24 @@ export async function generateSessionPlan(
       throw new ActiveSessionExistsError(existingActive)
     }
   }
+
+  // The plan (A28.1's precedence): the body's; an older tab's toggles and
+  // weights; the kid's stored plan; derived from the stored weights or the
+  // defaults'.
+  let requestedPlan: PracticePlan
+  let planSource: PlanSource
+  if (options.plan) {
+    requestedPlan = options.plan
+    planSource = options.planSource ?? 'body'
+  } else if (enabledParts !== undefined || configOverrides?.partTimeWeights !== undefined) {
+    requestedPlan = planFromLegacy(enabledParts, config.partTimeWeights)
+    planSource = options.planSource ?? 'legacy-body'
+  } else {
+    const stored = planOfPreferences(await loadPreferences(playerId))
+    requestedPlan = stored.plan
+    planSource = stored.source
+  }
+  const { plan: practicePlan, dropped } = canonicalize(requestedPlan)
 
   onProgress?.({ type: 'plan_loading_data', message: 'Loading student data...' })
 
@@ -507,55 +541,131 @@ export async function generateSessionPlan(
     }
   }
 
-  // 4. Build parts using STUDENT'S MASTERED SKILLS (only enabled parts)
-  // Gate visualization and linear INDEPENDENTLY (L3): visualization on visual-ready
-  // skills, linear on DERIVED linear-readiness. When the flag is off, hasLinearSkills
-  // falls back to the visual coupling so behavior is unchanged.
+  // 4. Which plan parts run (practice-kinds A28.2): each part's standing
+  // (arithmetic's readiness gates, `parts/arithmetic/standing.ts`: visualization
+  // on visual-ready skills, linear on DERIVED linear-readiness, or the visual
+  // coupling when the flag is off), then the minutes (A28.3), where a part
+  // under the floor sits out. A count fixed by `overrideProblemsPerPart` does
+  // not follow the minutes, so it has no floor.
   const hasVisualSkills = visualReadySkills.length > 0
-  const { enabledPartTypes, skippedParts } = resolveEnabledPartTypes({
-    partsToInclude,
+  const standingInput = arithmeticStandingInputOf({
     hasVisualSkills,
     linearReadinessEnabled,
-    linearReadyCount: linearReadySkills.length,
-    linearReadyBeforeVetoCount: linearExplanation?.readyBeforeVetoSkillIds.size ?? 0,
+    explanation: linearExplanation,
+    vetoedCategories: linearVetoes,
   })
+  const standings: Record<string, Standing> = {}
+  const satOut: PlanTraceSatOut[] = dropped.map((d) =>
+    d.detail ? { key: d.key, reason: d.reason, detail: d.detail } : { key: d.key, reason: d.reason }
+  )
+  const skippedParts: SkippedPart[] = []
+  const candidates: PlanPart[] = []
+  for (const planPart of practicePlan.parts) {
+    const key = planKey(planPart)
+    if (planPart.kind !== 'arithmetic') {
+      // K6a-1 plans arithmetic only; the planner registry (K6a-2) plans any kind
+      satOut.push({ key, reason: 'unknown', detail: 'no planner' })
+      continue
+    }
+    const standing = arithmeticStanding(standingInput, planPart.presentation)
+    standings[key] = standing
+    if (standing.state === 'not-yet') {
+      const reason = standing.code as SkippedPart['reason']
+      satOut.push({ key, reason: reason as PlanTraceSatOut['reason'] })
+      skippedParts.push({ type: planPart.presentation as SessionPartType, reason, key })
+      continue
+    }
+    candidates.push(planPart)
+  }
 
-  // Every requested part gated out (e.g. caller disabled abacus and there are no
-  // visual/linear skills). Fail loudly instead of persisting a 0-part plan that
-  // crashes downstream with a NaN weight.
-  if (enabledPartTypes.length === 0) {
+  const floorMinutes = overrideProblemsPerPart !== undefined ? 0 : FLOOR_MINUTES
+  const allotted = allotMinutes(
+    candidates.map((p) => ({ key: planKey(p), share: p.share })),
+    durationMinutes,
+    floorMinutes
+  )
+  for (const out of allotted.satOut) {
+    const planPart = candidates.find((p) => planKey(p) === out.key)!
+    const detail = `too short at ${durationMinutes} min`
+    satOut.push({ key: out.key, reason: 'too-short', detail })
+    skippedParts.push({
+      type: planPart.presentation as SessionPartType,
+      reason: 'too-short',
+      key: out.key,
+      detail,
+    })
+  }
+
+  // Every plan part sat out (e.g. abacus left out and no visual/linear skills).
+  // Fail loudly instead of persisting a 0-part plan.
+  if (allotted.running.length === 0) {
     throw new NoEligiblePartsError(skippedParts)
   }
 
-  const totalEnabledWeight = enabledPartTypes.reduce(
-    (sum, type) => sum + config.partTimeWeights[type],
-    0
-  )
-
-  // Build slot structures (without problems) first to report structure
+  // Session parts from the running plan parts, in order: one each, except
+  // linear's half-and-half (A28.7), two of half the minutes (the first with
+  // the abacus and no game after it, the second without).
   const partSlotStructures: Array<{
+    planKey: string
     partType: SessionPartType
     normalizedWeight: number
+    /** Linear's abacus by its setting; undefined = the builder's own (non-linear parts) */
+    useAbacus: boolean | undefined
+    gameAfter: boolean
     adjustedModeComfortLevel: number
     modeComfortFactors: TermCountExplanation['factors']
     rawModeComfortLevel: number
   }> = []
 
-  for (const partType of enabledPartTypes) {
-    const normalizedWeight = config.partTimeWeights[partType] / totalEnabledWeight
+  for (const allotment of allotted.running) {
+    const planPart = candidates.find((p) => planKey(p) === allotment.key)!
+    const partType = planPart.presentation as SessionPartType
     const modeComfort = comfortByMode?.[partType] ?? rawComfortResult
     const rawModeComfortLevel = modeComfort.comfortLevel
     const adjustedModeComfortLevel = Math.max(
       0,
       Math.min(1, rawModeComfortLevel + comfortAdjustment)
     )
-
-    partSlotStructures.push({
+    const shared = {
+      planKey: allotment.key,
       partType,
-      normalizedWeight,
       adjustedModeComfortLevel,
       modeComfortFactors: modeComfort.factors,
       rawModeComfortLevel,
+    }
+    if (partType !== 'linear') {
+      partSlotStructures.push({
+        ...shared,
+        normalizedWeight: allotment.fraction,
+        useAbacus: undefined,
+        gameAfter: planPart.gameAfter,
+      })
+      continue
+    }
+    const choice = settingsOf<{ abacus?: string }>(planPart)?.abacus ?? 'automatic'
+    if (choice === 'half') {
+      // Halving a fraction is exact, so each half is `minutes / 2` to the bit
+      const half = allotment.fraction / 2
+      partSlotStructures.push({
+        ...shared,
+        normalizedWeight: half,
+        useAbacus: true,
+        gameAfter: false,
+      })
+      partSlotStructures.push({
+        ...shared,
+        normalizedWeight: half,
+        useAbacus: false,
+        gameAfter: planPart.gameAfter,
+      })
+      continue
+    }
+    partSlotStructures.push({
+      ...shared,
+      normalizedWeight: allotment.fraction,
+      // Automatic is the ramp: the working abacus until every linear category passed its gate
+      useAbacus: choice === 'with' ? true : choice === 'without' ? false : linearUsesAbacus,
+      gameAfter: planPart.gameAfter,
     })
   }
 
@@ -583,18 +693,15 @@ export async function generateSessionPlan(
     type: 'plan_structure_ready',
     message: `Generating ${previewParts.reduce((s, p) => s + p.problemCount, 0)} problems...`,
     parts: previewParts,
-    skippedParts,
+    skippedParts: legacySkippedParts(skippedParts),
+    satOut: skippedParts,
   })
-
-  const PART_TYPE_LABELS: Record<string, string> = {
-    abacus: 'Abacus',
-    visualization: 'Visualization',
-    linear: 'Linear',
-  }
 
   for (const {
     partType,
     normalizedWeight,
+    useAbacus,
+    gameAfter,
     adjustedModeComfortLevel,
     modeComfortFactors,
     rawModeComfortLevel,
@@ -643,7 +750,7 @@ export async function generateSessionPlan(
             onProgress({
               type: 'plan_generating_problem',
               partType,
-              partLabel: PART_TYPE_LABELS[partType] ?? partType,
+              partLabel: presentationLabelOf(partType).label,
               current,
               total,
             })
@@ -651,9 +758,14 @@ export async function generateSessionPlan(
         : undefined
     )
 
-    // Ramp: keep the working abacus on a linear part until the gate opens (every
-    // linear category passed). Non-linear parts keep the useAbacus the builder set.
-    const part = partType === 'linear' ? { ...rawPart, useAbacus: linearUsesAbacus } : rawPart
+    // Linear's abacus is its setting's (the ramp for Automatic); non-linear
+    // parts keep the useAbacus the builder set. Every part names its
+    // presentation and whether a game follows it (A28.2, A28.4).
+    const part: SessionPart = {
+      ...(useAbacus === undefined ? rawPart : { ...rawPart, useAbacus }),
+      presentation: partType,
+      gameAfter,
+    }
     parts.push(part)
 
     const partMs = performance.now() - partStartTime
@@ -674,8 +786,36 @@ export async function generateSessionPlan(
     partNumber = partNumber + 1
   }
 
-  // 5. Build summary
-  const summary = buildSummary(parts, currentPhase, durationMinutes, skippedParts)
+  // 5. Build summary, with the trace of how the plan became these parts (A28.9)
+  const traceParts: PlanTracePart[] = allotted.running.map((allotment) => {
+    const planPart = candidates.find((p) => planKey(p) === allotment.key)!
+    return {
+      key: allotment.key,
+      share: allotment.share,
+      minutes: allotment.minutes,
+      estimatedMinutes: displayMinutes(allotment.minutes),
+      gameAfter: planPart.gameAfter,
+      level: null,
+      settings: settingsOf(planPart) ?? null,
+      sessionParts: partSlotStructures
+        .map((structure, i) => (structure.planKey === allotment.key ? parts[i].partNumber : null))
+        .filter((n): n is number => n !== null),
+    }
+  })
+  const composition: PlanTrace = {
+    version: 1,
+    source: planSource,
+    durationMinutes,
+    floorMinutes,
+    plan: practicePlan,
+    parts: traceParts,
+    satOut,
+    standing: standings,
+  }
+  const summary: SessionSummary = {
+    ...buildSummary(parts, currentPhase, durationMinutes, skippedParts),
+    composition,
+  }
 
   // 6. Calculate total problems
   const totalProblemCount = parts.reduce((sum, part) => sum + part.slots.length, 0)
@@ -1952,15 +2092,9 @@ function shuffleArray<T>(array: T[]): T[] {
 /**
  * Get user-friendly description for a session part type
  */
-function getPartDescription(type: SessionPartType): string {
-  switch (type) {
-    case 'abacus':
-      return 'Use Abacus'
-    case 'visualization':
-      return 'Mental Math (Visualization)'
-    case 'linear':
-      return 'Linear Math'
-  }
+function getPartDescription(type: string): string {
+  // The pause screen's name (K5b): 'Use Abacus', 'Mental Math (Visualization)', 'Linear Math'
+  return presentationLabelOf(type, 'pause').label
 }
 
 function buildSummary(
@@ -1976,7 +2110,7 @@ function buildSummary(
   const partSummaries: PartSummary[] = parts.map((part) => ({
     partNumber: part.partNumber,
     type: part.type,
-    description: getPartDescription(part.type as SessionPartType),
+    description: getPartDescription(part.type),
     problemCount: part.slots.length,
     estimatedMinutes: part.estimatedMinutes,
   }))

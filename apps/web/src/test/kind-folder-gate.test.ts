@@ -62,6 +62,14 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string }> = {
     modules: [`${A}/state`],
     why: "arithmetic's part state of a stored plan (K5 readers)",
   },
+  'lib/curriculum/session-planner.ts': {
+    modules: [`${A}/standing`],
+    why: "arithmetic's standing of the plan's parts (K6a-1; K6a-2 moves it behind the planner registry)",
+  },
+  'lib/curriculum/plan/offers.ts': {
+    modules: [`${A}/standing`],
+    why: "arithmetic's standing for /offers and MCP (K6a-1; K6a-2 reads it through the planner registry)",
+  },
   'constants/practiceTypes.ts': {
     modules: [`${A}/presentations`],
     why: "K3's view over arithmetic's presentations (K6a's composer)",
@@ -360,7 +368,8 @@ describe('kind-folder gate: a kind folder is imported only by the registries and
       modules.filter((m) => !imported.get(file)?.has(m)).map((m) => `${file} -> ${m}`)
     )
     expect(stale).toEqual([])
-    expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(13)
+    // 13, and K6a-1's two standing readers (K6a-2 takes them out)
+    expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(15)
   })
 })
 

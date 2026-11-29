@@ -136,13 +136,15 @@ export function deriveLinearGateState(params: {
 }
 
 /**
- * Whether the (single, homogeneous) linear part should keep the working abacus.
+ * Whether a linear part on the Automatic abacus choice keeps the working abacus
+ * (practice-kinds A28.7: linear's settings; With, Without and Half-and-half
+ * decide it themselves and never read this).
  *
- * Ramp = abacus ON. Because the session engine caps a plan at 3 parts (one per mode),
- * the linear part is homogeneous: the abacus stays on until EVERY linear-ready category
- * has passed the gate, then the whole linear part becomes pure mental math. (A future
- * enhancement — lifting the 3-part cap — would let a passed category get its own
- * abacus-off linear part while its siblings still ramp.)
+ * Ramp = abacus ON. A linear part's items mix the kid's categories, so the part
+ * is homogeneous: the abacus stays on until EVERY linear-ready category has
+ * passed the gate, then the whole part becomes pure mental math. (A passed
+ * category getting its own abacus-off part while its siblings still ramp would
+ * need parts split by category, which nothing builds.)
  */
 export function linearPartUsesAbacus(
   gateByCategory: ReadonlyMap<SkillCategoryKey, LinearCategoryGate>

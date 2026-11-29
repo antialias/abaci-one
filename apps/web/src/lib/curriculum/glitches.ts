@@ -18,7 +18,7 @@
  * named here.
  */
 
-import { and, asc, count, eq, inArray } from 'drizzle-orm'
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm'
 import { db, schema } from '@/db'
 import type { PracticeGlitch } from '@/db/schema/practice-glitches'
 import type { SessionStatus } from '@/db/schema/session-plans'
@@ -402,6 +402,12 @@ async function findSessionGlitch(sessionPlanId: string, ref: string) {
   return row
 }
 
+/**
+ * Rows written in the same millisecond share a `createdAt`; their `id` is
+ * random, so ties break on SQLite's `rowid`, the order they were written.
+ */
+const insertOrder = sql`${schema.practiceGlitches}.rowid`
+
 /** What the report reads of a glitch row */
 export type ReportGlitch = Pick<PracticeGlitch, 'ref' | 'kind' | 'createdAt'>
 
@@ -415,7 +421,7 @@ export async function loadGlitches(sessionPlanId: string): Promise<ReportGlitch[
     })
     .from(schema.practiceGlitches)
     .where(eq(schema.practiceGlitches.sessionPlanId, sessionPlanId))
-    .orderBy(asc(schema.practiceGlitches.createdAt), asc(schema.practiceGlitches.id))
+    .orderBy(asc(schema.practiceGlitches.createdAt), asc(insertOrder))
 }
 
 /** The glitches of many sessions in one query, by session id (lists, MCP) */
@@ -433,7 +439,7 @@ export async function loadGlitchesFor(
     })
     .from(schema.practiceGlitches)
     .where(inArray(schema.practiceGlitches.sessionPlanId, [...sessionPlanIds]))
-    .orderBy(asc(schema.practiceGlitches.createdAt), asc(schema.practiceGlitches.id))
+    .orderBy(asc(schema.practiceGlitches.createdAt), asc(insertOrder))
   for (const { sessionPlanId, ...row } of rows) {
     const list = bySession.get(sessionPlanId)
     if (list) list.push(row)

@@ -14,7 +14,10 @@ vi.mock('../hooks/usePartTransitionAudio', () => ({ usePartTransitionAudio: () =
 
 const TYPES = ['abacus', 'visualization', 'linear'] as const
 
-/** The pre-K5b `getTransitionType`, verbatim in behaviour */
+/**
+ * The pre-K5b `getTransitionType`, verbatim in behaviour, but for linear →
+ * linear (linear's half-and-half), which K6a-1 gives its own pool (A28.7)
+ */
 function legacyTransitionType(previous: string | null, next: string): string {
   if (previous === null) {
     if (next === 'abacus') return 'start-to-abacus'
@@ -24,6 +27,7 @@ function legacyTransitionType(previous: string | null, next: string): string {
   if (previous === 'abacus' && next === 'visualization') return 'abacus-to-visualization'
   if (previous === 'visualization' && next === 'linear') return 'visualization-to-linear'
   if (previous === 'abacus' && next === 'linear') return 'abacus-to-linear'
+  if (previous === 'linear' && next === 'linear') return 'linear-to-linear'
   return 'visualization-to-linear'
 }
 
@@ -31,14 +35,14 @@ describe('partTransitionViewOf through the registry', () => {
   it('names arithmetic as before: full label and emoji, and its presentation', () => {
     expect(partTransitionViewOf({ type: 'visualization' })).toEqual({
       kind: 'arithmetic',
-      label: 'Visualization',
+      label: 'Visualize',
       emoji: '🧠',
       presentation: 'visualization',
     })
     expect(partTransitionViewOf({ type: 'linear' })).toEqual({
       kind: 'arithmetic',
-      label: 'Equations',
-      emoji: '✏️',
+      label: 'Linear',
+      emoji: '📝',
       presentation: 'linear',
     })
   })

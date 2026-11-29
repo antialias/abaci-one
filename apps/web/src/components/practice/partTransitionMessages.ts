@@ -25,6 +25,7 @@ export type TransitionType =
   | 'start-to-visualization'
   | 'start-to-linear'
   | 'abacus-to-linear'
+  | 'linear-to-linear'
 
 // ============================================================================
 // Message Pools
@@ -39,7 +40,7 @@ const START_TO_ABACUS_MESSAGES: TransitionMessage[] = [
 // No pool between two parts tells the kid what to do with the abacus: that is
 // the abacus notice's, which comes right before the part it is about (after a
 // game break when one runs) and follows the part's presentation (a ramp
-// equations part keeps the abacus; plan §8 A19).
+// linear part keeps the abacus; plan §8 A19).
 const ABACUS_TO_VISUALIZATION_MESSAGES: TransitionMessage[] = [
   { headline: 'Mental Math Time!', subtitle: 'Solve it in your head' },
   {
@@ -55,7 +56,7 @@ const VISUALIZATION_TO_LINEAR_MESSAGES: TransitionMessage[] = [
   { headline: 'Equation Mode!', subtitle: 'Same math, different look' },
   { headline: 'Reading Problems', subtitle: 'Like a math sentence' },
   { headline: 'Linear Style', subtitle: 'Left to right' },
-  { headline: 'Number Sentences', subtitle: 'Equations ahead' },
+  { headline: 'Number Sentences', subtitle: 'Same math, in a line' },
 ]
 
 const START_TO_VISUALIZATION_MESSAGES: TransitionMessage[] = [
@@ -77,6 +78,11 @@ const ABACUS_TO_LINEAR_MESSAGES: TransitionMessage[] = [
 // Message Selection
 // ============================================================================
 
+/** Linear's half-and-half (practice-kinds A28.7): the same sentences, the abacus put away */
+const LINEAR_TO_LINEAR_MESSAGES: TransitionMessage[] = [
+  { headline: 'Now in your head', subtitle: 'Same number sentences, no abacus' },
+]
+
 /** The pools, by `${from ?? 'start'}-to-${to}` presentation ids */
 const MESSAGE_POOLS: Record<TransitionType, TransitionMessage[]> = {
   'start-to-abacus': START_TO_ABACUS_MESSAGES,
@@ -85,6 +91,7 @@ const MESSAGE_POOLS: Record<TransitionType, TransitionMessage[]> = {
   'start-to-visualization': START_TO_VISUALIZATION_MESSAGES,
   'start-to-linear': START_TO_LINEAR_MESSAGES,
   'abacus-to-linear': ABACUS_TO_LINEAR_MESSAGES,
+  'linear-to-linear': LINEAR_TO_LINEAR_MESSAGES,
 }
 
 /** A pair with no pool between presentations the pools know (shouldn't happen in normal flow) */

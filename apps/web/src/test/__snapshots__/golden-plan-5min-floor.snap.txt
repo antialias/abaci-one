@@ -1,0 +1,1353 @@
+## 🔴 Multi-Skill Deficient
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 3c5b496fba3cba1e
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 6095886100856b0f
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 8a436719cb9b2209
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 3c5b496fba3cba1e
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | e95a72f282be16b5
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | a6d67d70a1d79939
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 3d250a14656558fa
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | e95a72f282be16b5
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 71ad7b4f7ae19006
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | e6bdbc49778710eb
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 7b1d06cfaae82c1a
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 71ad7b4f7ae19006
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 60a2a35dd7758291
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | d87ae65f7ffe9714
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 5abd1f3ff29bcec8
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 60a2a35dd7758291
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | b4250a69903f60cd
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 28500bc65034ce07
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | a7a5a54194b2b4e0
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 60a2a35dd7758291
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 3c5b496fba3cba1e
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 6095886100856b0f
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 8a436719cb9b2209
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 3c5b496fba3cba1e
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | ccdc164bd6d6a8ff
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | ccdc164bd6d6a8ff
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | ccdc164bd6d6a8ff
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | ccdc164bd6d6a8ff
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 9b72690f5c81b45c
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 9b72690f5c81b45c
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 9b72690f5c81b45c
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 9b72690f5c81b45c
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 483a95153665ce7a
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | f525394fe99e95f8
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 2faeba42a2f4b6eb
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 483a95153665ce7a
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 483a95153665ce7a
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | f525394fe99e95f8
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 2faeba42a2f4b6eb
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 483a95153665ce7a
+## 🟡 Single-Skill Blocker
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 9fe57ef69456a267
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 8673e4cf62e2a662
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | c795a5883c6d0de0
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 9fe57ef69456a267
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 20859806ba28f10e
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 4333dbfc9f656ccd
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 67b1da9f38975d78
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 20859806ba28f10e
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | e73f37c00f8891bc
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 11692fb77b2fb222
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 6c19b4298f6c8bbd
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | e73f37c00f8891bc
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | d157b50f649e72f8
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 405a2bd48146628d
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 6491d15ddd8f0892
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | d157b50f649e72f8
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | cb718b843ff3be10
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 0bbfd6c1d721d679
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | f9b64720320e8095
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | d157b50f649e72f8
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 9fe57ef69456a267
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 8673e4cf62e2a662
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | c795a5883c6d0de0
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 9fe57ef69456a267
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 8abb0f3317146892
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 8abb0f3317146892
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 8abb0f3317146892
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 8abb0f3317146892
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 9917987b33231d45
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 9917987b33231d45
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 9917987b33231d45
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 9917987b33231d45
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 8a3cf89d12c77342
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | bac0b7217077e427
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 6441963876a05ec7
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 8a3cf89d12c77342
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 8a3cf89d12c77342
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | bac0b7217077e427
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 6441963876a05ec7
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 8a3cf89d12c77342
+## 🟢 Progressing Nicely
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | d9e414ffb863dc70
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | e33b232a2eaa1db2
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 168e3e3c70619889
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | d9e414ffb863dc70
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 061fe53124c8eae3
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 9a3faff44a95457f
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | b36799b05ac99be9
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 061fe53124c8eae3
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 86ce7d44738dc762
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | e0d2275344182090
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 3996579e221b0c70
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 86ce7d44738dc762
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | b8b929efcc06877d
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 17a4db82a5a72b02
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 34c34c062c2228ee
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | b8b929efcc06877d
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 4aea5f6019565f18
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | d9e681a93e7b934e
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 276a765295ab0f44
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | b8b929efcc06877d
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | d9e414ffb863dc70
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | e33b232a2eaa1db2
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 168e3e3c70619889
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | d9e414ffb863dc70
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | c6a094ef62adb3ae
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | c6a094ef62adb3ae
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | c6a094ef62adb3ae
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | c6a094ef62adb3ae
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 635f04d93798849f
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 635f04d93798849f
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 635f04d93798849f
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 635f04d93798849f
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 08d219c6128d129a
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 7eb93303238534af
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 8f8b0454259aa07b
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 08d219c6128d129a
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 08d219c6128d129a
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 7eb93303238534af
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 8f8b0454259aa07b
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 08d219c6128d129a
+## ⭐ Ready to Level Up
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 5c98f5868a9a1f59
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | c7f9c2196562bcfd
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | f44f3369ea72e99a
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 5c98f5868a9a1f59
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | b25ae4fee66ec2c8
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | cbc34e5c1bd4b175
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 41ad077b7feb365a
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | b25ae4fee66ec2c8
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | c3e47fb3d9eb7704
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 4237a77d28c42b07
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 865fc725a8e354d9
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | c3e47fb3d9eb7704
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | dca98963648289ab
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 05c140aa5badbbb2
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | af014d888ae66a22
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | dca98963648289ab
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 2248e61647297625
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | a1cc78029ec9c227
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 45d273c9cd1a16ab
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | dca98963648289ab
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 5c98f5868a9a1f59
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | c7f9c2196562bcfd
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | f44f3369ea72e99a
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 5c98f5868a9a1f59
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 8a28a46d21cc866f
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 8a28a46d21cc866f
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 8a28a46d21cc866f
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 8a28a46d21cc866f
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 46beb16743730e8a
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 46beb16743730e8a
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 46beb16743730e8a
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 46beb16743730e8a
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 5a45aba28ab51afd
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | a5fe2b896a046ce9
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 9fdee24e4009cd84
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 5a45aba28ab51afd
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 5a45aba28ab51afd
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | a5fe2b896a046ce9
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 9fdee24e4009cd84
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 5a45aba28ab51afd
+## 🚀 Overdue for Promotion
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | f81da4ae69584a09
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 260393754c8ace61
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | ee05a4818d7d3acb
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | f81da4ae69584a09
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | be96b4d0ea7cde49
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | b2234a6c05a8cb67
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 9b0e2abccb577ce2
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | be96b4d0ea7cde49
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 50e7f6fe771db3be
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 99ca607423551623
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | a6e5cf1cb076ad13
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 50e7f6fe771db3be
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 7f8881e181abada9
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | bc716f6f1e80638a
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 84ab475ef27f4ee2
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 7f8881e181abada9
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | f3943ebe49f11176
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 133e7da5ecffe177
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 2149e9975b55d780
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 7f8881e181abada9
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | f81da4ae69584a09
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 260393754c8ace61
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | ee05a4818d7d3acb
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | f81da4ae69584a09
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 0c0f840a483977c0
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 0c0f840a483977c0
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 0c0f840a483977c0
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 0c0f840a483977c0
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 31d93324f459b2b2
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 31d93324f459b2b2
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 31d93324f459b2b2
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 31d93324f459b2b2
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 1e9e9c8acc8246bf
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | b370fa1955662ae2
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | f830a53740a26b2d
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 1e9e9c8acc8246bf
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 1e9e9c8acc8246bf
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | b370fa1955662ae2
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | f830a53740a26b2d
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 1e9e9c8acc8246bf
+## 🎯 Remediation Test
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 7f3d90133ebeab3b
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | cafc70799e8d071b
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 0f75ca3e7226c35c
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 7f3d90133ebeab3b
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | c470de02e2bfd1cc
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | ddb0bbdfc5920f08
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | a8b7faa000e8dc6b
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | c470de02e2bfd1cc
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | fcd81a0937c37c92
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | ed0c3a90a57c0891
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | d78c235ef3a015ea
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | fcd81a0937c37c92
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 3c1af0ff5d650412
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 7be2c2f0abdc5e60
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | b02858b5807b7f50
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 3c1af0ff5d650412
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 51d40ee38acc16c2
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 77f0f0830080e7f1
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 9a6ade5384b19bd7
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 3c1af0ff5d650412
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 7f3d90133ebeab3b
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | cafc70799e8d071b
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 0f75ca3e7226c35c
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 7f3d90133ebeab3b
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | bc2d644f9559624d
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | bc2d644f9559624d
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | bc2d644f9559624d
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | bc2d644f9559624d
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | afb64b1a7cdde2e4
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | afb64b1a7cdde2e4
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | afb64b1a7cdde2e4
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | afb64b1a7cdde2e4
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 7c808acc127f6a55
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | d6ee0d08693fed62
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 0fa97eb0536260d8
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 7c808acc127f6a55
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 7c808acc127f6a55
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | d6ee0d08693fed62
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 0fa97eb0536260d8
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 7c808acc127f6a55
+## 📚 Progression Tutorial Test
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | f66bdf2998997e68
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 7bc7c08635e5eea8
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 56d7fbc0d37e886a
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | f66bdf2998997e68
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 464c46b170a860e4
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | bc15f53bf7714e72
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | c9260f8429c25e71
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 464c46b170a860e4
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | bd276cc8ce137f24
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 2a457ee53fd14d5c
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | d098e7f5c5530a9b
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | bd276cc8ce137f24
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 22dc3812014ddee1
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 977c6dba732781b2
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 45f5953397efea98
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 22dc3812014ddee1
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | eaba4ba0c1fbf4fe
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 05cbe3b7e847cc04
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 1db641219821e44a
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 22dc3812014ddee1
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | f66bdf2998997e68
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 7bc7c08635e5eea8
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 56d7fbc0d37e886a
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | f66bdf2998997e68
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 804d695cfc22a8a3
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 804d695cfc22a8a3
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 804d695cfc22a8a3
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 804d695cfc22a8a3
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | b2d3fddcd3210390
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | b2d3fddcd3210390
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | b2d3fddcd3210390
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | b2d3fddcd3210390
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 827abeb810fa5d85
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | e641868884c24faa
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 79a29e1698090212
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 827abeb810fa5d85
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 827abeb810fa5d85
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | e641868884c24faa
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 79a29e1698090212
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 827abeb810fa5d85
+## 🚀 Progression Ready Test
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | f66bdf2998997e68
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 7bc7c08635e5eea8
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 56d7fbc0d37e886a
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | f66bdf2998997e68
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 464c46b170a860e4
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | bc15f53bf7714e72
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | c9260f8429c25e71
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 464c46b170a860e4
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | bd276cc8ce137f24
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 2a457ee53fd14d5c
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | d098e7f5c5530a9b
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | bd276cc8ce137f24
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 22dc3812014ddee1
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 977c6dba732781b2
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 45f5953397efea98
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 22dc3812014ddee1
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | eaba4ba0c1fbf4fe
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 05cbe3b7e847cc04
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 1db641219821e44a
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 22dc3812014ddee1
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | f66bdf2998997e68
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 7bc7c08635e5eea8
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 56d7fbc0d37e886a
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | f66bdf2998997e68
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 804d695cfc22a8a3
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 804d695cfc22a8a3
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 804d695cfc22a8a3
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 804d695cfc22a8a3
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | b2d3fddcd3210390
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | b2d3fddcd3210390
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | b2d3fddcd3210390
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | b2d3fddcd3210390
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 827abeb810fa5d85
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | e641868884c24faa
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 79a29e1698090212
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 827abeb810fa5d85
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 827abeb810fa5d85
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | e641868884c24faa
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 79a29e1698090212
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 827abeb810fa5d85
+## 🏆 Maintenance Test
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 5c98f5868a9a1f59
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | c7f9c2196562bcfd
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | f44f3369ea72e99a
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 5c98f5868a9a1f59
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | b25ae4fee66ec2c8
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | cbc34e5c1bd4b175
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 41ad077b7feb365a
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | b25ae4fee66ec2c8
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | c3e47fb3d9eb7704
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 4237a77d28c42b07
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 865fc725a8e354d9
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | c3e47fb3d9eb7704
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | dca98963648289ab
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 05c140aa5badbbb2
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | af014d888ae66a22
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | dca98963648289ab
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 2248e61647297625
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | a1cc78029ec9c227
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 45d273c9cd1a16ab
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | dca98963648289ab
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 5c98f5868a9a1f59
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | c7f9c2196562bcfd
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | f44f3369ea72e99a
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 5c98f5868a9a1f59
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 8a28a46d21cc866f
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 8a28a46d21cc866f
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 8a28a46d21cc866f
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 8a28a46d21cc866f
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 46beb16743730e8a
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 46beb16743730e8a
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 46beb16743730e8a
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 46beb16743730e8a
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 5a45aba28ab51afd
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | a5fe2b896a046ce9
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 9fdee24e4009cd84
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 5a45aba28ab51afd
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 5a45aba28ab51afd
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | a5fe2b896a046ce9
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 9fdee24e4009cd84
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 5a45aba28ab51afd
+## 🆕 Brand New Student
+flag=off abacus=1,visualization=1 5min → error NoSkillsEnabledError
+flag=off abacus=2,visualization=1 5min → error NoSkillsEnabledError
+flag=off abacus=1,visualization=2 5min → error NoSkillsEnabledError
+flag=off abacus=2,visualization=2 5min → error NoSkillsEnabledError
+flag=off abacus=1,linear=1 5min → error NoSkillsEnabledError
+flag=off abacus=2,linear=1 5min → error NoSkillsEnabledError
+flag=off abacus=1,linear=2 5min → error NoSkillsEnabledError
+flag=off abacus=2,linear=2 5min → error NoSkillsEnabledError
+flag=off visualization=1,linear=1 5min → error NoSkillsEnabledError
+flag=off visualization=2,linear=1 5min → error NoSkillsEnabledError
+flag=off visualization=1,linear=2 5min → error NoSkillsEnabledError
+flag=off visualization=2,linear=2 5min → error NoSkillsEnabledError
+flag=off abacus=1,visualization=1,linear=1 5min → error NoSkillsEnabledError
+flag=off abacus=2,visualization=1,linear=1 5min → error NoSkillsEnabledError
+flag=off abacus=1,visualization=2,linear=1 5min → error NoSkillsEnabledError
+flag=off abacus=2,visualization=2,linear=1 5min → error NoSkillsEnabledError
+flag=off abacus=1,visualization=1,linear=2 5min → error NoSkillsEnabledError
+flag=off abacus=2,visualization=1,linear=2 5min → error NoSkillsEnabledError
+flag=off abacus=1,visualization=2,linear=2 5min → error NoSkillsEnabledError
+flag=off abacus=2,visualization=2,linear=2 5min → error NoSkillsEnabledError
+flag=on abacus=1,visualization=1 5min → error NoSkillsEnabledError
+flag=on abacus=2,visualization=1 5min → error NoSkillsEnabledError
+flag=on abacus=1,visualization=2 5min → error NoSkillsEnabledError
+flag=on abacus=2,visualization=2 5min → error NoSkillsEnabledError
+flag=on abacus=1,linear=1 5min → error NoSkillsEnabledError
+flag=on abacus=2,linear=1 5min → error NoSkillsEnabledError
+flag=on abacus=1,linear=2 5min → error NoSkillsEnabledError
+flag=on abacus=2,linear=2 5min → error NoSkillsEnabledError
+flag=on visualization=1,linear=1 5min → error NoSkillsEnabledError
+flag=on visualization=2,linear=1 5min → error NoSkillsEnabledError
+flag=on visualization=1,linear=2 5min → error NoSkillsEnabledError
+flag=on visualization=2,linear=2 5min → error NoSkillsEnabledError
+flag=on abacus=1,visualization=1,linear=1 5min → error NoSkillsEnabledError
+flag=on abacus=2,visualization=1,linear=1 5min → error NoSkillsEnabledError
+flag=on abacus=1,visualization=2,linear=1 5min → error NoSkillsEnabledError
+flag=on abacus=2,visualization=2,linear=1 5min → error NoSkillsEnabledError
+flag=on abacus=1,visualization=1,linear=2 5min → error NoSkillsEnabledError
+flag=on abacus=2,visualization=1,linear=2 5min → error NoSkillsEnabledError
+flag=on abacus=1,visualization=2,linear=2 5min → error NoSkillsEnabledError
+flag=on abacus=2,visualization=2,linear=2 5min → error NoSkillsEnabledError
+## 🔢 Single Skill Only
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 90d650a45f0f86ad
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 22a6531c64deeab9
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 7b63b93ec1d0ccba
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 90d650a45f0f86ad
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | d57243f703e12f93
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 66fa2e8d0e79af9b
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | b87664df68290a53
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | d57243f703e12f93
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | da2111b00f2f5f9e
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 55276a2ec498c15b
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | db40101c74d1bd58
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | da2111b00f2f5f9e
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 8b45f9699561380c
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | c64010178ab8f85c
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 0bbbae3be6a163dd
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 8b45f9699561380c
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 09c0bf2d0f79ebca
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | fa6eeba376555242
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | f21f3b600ca009d0
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 8b45f9699561380c
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 90d650a45f0f86ad
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 22a6531c64deeab9
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 7b63b93ec1d0ccba
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 90d650a45f0f86ad
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | a4d460a98cac687c
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | a4d460a98cac687c
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | a4d460a98cac687c
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | a4d460a98cac687c
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 07b666a63f6c6083
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 07b666a63f6c6083
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 07b666a63f6c6083
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 07b666a63f6c6083
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | bde1de2afb750716
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 657bfc4ba41ae2a6
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 8d7fb057e44aff04
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | bde1de2afb750716
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | bde1de2afb750716
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 657bfc4ba41ae2a6
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 8d7fb057e44aff04
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | bde1de2afb750716
+## 📊 High Volume Learner
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | cee6a5aa91dfa9c9
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 79f07718227cfbc1
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 59485afcca08b904
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | cee6a5aa91dfa9c9
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 20ed6a00011408bd
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 2e6f301ab22a9b24
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | bbaf9d14d306647b
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 20ed6a00011408bd
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | d09c97cda7c030c4
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 914806101944e26e
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | d1ff7702ca20cb48
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | d09c97cda7c030c4
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 9e49c8e207909faf
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 4e8e318b15926ffe
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | f5056b4dfa4a8303
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 9e49c8e207909faf
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 0fce8f8c8c81a3eb
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 9f89f666b1846094
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 289da0a09db1ee01
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 9e49c8e207909faf
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | cee6a5aa91dfa9c9
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 79f07718227cfbc1
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 59485afcca08b904
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | cee6a5aa91dfa9c9
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 82c635b44de2eb33
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 82c635b44de2eb33
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 82c635b44de2eb33
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 82c635b44de2eb33
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | dfce0c66dfb5fe7f
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | dfce0c66dfb5fe7f
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | dfce0c66dfb5fe7f
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | dfce0c66dfb5fe7f
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 6b91b98b2310104e
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | a02b03b980a468a4
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 894a1a7892a8f33a
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 6b91b98b2310104e
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 6b91b98b2310104e
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | a02b03b980a468a4
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 894a1a7892a8f33a
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 6b91b98b2310104e
+## ⚖️ Multi-Weak Remediation
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 12dce2a719f30b8c
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 495f1879c04bb25e
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 700b9e6c4ba05c5a
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 12dce2a719f30b8c
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | d3a71d517c5173ff
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | af529853ebf1157e
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 196e23741a7ecc13
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | d3a71d517c5173ff
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | a9e3d57145caa1ab
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 27dc996e42b5052f
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 7cf4e8acff71951f
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | a9e3d57145caa1ab
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | f0b1ea83a2e194ec
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | ea3925c9a211d1ef
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | dea41cc06bf2e663
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | f0b1ea83a2e194ec
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | e74d6b6ec0a87296
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 4ed1b152b17c923a
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | ed37c9e7db5195ea
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | f0b1ea83a2e194ec
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 12dce2a719f30b8c
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 495f1879c04bb25e
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 700b9e6c4ba05c5a
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 12dce2a719f30b8c
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 401814a1b96103f5
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 401814a1b96103f5
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 401814a1b96103f5
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 401814a1b96103f5
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 75a9e54142c3d837
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 75a9e54142c3d837
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 75a9e54142c3d837
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 75a9e54142c3d837
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | ca753c809f8af38b
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 2983684cebc1d662
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 475bda70c93e709f
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | ca753c809f8af38b
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | ca753c809f8af38b
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 2983684cebc1d662
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 475bda70c93e709f
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | ca753c809f8af38b
+## 🕰️ Stale Skills Test
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 8c6bec181d3d86e9
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | bc55a96fd52def8f
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | f550233865e77431
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 8c6bec181d3d86e9
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 3a67f4908442f8ab
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | de301e8267448012
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | fd967b04d4869bd9
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 3a67f4908442f8ab
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 8a179ba8ab20c59b
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 77a2d47ce2340d3c
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 98406803e419f6ad
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 8a179ba8ab20c59b
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 995f0c12647556d4
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | b6692afa874c818f
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | d478f623a4ade5a6
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 995f0c12647556d4
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 221b65a02eb88393
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | b4e3f638dbd728ff
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | f0f66411a83aca68
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 995f0c12647556d4
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 8c6bec181d3d86e9
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | bc55a96fd52def8f
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | f550233865e77431
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 8c6bec181d3d86e9
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 5313f253ada2bd29
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 5313f253ada2bd29
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 5313f253ada2bd29
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 5313f253ada2bd29
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | d79869391a0ab2c6
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | d79869391a0ab2c6
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | d79869391a0ab2c6
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | d79869391a0ab2c6
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 1cfcc0ec064822f1
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | ef2af0b253a07647
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 482f0c9c70b381e4
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 1cfcc0ec064822f1
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 1cfcc0ec064822f1
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | ef2af0b253a07647
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 482f0c9c70b381e4
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 1cfcc0ec064822f1
+## 💥 NaN Stress Test
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 4e3fd011405868c7
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 84b211f18d6a4047
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 6484256f6d4207d7
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 4e3fd011405868c7
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | c27ee51a859f575d
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 7dd34d54283aeff8
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | d24a040a37626d14
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | c27ee51a859f575d
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 969fbeb7633c7e19
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 1e6c4449ece088fc
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 8539c594999ecccb
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 969fbeb7633c7e19
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 67389f78f79bf9c4
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | e06ac2a40805bbf0
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 6437ad7199b0402f
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 67389f78f79bf9c4
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 5c1f4af082d7140b
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 31c7754ab97beb0d
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | f5b76fcd552e4326
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 67389f78f79bf9c4
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 4e3fd011405868c7
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 84b211f18d6a4047
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 6484256f6d4207d7
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 4e3fd011405868c7
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 8f89a91d4c545ecb
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 8f89a91d4c545ecb
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 8f89a91d4c545ecb
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 8f89a91d4c545ecb
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | e5830e562bde3139
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | e5830e562bde3139
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | e5830e562bde3139
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | e5830e562bde3139
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 09f55c1332cb9503
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | ba2dac960b4f7243
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 5b35696bdd3090f5
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 09f55c1332cb9503
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 09f55c1332cb9503
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | ba2dac960b4f7243
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 5b35696bdd3090f5
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 09f55c1332cb9503
+## 🧊 Forgotten Weaknesses
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 05c230217cca8ad5
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | ae9ca3da04dd565b
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 2469721e9602301e
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 05c230217cca8ad5
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 6049a3718f7b2aad
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 70bbdf5c12e09105
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 1845d5a3ae0b2f6e
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 6049a3718f7b2aad
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 77c32ba591aea615
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | cb646dbdcb24c942
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 3e41e34e8a9fa3c3
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 77c32ba591aea615
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 2f0ef877c05dda94
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | a2600808d6d89e74
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | d2b6a349f0b636d0
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 2f0ef877c05dda94
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 9840d5e0a628c214
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 033294f6c0f1b66e
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | ff7174e45aacc774
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 2f0ef877c05dda94
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 05c230217cca8ad5
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | ae9ca3da04dd565b
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 2469721e9602301e
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 05c230217cca8ad5
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 33fabedba9849b3c
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 33fabedba9849b3c
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 33fabedba9849b3c
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 33fabedba9849b3c
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | cf99c2475763e598
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | cf99c2475763e598
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | cf99c2475763e598
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | cf99c2475763e598
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 14f5d09388457c3e
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 1ca8b06a60d69317
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | d6e1064e83030049
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 14f5d09388457c3e
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 14f5d09388457c3e
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 1ca8b06a60d69317
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | d6e1064e83030049
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 14f5d09388457c3e
+## 📉 Chart: 1 Session Only
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | f4316391553e1b21
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | d23e91881c6a5ffa
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | ba85e27a1488fa24
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | f4316391553e1b21
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 86dc9387e2f5e7ee
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 9f56558701156db2
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 523c55f0d6c0d396
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 86dc9387e2f5e7ee
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 4546bb90234464a5
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 65aa1a97a2612933
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | de9fd34dd45b22e8
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 4546bb90234464a5
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | dabe5db4a91ad1ea
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 28de5742456af6f7
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | e2b0197d82ba8e35
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | dabe5db4a91ad1ea
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 23be9df957c11bdb
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | b67333e48b5ba38e
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 89854b66ed7b64bf
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | dabe5db4a91ad1ea
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | f4316391553e1b21
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | d23e91881c6a5ffa
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | ba85e27a1488fa24
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | f4316391553e1b21
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 9fec9ea4e3b88bad
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 9fec9ea4e3b88bad
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 9fec9ea4e3b88bad
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 9fec9ea4e3b88bad
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | a9167e9ca403cfc1
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | a9167e9ca403cfc1
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | a9167e9ca403cfc1
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | a9167e9ca403cfc1
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 71645457e54a6eb3
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 542606e0d05b6251
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 7c41ee902d882bc9
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 71645457e54a6eb3
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 71645457e54a6eb3
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 542606e0d05b6251
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 7c41ee902d882bc9
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 71645457e54a6eb3
+## 📊 Chart: 2 Sessions (Min)
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 94c98370dc4af88c
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 47581126b7544aa8
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 430a9e95ffe1ab4c
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 94c98370dc4af88c
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 56e3c1610c744094
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 5df7c104f8b74fa2
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 724455d49bf92663
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 56e3c1610c744094
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 3699e4956f089b7f
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 308897e4e1908a07
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 0a8adf210a0fea1a
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 3699e4956f089b7f
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 4a3c05860e519955
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | d6e8a9992aca7429
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | ccab799626aa1b03
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 4a3c05860e519955
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | eba001a2d9da8a34
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | ff28c77254c15811
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 6ce07b367253ea38
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 4a3c05860e519955
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 94c98370dc4af88c
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 47581126b7544aa8
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 430a9e95ffe1ab4c
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 94c98370dc4af88c
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | df690cdd8d6d7820
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | df690cdd8d6d7820
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | df690cdd8d6d7820
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | df690cdd8d6d7820
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | f6a32bb54fe869ba
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | f6a32bb54fe869ba
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | f6a32bb54fe869ba
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | f6a32bb54fe869ba
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 85dfaf79a45d9224
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | a48019efe8d3f618
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 13166108459eed7a
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 85dfaf79a45d9224
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 85dfaf79a45d9224
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | a48019efe8d3f618
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 13166108459eed7a
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 85dfaf79a45d9224
+## 📈 Chart: 25 Sessions
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 2e0814ae945d06d2
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 0e39c02689b1e8be
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 87fd957893ec8a89
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 2e0814ae945d06d2
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | dcc1f78feb6644ad
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 772d779eea61f0ce
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 24dc21acd3aec650
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | dcc1f78feb6644ad
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | a29f81a6f3dac7bd
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 9be7feafd0127029
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | d5fa33daf5755a27
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | a29f81a6f3dac7bd
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 7655855944fd12db
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 948c776b54e79d84
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | a08520c40900cc23
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 7655855944fd12db
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 9f27ddbbf5741f4a
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 88f297f5503a8467
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 7ac5ed7735a22746
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 7655855944fd12db
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 2e0814ae945d06d2
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 0e39c02689b1e8be
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 87fd957893ec8a89
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 2e0814ae945d06d2
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | d0a48b0cb505f426
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | d0a48b0cb505f426
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | d0a48b0cb505f426
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | d0a48b0cb505f426
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 0d842b3bd4c388d5
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 0d842b3bd4c388d5
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 0d842b3bd4c388d5
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 0d842b3bd4c388d5
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 4d6f99c7cfadcc14
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | fe7dedf9e5e3a488
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 6f51597fd6869b1e
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 4d6f99c7cfadcc14
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 4d6f99c7cfadcc14
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | fe7dedf9e5e3a488
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 6f51597fd6869b1e
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 4d6f99c7cfadcc14
+## 🏋️ Chart: 150 Sessions
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 7783e29cd364c11b
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 67e6077580a1e0d4
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 1ad2f288844fb06a
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 7783e29cd364c11b
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 88448663c722dffe
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 3d3f393f4c1a6fee
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | cd2ec081a04f3544
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 88448663c722dffe
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | c3d597e234a631c0
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 35d2b3023f8c0792
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | b2f8f8a98d5837ad
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | c3d597e234a631c0
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 1980b96ce2296ce4
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | ac10efebb406448a
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | df7cb516771a3dc5
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 1980b96ce2296ce4
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | df9fc7c8a5d30750
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 63a55e3506baca73
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 191d38f298f4e98f
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 1980b96ce2296ce4
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 7783e29cd364c11b
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 67e6077580a1e0d4
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 1ad2f288844fb06a
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 7783e29cd364c11b
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | bfc29a67379ee0bc
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | bfc29a67379ee0bc
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | bfc29a67379ee0bc
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | bfc29a67379ee0bc
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 06212916582c2348
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 06212916582c2348
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 06212916582c2348
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 06212916582c2348
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 89cbbc8173d26421
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | bca176e587d6cc90
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | a5b85bec1d8b0eb8
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 89cbbc8173d26421
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 89cbbc8173d26421
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | bca176e587d6cc90
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | a5b85bec1d8b0eb8
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 89cbbc8173d26421
+## 🌈 Chart: Dramatic Progress
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 772c0934e32c6c4b
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | a84010519edf9d9a
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | fcf14a3414954a36
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 772c0934e32c6c4b
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 30d263d194143d2d
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | f9f617053e19e8f9
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 4350da3bc4d74cd7
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 30d263d194143d2d
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 8521b41af41395bc
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 07acc576e7d890ec
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | b513ca5eb4f9cbb7
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 8521b41af41395bc
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | d40245ad1d9d2c15
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 292725ffb0863dc1
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 394be11a4175486f
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | d40245ad1d9d2c15
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 789ec6fa03561f67
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 4bca35eb4a48f4d2
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | ebc63f3df9803cc1
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | d40245ad1d9d2c15
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 772c0934e32c6c4b
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | a84010519edf9d9a
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | fcf14a3414954a36
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 772c0934e32c6c4b
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 3b17718e4a119a5a
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 3b17718e4a119a5a
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 3b17718e4a119a5a
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 3b17718e4a119a5a
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 33eb208e0f177bec
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 33eb208e0f177bec
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 33eb208e0f177bec
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 33eb208e0f177bec
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 8c16ddd00da5d7ae
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | fbd1e7a139be703a
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 518808dfe191c06e
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 8c16ddd00da5d7ae
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 8c16ddd00da5d7ae
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | fbd1e7a139be703a
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 518808dfe191c06e
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 8c16ddd00da5d7ae
+## 🐢 Slow Struggling Student
+flag=off abacus=1,visualization=1 5min → abacus:3/6 visualization:3/6 | 8fe9676a8ac93c8f
+flag=off abacus=2,visualization=1 5min → abacus:5/13 | skipped visualization:too-short | c4c55e1de4531be6
+flag=off abacus=1,visualization=2 5min → visualization:5/13 | skipped abacus:too-short | 9a5616d7a0f8adba
+flag=off abacus=2,visualization=2 5min → abacus:3/6 visualization:3/6 | 8fe9676a8ac93c8f
+flag=off abacus=1,linear=1 5min → abacus:3/6 linear:3/6 | b897eba8642de746
+flag=off abacus=2,linear=1 5min → abacus:5/13 | skipped linear:too-short | c6f090328300c55f
+flag=off abacus=1,linear=2 5min → linear:5/13 | skipped abacus:too-short | 96179b94c6d92dd7
+flag=off abacus=2,linear=2 5min → abacus:3/6 linear:3/6 | b897eba8642de746
+flag=off visualization=1,linear=1 5min → visualization:3/6 linear:3/6 | 286521d4025e7407
+flag=off visualization=2,linear=1 5min → visualization:5/13 | skipped linear:too-short | 40b452af3d965e0b
+flag=off visualization=1,linear=2 5min → linear:5/13 | skipped visualization:too-short | d768f7d820939077
+flag=off visualization=2,linear=2 5min → visualization:3/6 linear:3/6 | 286521d4025e7407
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/6 visualization:3/6 | skipped linear:too-short | 65bb03917a0f74a3
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/13 | skipped linear:too-short visualization:too-short | 229de0252b4ee3ad
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/13 | skipped linear:too-short abacus:too-short | 57078230a8f8401f
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/6 visualization:3/6 | skipped linear:too-short | 65bb03917a0f74a3
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/13 | skipped visualization:too-short abacus:too-short | efcd3afee897b2b1
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/6 linear:3/6 | skipped visualization:too-short | 43bad4dee7b44d18
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/6 linear:3/6 | skipped abacus:too-short | 6837549642a73883
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/6 visualization:3/6 | skipped linear:too-short | 65bb03917a0f74a3
+flag=on abacus=1,visualization=1 5min → abacus:3/6 visualization:3/6 | 8fe9676a8ac93c8f
+flag=on abacus=2,visualization=1 5min → abacus:5/13 | skipped visualization:too-short | c4c55e1de4531be6
+flag=on abacus=1,visualization=2 5min → visualization:5/13 | skipped abacus:too-short | 9a5616d7a0f8adba
+flag=on abacus=2,visualization=2 5min → abacus:3/6 visualization:3/6 | 8fe9676a8ac93c8f
+flag=on abacus=1,linear=1 5min → abacus:5/13 | skipped linear:not-ready | 661c23356b89977b
+flag=on abacus=2,linear=1 5min → abacus:5/13 | skipped linear:not-ready | 661c23356b89977b
+flag=on abacus=1,linear=2 5min → abacus:5/13 | skipped linear:not-ready | 661c23356b89977b
+flag=on abacus=2,linear=2 5min → abacus:5/13 | skipped linear:not-ready | 661c23356b89977b
+flag=on visualization=1,linear=1 5min → visualization:5/13 | skipped linear:not-ready | 78a4f85d93965945
+flag=on visualization=2,linear=1 5min → visualization:5/13 | skipped linear:not-ready | 78a4f85d93965945
+flag=on visualization=1,linear=2 5min → visualization:5/13 | skipped linear:not-ready | 78a4f85d93965945
+flag=on visualization=2,linear=2 5min → visualization:5/13 | skipped linear:not-ready | 78a4f85d93965945
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/6 visualization:3/6 | skipped linear:not-ready | 4bb6e7cb6c7afc54
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/13 | skipped linear:not-ready visualization:too-short | 3d87181f38cba4cf
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/13 | skipped linear:not-ready abacus:too-short | f86770f1bac8aa99
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/6 visualization:3/6 | skipped linear:not-ready | 4bb6e7cb6c7afc54
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/6 visualization:3/6 | skipped linear:not-ready | 4bb6e7cb6c7afc54
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/13 | skipped linear:not-ready visualization:too-short | 3d87181f38cba4cf
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/13 | skipped linear:not-ready abacus:too-short | f86770f1bac8aa99
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/6 visualization:3/6 | skipped linear:not-ready | 4bb6e7cb6c7afc54
+## 🎲 High Variance Student
+flag=off abacus=1,visualization=1 5min → abacus:3/5 visualization:3/5 | 5b3aad7ec489d564
+flag=off abacus=2,visualization=1 5min → abacus:5/11 | skipped visualization:too-short | af8d26b7e9c789de
+flag=off abacus=1,visualization=2 5min → visualization:5/11 | skipped abacus:too-short | 6f9c402846d8785d
+flag=off abacus=2,visualization=2 5min → abacus:3/5 visualization:3/5 | 5b3aad7ec489d564
+flag=off abacus=1,linear=1 5min → abacus:3/5 linear:3/5 | 4af9cf2f1d335159
+flag=off abacus=2,linear=1 5min → abacus:5/11 | skipped linear:too-short | b59d3969b0607105
+flag=off abacus=1,linear=2 5min → linear:5/11 | skipped abacus:too-short | 3d6b0c693a20fb06
+flag=off abacus=2,linear=2 5min → abacus:3/5 linear:3/5 | 4af9cf2f1d335159
+flag=off visualization=1,linear=1 5min → visualization:3/5 linear:3/5 | 181982a66e57eec1
+flag=off visualization=2,linear=1 5min → visualization:5/11 | skipped linear:too-short | 352583c163de9d93
+flag=off visualization=1,linear=2 5min → linear:5/11 | skipped visualization:too-short | 0a8dbd582d4479be
+flag=off visualization=2,linear=2 5min → visualization:3/5 linear:3/5 | 181982a66e57eec1
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/5 visualization:3/5 | skipped linear:too-short | 325289080c173ba6
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/11 | skipped linear:too-short visualization:too-short | c54ed23fab5ada1c
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/11 | skipped linear:too-short abacus:too-short | 533c65ee203187c3
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/5 visualization:3/5 | skipped linear:too-short | 325289080c173ba6
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/11 | skipped visualization:too-short abacus:too-short | dd7e213e9179fd4f
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/5 linear:3/5 | skipped visualization:too-short | ce719bee93cbbdec
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/5 linear:3/5 | skipped abacus:too-short | 24a67247c9919e2a
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/5 visualization:3/5 | skipped linear:too-short | 325289080c173ba6
+flag=on abacus=1,visualization=1 5min → abacus:3/5 visualization:3/5 | 5b3aad7ec489d564
+flag=on abacus=2,visualization=1 5min → abacus:5/11 | skipped visualization:too-short | af8d26b7e9c789de
+flag=on abacus=1,visualization=2 5min → visualization:5/11 | skipped abacus:too-short | 6f9c402846d8785d
+flag=on abacus=2,visualization=2 5min → abacus:3/5 visualization:3/5 | 5b3aad7ec489d564
+flag=on abacus=1,linear=1 5min → abacus:5/11 | skipped linear:not-ready | 1b73cf1a4a22ea1d
+flag=on abacus=2,linear=1 5min → abacus:5/11 | skipped linear:not-ready | 1b73cf1a4a22ea1d
+flag=on abacus=1,linear=2 5min → abacus:5/11 | skipped linear:not-ready | 1b73cf1a4a22ea1d
+flag=on abacus=2,linear=2 5min → abacus:5/11 | skipped linear:not-ready | 1b73cf1a4a22ea1d
+flag=on visualization=1,linear=1 5min → visualization:5/11 | skipped linear:not-ready | dd5cdccb5cd6f1ec
+flag=on visualization=2,linear=1 5min → visualization:5/11 | skipped linear:not-ready | dd5cdccb5cd6f1ec
+flag=on visualization=1,linear=2 5min → visualization:5/11 | skipped linear:not-ready | dd5cdccb5cd6f1ec
+flag=on visualization=2,linear=2 5min → visualization:5/11 | skipped linear:not-ready | dd5cdccb5cd6f1ec
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/5 visualization:3/5 | skipped linear:not-ready | e210b7f45116e7fd
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/11 | skipped linear:not-ready visualization:too-short | 9c8c310a73857679
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/11 | skipped linear:not-ready abacus:too-short | dadfafb574f2250f
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/5 visualization:3/5 | skipped linear:not-ready | e210b7f45116e7fd
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/5 visualization:3/5 | skipped linear:not-ready | e210b7f45116e7fd
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/11 | skipped linear:not-ready visualization:too-short | 9c8c310a73857679
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/11 | skipped linear:not-ready abacus:too-short | dadfafb574f2250f
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/5 visualization:3/5 | skipped linear:not-ready | e210b7f45116e7fd
+## ⚡ Fast Responder
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 8bcdf96e3ef1b257
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 6e3f60552c74c35c
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 567070df1e89714a
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 8bcdf96e3ef1b257
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 86eb4ab002d36272
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 067003aa32e54596
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 27820e0c748c9eaa
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 86eb4ab002d36272
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | ce0dfbf7ee7e641c
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 8cbb022134302827
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | ab932914d90d236e
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | ce0dfbf7ee7e641c
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 4ae35c4ec4b4c865
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 7c4a90500d0f6e8a
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | a21046aed8785ccd
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 4ae35c4ec4b4c865
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | e60c5de601d6ed32
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | a0497435b0dab5e2
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | c21d5f5d2ec2e1df
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 4ae35c4ec4b4c865
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 8bcdf96e3ef1b257
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 6e3f60552c74c35c
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 567070df1e89714a
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 8bcdf96e3ef1b257
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | cfc065f17e6ba7be
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | cfc065f17e6ba7be
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | cfc065f17e6ba7be
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | cfc065f17e6ba7be
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 2ded16f875043115
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 2ded16f875043115
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 2ded16f875043115
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 2ded16f875043115
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | cf11b8c76b567c38
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 4615b95e57f56513
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | b5f8441969cd245b
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | cf11b8c76b567c38
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | cf11b8c76b567c38
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 4615b95e57f56513
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | b5f8441969cd245b
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | cf11b8c76b567c38
+## 🕰️ Poisoned Timing (idle outlier)
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | db83ea3f898dc2b6
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | a92d651cc4bce804
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 6a06ce05a5c57d23
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | db83ea3f898dc2b6
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 063f2abe65889c72
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 7aa5b60cda368e30
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | c5f60193d1f74eec
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 063f2abe65889c72
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 49e69d6587058225
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | e9717d8939c8a753
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 015a3fdf1c42c5c5
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 49e69d6587058225
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | cd1805b51de1d15b
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | dfcbeb6dd2427bf3
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 2d09fc772980f7e7
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | cd1805b51de1d15b
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 98a65872968082df
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 7418abfa93203774
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | cd4ef468dca783a7
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | cd1805b51de1d15b
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | db83ea3f898dc2b6
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | a92d651cc4bce804
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 6a06ce05a5c57d23
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | db83ea3f898dc2b6
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | c43d1f6f85c0fb51
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | c43d1f6f85c0fb51
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | c43d1f6f85c0fb51
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | c43d1f6f85c0fb51
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 3cd582d64b50930f
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 3cd582d64b50930f
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 3cd582d64b50930f
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 3cd582d64b50930f
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 941f77c563d51201
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 362bf68b5451f341
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 26e2df6e8bf1ec79
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 941f77c563d51201
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 941f77c563d51201
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 362bf68b5451f341
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 26e2df6e8bf1ec79
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 941f77c563d51201
+## Beginner
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | ff576f85bb083b8d
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 3dee6d89ac57e3ce
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 38a29de5ee1b88b3
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | ff576f85bb083b8d
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | ff7fd2a3e130489d
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 159e1d0df22afe8f
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | e362774f72a14e47
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | ff7fd2a3e130489d
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 620e2af3bf7f13bc
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 120ac07176d55b76
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 36a21a0c256c4d2a
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 620e2af3bf7f13bc
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 9a8a41c7a1ba9f85
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 423e9f17da652a76
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 12eca0107d9e17bf
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 9a8a41c7a1ba9f85
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 93a6d7587a7c8c8b
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | a179f76141bdafd3
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 7dbcc86a5d484d97
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 9a8a41c7a1ba9f85
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | ff576f85bb083b8d
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 3dee6d89ac57e3ce
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 38a29de5ee1b88b3
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | ff576f85bb083b8d
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 1f2a5a0eebbe8f4d
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 1f2a5a0eebbe8f4d
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 1f2a5a0eebbe8f4d
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 1f2a5a0eebbe8f4d
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 3221da5752269444
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 3221da5752269444
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 3221da5752269444
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 3221da5752269444
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 072f11a598f800a4
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 87c3d391051784e4
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | df24e6b8dead12e4
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 072f11a598f800a4
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 072f11a598f800a4
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 87c3d391051784e4
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | df24e6b8dead12e4
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 072f11a598f800a4
+## Beginner (slow & inaccurate)
+flag=off abacus=1,visualization=1 5min → abacus:3/7 visualization:3/7 | 77fa4104ec8acc20
+flag=off abacus=2,visualization=1 5min → abacus:5/14 | skipped visualization:too-short | 080777200c3781ad
+flag=off abacus=1,visualization=2 5min → visualization:5/14 | skipped abacus:too-short | 77f2ceffae52172a
+flag=off abacus=2,visualization=2 5min → abacus:3/7 visualization:3/7 | 77fa4104ec8acc20
+flag=off abacus=1,linear=1 5min → abacus:3/7 linear:3/7 | e6dbc0c029d488c5
+flag=off abacus=2,linear=1 5min → abacus:5/14 | skipped linear:too-short | 41e66dc3dad3b3f5
+flag=off abacus=1,linear=2 5min → linear:5/14 | skipped abacus:too-short | 36481eaa4f6b8a44
+flag=off abacus=2,linear=2 5min → abacus:3/7 linear:3/7 | e6dbc0c029d488c5
+flag=off visualization=1,linear=1 5min → visualization:3/7 linear:3/7 | 33afb922e2d8f4b1
+flag=off visualization=2,linear=1 5min → visualization:5/14 | skipped linear:too-short | a5cf6e2ef73bd5ba
+flag=off visualization=1,linear=2 5min → linear:5/14 | skipped visualization:too-short | 3e870e7e7a69f88b
+flag=off visualization=2,linear=2 5min → visualization:3/7 linear:3/7 | 33afb922e2d8f4b1
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:too-short | 0ef41d718178f276
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/14 | skipped linear:too-short visualization:too-short | 88316d0b902dbd63
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/14 | skipped linear:too-short abacus:too-short | 9dfe8833a6cc394d
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:too-short | 0ef41d718178f276
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/14 | skipped visualization:too-short abacus:too-short | ca4a660deb6aded6
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/7 linear:3/7 | skipped visualization:too-short | 53b3a5628478badd
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/7 linear:3/7 | skipped abacus:too-short | 133d725ab8a21ab7
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/7 visualization:3/7 | skipped linear:too-short | 0ef41d718178f276
+flag=on abacus=1,visualization=1 5min → abacus:3/7 visualization:3/7 | 77fa4104ec8acc20
+flag=on abacus=2,visualization=1 5min → abacus:5/14 | skipped visualization:too-short | 080777200c3781ad
+flag=on abacus=1,visualization=2 5min → visualization:5/14 | skipped abacus:too-short | 77f2ceffae52172a
+flag=on abacus=2,visualization=2 5min → abacus:3/7 visualization:3/7 | 77fa4104ec8acc20
+flag=on abacus=1,linear=1 5min → abacus:5/14 | skipped linear:not-ready | a7e32b08f355c093
+flag=on abacus=2,linear=1 5min → abacus:5/14 | skipped linear:not-ready | a7e32b08f355c093
+flag=on abacus=1,linear=2 5min → abacus:5/14 | skipped linear:not-ready | a7e32b08f355c093
+flag=on abacus=2,linear=2 5min → abacus:5/14 | skipped linear:not-ready | a7e32b08f355c093
+flag=on visualization=1,linear=1 5min → visualization:5/14 | skipped linear:not-ready | 6cb4803673edf7fe
+flag=on visualization=2,linear=1 5min → visualization:5/14 | skipped linear:not-ready | 6cb4803673edf7fe
+flag=on visualization=1,linear=2 5min → visualization:5/14 | skipped linear:not-ready | 6cb4803673edf7fe
+flag=on visualization=2,linear=2 5min → visualization:5/14 | skipped linear:not-ready | 6cb4803673edf7fe
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | 150edaec92c55817
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/14 | skipped linear:not-ready visualization:too-short | b17362b4885e0881
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/14 | skipped linear:not-ready abacus:too-short | 54bdc11976f61cd2
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | 150edaec92c55817
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | 150edaec92c55817
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/14 | skipped linear:not-ready visualization:too-short | b17362b4885e0881
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/14 | skipped linear:not-ready abacus:too-short | 54bdc11976f61cd2
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | 150edaec92c55817
+## Intermediate
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 0005d85fcaf5f38d
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 26fbb634f5efe212
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 2ed86f3e14cb78a7
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 0005d85fcaf5f38d
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 6dfff1c52059c440
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 0808f71e50ec3e33
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 7965be12a4561885
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 6dfff1c52059c440
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 250ac57f3fbe1a95
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 1a2de4acd3571d39
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | f73da6cd0deef325
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 250ac57f3fbe1a95
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | b3c5a4ed5733ed6d
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | d024c9eb8d3c16e6
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | c552991bb457f41a
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | b3c5a4ed5733ed6d
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | e35a414649cb96d1
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 123a242fe50dbf7c
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 766e248eab8a2ccd
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | b3c5a4ed5733ed6d
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 0005d85fcaf5f38d
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 26fbb634f5efe212
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 2ed86f3e14cb78a7
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 0005d85fcaf5f38d
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | e6695415ac1febd4
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | e6695415ac1febd4
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | e6695415ac1febd4
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | e6695415ac1febd4
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | c66ba572293b124d
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | c66ba572293b124d
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | c66ba572293b124d
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | c66ba572293b124d
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 66d35e64bdfeb515
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | f42206e75c57b7a3
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | bdc6b0c94f807a67
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 66d35e64bdfeb515
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 66d35e64bdfeb515
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | f42206e75c57b7a3
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | bdc6b0c94f807a67
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 66d35e64bdfeb515
+## Intermediate (slow & inaccurate)
+flag=off abacus=1,visualization=1 5min → abacus:3/7 visualization:3/7 | 06ef90dbf8965844
+flag=off abacus=2,visualization=1 5min → abacus:5/15 | skipped visualization:too-short | 5e6fd74d19f67042
+flag=off abacus=1,visualization=2 5min → visualization:5/15 | skipped abacus:too-short | f1a1fb24306399b0
+flag=off abacus=2,visualization=2 5min → abacus:3/7 visualization:3/7 | 06ef90dbf8965844
+flag=off abacus=1,linear=1 5min → abacus:3/7 linear:3/7 | 7faf08f7cc671c31
+flag=off abacus=2,linear=1 5min → abacus:5/15 | skipped linear:too-short | e13a62554a5596ff
+flag=off abacus=1,linear=2 5min → linear:5/15 | skipped abacus:too-short | 686569e6fbf1e02b
+flag=off abacus=2,linear=2 5min → abacus:3/7 linear:3/7 | 7faf08f7cc671c31
+flag=off visualization=1,linear=1 5min → visualization:3/7 linear:3/7 | ae0a6e86e499d64e
+flag=off visualization=2,linear=1 5min → visualization:5/15 | skipped linear:too-short | d96576e9f7ac1c95
+flag=off visualization=1,linear=2 5min → linear:5/15 | skipped visualization:too-short | f218e29e157fef06
+flag=off visualization=2,linear=2 5min → visualization:3/7 linear:3/7 | ae0a6e86e499d64e
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:too-short | beb78f210a7d104c
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/15 | skipped linear:too-short visualization:too-short | 12d28228859f0d78
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/15 | skipped linear:too-short abacus:too-short | 168a9f1dd433cb6e
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:too-short | beb78f210a7d104c
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/15 | skipped visualization:too-short abacus:too-short | 0ea0530ffa6afa7e
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/7 linear:3/7 | skipped visualization:too-short | ba22b5f557346739
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/7 linear:3/7 | skipped abacus:too-short | 0188cf19773071a2
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/7 visualization:3/7 | skipped linear:too-short | beb78f210a7d104c
+flag=on abacus=1,visualization=1 5min → abacus:3/7 visualization:3/7 | 06ef90dbf8965844
+flag=on abacus=2,visualization=1 5min → abacus:5/15 | skipped visualization:too-short | 5e6fd74d19f67042
+flag=on abacus=1,visualization=2 5min → visualization:5/15 | skipped abacus:too-short | f1a1fb24306399b0
+flag=on abacus=2,visualization=2 5min → abacus:3/7 visualization:3/7 | 06ef90dbf8965844
+flag=on abacus=1,linear=1 5min → abacus:5/15 | skipped linear:not-ready | 0c855890d18df357
+flag=on abacus=2,linear=1 5min → abacus:5/15 | skipped linear:not-ready | 0c855890d18df357
+flag=on abacus=1,linear=2 5min → abacus:5/15 | skipped linear:not-ready | 0c855890d18df357
+flag=on abacus=2,linear=2 5min → abacus:5/15 | skipped linear:not-ready | 0c855890d18df357
+flag=on visualization=1,linear=1 5min → visualization:5/15 | skipped linear:not-ready | c57b06e0086457f1
+flag=on visualization=2,linear=1 5min → visualization:5/15 | skipped linear:not-ready | c57b06e0086457f1
+flag=on visualization=1,linear=2 5min → visualization:5/15 | skipped linear:not-ready | c57b06e0086457f1
+flag=on visualization=2,linear=2 5min → visualization:5/15 | skipped linear:not-ready | c57b06e0086457f1
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | 6c014fd10d500ab9
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/15 | skipped linear:not-ready visualization:too-short | ae3f89b67e3ab683
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/15 | skipped linear:not-ready abacus:too-short | 67c915f6c7c52956
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | 6c014fd10d500ab9
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | 6c014fd10d500ab9
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/15 | skipped linear:not-ready visualization:too-short | ae3f89b67e3ab683
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/15 | skipped linear:not-ready abacus:too-short | 67c915f6c7c52956
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | 6c014fd10d500ab9
+## Upper Intermediate
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 4839c5e92b0d3cf7
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 742619cf500df13f
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 7542d490ac0db9b0
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 4839c5e92b0d3cf7
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | 82884b1fbd3f3392
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 87cd2ba8c14be235
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 6ed0b5f13abca0c3
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | 82884b1fbd3f3392
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | 47ed01a56ab94d4a
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 6444f55f5cf7c85b
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | b807ee827d4d3d71
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | 47ed01a56ab94d4a
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 2e80a256daa1c354
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | 41ac9aac8af1166f
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 502325bff1734295
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 2e80a256daa1c354
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 2a99ec89bfdf593d
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 44e7f0981f80f2c1
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | e006c883ffea624b
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 2e80a256daa1c354
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | 4839c5e92b0d3cf7
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 742619cf500df13f
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 7542d490ac0db9b0
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | 4839c5e92b0d3cf7
+flag=on abacus=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 9bedda46f550501c
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:not-ready | 9bedda46f550501c
+flag=on abacus=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 9bedda46f550501c
+flag=on abacus=2,linear=2 5min → abacus:5/30 | skipped linear:not-ready | 9bedda46f550501c
+flag=on visualization=1,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 30872d5308d7345e
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready | 30872d5308d7345e
+flag=on visualization=1,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 30872d5308d7345e
+flag=on visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready | 30872d5308d7345e
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 440bc1563e186811
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 16d0a850abf2d8e8
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 5fcf9af6e0095630
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 440bc1563e186811
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 440bc1563e186811
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/30 | skipped linear:not-ready visualization:too-short | 16d0a850abf2d8e8
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/30 | skipped linear:not-ready abacus:too-short | 5fcf9af6e0095630
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:not-ready | 440bc1563e186811
+## Upper Intermediate (slow & inaccurate)
+flag=off abacus=1,visualization=1 5min → abacus:3/7 visualization:3/7 | 31687b6c9c4e737b
+flag=off abacus=2,visualization=1 5min → abacus:5/14 | skipped visualization:too-short | 39f3885b0a5b36cb
+flag=off abacus=1,visualization=2 5min → visualization:5/14 | skipped abacus:too-short | 0fba95aa52a8dec1
+flag=off abacus=2,visualization=2 5min → abacus:3/7 visualization:3/7 | 31687b6c9c4e737b
+flag=off abacus=1,linear=1 5min → abacus:3/7 linear:3/7 | dc21eaed4c92682e
+flag=off abacus=2,linear=1 5min → abacus:5/14 | skipped linear:too-short | f882a1bfd1490bca
+flag=off abacus=1,linear=2 5min → linear:5/14 | skipped abacus:too-short | d48442e8ab1c85c4
+flag=off abacus=2,linear=2 5min → abacus:3/7 linear:3/7 | dc21eaed4c92682e
+flag=off visualization=1,linear=1 5min → visualization:3/7 linear:3/7 | 9b144f3fb1c56274
+flag=off visualization=2,linear=1 5min → visualization:5/14 | skipped linear:too-short | 3f8ed86d324e77c9
+flag=off visualization=1,linear=2 5min → linear:5/14 | skipped visualization:too-short | 52a91ba5c3148a2b
+flag=off visualization=2,linear=2 5min → visualization:3/7 linear:3/7 | 9b144f3fb1c56274
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:too-short | 65e0e333c28592e6
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/14 | skipped linear:too-short visualization:too-short | 1209b83359376d28
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/14 | skipped linear:too-short abacus:too-short | 248155336af60616
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:too-short | 65e0e333c28592e6
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/14 | skipped visualization:too-short abacus:too-short | d01be4cf5507d868
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/7 linear:3/7 | skipped visualization:too-short | 708d07b28f72b6ee
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/7 linear:3/7 | skipped abacus:too-short | af3cc63f7fd21d06
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/7 visualization:3/7 | skipped linear:too-short | 65e0e333c28592e6
+flag=on abacus=1,visualization=1 5min → abacus:3/7 visualization:3/7 | 31687b6c9c4e737b
+flag=on abacus=2,visualization=1 5min → abacus:5/14 | skipped visualization:too-short | 39f3885b0a5b36cb
+flag=on abacus=1,visualization=2 5min → visualization:5/14 | skipped abacus:too-short | 0fba95aa52a8dec1
+flag=on abacus=2,visualization=2 5min → abacus:3/7 visualization:3/7 | 31687b6c9c4e737b
+flag=on abacus=1,linear=1 5min → abacus:5/14 | skipped linear:not-ready | 0f5c789ca26826a7
+flag=on abacus=2,linear=1 5min → abacus:5/14 | skipped linear:not-ready | 0f5c789ca26826a7
+flag=on abacus=1,linear=2 5min → abacus:5/14 | skipped linear:not-ready | 0f5c789ca26826a7
+flag=on abacus=2,linear=2 5min → abacus:5/14 | skipped linear:not-ready | 0f5c789ca26826a7
+flag=on visualization=1,linear=1 5min → visualization:5/14 | skipped linear:not-ready | 1c1bd2348486d23e
+flag=on visualization=2,linear=1 5min → visualization:5/14 | skipped linear:not-ready | 1c1bd2348486d23e
+flag=on visualization=1,linear=2 5min → visualization:5/14 | skipped linear:not-ready | 1c1bd2348486d23e
+flag=on visualization=2,linear=2 5min → visualization:5/14 | skipped linear:not-ready | 1c1bd2348486d23e
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | f40b443ec264cb00
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/14 | skipped linear:not-ready visualization:too-short | e4ce5a9fb10b6a63
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/14 | skipped linear:not-ready abacus:too-short | 177a3a6aef5f0032
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | f40b443ec264cb00
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | f40b443ec264cb00
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/14 | skipped linear:not-ready visualization:too-short | e4ce5a9fb10b6a63
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/14 | skipped linear:not-ready abacus:too-short | 177a3a6aef5f0032
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | f40b443ec264cb00
+## Advanced
+flag=off abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | eb0834ab77a749f1
+flag=off abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 26b43cff457bda03
+flag=off abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 04fcde2fd860a5af
+flag=off abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | eb0834ab77a749f1
+flag=off abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | c50e0aebe9289d02
+flag=off abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 7ec5ed91fecf57cc
+flag=off abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 32e41621f433dd88
+flag=off abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | c50e0aebe9289d02
+flag=off visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | bd8ee5e4597903ee
+flag=off visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 277df09672458a6d
+flag=off visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 036f95d51321cb82
+flag=off visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | bd8ee5e4597903ee
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 1be5971f6626423f
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | e13086f562fa75ec
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 3608c867d5022b59
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 1be5971f6626423f
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | b31ec913862e35f7
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 8a0305101c595e5e
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 7ce20fb57d329f0f
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 1be5971f6626423f
+flag=on abacus=1,visualization=1 5min → abacus:3/15 visualization:3/15 | eb0834ab77a749f1
+flag=on abacus=2,visualization=1 5min → abacus:5/30 | skipped visualization:too-short | 26b43cff457bda03
+flag=on abacus=1,visualization=2 5min → visualization:5/30 | skipped abacus:too-short | 04fcde2fd860a5af
+flag=on abacus=2,visualization=2 5min → abacus:3/15 visualization:3/15 | eb0834ab77a749f1
+flag=on abacus=1,linear=1 5min → abacus:3/15 linear:3/15 | f127deaa5f363905
+flag=on abacus=2,linear=1 5min → abacus:5/30 | skipped linear:too-short | 7ec5ed91fecf57cc
+flag=on abacus=1,linear=2 5min → linear:5/30 | skipped abacus:too-short | 405c55218b584924
+flag=on abacus=2,linear=2 5min → abacus:3/15 linear:3/15 | f127deaa5f363905
+flag=on visualization=1,linear=1 5min → visualization:3/15 linear:3/15 | ec49ee6ef4918416
+flag=on visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short | 277df09672458a6d
+flag=on visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short | 6a9cef70c957e086
+flag=on visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | ec49ee6ef4918416
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 1be5971f6626423f
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/30 | skipped linear:too-short visualization:too-short | e13086f562fa75ec
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/30 | skipped linear:too-short abacus:too-short | 3608c867d5022b59
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 1be5971f6626423f
+flag=on abacus=1,visualization=1,linear=2 5min → linear:5/30 | skipped visualization:too-short abacus:too-short | 81a258eb88439fe3
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:3/15 linear:3/15 | skipped visualization:too-short | 3dcc59f4d92d21dc
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:3/15 linear:3/15 | skipped abacus:too-short | 5e03a2cc2f718a46
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/15 visualization:3/15 | skipped linear:too-short | 1be5971f6626423f
+## Advanced (slow & inaccurate)
+flag=off abacus=1,visualization=1 5min → abacus:3/7 visualization:3/7 | 2d3271c901457c00
+flag=off abacus=2,visualization=1 5min → abacus:5/14 | skipped visualization:too-short | c1163f01a8ab54f7
+flag=off abacus=1,visualization=2 5min → visualization:5/14 | skipped abacus:too-short | 23f0b6ec090daf3b
+flag=off abacus=2,visualization=2 5min → abacus:3/7 visualization:3/7 | 2d3271c901457c00
+flag=off abacus=1,linear=1 5min → abacus:3/7 linear:3/7 | 7abd908cc6dfe607
+flag=off abacus=2,linear=1 5min → abacus:5/14 | skipped linear:too-short | 502a10a57e213ca8
+flag=off abacus=1,linear=2 5min → linear:5/14 | skipped abacus:too-short | 4df4e389ac468e19
+flag=off abacus=2,linear=2 5min → abacus:3/7 linear:3/7 | 7abd908cc6dfe607
+flag=off visualization=1,linear=1 5min → visualization:3/7 linear:3/7 | 1181e1087a687c70
+flag=off visualization=2,linear=1 5min → visualization:5/14 | skipped linear:too-short | 7042ce05f4dd9c16
+flag=off visualization=1,linear=2 5min → linear:5/14 | skipped visualization:too-short | 155fa5afb06da840
+flag=off visualization=2,linear=2 5min → visualization:3/7 linear:3/7 | 1181e1087a687c70
+flag=off abacus=1,visualization=1,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:too-short | e5379411e4e4f8da
+flag=off abacus=2,visualization=1,linear=1 5min → abacus:5/14 | skipped linear:too-short visualization:too-short | 3f3c39ebcbb1e855
+flag=off abacus=1,visualization=2,linear=1 5min → visualization:5/14 | skipped linear:too-short abacus:too-short | 206dfbd5bde69345
+flag=off abacus=2,visualization=2,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:too-short | e5379411e4e4f8da
+flag=off abacus=1,visualization=1,linear=2 5min → linear:5/14 | skipped visualization:too-short abacus:too-short | 7a23b4d0a313739f
+flag=off abacus=2,visualization=1,linear=2 5min → abacus:3/7 linear:3/7 | skipped visualization:too-short | 644b3e8c40cd921e
+flag=off abacus=1,visualization=2,linear=2 5min → visualization:3/7 linear:3/7 | skipped abacus:too-short | 737263e26324d5be
+flag=off abacus=2,visualization=2,linear=2 5min → abacus:3/7 visualization:3/7 | skipped linear:too-short | e5379411e4e4f8da
+flag=on abacus=1,visualization=1 5min → abacus:3/7 visualization:3/7 | 2d3271c901457c00
+flag=on abacus=2,visualization=1 5min → abacus:5/14 | skipped visualization:too-short | c1163f01a8ab54f7
+flag=on abacus=1,visualization=2 5min → visualization:5/14 | skipped abacus:too-short | 23f0b6ec090daf3b
+flag=on abacus=2,visualization=2 5min → abacus:3/7 visualization:3/7 | 2d3271c901457c00
+flag=on abacus=1,linear=1 5min → abacus:5/14 | skipped linear:not-ready | c2c51fdd90b280bc
+flag=on abacus=2,linear=1 5min → abacus:5/14 | skipped linear:not-ready | c2c51fdd90b280bc
+flag=on abacus=1,linear=2 5min → abacus:5/14 | skipped linear:not-ready | c2c51fdd90b280bc
+flag=on abacus=2,linear=2 5min → abacus:5/14 | skipped linear:not-ready | c2c51fdd90b280bc
+flag=on visualization=1,linear=1 5min → visualization:5/14 | skipped linear:not-ready | 9b01e9848a0c7f4e
+flag=on visualization=2,linear=1 5min → visualization:5/14 | skipped linear:not-ready | 9b01e9848a0c7f4e
+flag=on visualization=1,linear=2 5min → visualization:5/14 | skipped linear:not-ready | 9b01e9848a0c7f4e
+flag=on visualization=2,linear=2 5min → visualization:5/14 | skipped linear:not-ready | 9b01e9848a0c7f4e
+flag=on abacus=1,visualization=1,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | a920612692dbc2c8
+flag=on abacus=2,visualization=1,linear=1 5min → abacus:5/14 | skipped linear:not-ready visualization:too-short | 037686b0c053c2a6
+flag=on abacus=1,visualization=2,linear=1 5min → visualization:5/14 | skipped linear:not-ready abacus:too-short | 0a52d8636f4147c4
+flag=on abacus=2,visualization=2,linear=1 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | a920612692dbc2c8
+flag=on abacus=1,visualization=1,linear=2 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | a920612692dbc2c8
+flag=on abacus=2,visualization=1,linear=2 5min → abacus:5/14 | skipped linear:not-ready visualization:too-short | 037686b0c053c2a6
+flag=on abacus=1,visualization=2,linear=2 5min → visualization:5/14 | skipped linear:not-ready abacus:too-short | 0a52d8636f4147c4
+flag=on abacus=2,visualization=2,linear=2 5min → abacus:3/7 visualization:3/7 | skipped linear:not-ready | a920612692dbc2c8

@@ -248,11 +248,11 @@ describe('PracticeClient — the transition screen comes from flowState', () => 
     renderPage(plan({ flowState: 'part_transition', currentPartIndex: 1 }))
     const shown = screen.getByTestId('transition-screen')
     expect(shown).toHaveAttribute('data-previous', 'Abacus')
-    expect(shown).toHaveAttribute('data-next', 'Equations')
+    expect(shown).toHaveAttribute('data-next', 'Linear')
     expect(h.sendPartTransition).toHaveBeenCalledTimes(1)
     expect(h.sendPartTransition).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'arithmetic', label: 'Abacus', presentation: 'abacus' }),
-      expect.objectContaining({ kind: 'arithmetic', label: 'Equations', presentation: 'linear' }),
+      expect.objectContaining({ kind: 'arithmetic', label: 'Linear', presentation: 'linear' }),
       expect.any(Number),
       7000
     )
@@ -359,14 +359,14 @@ describe('PracticeClient — the abacus notice sits right before its part', () =
     const notice = screen.getByTestId('transition-screen')
     expect(notice).toHaveAttribute('data-variant', 'abacus-notice')
     expect(notice).toHaveAttribute('data-notice', 'put_away')
-    expect(notice).toHaveAttribute('data-next', 'Equations')
+    expect(notice).toHaveAttribute('data-next', 'Linear')
     // The session is not mounted under the notice: its first item (and clock) waits
     expect(screen.queryByTestId('active-session')).toBeNull()
     expect(h.commits).toEqual([])
     expect(h.sendPartTransition).toHaveBeenCalledTimes(1)
     expect(h.sendPartTransition).toHaveBeenCalledWith(
       expect.objectContaining({ label: 'Abacus' }),
-      expect.objectContaining({ label: 'Equations' }),
+      expect.objectContaining({ label: 'Linear' }),
       expect.any(Number),
       7000
     )
@@ -477,6 +477,16 @@ describe('hudCountsOf', () => {
     const ended = tenProblemSessionReport()
     expect(ended.position).toBeNull()
     expect(hudCountsOf(ended)).toEqual({ progress: { done: 10, total: 10 }, laterPartItems: 0 })
+  })
+
+  it('counts to the next game: a part marked gameAfter: false runs on into the next (A28.4)', () => {
+    const parts = liveMidPartOneSession().plan.parts
+    const rows = live.parts.map((row) => row.plannedProblems)
+    // Part 1 has no game after it: the badge counts on through part 2
+    const marked = parts.map((p, i) => ({ ...p, gameAfter: i !== 0 }))
+    expect(hudCountsOf(live, marked).laterPartItems).toBe(rows.slice(2).reduce((a, b) => a + b, 0))
+    // Unmarked parts: as before
+    expect(hudCountsOf(live, parts)).toEqual(hudCountsOf(live))
   })
 
   it('has nothing without a report', () => {
