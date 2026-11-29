@@ -5,6 +5,7 @@
  */
 
 import type { TryPayload } from '@/db/schema/session-plans'
+import { replaysOf } from '../paced/settings'
 import { type FlashPayload, flashPartOf } from './presentation'
 
 /** At most this many reveal times (the ladder's longest flash is 7 terms) */
@@ -14,12 +15,6 @@ function revealTimesOf(value: unknown): number[] | undefined {
   if (!Array.isArray(value) || value.length > MAX_TERMS) return undefined
   if (!value.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0)) return undefined
   return value.map((v) => Math.round(v as number))
-}
-
-function replaysOf(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 1000
-    ? value
-    : undefined
 }
 
 /** A Flash try's stored payload */

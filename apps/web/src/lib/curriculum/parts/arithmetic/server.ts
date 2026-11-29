@@ -21,6 +21,9 @@ import {
 import { arithmeticPresentationOf, arithmeticPresentations } from './presentations'
 import { isFlashPart } from './presentations/flash-anzan/presentation'
 import { flashPayloadOf } from './presentations/flash-anzan/server'
+import { isListeningPart } from './presentations/listening/presentation'
+import { listeningPayloadOf } from './presentations/listening/server'
+import { isPacedPart } from './presentations/paced/parts'
 import {
   type ArithmeticContent,
   type ArithmeticItem,
@@ -149,10 +152,11 @@ export const arithmeticKind: PartKind<
     return problem !== undefined && answer === problem.answer
   },
 
-  // A Flash try is recorded, not counted (K8, A33): its skills stay on the
-  // stored problem, and no reader of arithmetic's evidence sees it
+  // A Flash or Listening try is recorded, not counted (K8 A33, K10 A36): its
+  // skills stay on the stored problem, and no reader of arithmetic's
+  // evidence sees it
   evidenceOf: (part, t: KindTryRecord) =>
-    isFlashPart(part) ? null : arithmeticEvidenceOf(part, t.result),
+    isPacedPart(part) ? null : arithmeticEvidenceOf(part, t.result),
 
   describe(_part, t) {
     const problem = t.payload.problem as SlotResult['problem'] | undefined
@@ -206,8 +210,13 @@ export const arithmeticKind: PartKind<
         usedOnScreenAbacus: t.payload.usedOnScreenAbacus === true,
         ...(answered ? {} : { hadHelp: true, helpTrigger: 'manual' as const }),
       },
-      // Flash's payload carries its level and pacing from the part (K8)
-      payload: part && isFlashPart(part) ? flashPayloadOf(part, t.payload) : { kind: 'arithmetic' },
+      // Flash's and Listening's payloads carry their level and pacing from the part (K8, K10)
+      payload:
+        part && isFlashPart(part)
+          ? flashPayloadOf(part, t.payload)
+          : part && isListeningPart(part)
+            ? listeningPayloadOf(part, t.payload)
+            : { kind: 'arithmetic' },
     }
   },
 }

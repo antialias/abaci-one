@@ -11,12 +11,13 @@ const part = (type: SessionPart['type'], useAbacus: boolean) =>
   ({ partNumber: 1, type, useAbacus }) as SessionPart
 
 describe('arithmetic presentations', () => {
-  it('registers abacus, visualization, linear, each its own mastery mode, and Flash and Friends, none (K8, K9)', () => {
+  it('registers abacus, visualization, linear, each its own mastery mode, and Flash, Listening and Friends, none (K8, K10, K9)', () => {
     expect(registeredPresentations().map((p) => [p.id, p.masteryMode])).toEqual([
       ['abacus', 'abacus'],
       ['visualization', 'visualization'],
       ['linear', 'linear'],
       ['flash_anzan', null],
+      ['listening', null],
       ['static', 'read_abacus'],
       ['quickfire', null],
     ])

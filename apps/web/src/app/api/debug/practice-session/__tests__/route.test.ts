@@ -148,6 +148,87 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     expect(unknown.status).toBe(400)
   })
 
+  it('preset listening: abacus, then a Listening part at level 3 built directly (K10)', async () => {
+    const { status, json } = await post({ preset: 'listening' })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.parts.map((p) => [p.kind ?? 'arithmetic', p.presentation ?? p.type])).toEqual([
+      ['arithmetic', 'abacus'],
+      ['arithmetic', 'listening'],
+    ])
+    const listening = plan.parts[1] as (typeof plan.parts)[1] & {
+      level: number
+      pacing: unknown
+    }
+    expect(listening.type).toBe('listening')
+    expect(listening.partNumber).toBe(2)
+    expect(listening.level).toBe(3)
+    expect(listening.pacing).toEqual({ gapMs: 1200, perTermMs: 2100 })
+    expect(listening.slots).toHaveLength(2)
+    for (const slot of listening.slots) expect(slot.problem?.terms).toHaveLength(3)
+  })
+
+  it('seedPacedHistory adds completed sessions the ladders read (K10)', async () => {
+    const { status, json } = await post({
+      preset: 'listening',
+      setupOnly: true,
+      seedPacedHistory: [
+        { presentation: 'flash_anzan', level: 2 },
+        { presentation: 'listening', level: 8 },
+      ],
+    })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const { loadPacedHistoryRows } = await import(
+      '@/lib/curriculum/parts/arithmetic/presentations/paced/history-query'
+    )
+    const { flashLevelSessionsOf } = await import(
+      '@/lib/curriculum/parts/arithmetic/presentations/flash-anzan/history'
+    )
+    const { listeningLevelSessionsOf } = await import(
+      '@/lib/curriculum/parts/arithmetic/presentations/listening/history'
+    )
+    const rows = await loadPacedHistoryRows(json.playerId as string)
+    expect(rows).toHaveLength(2)
+    expect(flashLevelSessionsOf(rows).map((s) => [s.level, s.firstTries.length])).toEqual([[2, 10]])
+    expect(listeningLevelSessionsOf(rows).map((s) => s.level)).toEqual([8])
+  })
+
+  it('seedPacedHistory into a named existing player is refused, and writes nothing', async () => {
+    const first = await post({ preset: 'minimal', setupOnly: true })
+    const kid = first.json.playerId as string
+    const { status, json } = await post({
+      preset: 'listening',
+      setupOnly: true,
+      playerId: kid,
+      seedPacedHistory: [{ presentation: 'flash_anzan', level: 3 }],
+    })
+    expect(status).toBe(400)
+    expect(json.error).toBe(
+      'seedPacedHistory writes made-up sessions, so it is only for the debug player this request creates; leave out playerId to seed history'
+    )
+    const { loadPacedHistoryRows } = await import(
+      '@/lib/curriculum/parts/arithmetic/presentations/paced/history-query'
+    )
+    expect(await loadPacedHistoryRows(kid)).toEqual([])
+  })
+
+  it('a level outside its ladder, or a presentation with none, is a 400', async () => {
+    const nine = await post({
+      preset: 'listening',
+      setupOnly: true,
+      seedPacedHistory: [{ presentation: 'listening', level: 9 }],
+    })
+    expect(nine.status).toBe(400)
+    expect(nine.json.error).toBe('seedPacedHistory: listening has levels 1 to 8, not 9')
+    const nope = await post({
+      preset: 'listening',
+      setupOnly: true,
+      seedPacedHistory: [{ presentation: 'nope', level: 3 }],
+    })
+    expect(nope.status).toBe(400)
+    expect(nope.json.error).toBe('seedPacedHistory: no ladder to seed for "nope"')
+  })
+
   it('an unknown preset is a 400 that lists the presets', async () => {
     const { status, json } = await post({ preset: 'nope' })
     expect(status).toBe(400)
