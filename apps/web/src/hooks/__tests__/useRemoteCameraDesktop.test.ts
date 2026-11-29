@@ -6,7 +6,7 @@
 
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useRemoteCameraDesktop } from '../useRemoteCameraDesktop'
+import { pickAbacusFrame, useRemoteCameraDesktop } from '../useRemoteCameraDesktop'
 
 // Mock socket.io-client - use vi.hoisted for variables referenced in vi.mock
 const { mockSocket, mockIo } = vi.hoisted(() => {
@@ -271,6 +271,79 @@ describe('useRemoteCameraDesktop', () => {
       }
 
       expect(result.current.latestFrame).toEqual(testFrame)
+    })
+
+    describe('full-desk (raw) frames are never the abacus picture', () => {
+      const corners = {
+        topLeft: { x: 0, y: 0 },
+        topRight: { x: 10, y: 0 },
+        bottomLeft: { x: 0, y: 10 },
+        bottomRight: { x: 10, y: 10 },
+      }
+      const cropped = (n: number) => ({
+        imageData: `cropped-${n}`,
+        timestamp: n,
+        mode: 'cropped' as const,
+      })
+      const raw = (n: number) => ({
+        imageData: `desk-${n}`,
+        timestamp: n,
+        mode: 'raw' as const,
+        videoDimensions: { width: 640, height: 480 },
+        detectedCorners: corners,
+      })
+      const send = (frame: object) => {
+        const frameHandler = mockSocket.on.mock.calls.find(
+          (call) => call[0] === 'remote-camera:frame'
+        )?.[1]
+        expect(frameHandler).toBeDefined()
+        act(() => {
+          frameHandler(frame)
+        })
+      }
+
+      it('keeps the cropped frame as the abacus frame while raw frames interleave', () => {
+        const { result } = renderHook(() => useRemoteCameraDesktop())
+
+        send(cropped(1))
+        send(raw(2))
+        // The raw frame is still there for boundary training...
+        expect(result.current.latestFrame?.imageData).toBe('desk-2')
+        expect(result.current.latestRawFrame?.imageData).toBe('desk-2')
+        expect(result.current.phoneDetectedCorners).toEqual(corners)
+        // ...but the abacus picture stays on the cropped one
+        expect(result.current.latestAbacusFrame?.imageData).toBe('cropped-1')
+
+        send(cropped(3))
+        expect(result.current.latestAbacusFrame?.imageData).toBe('cropped-3')
+        send(raw(4))
+        send(raw(5))
+        expect(result.current.latestAbacusFrame?.imageData).toBe('cropped-3')
+      })
+
+      it('offers no abacus frame when only raw frames have arrived', () => {
+        const { result } = renderHook(() => useRemoteCameraDesktop())
+
+        send(raw(1))
+        send(raw(2))
+        expect(result.current.latestFrame?.imageData).toBe('desk-2')
+        expect(result.current.latestAbacusFrame).toBeNull()
+      })
+
+      it('takes a frame with no mode (an older phone page) as the abacus picture', () => {
+        const { result } = renderHook(() => useRemoteCameraDesktop())
+
+        send({ imageData: 'old-phone', timestamp: 1 })
+        expect(result.current.latestAbacusFrame?.imageData).toBe('old-phone')
+      })
+
+      it('pickAbacusFrame: raw newest falls back to the newest cropped frame', () => {
+        expect(pickAbacusFrame(null, null)).toBeNull()
+        expect(pickAbacusFrame(raw(2), null)).toBeNull()
+        type AnyFrame = { imageData: string; mode?: 'raw' | 'cropped' }
+        expect(pickAbacusFrame<AnyFrame>(raw(2), cropped(1))).toEqual(cropped(1))
+        expect(pickAbacusFrame<AnyFrame>(cropped(3), cropped(3))).toEqual(cropped(3))
+      })
     })
 
     it('should handle error events and clear invalid sessions', () => {

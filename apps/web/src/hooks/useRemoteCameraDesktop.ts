@@ -19,6 +19,24 @@ interface RemoteCameraFrame {
   detectedCorners?: QuadCorners | null // Corners detected by phone's marker detection (only in raw mode)
 }
 
+/**
+ * The frame that shows the abacus itself, or null if none has arrived.
+ *
+ * While practising, the phone sends cut-out (cropped) abacus frames and, a
+ * few times a second, full-desk (raw) frames with the detected corners, kept
+ * only as boundary-detector training data. A raw frame is never the abacus
+ * picture: when the newest frame is raw, the newest cropped frame stands.
+ * A frame with no mode (an older phone page) is taken as the abacus picture,
+ * as it always was.
+ */
+export function pickAbacusFrame<F extends { mode?: FrameMode }>(
+  latestFrame: F | null,
+  latestCroppedFrame: F | null
+): F | null {
+  if (!latestFrame) return null
+  return latestFrame.mode === 'raw' ? latestCroppedFrame : latestFrame
+}
+
 interface UseRemoteCameraDesktopReturn {
   /** Whether the phone is connected */
   isPhoneConnected: boolean
@@ -28,6 +46,12 @@ interface UseRemoteCameraDesktopReturn {
   latestRawFrame: RemoteCameraFrame | null
   /** Latest cropped (rectified) frame - useful for preview during calibration */
   latestCroppedFrame: RemoteCameraFrame | null
+  /**
+   * Latest frame showing the abacus (never a full-desk raw frame): what to
+   * read numbers from, save as column pictures and send to observers.
+   * See pickAbacusFrame.
+   */
+  latestAbacusFrame: RemoteCameraFrame | null
   /** Frame rate (frames per second) */
   frameRate: number
   /** Current frame mode */
@@ -432,6 +456,7 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
     latestFrame,
     latestRawFrame,
     latestCroppedFrame,
+    latestAbacusFrame: pickAbacusFrame(latestFrame, latestCroppedFrame),
     frameRate,
     frameMode,
     videoDimensions,
