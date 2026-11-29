@@ -12,11 +12,13 @@ import type { FriendsFact } from '../content'
 
 export type SentenceSize = 'item' | 'watch' | 'card' | 'compact'
 
-const FONT: Record<SentenceSize, string | Record<string, string>> = {
-  item: { base: '2.75rem', md: '3.5rem' },
-  watch: { base: '2rem', md: '2.5rem' },
-  card: '1.5rem',
-  compact: '0.875rem',
+// Each size a class of its own, written out so Panda extracts it (a value
+// looked up at run time gets no class)
+const FONT: Record<SentenceSize, string> = {
+  item: css({ fontSize: { base: '2.75rem', md: '3.5rem' } }),
+  watch: css({ fontSize: { base: '2rem', md: '2.5rem' } }),
+  card: css({ fontSize: '1.5rem' }),
+  compact: css({ fontSize: '0.875rem' }),
 }
 
 export function FriendsSentence({
@@ -55,18 +57,17 @@ export function FriendsSentence({
       data-element="friends-sentence"
       data-target={fact.target}
       data-shown={fact.shown}
-      className={css({
+      className={`${FONT[size]} ${css({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         gap: small ? '0.2em' : '0.35em',
         fontFamily: 'monospace',
         fontWeight: 'bold',
-        fontSize: FONT[size],
         lineHeight: 1.1,
         color: isDark ? 'gray.100' : 'gray.900',
         whiteSpace: 'nowrap',
-      })}
+      })}`}
     >
       <span>{fact.shown}</span>
       <span>+</span>

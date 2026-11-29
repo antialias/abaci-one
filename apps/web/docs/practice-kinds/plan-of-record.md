@@ -1192,6 +1192,10 @@ export interface PlanTrace {
 | C50 | level panel | `LEVEL {n} OF {m}` · `Easier` · `Harder` · `{label}` · `Moves up by itself after 9 right out of 10.` |
 | C51 | level labels, Read the abacus | `1 column` · `2 columns` · `3 columns` · `4 columns` · `4 columns, hidden after 2 seconds` · `4 columns, hidden after 1 second` |
 | C52 | level labels, Flash | `{k} numbers, {s} seconds each` (`1 second` at 1.0; `1.5 seconds`; `0.7 seconds`) |
+| C53 | kind sentence, Friends of 5 and 10 | `Quick facts: what goes with a number to make 5 or 10.` |
+| C54 | not yet, Friends of 5 and 10 | `opens when a friends-of-5 or friends-of-10 skill is in practice.` |
+| C55 | level labels, Friends of 5 and 10 | `No clock` · `5 seconds each` · `3 seconds each` |
+| C56 | time up, Friends of 5 and 10 | `Time's up.` (where a wrong answer shows `Not quite.`) |
 
 Retired copy: `PRACTICE MODES`, `×2`, `Ready for number sentences`, `Turn on number sentences`, `Number sentences unlock when…`, `See what's needed` (the dashboard panel keeps its own), `Number sentences are not available yet.`, the collapsed summary's `🧮 32 🧠 12 📝 12`.
 
