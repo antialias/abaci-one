@@ -10,6 +10,7 @@
  * display only.
  */
 
+import { RetryTransitionScreen } from '@/components/practice/session/RetryTransitionScreen'
 import type { InterludeProps, SessionKind } from '@/components/practice/session/sessionKind'
 import type {
   ActiveRedo,
@@ -23,7 +24,6 @@ import type { BrowserKind } from '../browser-kind'
 import { ArithmeticItemView, answeredProblemIdentity } from './browser/ItemView'
 import { ArithmeticObserverView } from './browser/ObserverView'
 import { extractTargetSkillName } from './browser/PurposeBadge'
-import { RetryTransitionScreen } from './browser/RetryTransitionScreen'
 import { ArithmeticTryCard } from './browser/TryCard'
 import {
   type AttemptInput,

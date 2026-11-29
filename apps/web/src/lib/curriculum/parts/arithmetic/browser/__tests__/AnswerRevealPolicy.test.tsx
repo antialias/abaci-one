@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { PracticeFeedback, SlideOffFeedback } from '../PracticeFeedback'
+import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import { VerticalProblem } from '../VerticalProblem'
 
 vi.mock('@/contexts/ThemeContext', () => ({
