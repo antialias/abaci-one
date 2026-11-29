@@ -360,8 +360,8 @@ export const POST = withAuth(
       // If setupOnly, save preset config as player session preferences
       // so the StartPracticeModal initializes with the preset's settings
       if (setupOnly) {
-        await db.insert(playerSessionPreferences).values({
-          playerId: player.id,
+        // An existing kid may already have preferences: replace them (K8 review F6)
+        const prefs = {
           config: JSON.stringify({
             ...DEFAULT_SESSION_PREFERENCES,
             durationMinutes: config.durationMinutes,
@@ -375,7 +375,11 @@ export const POST = withAuth(
             gameBreakEnabledGames: [...PRACTICE_APPROVED_GAMES],
           }),
           updatedAt: Date.now(),
-        })
+        }
+        await db
+          .insert(playerSessionPreferences)
+          .values({ playerId: player.id, ...prefs })
+          .onConflictDoUpdate({ target: playerSessionPreferences.playerId, set: prefs })
 
         return NextResponse.json({
           playerId: player.id,
