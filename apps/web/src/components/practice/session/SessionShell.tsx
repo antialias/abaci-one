@@ -53,6 +53,7 @@ import type {
   ShownItem,
   SkipRequest,
   SubmitRequest,
+  TimeoutRequest,
   TryFeedback,
   TryRecord,
 } from './sessionKind'
@@ -155,6 +156,9 @@ export interface SessionShellProps {
 }
 
 const NO_TRIES: readonly ProjectedTry[] = []
+
+/** Time-ups in a row that pause the session: nobody is at the part */
+export const UNATTENDED_TIMEOUTS = 3
 
 /** What a settle needs of the try it settles */
 interface SettleContext {
@@ -390,7 +394,12 @@ function KindSession({
   const [holding, setHolding] = useState(false)
 
   // The advance armed after a try's feedback: an optimistic try's reply that
-  // disagrees before it fires re-arms it (A23.5). Cleared on unmount.
+  // disagrees before it fires re-arms it (A23.5). Cleared on unmount. One that
+  // comes due while the session is paused is held (its timer null) and runs on
+  // the resume: the lifecycle takes no step from a paused phase, so run then
+  // it would strand the feedback, or drop the pause, behind the paused screen.
+  const pausedRef = useRef(false)
+  pausedRef.current = isPaused
   const advanceRef = useRef<{
     tryId: string
     timer: ReturnType<typeof setTimeout> | null
@@ -399,10 +408,21 @@ function KindSession({
   const armAdvance = useCallback((tryId: string, run: () => void, ms: number) => {
     const armed = { tryId, timer: null as ReturnType<typeof setTimeout> | null, run }
     armed.timer = setTimeout(() => {
+      if (pausedRef.current && advanceRef.current === armed) {
+        armed.timer = null
+        return
+      }
       if (advanceRef.current === armed) advanceRef.current = null
       run()
     }, ms)
     advanceRef.current = armed
+  }, [])
+  /** Run the advance held through a pause (after the resume) */
+  const runHeldAdvance = useCallback(() => {
+    const held = advanceRef.current
+    if (!held || held.timer !== null) return
+    advanceRef.current = null
+    held.run()
   }, [])
   useEffect(
     () => () => {
@@ -562,11 +582,12 @@ function KindSession({
     setPauseInfo(undefined)
     viewHandle.current?.onResumed()
     resume()
+    runHeldAdvance()
     onResume?.()
 
     // Clear the request after handling
     onTeacherResumeHandled?.()
-  }, [teacherResumeRequest, resume, onResume, onTeacherResumeHandled])
+  }, [teacherResumeRequest, resume, runHeldAdvance, onResume, onTeacherResumeHandled])
 
   // Handle manual pause requests from parent (HUD pause button)
   const handledManualPauseRef = useRef(false)
@@ -595,8 +616,9 @@ function KindSession({
     setPauseInfo(undefined)
     viewHandle.current?.onResumed()
     resume()
+    runHeldAdvance()
     onResume?.()
-  }, [resume, onResume])
+  }, [resume, runHeldAdvance, onResume])
 
   // ==========================================================================
   // A try's feedback is decided here and only here (practice-kinds K5a-3b; the
@@ -827,9 +849,14 @@ function KindSession({
   )
 
   // The submit path: the verdict on screen, the write, and where the screen
-  // goes after the feedback
-  const submitTry = useCallback(
-    async (attemptData: TryClock, request: SubmitRequest<unknown>) => {
+  // goes after the feedback. A time-up (K9) takes it too, as a wrong try
+  // with no answer and outcome `timeout`
+  const answerTry = useCallback(
+    async (
+      attemptData: TryClock,
+      request: SubmitRequest<unknown>,
+      outcome: 'answered' | 'timeout'
+    ) => {
       // Transition to submitting phase; the last note goes with the last try
       startSubmit()
       setNote(null)
@@ -838,7 +865,7 @@ function KindSession({
       // Subtract accumulated pause time to get actual response time, then apply
       // the capture-time timing guard (#156) at the kind's cap
       const timing = tryResponseTime(attemptData, request.capMs)
-      const isCorrect = kind.check(attemptData, request.answer)
+      const isCorrect = outcome === 'answered' && kind.check(attemptData, request.answer)
       // The item and round on screen, not the plan's (which can lag)
       const answered = kind.positionOf(plan.parts, attemptData)
       const redoReturnTargetAtSubmit = shown
@@ -852,11 +879,12 @@ function KindSession({
       request.onVerdict(isCorrect)
 
       // Record the result
-      const result = request.resultOf({
+      const recorded = request.resultOf({
         isCorrect,
         timing,
         hiddenTimeExcludedMs: attemptData.accumulatedHiddenMs || undefined,
       })
+      const result = outcome === 'timeout' ? { ...recorded, outcome } : recorded
 
       const isDoOver = isInRedoMode && !!redoState
       const settleContext: SettleContext = {
@@ -867,7 +895,7 @@ function KindSession({
             : answered,
           result.tryId,
           isDoOver ? 'do_over' : 'first_or_retry',
-          request.answer,
+          outcome === 'answered' ? request.answer : null,
           false
         ),
         shownCorrect: isCorrect,
@@ -998,11 +1026,48 @@ function KindSession({
     ]
   )
 
+  // Time-ups in a row: a part nobody is at stops itself. The third in a row
+  // pauses the session on the paused screen's own words (no rhythm stats: it
+  // is the count, not a slow answer); any answer or skip starts the count
+  // again, and so does the pause
+  const timeoutsInARow = useRef(0)
+  const submitTry = useCallback(
+    (attemptData: TryClock, request: SubmitRequest<unknown>) => {
+      timeoutsInARow.current = 0
+      return answerTry(attemptData, request, 'answered')
+    },
+    [answerTry]
+  )
+  const timeoutTry = useCallback(
+    (attemptData: TryClock, request: TimeoutRequest) => {
+      const sent = answerTry(
+        attemptData,
+        {
+          answer: null,
+          capMs: request.capMs,
+          onVerdict: () => {},
+          onSettled: request.onSettled,
+          resultOf: ({ timing, hiddenTimeExcludedMs }) =>
+            request.resultOf({ timing, hiddenTimeExcludedMs }),
+        },
+        'timeout'
+      )
+      timeoutsInARow.current += 1
+      if (timeoutsInARow.current >= UNATTENDED_TIMEOUTS) {
+        timeoutsInARow.current = 0
+        pauseFor({ pausedAt: new Date(), reason: 'auto-timeout' })
+      }
+      return sent
+    },
+    [answerTry, pauseFor]
+  )
+
   // A skip: the answer shows, the try is recorded as skipped, and the screen
   // moves on 1500 ms after the plan the write returned names where to
   // (K5a-3b, A21(7): before, a timer stood in for that plan)
   const skipTry = useCallback(
     async (attemptData: TryClock, request: SkipRequest) => {
+      timeoutsInARow.current = 0
       // In redo mode, cancel the redo instead
       if (isInRedoMode && onCancelRedo) {
         onCancelRedo()
@@ -1091,8 +1156,8 @@ function KindSession({
 
   // How the kind's view answers through the shell (the plan's AnswerChannel)
   const channel = useMemo<AnswerChannel<TryClock, unknown>>(
-    () => ({ submit: submitTry, skip: skipTry, pause: pauseFor }),
-    [submitTry, skipTry, pauseFor]
+    () => ({ submit: submitTry, skip: skipTry, timeout: timeoutTry, pause: pauseFor }),
+    [submitTry, skipTry, timeoutTry, pauseFor]
   )
 
   const currentPart = plan.parts[plan.currentPartIndex]

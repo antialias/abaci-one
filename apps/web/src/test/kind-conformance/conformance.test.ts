@@ -11,12 +11,14 @@ import { describe, expect, it, vi } from 'vitest'
 import * as schema from '@/db/schema'
 import { readAbacusKind } from '@/lib/curriculum/parts/__tests__/fixtures/read-abacus-kind'
 import { arithmeticKind } from '@/lib/curriculum/parts/arithmetic/server'
+import { friendsKind } from '@/lib/curriculum/parts/friends/server'
 import type { AnyPartKind } from '@/lib/curriculum/parts/kind'
 import { readAbacusKind as realReadAbacusKind } from '@/lib/curriculum/parts/read-abacus/server'
 import { getCurrentEphemeralDb } from '../journey-simulator/EphemeralDatabase'
 import {
   arithmeticFixtures,
   flashFixtures,
+  friendsFixtures,
   readAbacusFixtures,
   realReadAbacusFixtures,
 } from './fixtures'
@@ -59,6 +61,12 @@ conformanceSuite(readAbacus, readAbacusFixtures, recordSkillAttemptsWithHelp)
 conformanceSuite(
   realReadAbacusKind as unknown as AnyPartKind,
   realReadAbacusFixtures,
+  recordSkillAttemptsWithHelp
+)
+// Friends of 5 and 10 (K9), legacy rows declared `none`
+conformanceSuite(
+  friendsKind as unknown as AnyPartKind,
+  friendsFixtures,
   recordSkillAttemptsWithHelp
 )
 

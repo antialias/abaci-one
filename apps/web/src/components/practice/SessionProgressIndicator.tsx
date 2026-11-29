@@ -16,7 +16,7 @@
 
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { itemSlotIndexOfRow } from '@/db/schema/legacy-try-fields'
 import { gameFollowsPart, isCountedTry } from '@/db/schema/session-plan-helpers'
 import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
@@ -704,6 +704,22 @@ export function SessionProgressIndicator({
     return (currentSlotIndex / itemCount) * 100
   }, [parts, currentPartIndex, currentSlotIndex])
 
+  // Keep the kid's mark in view: a long part's marks overflow a narrow
+  // header (24 or more on a phone), and the strip only scrolls by hand
+  const sectionsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const strip = sectionsRef.current
+    const mark = strip?.querySelector<HTMLElement>(`[data-linear-index="${currentLinearIndex}"]`)
+    if (!strip || !mark) return
+    const box = mark.getBoundingClientRect()
+    const view = strip.getBoundingClientRect()
+    if (box.left < view.left || box.right > view.right) {
+      // Centre it: its left edge in the strip's scroll, less half the room around it
+      const left = box.left - view.left + strip.scrollLeft
+      strip.scrollLeft = Math.max(0, left - (strip.clientWidth - box.width) / 2)
+    }
+  }, [currentLinearIndex, isBrowseMode])
+
   // Track linear offset for each part
   let linearOffset = 0
 
@@ -726,6 +742,7 @@ export function SessionProgressIndicator({
     >
       {/* Section indicators */}
       <div
+        ref={sectionsRef}
         data-element="sections"
         className={css({
           display: 'flex',

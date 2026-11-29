@@ -33,6 +33,8 @@ interface NumericKeypadProps {
   currentValue?: string
   /** Whether to show the submit/checkmark button (hidden during auto-submit mode) */
   showSubmitButton?: boolean
+  /** Digits only, no backspace or submit key: a kind whose one digit is the answer (K9) */
+  digitsOnly?: boolean
 }
 
 /**
@@ -68,6 +70,7 @@ export function NumericKeypad({
   onSubmit,
   disabled = false,
   showSubmitButton = true,
+  digitsOnly = false,
 }: NumericKeypadProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
@@ -89,8 +92,8 @@ export function NumericKeypad({
   }, [setBottomOffset, setRightOffset])
 
   // Get keyboard layouts from config
-  const portraitLayout = getPortraitLayout(showSubmitButton)
-  const landscapeLayout = getLandscapeLayout(showSubmitButton)
+  const portraitLayout = getPortraitLayout(showSubmitButton, digitsOnly)
+  const landscapeLayout = getLandscapeLayout(showSubmitButton, digitsOnly)
 
   const handleKeyPress = useCallback(
     (button: string) => {

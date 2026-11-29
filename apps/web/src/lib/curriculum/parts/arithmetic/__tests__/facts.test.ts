@@ -1,12 +1,13 @@
 /**
  * @vitest-environment node
  *
- * Arithmetic's one fact for other kinds (A28.7 `KidFacts`, K7):
+ * Arithmetic's facts for other kinds (A28.7 `KidFacts`, K7, K9):
  * `widestAnswerDigits`, the digits of the widest answer among its recent
- * counted tries; absent with none, and with no skill turned on.
+ * counted tries; and `practisingSkillIds`, the skills in practice. Each
+ * absent with none, and with no skill turned on.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { widestAnswerDigitsOf } from '../facts'
+import { practisingSkillIdsOf, widestAnswerDigitsOf } from '../facts'
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/db', () => ({ db: {}, schema: {} }))
@@ -29,9 +30,32 @@ describe('widestAnswerDigitsOf', () => {
   })
 })
 
+describe('practisingSkillIdsOf', () => {
+  it('is the skills whose practice level is not none, in load order', () => {
+    expect(
+      practisingSkillIdsOf([
+        { skillId: 'basic.+1', practiceLevel: 'visual' },
+        { skillId: 'fiveComplements.4=5-1', practiceLevel: 'abacus' },
+        { skillId: 'tenComplements.9=10-1', practiceLevel: 'none' },
+      ])
+    ).toEqual(['basic.+1', 'fiveComplements.4=5-1'])
+    expect(practisingSkillIdsOf([])).toEqual([])
+  })
+})
+
 describe("arithmetic's planner publishes it", () => {
-  const ctx = (widestAnswerDigits: number | undefined, noSkills = false) =>
-    ({ standing: {}, noSkills, session: null, widestAnswerDigits }) as unknown as ArithmeticContext
+  const ctx = (
+    widestAnswerDigits: number | undefined,
+    noSkills = false,
+    practisingSkillIds?: string[]
+  ) =>
+    ({
+      standing: {},
+      noSkills,
+      session: null,
+      widestAnswerDigits,
+      practisingSkillIds,
+    }) as unknown as ArithmeticContext
 
   it('as `facts.widestAnswerDigits`', () => {
     expect(arithmeticPlanner.facts?.(ctx(3))).toEqual({ widestAnswerDigits: 3 })
@@ -40,5 +64,13 @@ describe("arithmetic's planner publishes it", () => {
   it('and nothing when it has none', () => {
     expect(arithmeticPlanner.facts?.(ctx(undefined))).toEqual({})
     expect(arithmeticPlanner.facts?.(ctx(undefined, true))).toEqual({})
+    expect(arithmeticPlanner.facts?.(ctx(undefined, true, []))).toEqual({})
+  })
+
+  it('and the skills in practice as `facts.practisingSkillIds` (K9)', () => {
+    expect(arithmeticPlanner.facts?.(ctx(2, false, ['fiveComplements.4=5-1']))).toEqual({
+      widestAnswerDigits: 2,
+      practisingSkillIds: ['fiveComplements.4=5-1'],
+    })
   })
 })

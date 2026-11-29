@@ -32,6 +32,7 @@ import { getUserId } from '@/lib/viewer'
 type PresetPart = (
   | { kind: 'arithmetic'; presentation: 'abacus' | 'visualization' | 'linear' | 'flash_anzan' }
   | { kind: 'read_abacus'; presentation: 'static' }
+  | { kind: 'friends'; presentation: 'quickfire' }
 ) & {
   /** A game after the part (default true) */
   gameAfter?: boolean
@@ -44,6 +45,11 @@ interface Preset {
   parts: readonly PresetPart[]
   overrideProblemsPerPart: number
   gameBreakSettings: GameBreakSettings
+  /**
+   * Skills a new debug kid practises beside basic +1, +2 and +3 (K9: Friends
+   * of 5 and 10 opens only with a complement skill in practice)
+   */
+  extraSkills?: readonly string[]
 }
 
 /**
@@ -182,6 +188,83 @@ const PRESETS = {
       skipSetupPhase: true,
       useAdaptiveSelection: false,
     } satisfies GameBreakSettings,
+  },
+  /**
+   * Abacus, a game, then Friends of 5 and 10 at level 2 (K9): three items
+   * each. Friends is planned only with `practice_kinds.friends` on; a new
+   * debug kid practises a friends-of-5 skill for it.
+   */
+  friends: {
+    durationMinutes: 4,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus' },
+      {
+        kind: 'friends',
+        presentation: 'quickfire',
+        settings: { level: { level: 2, at: '2000-01-01T00:00:00.000Z' } },
+      },
+    ],
+    overrideProblemsPerPart: 3,
+    gameBreakSettings: {
+      enabled: true,
+      maxDurationMinutes: 2,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+    extraSkills: ['fiveComplements.4=5-1'],
+  },
+  /**
+   * Abacus, Friends at level 2, Visualize (K9): two items each, for the
+   * numbering across kinds.
+   */
+  'friends-three': {
+    durationMinutes: 6,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus' },
+      {
+        kind: 'friends',
+        presentation: 'quickfire',
+        settings: { level: { level: 2, at: '2000-01-01T00:00:00.000Z' } },
+      },
+      { kind: 'arithmetic', presentation: 'visualization' },
+    ],
+    overrideProblemsPerPart: 2,
+    gameBreakSettings: {
+      enabled: true,
+      maxDurationMinutes: 2,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+    extraSkills: ['fiveComplements.4=5-1'],
+  },
+  /**
+   * Friends alone at level 2, 24 items, both targets (K9): a long part, for
+   * the progress marks and the summary on a phone.
+   */
+  'friends-long': {
+    durationMinutes: 2,
+    parts: [
+      {
+        kind: 'friends',
+        presentation: 'quickfire',
+        gameAfter: false,
+        settings: { level: { level: 2, at: '2000-01-01T00:00:00.000Z' } },
+      },
+    ],
+    overrideProblemsPerPart: 24,
+    gameBreakSettings: {
+      enabled: true,
+      maxDurationMinutes: 2,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+    extraSkills: ['fiveComplements.4=5-1', 'tenComplements.9=10-1'],
   },
   /** 1 part (abacus only), 1 problem, no game break */
   minimal: {
@@ -354,7 +437,8 @@ export const POST = withAuth(
         await initializeStudent(player.id)
 
         // 4. Enable basic skills
-        await setPracticingSkills(player.id, ['basic.+1', 'basic.+2', 'basic.+3'])
+        const extraSkills: readonly string[] = 'extraSkills' in config ? config.extraSkills : []
+        await setPracticingSkills(player.id, ['basic.+1', 'basic.+2', 'basic.+3', ...extraSkills])
       }
 
       // If setupOnly, save preset config as player session preferences

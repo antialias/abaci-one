@@ -12,6 +12,8 @@ interface PracticeFeedbackProps {
   showCorrectAnswer?: boolean
   /** Optional className for additional styling/positioning */
   className?: string
+  /** The words for a miss whose answer is not shown (default "Not quite."; K9's time-up: "Time's up.") */
+  missText?: string
 }
 
 /**
@@ -28,6 +30,7 @@ export function PracticeFeedback({
   correctAnswer,
   showCorrectAnswer = true,
   className,
+  missText = 'Not quite.',
 }: PracticeFeedbackProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
@@ -53,11 +56,7 @@ export function PracticeFeedback({
       data-correct={isCorrect}
       className={cx(baseStyles, className)}
     >
-      {isCorrect
-        ? 'Correct!'
-        : showCorrectAnswer
-          ? `The answer was ${correctAnswer}`
-          : 'Not quite.'}
+      {isCorrect ? 'Correct!' : showCorrectAnswer ? `The answer was ${correctAnswer}` : missText}
     </div>
   )
 }
@@ -72,11 +71,13 @@ export function SlideOffFeedback({
   correctAnswer,
   showAnswer,
   className,
+  missText,
 }: {
   result: 'correct' | 'incorrect'
   correctAnswer: number
   showAnswer: boolean
   className?: string
+  missText?: string
 }) {
   return (
     <PracticeFeedback
@@ -84,6 +85,7 @@ export function SlideOffFeedback({
       correctAnswer={correctAnswer}
       showCorrectAnswer={showAnswer}
       className={className}
+      missText={missText}
     />
   )
 }
