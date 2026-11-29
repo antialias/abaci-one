@@ -230,15 +230,29 @@ python scripts/train-column-classifier/train_model.py --epochs 50
 Models stay where training writes them, `data/vision-training/models/<type>/<id>/`
 (in production that is the shared volume from the NAS). The served one is named
 by `data/vision-training/models/<type>/active.json` (`{ id, activatedAt }`),
-written atomically. Activating a session in `/vision-training` writes it.
+written atomically. Activating a session in `/vision-training` writes it first,
+then the database flag; the sessions page offers Activate on every session the
+pointer does not name. A training run whose export is incomplete is recorded
+but not activated, and its result says so.
+
+Production's models folder is written only by publishing from a laptop; the
+app there never trains or activates. An admin who presses Activate on
+production gets a plain refusal rather than a crash: "Model files not found"
+(404, with the missing files) when the folder is not there, or "This server's
+models folder is written only by publishing…" (409) when the pointer cannot be
+written.
 
 The browser asks `GET /api/vision/models/<type>/active` (404 = no model: manual
 mode), then loads `/api/vision/models/<type>/<id>/model.json`; the weights resolve
 beside it. Only plain-named `.json` / `.bin` files directly in the model folder
 are served, so `heldout/` never is. Nothing is copied into `public/`.
 
-From a laptop to production (uploads the top-level `*.json` / `*.bin`, then
-switches `active.json` with an atomic rename on the far side):
+From a laptop to production (uploads the top-level `*.json` / `*.bin` into
+folders readable and searchable by everyone, then switches `active.json` with an
+atomic rename on the far side). An id is published once: browsers cache a
+model's files for a year, so an id that already exists there is refused, and
+training defaults to a fresh `local-<date>-<time>` id per run. Every weight file
+`model.json` names must be present first.
 
 ```bash
 scripts/publish-vision-model.sh --dry-run column-classifier sitting-split-cnn-20261129

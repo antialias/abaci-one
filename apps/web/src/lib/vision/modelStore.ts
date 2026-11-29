@@ -1,23 +1,24 @@
 /**
  * Vision model store (server only).
  *
- * Models stay where training writes them: data/vision-training/models/<type>/<id>/.
- * In production that folder is the shared volume (both pods, survives deploys),
- * which is why models are served from here rather than copied into public/.
+ * Models stay where training writes them: data/vision-training/models/<type>/<id>/
+ * (locations come from ./modelPath, the one parser of a session's modelPath).
+ * In production that folder is the shared volume (both pods, survives
+ * deploys), which is why models are served from here rather than copied into
+ * public/.
  *
  * The model served for a type is named by a pointer file,
  * data/vision-training/models/<type>/active.json = { id, activatedAt },
  * written atomically (temp file in the same folder, then rename). The laptop
  * publish script (scripts/publish-vision-model.sh) writes the same file the
  * same way.
- *
- * A training session's modelPath is "<type>/<id>".
  */
 
 import { randomUUID } from 'crypto'
 import { promises as fs } from 'fs'
 import path from 'path'
-import { isPlainName, isVisionModelType, type VisionModelType } from './activeModel'
+import { isModelId, isPlainFileName, isVisionModelType, type VisionModelType } from './activeModel'
+import { type ModelLocation, modelsBaseDir } from './modelPath'
 
 export interface ActivePointer {
   id: string
@@ -26,8 +27,22 @@ export interface ActivePointer {
 
 export class ModelFilesMissingError extends Error {
   readonly code = 'MODEL_FILES_MISSING'
-  constructor(readonly modelPath: string) {
-    super(`Model files not found: ${modelPath}`)
+  constructor(
+    readonly modelPath: string,
+    readonly missing: string[]
+  ) {
+    super(`Model files not found in ${modelPath}: ${missing.join(', ')}`)
+  }
+}
+
+/** The pointer could not be written: this server's models folder is not its to change. */
+export class ModelStoreNotWritableError extends Error {
+  readonly code = 'MODELS_NOT_WRITABLE'
+  constructor() {
+    super(
+      "This server's models folder is written only by publishing " +
+        '(scripts/publish-vision-model.sh); activating a model here is not possible.'
+    )
   }
 }
 
@@ -35,41 +50,28 @@ const POINTER_FILE = 'active.json'
 /** Only these are served: plain names directly inside the model folder. */
 const SERVABLE_FILE = /\.(json|bin)$/
 
-function modelsRoot(): string {
-  return path.join(process.cwd(), 'data/vision-training/models')
-}
-
 function typeDir(type: VisionModelType): string {
-  return path.join(modelsRoot(), type)
+  return path.join(modelsBaseDir(), type)
 }
 
-export function toModelPath(type: VisionModelType, id: string): string {
-  return `${type}/${id}`
-}
-
-/** Split a session's modelPath ("<type>/<id>"); null if it is not exactly that. */
-export function parseModelPath(modelPath: string): { type: VisionModelType; id: string } | null {
-  const parts = modelPath.split('/')
-  if (parts.length !== 2) return null
-  const [type, id] = parts
-  if (!isVisionModelType(type) || !isPlainName(id)) return null
-  return { type, id }
+function errorCode(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException | null)?.code
 }
 
 /**
  * Absolute path of one servable file of one model, or null.
  *
- * Null unless: the type is known, the id and file are plain names, the file
- * ends in .json or .bin, and its real path is a regular file directly inside
- * the model folder, which itself really is <type>/<id> (no symlink leaving
- * it). Subfolders such as heldout/ are never reachable.
+ * Null unless: the type is known, the id is a model id, the file is a plain
+ * name ending in .json or .bin, and its real path is a regular file directly
+ * inside the model folder, which itself really is <type>/<id> (no symlink
+ * leaving it). Subfolders such as heldout/ are never reachable.
  */
 export async function resolveModelFile(
   type: unknown,
   id: unknown,
   file: unknown
 ): Promise<string | null> {
-  if (!isVisionModelType(type) || !isPlainName(id) || !isPlainName(file)) return null
+  if (!isVisionModelType(type) || !isModelId(id) || !isPlainFileName(file)) return null
   if (!SERVABLE_FILE.test(file)) return null
   try {
     const realTypeDir = await fs.realpath(typeDir(type))
@@ -90,56 +92,107 @@ export async function hasModel(type: VisionModelType, id: string): Promise<boole
 }
 
 /**
+ * What a model folder lacks before it can be served: model.json (readable
+ * JSON) and every weight file its weightsManifest names, each servable.
+ * Empty when the model is complete.
+ */
+export async function missingModelFiles(location: ModelLocation): Promise<string[]> {
+  const modelJson = await resolveModelFile(location.type, location.id, 'model.json')
+  if (!modelJson) return ['model.json']
+  let manifest: unknown
+  try {
+    manifest = (JSON.parse(await fs.readFile(modelJson, 'utf8')) as { weightsManifest?: unknown })
+      .weightsManifest
+  } catch {
+    return ['model.json (not JSON)']
+  }
+  if (!Array.isArray(manifest)) return ['model.json (no weightsManifest)']
+  const missing: string[] = []
+  for (const group of manifest) {
+    const paths: unknown[] = Array.isArray(group?.paths) ? group.paths : []
+    for (const p of paths) {
+      if (!(await resolveModelFile(location.type, location.id, p))) missing.push(String(p))
+    }
+  }
+  return missing
+}
+
+async function readPointerOnce(type: VisionModelType): Promise<ActivePointer | null> {
+  const parsed: unknown = JSON.parse(
+    await fs.readFile(path.join(typeDir(type), POINTER_FILE), 'utf8')
+  )
+  if (typeof parsed !== 'object' || parsed === null) return null
+  const { id, activatedAt } = parsed as { id?: unknown; activatedAt?: unknown }
+  if (!isModelId(id) || typeof activatedAt !== 'string') return null
+  return { id, activatedAt }
+}
+
+/**
  * The model served for this type, or null when the pointer is missing,
  * malformed, or names a folder without model.json.
+ *
+ * A read that lands on the rename (ESTALE or ENOENT on NFS) is tried once
+ * more, at once, before answering "none".
  */
 export async function readActiveModel(type: VisionModelType): Promise<ActivePointer | null> {
   if (!isVisionModelType(type)) return null
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(await fs.readFile(path.join(typeDir(type), POINTER_FILE), 'utf8'))
-  } catch {
-    return null
+  let pointer: ActivePointer | null = null
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      pointer = await readPointerOnce(type)
+      break
+    } catch (error) {
+      const code = errorCode(error)
+      if (attempt === 0 && (code === 'ESTALE' || code === 'ENOENT')) continue
+      return null
+    }
   }
-  if (typeof parsed !== 'object' || parsed === null) return null
-  const { id, activatedAt } = parsed as { id?: unknown; activatedAt?: unknown }
-  if (!isPlainName(id) || typeof activatedAt !== 'string') return null
-  if (!(await hasModel(type, id))) return null
-  return { id, activatedAt }
+  if (!pointer || !(await hasModel(type, pointer.id))) return null
+  return pointer
 }
 
 async function writePointerAtomically(type: VisionModelType, pointer: ActivePointer | null) {
   const dir = typeDir(type)
-  await fs.mkdir(dir, { recursive: true })
   const target = path.join(dir, POINTER_FILE)
-  if (pointer === null) {
-    await fs.rm(target, { force: true })
-    return
-  }
   const temp = path.join(dir, `.${POINTER_FILE}.${process.pid}.${randomUUID()}.tmp`)
   try {
+    if (pointer === null) {
+      await fs.rm(target, { force: true })
+      return
+    }
     await fs.writeFile(temp, `${JSON.stringify(pointer)}\n`, { mode: 0o644 })
     await fs.rename(temp, target)
   } catch (error) {
-    await fs.rm(temp, { force: true })
+    await fs.rm(temp, { force: true }).catch(() => {})
+    const code = errorCode(error)
+    if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
+      throw new ModelStoreNotWritableError()
+    }
     throw error
   }
 }
 
 /**
- * Serve this model for its type. Throws ModelFilesMissingError when the
- * folder has no model.json (nothing is changed then).
+ * Serve this model for its type. Throws ModelFilesMissingError when the folder
+ * is not a complete model (nothing is changed then), ModelStoreNotWritableError
+ * when the pointer cannot be written here.
  */
-export async function activateModel(type: VisionModelType, id: string): Promise<ActivePointer> {
-  if (!isVisionModelType(type) || !isPlainName(id) || !(await hasModel(type, id))) {
-    throw new ModelFilesMissingError(`${type}/${id}`)
+export async function activateModel(location: ModelLocation): Promise<ActivePointer> {
+  const missing = await missingModelFiles(location)
+  if (missing.length > 0) {
+    throw new ModelFilesMissingError(`${location.type}/${location.id}`, missing)
   }
-  const pointer = { id, activatedAt: new Date().toISOString() }
-  await writePointerAtomically(type, pointer)
+  const pointer = { id: location.id, activatedAt: new Date().toISOString() }
+  await writePointerAtomically(location.type, pointer)
   return pointer
 }
 
 /** Serve no model for this type. */
 export async function clearActiveModel(type: VisionModelType): Promise<void> {
   await writePointerAtomically(type, null)
+}
+
+/** True when the pointer names this model and its folder can be served. */
+export async function isServed(location: ModelLocation): Promise<boolean> {
+  return (await readActiveModel(location.type))?.id === location.id
 }

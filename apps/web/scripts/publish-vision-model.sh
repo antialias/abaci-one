@@ -12,6 +12,11 @@
 # the switch is atomic. The app's model store (src/lib/vision/modelStore.ts)
 # reads that pointer; the browser then loads the model by id.
 #
+# An id is published once: its files are cached by browsers for a year, so an
+# id that already exists at the destination is refused (train again for a new
+# id; there is no force flag). Every weight file model.json names must be
+# present before anything is sent.
+#
 #   --dry-run      print what would run, change nothing
 #   --no-activate  upload the files, leave active.json as it is
 #
@@ -28,7 +33,7 @@ APP_DIR="$(dirname "$SCRIPT_DIR")"
 MODELS_DIR="$APP_DIR/data/vision-training/models"
 
 usage() {
-  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,/^# Plain bash/p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -53,15 +58,38 @@ case "$TYPE" in
   column-classifier | boundary-detector) ;;
   *) echo "Unknown model type: $TYPE (column-classifier or boundary-detector)" >&2; exit 2 ;;
 esac
-# Same rule as the server's: letters, digits, dot, dash, underscore; no leading dot.
-if ! printf '%s' "$ID" | grep -Eq '^[A-Za-z0-9_-][A-Za-z0-9._-]*$'; then
-  echo "Model id must be a plain name: $ID" >&2
+# Same rule as the server's (src/lib/vision/activeModel.ts isModelId).
+if ! printf '%s' "$ID" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'; then
+  echo "Model id must be letters, digits, dash, underscore: $ID" >&2
   exit 2
 fi
 
 SRC="$MODELS_DIR/$TYPE/$ID"
 if [ ! -f "$SRC/model.json" ]; then
   echo "No model.json in $SRC" >&2
+  exit 1
+fi
+# Every weight file model.json names, present beside it as a plain file.
+if ! MISSING="$(node -e '
+  const fs = require("fs"), path = require("path")
+  const dir = process.argv[1]
+  let manifest
+  try { manifest = JSON.parse(fs.readFileSync(path.join(dir, "model.json"), "utf8")).weightsManifest }
+  catch (e) { console.log("model.json (not JSON)"); process.exit(0) }
+  if (!Array.isArray(manifest)) { console.log("model.json (no weightsManifest)"); process.exit(0) }
+  for (const group of manifest) for (const p of (group && group.paths) || []) {
+    const plain = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(String(p))
+    let ok = false
+    try { ok = plain && fs.lstatSync(path.join(dir, p)).isFile() } catch (e) {}
+    if (!ok) console.log(p)
+  }
+' "$SRC")"; then
+  echo "Could not read $SRC/model.json (node is needed)" >&2
+  exit 1
+fi
+if [ -n "$MISSING" ]; then
+  echo "Not publishing $TYPE/$ID: missing from $SRC:" >&2
+  printf '  %s\n' $MISSING >&2
   exit 1
 fi
 
@@ -121,11 +149,41 @@ done
 MODEL_DEST="$DEST_PATH/$TYPE/$ID"
 TYPE_DEST="$DEST_PATH/$TYPE"
 
+# Read-only checks at the destination (run in a dry run too).
+exists_at_dest() {
+  if [ -n "$REMOTE" ]; then
+    local quoted rc=0
+    quoted="$(printf ' %q' test -e "$1")"
+    printf '+ ssh -o BatchMode=yes %s %s\n' "$REMOTE" "$quoted"
+    ssh -o BatchMode=yes "$REMOTE" "$quoted" || rc=$?
+    if [ "$rc" -gt 1 ]; then
+      echo "Cannot check $REMOTE (ssh exit $rc)" >&2
+      exit 1
+    fi
+    return "$rc"
+  fi
+  printf '+ test -e %q\n' "$1"
+  test -e "$1"
+}
+
+if exists_at_dest "$MODEL_DEST"; then
+  echo "Not publishing: $TYPE/$ID already exists at $(dest_spec "$MODEL_DEST")." >&2
+  echo "An id is published once (browsers cache its files for a year); train again for a new id." >&2
+  exit 1
+fi
+TYPE_IS_NEW=0
+exists_at_dest "$TYPE_DEST" || TYPE_IS_NEW=1
+
 echo "Publishing $TYPE/$ID (${#FILES[@]} files) to $(dest_spec "$MODEL_DEST")"
 [ "$DRY_RUN" -eq 1 ] && echo "(dry run: nothing is changed)"
 
+# Folders this creates are readable and searchable by everyone (the app reads them).
 at_dest mkdir -p "$MODEL_DEST"
-at_dest chmod a+rx "$MODEL_DEST"
+if [ "$TYPE_IS_NEW" -eq 1 ]; then
+  at_dest chmod a+rx "$TYPE_DEST" "$MODEL_DEST"
+else
+  at_dest chmod a+rx "$MODEL_DEST"
+fi
 run rsync -t --chmod=a+rX "${FILES[@]}" "$(dest_spec "$MODEL_DEST")/"
 
 if [ "$ACTIVATE" -eq 0 ]; then

@@ -14,6 +14,8 @@ interface SessionSummary {
   finalPixelError?: number
   epochsTrained: number
   isActive: boolean
+  /** The model devices load right now (the store's pointer), which can differ from isActive */
+  isServed: boolean
   trainedAt: number
 }
 
@@ -220,12 +222,12 @@ export default function SessionsPage() {
                   bg: 'gray.800',
                   borderRadius: 'lg',
                   border: '2px solid',
-                  borderColor: session.isActive ? 'green.500' : 'gray.700',
+                  borderColor: session.isServed ? 'green.500' : 'gray.700',
                   position: 'relative',
                 })}
               >
-                {/* Active badge */}
-                {session.isActive && (
+                {/* Active badge: the model devices load */}
+                {session.isServed && (
                   <div
                     className={css({
                       position: 'absolute',
@@ -252,7 +254,7 @@ export default function SessionsPage() {
                     fontSize: 'lg',
                     fontWeight: 'semibold',
                     mb: 2,
-                    pr: session.isActive ? 16 : 0,
+                    pr: session.isServed ? 16 : 0,
                     color: 'gray.100',
                     textDecoration: 'none',
                     _hover: { color: 'blue.400' },
@@ -316,7 +318,7 @@ export default function SessionsPage() {
                     mt: 3,
                   })}
                 >
-                  {!session.isActive && (
+                  {!session.isServed && (
                     <button
                       type="button"
                       onClick={() => handleActivate(session.id)}
@@ -356,7 +358,7 @@ export default function SessionsPage() {
                   >
                     Test
                   </Link>
-                  {!session.isActive && (
+                  {!session.isActive && !session.isServed && (
                     <button
                       type="button"
                       onClick={() => handleDelete(session.id, session.displayName)}

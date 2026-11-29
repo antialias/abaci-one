@@ -2,7 +2,7 @@
  * Which vision model is being served, and where its files are.
  *
  * Shared by the browser loaders (column classifier, boundary detector), the
- * server's model store and the Node check in
+ * server's model store and model paths, and the Node check in
  * scripts/train-column-classifier/check-browser-path.ts. No Node imports here:
  * this file ships to the browser.
  *
@@ -18,11 +18,18 @@ export function isVisionModelType(value: unknown): value is VisionModelType {
   return typeof value === 'string' && (VISION_MODEL_TYPES as readonly string[]).includes(value)
 }
 
-/** Letters, digits, dot, dash, underscore; not starting with a dot (so never "." or ".."). */
-const PLAIN_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/
+/** A model id (its folder name): letters, digits, dash, underscore; starts with a letter or digit. */
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 
-export function isPlainName(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= 200 && PLAIN_NAME.test(value)
+export function isModelId(value: unknown): value is string {
+  return typeof value === 'string' && MODEL_ID.test(value)
+}
+
+/** A file name inside a model folder: letters, digits, dot, dash, underscore; no leading dot. */
+const FILE_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/
+
+export function isPlainFileName(value: unknown): value is string {
+  return typeof value === 'string' && FILE_NAME.test(value)
 }
 
 export function activeModelUrl(type: VisionModelType, baseUrl = ''): string {
@@ -47,36 +54,83 @@ export interface ActiveModel {
   fileUrl: (file: string) => string
 }
 
-export interface FetchActiveModelOptions {
+export type ActiveModelLookup =
+  | { kind: 'active'; model: ActiveModel }
+  /** The server answered 404: no model of this type is served. */
+  | { kind: 'none' }
+  /** The question could not be answered (network, 5xx, an unusable body). */
+  | { kind: 'unavailable' }
+
+export interface LookupOptions {
   /** Origin to prefix, e.g. "http://localhost:3034". Empty in the browser. */
   baseUrl?: string
   fetch?: typeof fetch
 }
 
-/**
- * Ask the server which model of this type is being served.
- * Returns null when none is (404), when the answer is unusable, or when the
- * request fails: every caller treats all three as "no model".
- */
-export async function fetchActiveModel(
+/** Ask the server, once, which model of this type is being served. */
+export async function lookupActiveModel(
   type: VisionModelType,
-  options: FetchActiveModelOptions = {}
-): Promise<ActiveModel | null> {
+  options: LookupOptions = {}
+): Promise<ActiveModelLookup> {
   const baseUrl = options.baseUrl ?? ''
   const doFetch = options.fetch ?? fetch
   try {
     const response = await doFetch(activeModelUrl(type, baseUrl), { cache: 'no-store' })
-    if (!response.ok) return null
+    if (response.status === 404) return { kind: 'none' }
+    if (!response.ok) return { kind: 'unavailable' }
     const body = (await response.json()) as { id?: unknown; activatedAt?: unknown }
-    if (!isPlainName(body.id)) return null
+    if (!isModelId(body.id)) return { kind: 'unavailable' }
     const id = body.id
     return {
-      id,
-      activatedAt: typeof body.activatedAt === 'string' ? body.activatedAt : '',
-      modelUrl: modelFileUrl(type, id, 'model.json', baseUrl),
-      fileUrl: (file: string) => modelFileUrl(type, id, file, baseUrl),
+      kind: 'active',
+      model: {
+        id,
+        activatedAt: typeof body.activatedAt === 'string' ? body.activatedAt : '',
+        modelUrl: modelFileUrl(type, id, 'model.json', baseUrl),
+        fileUrl: (file: string) => modelFileUrl(type, id, file, baseUrl),
+      },
     }
   } catch {
-    return null
+    return { kind: 'unavailable' }
+  }
+}
+
+/** After a failed lookup, the next one waits at least this long. */
+export const RETRY_AFTER_FAILURE_MS = 30_000
+
+export interface ActiveModelSource {
+  /**
+   * What the server says, remembered: "none" is kept for the life of the page
+   * (as a missing model always was); "unavailable" is answered from memory,
+   * without a request, until RETRY_AFTER_FAILURE_MS have passed. No timers:
+   * the clock is read when a caller asks.
+   */
+  lookup(): Promise<ActiveModelLookup>
+  /** Forget everything (resetModelState). */
+  reset(): void
+}
+
+export function createActiveModelSource(
+  type: VisionModelType,
+  options: LookupOptions & { now?: () => number } = {}
+): ActiveModelSource {
+  const now = options.now ?? (() => Date.now())
+  let none = false
+  let failedAt: number | null = null
+  return {
+    async lookup() {
+      if (none) return { kind: 'none' }
+      if (failedAt !== null && now() - failedAt < RETRY_AFTER_FAILURE_MS) {
+        return { kind: 'unavailable' }
+      }
+      const result = await lookupActiveModel(type, options)
+      if (result.kind === 'none') none = true
+      failedAt = result.kind === 'unavailable' ? now() : null
+      return result
+    },
+    reset() {
+      none = false
+      failedAt = null
+    },
   }
 }

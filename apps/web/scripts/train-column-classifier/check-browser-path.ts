@@ -13,7 +13,7 @@
  *
  * With --base-url instead of --model-dir it checks what a running server
  * serves: it asks /api/vision/models/column-classifier/active through the
- * browser's own fetchActiveModel() (src/lib/vision/activeModel.ts), then
+ * browser's own lookupActiveModel() (src/lib/vision/activeModel.ts), then
  * loads model.json and its weights over HTTP from the URL that returns.
  *
  * Usage (from apps/web):
@@ -28,7 +28,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
 import * as tf from '@tensorflow/tfjs'
-import { fetchActiveModel } from '../../src/lib/vision/activeModel'
+import { lookupActiveModel } from '../../src/lib/vision/activeModel'
 import { classifyColumnsWithModel } from '../../src/lib/vision/columnClassifier'
 
 interface KerasHeldOut {
@@ -119,11 +119,12 @@ async function main() {
   let source: string | tf.io.IOHandler
   let from: string
   if (baseUrl) {
-    const active = await fetchActiveModel('column-classifier', { baseUrl })
-    if (!active) {
-      console.error(`FAIL: no active column-classifier at ${baseUrl}`)
+    const lookup = await lookupActiveModel('column-classifier', { baseUrl })
+    if (lookup.kind !== 'active') {
+      console.error(`FAIL: no active column-classifier at ${baseUrl} (${lookup.kind})`)
       process.exit(1)
     }
+    const active = lookup.model
     source = active.modelUrl
     from = `${active.modelUrl} (active id ${active.id}, since ${active.activatedAt})`
   } else {

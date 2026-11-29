@@ -21,7 +21,7 @@ let active: { GET: Handler }
 let file: { GET: Handler }
 
 const WEIGHTS = Buffer.from([0, 1, 2, 250, 255])
-const MODEL_JSON = '{"format":"graph-model","weightsManifest":[]}'
+const MODEL_JSON = '{"format":"graph-model","weightsManifest":[{"paths":["group1-shard1of1.bin"]}]}'
 
 function get(route: { GET: Handler }, params: Record<string, string>) {
   const req = new NextRequest('http://localhost/api/vision/models/x')
@@ -56,7 +56,7 @@ describe('GET /api/vision/models/[type]/active', () => {
 
   it('answers { id, activatedAt }, uncached, once activated', async () => {
     const { activateModel } = await import('@/lib/vision/modelStore')
-    const pointer = await activateModel('column-classifier', 'm1')
+    const pointer = await activateModel({ type: 'column-classifier', id: 'm1' })
     const res = await get(active, { type: 'column-classifier' })
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toBe('no-store')

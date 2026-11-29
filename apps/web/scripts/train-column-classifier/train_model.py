@@ -12,7 +12,8 @@ Usage:
 
 Options:
     --data-dir DIR      Training data directory (default: ./data/vision-training/collected)
-    --output-dir DIR    Output directory for model (default: ./data/vision-training/models/column-classifier/local)
+    --output-dir DIR    Output directory for model (default: ./data/vision-training/models/column-classifier/local-<date>-<time>,
+                        a fresh id per run: a published id never changes)
     --epochs N          Number of training epochs (default: 50)
     --batch-size N      Batch size (default: 32)
     --validation-split  Validation split ratio (default: 0.2)
@@ -24,6 +25,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -59,7 +61,7 @@ def parse_args():
     parser.add_argument(
         "--output-dir",
         type=str,
-        default="./data/vision-training/models/column-classifier/local",
+        default=time.strftime("./data/vision-training/models/column-classifier/local-%Y%m%d-%H%M%S"),
         help="Output directory for model",
     )
     parser.add_argument(

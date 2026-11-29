@@ -20,6 +20,16 @@ sys.path.insert(0, str(Path(__file__).parent))
 from marker_masking import mask_markers
 
 
+def active_model_dir(model_type: str) -> Path:
+    """The folder of the model this checkout serves (models/<type>/active.json)."""
+    base = Path(__file__).resolve().parent.parent.parent / "data/vision-training/models" / model_type
+    try:
+        model_id = json.loads((base / "active.json").read_text())["id"]
+    except (OSError, ValueError, KeyError):
+        sys.exit(f"No active {model_type} model in {base}; pass the model path explicitly")
+    return base / model_id
+
+
 def load_model(model_path: str):
     """Load the trained Keras model."""
     import tensorflow as tf
@@ -328,8 +338,8 @@ def main():
     parser.add_argument(
         "--model-dir",
         type=str,
-        default="./data/vision-training/models/boundary-detector/local",
-        help="Directory containing the trained model"
+        default=None,
+        help="Directory containing the trained model (default: the active one)"
     )
     parser.add_argument(
         "--data-dir",
@@ -344,6 +354,8 @@ def main():
         help="Number of samples to test"
     )
     args = parser.parse_args()
+    if args.model_dir is None:
+        args.model_dir = str(active_model_dir("boundary-detector"))
 
     print("=" * 80)
     print("Boundary Detector Inference Test - Masked vs Unmasked Comparison")

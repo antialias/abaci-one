@@ -1,12 +1,16 @@
-import { type NextRequest, NextResponse } from 'next/server'
-import { eq, and } from 'drizzle-orm'
+import { NextResponse } from 'next/server'
+import { eq } from 'drizzle-orm'
 import { db } from '@/db'
 import {
   visionTrainingSessions,
   type VisionTrainingSession,
 } from '@/db/schema/vision-training-sessions'
 import { withAuth } from '@/lib/auth/withAuth'
-import { activateModel, hasModel, parseModelPath } from '@/lib/vision/modelStore'
+import {
+  activateSession,
+  activationErrorResponse,
+  isSessionActive,
+} from '@/lib/vision/activateSession'
 
 /**
  * Serialize a VisionTrainingSession for JSON response.
@@ -21,75 +25,47 @@ function serializeSession(session: VisionTrainingSession) {
 
 /**
  * PUT /api/vision/sessions/[id]/activate
- * Set this session as the active model for its type
- *
- * This will:
- * 1. Deactivate the current active model for this type
- * 2. Point the store's active.json for this type at the session's model
- * 3. Mark this session as active
+ * Serve this session's model for its type (see activateSession): the store's
+ * pointer first, then the database flags. "Already active" only when the
+ * pointer names this model and the flag says so; anything else (a pointer
+ * moved by a laptop publish, a half-done earlier activation) is put right.
  */
-export const PUT = withAuth(async (_request, { params }) => {
-  const { id } = (await params) as { id: string }
+export const PUT = withAuth(
+  async (_request, { params }) => {
+    const { id } = (await params) as { id: string }
 
-  try {
-    // Get session
-    const [session] = await db
-      .select()
-      .from(visionTrainingSessions)
-      .where(eq(visionTrainingSessions.id, id))
+    try {
+      const [session] = await db
+        .select()
+        .from(visionTrainingSessions)
+        .where(eq(visionTrainingSessions.id, id))
 
-    if (!session) {
-      return NextResponse.json({ error: 'Session not found' }, { status: 404 })
+      if (!session) {
+        return NextResponse.json({ error: 'Session not found' }, { status: 404 })
+      }
+
+      if (await isSessionActive(session)) {
+        return NextResponse.json({
+          session: serializeSession(session),
+          message: 'Session is already active',
+        })
+      }
+
+      try {
+        const updatedSession = await activateSession(session)
+        return NextResponse.json({
+          session: serializeSession(updatedSession),
+          message: 'Model activated successfully',
+        })
+      } catch (error) {
+        const answer = activationErrorResponse(error, session.modelPath)
+        if (!answer) throw error
+        return NextResponse.json(answer.body, { status: answer.status })
+      }
+    } catch (error) {
+      console.error('Error activating model:', error)
+      return NextResponse.json({ error: 'Failed to activate model' }, { status: 500 })
     }
-
-    // If already active, nothing to do
-    if (session.isActive) {
-      return NextResponse.json({
-        session: serializeSession(session),
-        message: 'Session is already active',
-      })
-    }
-
-    // Verify model files exist
-    const model = parseModelPath(session.modelPath)
-    if (!model || !(await hasModel(model.type, model.id))) {
-      return NextResponse.json(
-        {
-          error: 'Model files not found',
-          code: 'MODEL_FILES_MISSING',
-          path: session.modelPath,
-        },
-        { status: 404 }
-      )
-    }
-
-    // Deactivate current active model for this type
-    await db
-      .update(visionTrainingSessions)
-      .set({ isActive: false })
-      .where(
-        and(
-          eq(visionTrainingSessions.modelType, session.modelType),
-          eq(visionTrainingSessions.isActive, true)
-        )
-      )
-
-    // Serve this model (writes active.json atomically)
-    await activateModel(model.type, model.id)
-
-    // Mark this session as active
-    const [updatedSession] = await db
-      .update(visionTrainingSessions)
-      .set({ isActive: true })
-      .where(eq(visionTrainingSessions.id, id))
-      .returning()
-
-    return NextResponse.json({
-      session: serializeSession(updatedSession),
-      message: 'Model activated successfully',
-    })
-  } catch (error) {
-    console.error('Error activating model:', error)
-    return NextResponse.json({ error: 'Failed to activate model' }, { status: 500 })
-  }
-})
+  },
+  { role: 'admin' }
+)

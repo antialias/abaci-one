@@ -5,7 +5,7 @@
  * Follows the lazy-loading pattern from useDocumentDetection.ts.
  */
 
-import { activeModelUrl, fetchActiveModel } from './activeModel'
+import { activeModelUrl, createActiveModelSource } from './activeModel'
 
 // TensorFlow.js types (dynamically imported)
 type TFLite = typeof import('@tensorflow/tfjs')
@@ -17,6 +17,8 @@ type SupportedModel = LayersModel | GraphModel
 
 // Model configuration: the served model is resolved by id (see activeModel.ts)
 const MODEL_TYPE = 'column-classifier'
+/** Which model is served: "none" is remembered, a failure is asked again after 30 s */
+const activeModel = createActiveModelSource(MODEL_TYPE)
 const INPUT_WIDTH = 64
 const INPUT_HEIGHT = 128
 
@@ -60,8 +62,14 @@ async function loadModel(): Promise<SupportedModel | null> {
 
   modelLoadPromise = (async () => {
     // Ask which model is served before trying to load it
-    const active = await fetchActiveModel(MODEL_TYPE)
-    if (!active) {
+    const lookup = await activeModel.lookup()
+    if (lookup.kind === 'unavailable') {
+      // Not remembered: asked again (at most every 30 s) when next wanted
+      console.warn('[ColumnClassifier] Could not ask which model is served; will ask again later')
+      modelLoadPromise = null
+      return null
+    }
+    if (lookup.kind === 'none') {
       modelCheckFailed = true
       console.warn(
         '[ColumnClassifier] Model not found at',
@@ -70,6 +78,7 @@ async function loadModel(): Promise<SupportedModel | null> {
       )
       return null
     }
+    const active = lookup.model
     const modelUrl = active.modelUrl
 
     const tf = await loadTensorFlow()
@@ -357,6 +366,7 @@ export function resetModelState(): void {
   modelInstance = null
   modelLoadPromise = null
   modelCheckFailed = false
+  activeModel.reset()
 }
 
 /**

@@ -6,7 +6,7 @@
  */
 
 import type { QuadCorners, Point } from '@/types/vision'
-import { activeModelUrl, fetchActiveModel } from './activeModel'
+import { activeModelUrl, createActiveModelSource } from './activeModel'
 
 // TensorFlow.js types (dynamically imported)
 type TFLite = typeof import('@tensorflow/tfjs')
@@ -19,6 +19,8 @@ type SupportedModel = LayersModel | GraphModel
 // Model configuration: the served model is resolved by id (see activeModel.ts);
 // preprocessing.json sits in the same model folder as model.json
 const MODEL_TYPE = 'boundary-detector'
+/** Which model is served: "none" is remembered, a failure is asked again after 30 s */
+const activeModel = createActiveModelSource(MODEL_TYPE)
 const INPUT_SIZE = 224 // MobileNetV2 standard input size
 
 // Preprocessing configuration (loaded from model directory)
@@ -241,8 +243,14 @@ async function loadModel(): Promise<SupportedModel | null> {
 
   modelLoadPromise = (async () => {
     console.log('[BoundaryDetector] Checking if model exists...')
-    const active = await fetchActiveModel(MODEL_TYPE)
-    if (!active) {
+    const lookup = await activeModel.lookup()
+    if (lookup.kind === 'unavailable') {
+      // Not remembered: asked again (at most every 30 s) when next wanted
+      console.warn('[BoundaryDetector] Could not ask which model is served; will ask again later')
+      modelLoadPromise = null
+      return null
+    }
+    if (lookup.kind === 'none') {
       modelCheckFailed = true
       console.warn(
         '[BoundaryDetector] Model not found at',
@@ -251,6 +259,7 @@ async function loadModel(): Promise<SupportedModel | null> {
       )
       return null
     }
+    const active = lookup.model
     const modelUrl = active.modelUrl
     console.log('[BoundaryDetector] Model file exists, loading preprocessing config...')
 
@@ -674,6 +683,7 @@ export function resetModelState(): void {
   modelInstance = null
   modelLoadPromise = null
   modelCheckFailed = false
+  activeModel.reset()
   preprocessingConfig = null
 }
 
