@@ -19,3 +19,6 @@ opencv-python-headless>=4.8.0
 # ydf 0.14+ is built against protobuf 6 while tensorflow 2.19 pins protobuf 5,
 # so `import tensorflowjs` fails and training silently skips the browser export.
 ydf<0.14
+# tensorflow_hub (also pulled in by tensorflowjs) imports pkg_resources,
+# which setuptools 81 removes.
+setuptools<81

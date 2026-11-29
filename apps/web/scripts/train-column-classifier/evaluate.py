@@ -20,6 +20,11 @@ side, so the held-out fold never steers training.
 Usage (from apps/web):
     python scripts/train-column-classifier/evaluate.py --data-dir ./data/vision-training/collected
     python scripts/train-column-classifier/evaluate.py --data-dir DIR --arch cnn,transfer --augmentation fixed,none
+
+With --model-dir it trains nothing: it loads a model folder train_model.py
+wrote, rebuilds that run's held-out bursts (same --seed and
+--validation-split), prints the same report for them, and with --json-out
+writes the crops and Keras's readings for check-browser-path.ts.
 """
 
 import argparse
@@ -141,6 +146,29 @@ def print_detail(name, rep):
               f"{fmt(cf['surviving_misread_rate'])} ({cf['surviving_misreads']} windows)")
 
 
+def evaluate_model_dir(args, trainer, X, y, names, groups):
+    import tensorflow as tf
+
+    tf.get_logger().setLevel("ERROR")
+    model = tf.keras.models.load_model(str(Path(args.model_dir) / "column-classifier.keras"))
+    train_idx, val_idx = trainer.grouped_split(y, groups, args.validation_split, seed=args.seed)
+    pred, _, _ = trainer.predict_digits(model, X[val_idx])
+    rep = trainer.evaluate_predictions(y[val_idx], pred, names[val_idx])
+    print(f"{args.model_dir}: {len(val_idx)} held-out crops from "
+          f"{len(set(groups[val_idx]))} of {len(set(groups))} bursts (seed {args.seed})")
+    print_detail("Keras on held-out bursts", rep)
+    if args.json_out:
+        out = {
+            "model_dir": args.model_dir,
+            "names": [f"{int(d)}/{n}" for d, n in zip(y[val_idx], names[val_idx])],
+            "labels": [int(d) for d in y[val_idx]],
+            "keras_predictions": [int(p) for p in pred],
+            "report": rep,
+        }
+        Path(args.json_out).write_text(json.dumps(out))
+        print(f"\nwrote {args.json_out}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data-dir", required=True)
@@ -154,12 +182,20 @@ def main():
     ap.add_argument("--trainer", default=str(HERE / "train_model.py"),
                     help="trainer module to evaluate (default: the sibling train_model.py)")
     ap.add_argument("--json-out", default=None, help="write the full report and predictions here")
+    ap.add_argument("--model-dir", default=None,
+                    help="evaluate a trained model folder on its own held-out bursts instead of cross-validating")
+    ap.add_argument("--validation-split", type=float, default=0.2,
+                    help="with --model-dir: the split the model was trained with")
     args = ap.parse_args()
 
     trainer = load_trainer(args.trainer)
     X, y, names = load_data(trainer, args.data_dir)
     groups = trainer.burst_groups(names)
     sources = trainer.crop_sources(names)
+
+    if args.model_dir:
+        evaluate_model_dir(args, trainer, X, y, names, groups)
+        return
     folds = trainer.grouped_folds(y, groups, args.folds, seed=args.seed)
     print(f"{len(y)} crops, {len(set(groups))} bursts "
           f"(wizard {int((sources == 'wizard').sum())}, practice {int((sources == 'practice').sum())}), "
