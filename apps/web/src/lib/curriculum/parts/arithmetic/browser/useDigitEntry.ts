@@ -69,13 +69,14 @@ export interface AttemptInput extends TryClock {
   manualSubmitRequired: boolean
   /** Rejected digit to show as red X (null = no rejection) */
   rejectedDigit: string | null
-  /** Flash's card (K8): absent on every other presentation */
+  /** A paced card's (Flash K8, Listening K10): absent on every other presentation */
   flash?: FlashShown
 }
 
 /**
- * What Flash's card shows now (K8): the term's index, or null for the blank
- * card; whether the flash is done; how many times it replayed. The view
+ * What a paced card shows now (Flash K8, Listening K10): the index of the
+ * term shown or being said, or null between them; whether the sequence is
+ * done; how many times it replayed. The view
  * keeps it here so the grown-up's live view draws the same.
  */
 export interface FlashShown {
