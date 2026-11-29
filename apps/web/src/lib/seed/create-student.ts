@@ -6,7 +6,7 @@ import type { GameResultsReport } from '../arcade/game-sdk/types'
 import { directEnrollStudent } from '../classroom/enrollment-manager'
 import { computeBktFromHistory, type SkillBktResult } from '../curriculum/bkt'
 import { BKT_THRESHOLDS } from '../curriculum/config/bkt-integration'
-import { getRecentSessionResults } from '../curriculum/session-planner'
+import { getRecentSessionResults } from '../curriculum/session-history'
 import { formatActualOutcomes } from './formatting'
 import {
   applyTuningAdjustments,

@@ -17,6 +17,7 @@ export const SKIP_REASONS: Record<SkippedPart['reason'], string> = {
   'not-ready': 'not ready yet',
   vetoed: "you said 'not yet'",
   'no-visual-skills': 'no visual skills yet',
+  'no-skills': 'no skills turned on',
   'too-short': 'too short',
   off: 'turned off',
 }

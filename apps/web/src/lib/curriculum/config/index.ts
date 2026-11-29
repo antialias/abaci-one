@@ -7,10 +7,13 @@
  * This directory contains:
  *
  * - session-timing.ts - Session duration, timing, review intervals
- * - slot-distribution.ts - Problem distribution across purposes and parts
- * - complexity-budgets.ts - Cognitive load budget system
  * - skill-costs.ts - Base skill complexity and rotation multipliers
  * - bkt-integration.ts - Bayesian Knowledge Tracing integration
+ * - readiness-thresholds.ts - Skill readiness thresholds
+ *
+ * Arithmetic's planning tables (per presentation: slot distribution,
+ * complexity budgets, term-count scaling) are its own, in
+ * `parts/arithmetic/config/` (practice-kinds K6a-2).
  */
 
 // Session Timing
@@ -22,25 +25,6 @@ export {
   SESSION_TIMEOUT_HOURS,
   type ReviewIntervalDays,
 } from './session-timing'
-
-// Slot Distribution
-export {
-  CHALLENGE_RATIO_BY_PART_TYPE,
-  getTermCountRange,
-  PART_TIME_WEIGHTS,
-  PURPOSE_WEIGHTS,
-  TERM_COUNT_RANGES,
-  type PartTimeWeights,
-  type PurposeWeights,
-} from './slot-distribution'
-
-// Complexity Budgets
-export {
-  DEFAULT_COMPLEXITY_BUDGETS,
-  getComplexityBounds,
-  PURPOSE_COMPLEXITY_BOUNDS,
-  type PurposeComplexityBounds,
-} from './complexity-budgets'
 
 // Skill Costs
 export {
@@ -71,18 +55,6 @@ export {
 
 // Readiness Thresholds
 export { READINESS_THRESHOLDS, type ReadinessThresholds } from './readiness-thresholds'
-
-// Term Count Scaling (dynamic comfort-based scaling)
-export {
-  computeTermCountRange,
-  DEFAULT_TERM_COUNT_SCALING,
-  parseTermCountScaling,
-  TERM_COUNT_SCALING,
-  validateTermCountScaling,
-  type ModeScalingConfig,
-  type TermCountExplanation,
-  type TermCountScalingConfig,
-} from './term-count-scaling'
 
 // Comfort Level (mastery-derived comfort computation)
 export {

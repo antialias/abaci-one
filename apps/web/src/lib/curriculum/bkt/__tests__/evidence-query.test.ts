@@ -14,7 +14,7 @@ import {
   setCurrentEphemeralDb,
 } from '@/test/journey-simulator/EphemeralDatabase'
 import { arithmeticKind } from '../../parts/arithmetic/server'
-import { batchGetRecentSessionResults } from '../../session-planner'
+import { batchGetRecentSessionResults } from '../../session-history'
 import { computeBktFromHistory } from '../compute-bkt'
 import { BKT_EVIDENCE_PLAYER_CHUNK_SIZE, batchGetRecentBktEvidence } from '../evidence-query'
 

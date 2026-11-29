@@ -13,7 +13,7 @@ import type { SessionMode } from '@/lib/curriculum/session-mode'
 import {
   computeTermCountRange,
   TERM_COUNT_SCALING,
-} from '@/lib/curriculum/config/term-count-scaling'
+} from '@/lib/curriculum/parts/arithmetic/config/term-count-scaling'
 import { computeComfortLevel, applyTermCountOverride } from '@/lib/curriculum/comfort-level'
 
 // =============================================================================

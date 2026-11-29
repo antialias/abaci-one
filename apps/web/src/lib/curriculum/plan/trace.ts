@@ -18,6 +18,7 @@ export type SatOutReason =
   | 'not-ready'
   | 'vetoed'
   | 'no-visual-skills'
+  | 'no-skills'
   | 'off'
   | 'unknown'
 

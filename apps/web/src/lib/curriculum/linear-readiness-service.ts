@@ -23,7 +23,7 @@ import {
   type LinearReadinessSkillDetail,
 } from './linear-readiness'
 import { getAllSkillMastery, getLinearReadinessVetoes } from './progress-manager'
-import { getRecentSessionResults } from './session-planner'
+import { getRecentSessionResults } from './session-history'
 import type { SkillReadinessResult } from './skill-readiness'
 
 export type { LinearReadinessFrontier }

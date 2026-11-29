@@ -25,6 +25,7 @@ import {
   getRecentSessionDates,
   getRecentSessions,
 } from '@/lib/curriculum/progress-manager'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 import {
   abandonSessionPlan,
   approveSessionPlan,
@@ -32,7 +33,6 @@ import {
   type EnabledParts,
   generateSessionPlan,
   getActiveSessionPlan,
-  getRecentSessionResults,
   startSessionPlan,
 } from '@/lib/curriculum/session-planner'
 import { type SessionReportSummary, summarizeSessionReport } from '@/lib/curriculum/session-report'

@@ -1,0 +1,627 @@
+/**
+ * Arithmetic's planner (practice-kinds A28.7, K6a-2): what `generateSessionPlan`
+ * knew of arithmetic, behind the planner registry.
+ *
+ * - `loadContext`: the kid's curriculum, skills, pace, recent history, the
+ *   term-count scaling, the teacher's vetoes and the `linear_readiness.enabled`
+ *   flag; BKT, the cost calculator, comfort by mode, the linear-readiness
+ *   explanation and the ramp; the constraints of each presentation. Under
+ *   `/offers` (no request) only what the standing needs, read unconditionally.
+ * - `standing`: `standing.ts` over what was loaded.
+ * - `outline` / `plan`: one plan part → one session part, or two for Linear's
+ *   half-and-half (A28.7), each built by `plan.ts`.
+ *
+ * Server by convention (§8 A31 (2)); only the planner registry imports it.
+ */
+
+import { eq } from 'drizzle-orm'
+import { getSkillCategory, type SkillCategoryKey } from '@/constants/skillCategories'
+import { db } from '@/db'
+import { appSettings } from '@/db/schema'
+import { isActive, isVisualReady, type PlayerSkillMastery } from '@/db/schema/player-skill-mastery'
+import type { SessionPart, SessionPartType } from '@/db/schema/session-plans'
+import { getFlag } from '@/lib/feature-flags'
+import {
+  buildStudentSkillHistoryFromRecords,
+  calculateMaxSkillCost,
+  createSkillCostCalculator,
+  type SkillCostCalculator,
+} from '@/utils/skillComplexity'
+import { computeBktFromHistory, type SkillBktResult } from '../../bkt'
+import { computeComfortLevel, computeComfortLevelByMode } from '../../comfort-level'
+import { BKT_INTEGRATION_CONFIG } from '../../config'
+import { type CurriculumPhase, getPhase, getPhaseDisplayInfo } from '../../definitions'
+import { resolveLinearEntryPolicy } from '../../linear-entry-policy'
+import {
+  deriveLinearGateState,
+  linearPartUsesAbacus,
+  resolveLinearGateThresholds,
+} from '../../linear-gate'
+import { explainLinearReadiness } from '../../linear-readiness'
+import { NoSkillsEnabledError } from '../../plan/errors'
+import { settingsOf } from '../../plan/practice-plan'
+import {
+  getAllSkillMastery,
+  getLinearReadinessVetoes,
+  getPaceAssessment,
+  getPlayerCurriculum,
+} from '../../progress-manager'
+import { getRecentSessionResults } from '../../session-history'
+import { getWeakSkillIds } from '../../session-mode'
+import type {
+  LoadRequest,
+  PartOutline,
+  PartPlanner,
+  PlannedPart,
+  PlanRequest,
+  PlanSpec,
+} from '../planner-registry'
+import { presentationLabelOf } from '../presentations'
+import {
+  parseTermCountScaling,
+  type TermCountExplanation,
+  type TermCountScalingConfig,
+} from './config/term-count-scaling'
+import {
+  buildConstraintsFromPracticingSkills,
+  buildSessionPartAsync,
+  findSkillsNeedingReview,
+  identifyWeakSkills,
+} from './plan'
+import {
+  type ArithmeticStandingInput,
+  arithmeticStanding,
+  arithmeticStandingInputOf,
+  NO_SKILLS_STANDING,
+} from './standing'
+
+type Constraints = ReturnType<typeof buildConstraintsFromPracticingSkills>
+type ComfortResult = ReturnType<typeof computeComfortLevel>
+
+/** What a session's parts are built from (the session load only). */
+interface ArithmeticSessionContext {
+  avgTimeSeconds: number
+  activeSkills: PlayerSkillMastery[]
+  abacusConstraints: Constraints
+  visualConstraints: Constraints
+  linearConstraints: Constraints | null
+  needsReview: PlayerSkillMastery[]
+  currentPhase: CurriculumPhase | undefined
+  costCalculator: SkillCostCalculator
+  studentMaxSkillCost: number
+  weakSkills: string[]
+  rawComfortResult: ComfortResult
+  comfortByMode: ReturnType<typeof computeComfortLevelByMode> | undefined
+  termCountScalingConfig: TermCountScalingConfig
+  /** The ramp: the working abacus until every linear category passed its gate */
+  linearUsesAbacus: boolean
+  loadDataMs: number
+  bktMs: number
+}
+
+export interface ArithmeticContext {
+  standing: ArithmeticStandingInput
+  /**
+   * The session's load found no skill turned on: every presentation sits out
+   * `no-skills` and the blocker is `NoSkillsEnabledError` (§8 A31). Never set
+   * under `/offers`, whose standings are today's gates.
+   */
+  noSkills: boolean
+  /** null under `/offers`, which reads the standing alone, and with no skills */
+  session: ArithmeticSessionContext | null
+}
+
+/**
+ * `/offers`' read (A28.5): the skills, the recent history, the vetoes and the
+ * flag, unconditionally, so the standing does not depend on a generation
+ * mode; never throws for want of skills.
+ */
+async function loadStandingContext(playerId: string): Promise<ArithmeticContext> {
+  const [skillMastery, problemHistory, vetoes, linearFlag] = await Promise.all([
+    getAllSkillMastery(playerId),
+    getRecentSessionResults(playerId, BKT_INTEGRATION_CONFIG.sessionHistoryDepth),
+    getLinearReadinessVetoes(playerId),
+    getFlag('linear_readiness.enabled'),
+  ])
+  const linearReadinessEnabled = linearFlag?.enabled ?? false
+  const bktResults =
+    problemHistory.length > 0
+      ? new Map(computeBktFromHistory(problemHistory).skills.map((s) => [s.skillId, s]))
+      : undefined
+  const explanation = linearReadinessEnabled
+    ? explainLinearReadiness({
+        skillMastery,
+        problemHistory,
+        bktResults,
+        vetoedCategories: vetoes,
+        policy: resolveLinearEntryPolicy(linearFlag?.config),
+      })
+    : null
+  return {
+    standing: arithmeticStandingInputOf({
+      hasVisualSkills: skillMastery.some((s) => isVisualReady(s.practiceLevel)),
+      linearReadinessEnabled,
+      explanation,
+      vetoedCategories: vetoes,
+    }),
+    noSkills: false,
+    session: null,
+  }
+}
+
+/**
+ * The session's load (`generateSessionPlan`'s, before K6a-2). With no skill
+ * turned on it stops where that load threw `NoSkillsEnabledError`, and the
+ * context records it (`noSkills`) for the standing and the blocker.
+ */
+async function loadSessionContext(
+  playerId: string,
+  request: LoadRequest
+): Promise<ArithmeticContext> {
+  const { config, problemGenerationMode, sessionMode, comfortAdjustment, onProgress } = request
+
+  // 1. Load student state and app config (in parallel for performance)
+  const loadDataStart = performance.now()
+  const [
+    curriculum,
+    skillMastery,
+    paceAssessment,
+    problemHistory,
+    dbSettings,
+    linearVetoes,
+    linearReadinessFlag,
+  ] = await Promise.all([
+    getPlayerCurriculum(playerId),
+    getAllSkillMastery(playerId),
+    getPaceAssessment(playerId),
+    // Only load problem history for BKT in adaptive modes
+    problemGenerationMode === 'adaptive' || problemGenerationMode === 'adaptive-bkt'
+      ? getRecentSessionResults(playerId, BKT_INTEGRATION_CONFIG.sessionHistoryDepth)
+      : Promise.resolve([]),
+    // Load term count scaling config from DB
+    db.select().from(appSettings).where(eq(appSettings.id, 'default')).limit(1),
+    // L3: teacher vetoes + feature gate for derived linear-readiness
+    getLinearReadinessVetoes(playerId),
+    getFlag('linear_readiness.enabled'),
+  ])
+
+  const loadDataMs = performance.now() - loadDataStart
+
+  // Parse DB term count scaling config (falls back to defaults if null/invalid)
+  const termCountScalingConfig = parseTermCountScaling(dbSettings[0]?.termCountScaling ?? null)
+
+  // The L3 flag carries the ramp-gate thresholds in its JSON `config` (tunable live via
+  // /admin/feature-flags, no redeploy). One flag read yields both the on/off gate and
+  // the thresholds; a null/missing config falls back to DEFAULT_LINEAR_GATE_THRESHOLDS.
+  const linearReadinessEnabled = linearReadinessFlag?.enabled ?? false
+  const linearGateThresholds = resolveLinearGateThresholds(linearReadinessFlag?.config)
+  const linearEntryPolicy = resolveLinearEntryPolicy(linearReadinessFlag?.config)
+
+  // Compute BKT if in adaptive modes and we have problem history
+  const bktStart = performance.now()
+  let bktResults: Map<string, SkillBktResult> | undefined
+  let byModeBkt: ReturnType<typeof computeBktFromHistory>['byMode']
+  const usesBktTargeting =
+    problemGenerationMode === 'adaptive' || problemGenerationMode === 'adaptive-bkt'
+  if (usesBktTargeting && problemHistory.length > 0) {
+    const bktResult = computeBktFromHistory(problemHistory)
+    bktResults = new Map(bktResult.skills.map((s) => [s.skillId, s]))
+    byModeBkt = bktResult.byMode
+
+    // Debug: Log BKT usage
+    if (process.env.DEBUG_SESSION_PLANNER === 'true') {
+      console.log(
+        `[SessionPlanner] Mode: ${problemGenerationMode}, BKT skills: ${bktResult.skills.length}`
+      )
+      for (const skill of bktResult.skills.slice(0, 3)) {
+        console.log(
+          `  ${skill.skillId}: pKnown=${(skill.pKnown * 100).toFixed(0)}%, ` +
+            `confidence=${skill.confidence.toFixed(2)}, opportunities=${skill.opportunities}`
+        )
+      }
+    }
+  } else if (process.env.DEBUG_SESSION_PLANNER === 'true') {
+    console.log(
+      `[SessionPlanner] Mode: ${problemGenerationMode}, no BKT (usesBktTargeting=${usesBktTargeting}, history=${problemHistory.length})`
+    )
+  }
+
+  const bktMs = performance.now() - bktStart
+
+  const practicingCount = skillMastery.filter((s) => isActive(s.practiceLevel)).length
+  onProgress?.({
+    type: 'plan_analyzing_skills',
+    message: `Analyzing ${practicingCount} skill${practicingCount !== 1 ? 's' : ''}...`,
+    skillCount: practicingCount,
+  })
+
+  // Build student-aware cost calculator for complexity budgeting
+  const studentHistory = buildStudentSkillHistoryFromRecords(skillMastery)
+  const costCalculator = createSkillCostCalculator(studentHistory, {
+    bktResults,
+    mode: problemGenerationMode,
+  })
+
+  // Debug: Show multipliers for all modes (not just when BKT data exists)
+  if (process.env.DEBUG_SESSION_PLANNER === 'true') {
+    console.log(`[SessionPlanner] Multiplier comparison (mode=${problemGenerationMode}):`)
+    const practicingIds = skillMastery
+      .filter((s) => isActive(s.practiceLevel))
+      .map((s) => s.skillId)
+    for (const skillId of practicingIds.slice(0, 5)) {
+      const multiplier = costCalculator.getMultiplier(skillId)
+      const isPracticing = costCalculator.getIsPracticing(skillId)
+      const bkt = costCalculator.getBktResult(skillId)
+      console.log(
+        `  ${skillId}: mult=${multiplier.toFixed(2)} inRotation=${isPracticing} ` +
+          `bkt_pKnown=${bkt?.pKnown.toFixed(2) ?? 'N/A'} bkt_conf=${bkt?.confidence.toFixed(2) ?? 'N/A'}`
+      )
+    }
+  }
+
+  // Calculate max skill cost for dynamic visualization budget
+  // This ensures the student's most expensive skill can appear in visualization
+  const practicingSkillIds = skillMastery
+    .filter((s) => isActive(s.practiceLevel))
+    .map((s) => s.skillId)
+  const studentMaxSkillCost = calculateMaxSkillCost(costCalculator, practicingSkillIds)
+
+  // Compute comfort level for dynamic term count scaling
+  const rawComfortResult: ComfortResult = sessionMode
+    ? computeComfortLevel(bktResults, practicingSkillIds, sessionMode)
+    : {
+        comfortLevel: 0.3,
+        factors: {
+          avgMastery: null,
+          sessionMode: 'maintenance',
+          modeMultiplier: 1.0,
+          skillCountBonus: 0,
+        } as TermCountExplanation['factors'],
+      }
+
+  // Compute per-mode comfort levels
+  const comfortByMode = sessionMode
+    ? computeComfortLevelByMode(byModeBkt, practicingSkillIds, sessionMode)
+    : undefined
+
+  // Apply comfort adjustment from problem length preference
+  const rawComfortLevel = rawComfortResult.comfortLevel
+  const adjustedComfortLevel = Math.max(0, Math.min(1, rawComfortLevel + comfortAdjustment))
+  const comfortResult = {
+    ...rawComfortResult,
+    comfortLevel: adjustedComfortLevel,
+  }
+
+  if (process.env.DEBUG_SESSION_PLANNER === 'true') {
+    console.log(
+      `[SessionPlanner] Comfort level: ${(comfortResult.comfortLevel * 100).toFixed(0)}% ` +
+        `(raw=${(rawComfortLevel * 100).toFixed(0)}%, adj=${comfortAdjustment}, ` +
+        `avgMastery=${comfortResult.factors.avgMastery?.toFixed(2) ?? 'N/A'}, ` +
+        `mode=${comfortResult.factors.sessionMode}, mult=${comfortResult.factors.modeMultiplier}, ` +
+        `bonus=${comfortResult.factors.skillCountBonus.toFixed(3)})`
+    )
+  }
+
+  // Get current phase
+  const currentPhaseId = curriculum?.currentPhaseId || 'L1.add.+1.direct'
+  const currentPhase = getPhase(currentPhaseId)
+
+  // 2. Personalized timing — the robust, outlier-aware pace estimate (#157).
+  // `getPaceAssessment` is the single producer: it excludes Tier-1 (provably
+  // broken) samples, winsorizes Tier-2, and clamps to [MIN, MAX]_SECONDS_PER_PROBLEM,
+  // so no further clamp is needed here. Falls back to the configured default when
+  // there aren't enough clean samples yet.
+  const avgTimeSeconds = paceAssessment.isDefault
+    ? config.defaultSecondsPerProblem
+    : paceAssessment.avgSecondsPerProblem
+
+  // 3. Build skill constraints from the student's ACTUAL practicing skills
+  //    Three constraint sets: abacus (all active skills), visualization (visual-ready
+  //    skills), and linear (skills DERIVED as "aged out" onto number sentences — L3).
+  const activeSkills = skillMastery.filter((s) => isActive(s.practiceLevel))
+  const visualReadySkills = skillMastery.filter((s) => isVisualReady(s.practiceLevel))
+
+  // Cannot generate a session without any skills enabled: every part sits
+  // out, and the blocker says why
+  if (activeSkills.length === 0) {
+    return {
+      standing: arithmeticStandingInputOf({
+        hasVisualSkills: visualReadySkills.length > 0,
+        linearReadinessEnabled,
+        explanation: null,
+        vetoedCategories: linearVetoes,
+      }),
+      noSkills: true,
+      session: null,
+    }
+  }
+
+  // L3: linear-readiness is DERIVED (not the manual visual gate) and gated by a flag.
+  // Computed AFTER the empty-skills guard above. When the flag is off, this is empty
+  // and linear falls back to the visual coupling in the part gate below.
+  const linearExplanation = linearReadinessEnabled
+    ? explainLinearReadiness({
+        skillMastery,
+        problemHistory,
+        bktResults,
+        vetoedCategories: linearVetoes,
+        policy: linearEntryPolicy,
+      })
+    : null
+  const linearReadyIds = linearExplanation?.readySkillIds ?? new Set<string>()
+  const linearReadySkills = skillMastery.filter((s) => linearReadyIds.has(s.skillId))
+
+  // Ramp gate (linear-with-abacus): linear-ready categories keep the working abacus
+  // until their first-attempt linear accuracy passes the tunable gate. Single
+  // homogeneous linear part → the abacus stays on until EVERY linear category has
+  // passed, then the linear part becomes pure mental math.
+  const linearReadyCategories = new Set<SkillCategoryKey>()
+  for (const s of linearReadySkills) {
+    const category = getSkillCategory(s.skillId)
+    if (category) linearReadyCategories.add(category)
+  }
+  const linearGateByCategory = deriveLinearGateState({
+    problemHistory,
+    categories: linearReadyCategories,
+    thresholds: linearGateThresholds,
+  })
+  const linearUsesAbacus = linearPartUsesAbacus(linearGateByCategory)
+
+  const abacusConstraints = buildConstraintsFromPracticingSkills(activeSkills)
+  const visualConstraints =
+    visualReadySkills.length > 0
+      ? buildConstraintsFromPracticingSkills(visualReadySkills)
+      : abacusConstraints // Fallback: if no visual skills, use abacus constraints
+  // No fallback for linear: an empty linear pool must gate the linear part OUT (see
+  // `standing.ts`), never borrow the abacus set into the hardest format.
+  const linearConstraints =
+    linearReadySkills.length > 0 ? buildConstraintsFromPracticingSkills(linearReadySkills) : null
+
+  // Find skills needing spaced repetition review
+  const needsReview = findSkillsNeedingReview(skillMastery, config.reviewIntervalDays)
+
+  // Identify weak skills for targeting
+  // When sessionMode is provided, use its pre-computed weak skills (single source of truth)
+  // This ensures the session targets exactly what was shown in the UI (no "rug-pulling")
+  let weakSkills: string[]
+  if (sessionMode) {
+    // Use pre-computed weak skills from sessionMode
+    weakSkills = getWeakSkillIds(sessionMode)
+    if (process.env.DEBUG_SESSION_PLANNER === 'true') {
+      console.log(
+        `[SessionPlanner] Using weak skills from sessionMode (${sessionMode.type}): ${weakSkills.length}`
+      )
+    }
+  } else {
+    // Fallback: compute locally (for backwards compatibility)
+    weakSkills = usesBktTargeting ? identifyWeakSkills(bktResults) : []
+  }
+
+  if (process.env.DEBUG_SESSION_PLANNER === 'true' && weakSkills.length > 0) {
+    console.log(`[SessionPlanner] Targeting ${weakSkills.length} weak skills:`)
+    for (const skillId of weakSkills) {
+      const bkt = bktResults?.get(skillId)
+      console.log(`  ${skillId}: pKnown=${(bkt?.pKnown ?? 0 * 100).toFixed(0)}%`)
+    }
+  }
+
+  // The standing (`standing.ts`): visualization on visual-ready skills, linear
+  // on DERIVED linear-readiness, or the visual coupling when the flag is off
+  const standing = arithmeticStandingInputOf({
+    hasVisualSkills: visualReadySkills.length > 0,
+    linearReadinessEnabled,
+    explanation: linearExplanation,
+    vetoedCategories: linearVetoes,
+  })
+
+  return {
+    standing,
+    noSkills: false,
+    session: {
+      avgTimeSeconds,
+      activeSkills,
+      abacusConstraints,
+      visualConstraints,
+      linearConstraints,
+      needsReview,
+      currentPhase,
+      costCalculator,
+      studentMaxSkillCost,
+      weakSkills,
+      rawComfortResult,
+      comfortByMode,
+      termCountScalingConfig,
+      linearUsesAbacus,
+      loadDataMs,
+      bktMs,
+    },
+  }
+}
+
+/** One session part to build: its presentation, its fraction of the length, its abacus and game. */
+interface PartStructure {
+  partType: SessionPartType
+  normalizedWeight: number
+  /** Linear's abacus by its setting; undefined = the builder's own (non-linear parts) */
+  useAbacus: boolean | undefined
+  gameAfter: boolean
+  adjustedModeComfortLevel: number
+  modeComfortFactors: TermCountExplanation['factors']
+  rawModeComfortLevel: number
+}
+
+function sessionOf(ctx: ArithmeticContext): ArithmeticSessionContext {
+  if (!ctx.session)
+    throw new Error("arithmetic's planner: a session needs the session's load, with skills")
+  return ctx.session
+}
+
+/**
+ * The session parts of one plan part: one each, except linear's
+ * half-and-half (A28.7), two of half the minutes (the first with the abacus
+ * and no game after it, the second without).
+ */
+function structuresOf(spec: PlanSpec, ctx: ArithmeticContext, request: PlanRequest) {
+  const session = sessionOf(ctx)
+  const planPart = spec.part
+  const partType = planPart.presentation as SessionPartType
+  const modeComfort = session.comfortByMode?.[partType] ?? session.rawComfortResult
+  const rawModeComfortLevel = modeComfort.comfortLevel
+  const adjustedModeComfortLevel = Math.max(
+    0,
+    Math.min(1, rawModeComfortLevel + request.comfortAdjustment)
+  )
+  const shared = {
+    partType,
+    adjustedModeComfortLevel,
+    modeComfortFactors: modeComfort.factors,
+    rawModeComfortLevel,
+  }
+  if (partType !== 'linear') {
+    return [
+      {
+        ...shared,
+        normalizedWeight: spec.fraction,
+        useAbacus: undefined,
+        gameAfter: planPart.gameAfter,
+      },
+    ] satisfies PartStructure[]
+  }
+  const choice = settingsOf<{ abacus?: string }>(planPart)?.abacus ?? 'automatic'
+  if (choice === 'half') {
+    // Halving a fraction is exact, so each half is `minutes / 2` to the bit
+    const half = spec.fraction / 2
+    return [
+      { ...shared, normalizedWeight: half, useAbacus: true, gameAfter: false },
+      { ...shared, normalizedWeight: half, useAbacus: false, gameAfter: planPart.gameAfter },
+    ] satisfies PartStructure[]
+  }
+  return [
+    {
+      ...shared,
+      normalizedWeight: spec.fraction,
+      // Automatic is the ramp: the working abacus until every linear category passed its gate
+      useAbacus: choice === 'with' ? true : choice === 'without' ? false : session.linearUsesAbacus,
+      gameAfter: planPart.gameAfter,
+    },
+  ] satisfies PartStructure[]
+}
+
+export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
+  kind: 'arithmetic',
+
+  loadContext: (playerId, _now, request) =>
+    request ? loadSessionContext(playerId, request) : loadStandingContext(playerId),
+
+  standing: (ctx, presentation) =>
+    ctx.noSkills ? NO_SKILLS_STANDING : arithmeticStanding(ctx.standing, presentation),
+
+  blocker: (ctx) => (ctx.noSkills ? new NoSkillsEnabledError() : null),
+
+  remedy: 'Enable abacus practice, or advance skills to visual/linear readiness.',
+
+  outline(spec, ctx, request): PartOutline[] {
+    const { avgTimeSeconds } = sessionOf(ctx)
+    return structuresOf(spec, ctx, request).map(({ partType, normalizedWeight }) => {
+      const partDurationMinutes = request.durationMinutes * normalizedWeight
+      const partProblemCount =
+        request.overrideProblemsPerPart ??
+        Math.max(2, Math.floor((partDurationMinutes * 60) / avgTimeSeconds))
+      return { type: partType, problemCount: partProblemCount }
+    })
+  },
+
+  async plan(spec, ctx, request): Promise<PlannedPart<SessionPart>[]> {
+    const session = sessionOf(ctx)
+    const { config, onProgress } = request
+    const parts: PlannedPart<SessionPart>[] = []
+    let partNumber = spec.firstPartNumber
+    for (const {
+      partType,
+      normalizedWeight,
+      useAbacus,
+      gameAfter,
+      adjustedModeComfortLevel,
+      modeComfortFactors,
+      rawModeComfortLevel,
+    } of structuresOf(spec, ctx, request)) {
+      const partStartTime = performance.now()
+
+      // Abacus → abacus constraints; visualization → visual constraints; linear →
+      // derived linear constraints. `linearConstraints` is non-null whenever a linear
+      // part survives the flag-on gate; the `?? visualConstraints` fallback preserves
+      // today's behavior when the linear-readiness flag is off.
+      const partConstraints =
+        partType === 'abacus'
+          ? session.abacusConstraints
+          : partType === 'visualization'
+            ? session.visualConstraints
+            : (session.linearConstraints ?? session.visualConstraints)
+
+      const rawPart = await buildSessionPartAsync(
+        partNumber,
+        partType,
+        request.durationMinutes,
+        session.avgTimeSeconds,
+        config,
+        partConstraints,
+        session.needsReview,
+        session.currentPhase,
+        normalizedWeight,
+        session.costCalculator,
+        session.studentMaxSkillCost,
+        session.weakSkills,
+        request.overrideProblemsPerPart,
+        request.shufflePurposes,
+        adjustedModeComfortLevel,
+        modeComfortFactors,
+        request.comfortAdjustment,
+        rawModeComfortLevel,
+        session.termCountScalingConfig,
+        onProgress
+          ? (current, total) => {
+              onProgress({
+                type: 'plan_generating_problem',
+                partType,
+                partLabel: presentationLabelOf(partType).label,
+                current,
+                total,
+              })
+            }
+          : undefined
+      )
+
+      // Linear's abacus is its setting's (the ramp for Automatic); non-linear
+      // parts keep the useAbacus the builder set. Every part names its
+      // presentation and whether a game follows it (A28.2, A28.4).
+      const part: PlannedPart<SessionPart> = {
+        ...(useAbacus === undefined ? rawPart : { ...rawPart, useAbacus }),
+        presentation: partType,
+        gameAfter,
+      }
+      parts.push(part)
+
+      onProgress?.({
+        type: 'plan_part_complete',
+        partType,
+        problemCount: part.slots.length,
+        durationMs: performance.now() - partStartTime,
+      })
+
+      partNumber = partNumber + 1
+    }
+    return parts
+  },
+
+  sessionFields(ctx) {
+    const session = sessionOf(ctx)
+    const phaseInfo = session.currentPhase ? getPhaseDisplayInfo(session.currentPhase.id) : null
+    return {
+      avgTimePerProblemSeconds: session.avgTimeSeconds,
+      masteredSkillIds: session.activeSkills.map((s) => s.skillId),
+      focusDescription: phaseInfo?.phaseName || 'General practice',
+      loadDataMs: session.loadDataMs,
+      bktMs: session.bktMs,
+    }
+  },
+}

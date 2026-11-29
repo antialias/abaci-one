@@ -23,7 +23,7 @@ import {
   getSkillTutorialProgress,
   isSkillTutorialSatisfied,
 } from '@/lib/curriculum/progress-manager'
-import { getRecentSessionResults } from '@/lib/curriculum/session-planner'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 import {
   assessAllSkillsReadiness,
   readinessMapToRecord,

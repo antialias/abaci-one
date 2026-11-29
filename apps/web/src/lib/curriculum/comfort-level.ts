@@ -13,7 +13,7 @@
 
 import type { BktModeResult, SkillBktResult } from './bkt'
 import type { SessionMode } from './session-mode'
-import type { TermCountExplanation } from './config/term-count-scaling'
+import type { TermCountExplanation } from './parts/arithmetic/config/term-count-scaling'
 
 // =============================================================================
 // Types

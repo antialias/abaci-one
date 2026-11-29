@@ -1,0 +1,273 @@
+/**
+ * The planner registry (practice-kinds A28.7, S1): each kind's server-side
+ * planner, by kind id, and the contract `generateSessionPlan` (the host) and
+ * `/offers` call it through.
+ *
+ * The host knows no kind: it loads every registered planner's context in one
+ * `Promise.all`, merges their `facts`, asks each plan part's planner for its
+ * standing, allots the minutes, then asks each running part's planner to
+ * outline and build its session parts. Adding a kind is a folder and a line
+ * here (and its flag's name, when it has one); neither the host nor
+ * `/offers` changes.
+ *
+ * Server by convention, not by `import 'server-only'` (§8 A31 (2)): the
+ * package is not installed, and the unit tests load `session-planner.ts`
+ * under plain Node. The kind-folder gate holds the importers to three
+ * (`session-planner.ts`, `plan/offers.ts` and the dev route) and walks every
+ * `'use client'` module's runtime imports to keep it out of the browser.
+ */
+
+import type { PlanPart } from '@/db/schema/player-session-preferences'
+import type { PlanGenerationConfig } from '@/db/schema/session-plans'
+import { getFlag } from '@/lib/feature-flags'
+import type { ProblemGenerationMode } from '../config'
+import type { SessionMode } from '../session-mode'
+import { arithmeticPlanner } from './arithmetic/planner'
+import type { KidFacts, LevelInfo, Standing, StoredPart } from './kind'
+
+/** One plan part, as the host hands it to its kind's planner. */
+export interface PlanSpec {
+  part: PlanPart
+  /** The first session part's number; the planner numbers its parts from here */
+  firstPartNumber: number
+  /** The part's minutes, unrounded (`durationMinutes × fraction`, A28.3) */
+  minutes: number
+  /** `share / Σ running shares` (`Allotment.fraction`), for a planner that multiplies the length itself */
+  fraction: number
+  level: LevelInfo | null
+}
+
+/** What a planner may report while it loads and builds, for the plan task's events. */
+export type PlannerProgressEvent =
+  | { type: 'plan_analyzing_skills'; message: string; skillCount: number }
+  | {
+      type: 'plan_generating_problem'
+      partType: string
+      partLabel: string
+      current: number
+      total: number
+    }
+  /** One per session part built; the host reads its timing from it */
+  | { type: 'plan_part_complete'; partType: string; problemCount: number; durationMs: number }
+
+/**
+ * Every option `generateSessionPlan` takes but the plan's own, passed through
+ * untouched (A28.7); opaque to a kind that does not read them.
+ */
+export interface PlanRequest {
+  durationMinutes: number
+  facts: KidFacts
+  /** `DEFAULT_PLAN_CONFIG` with the caller's overrides (MCP's `abacusTermCount`, …) */
+  config: PlanGenerationConfig
+  confidenceThreshold?: number
+  problemGenerationMode: ProblemGenerationMode
+  sessionMode?: SessionMode
+  shufflePurposes: boolean
+  comfortAdjustment: number
+  overrideProblemsPerPart?: number
+  onProgress?: (event: PlannerProgressEvent) => void
+}
+
+/** What a session load takes: the request, before the facts exist. */
+export type LoadRequest = Omit<PlanRequest, 'facts'>
+
+/** A session part as a planner returns it: it names its presentation and its minutes. */
+export type PlannedPart<Part extends StoredPart = StoredPart> = Part & {
+  presentation: string
+  estimatedMinutes: number
+}
+
+/** One session part a plan part will make, before it is built (`plan_structure_ready`). */
+export interface PartOutline {
+  type: string
+  problemCount: number
+}
+
+/**
+ * The session-wide fields a kind's loads supply (§8 A31 (4)): the session
+ * row's pace and skills, the summary's focus line, `plan_complete`'s timing.
+ * The host takes each from the planners of the running parts, in plan order
+ * (`sessionFieldsOf`), and its own default when none gives it.
+ */
+export interface SessionFields {
+  avgTimePerProblemSeconds?: number
+  masteredSkillIds?: string[]
+  focusDescription?: string
+  loadDataMs?: number
+  bktMs?: number
+}
+
+export interface PartPlanner<Ctx, Part extends StoredPart = StoredPart> {
+  readonly kind: string
+  /**
+   * The feature flag that turns this kind on (A28.5); none = always on. A kind
+   * whose flag is off is absent from `/offers`, and its plan parts sit out
+   * with reason `off` (`availableKinds`).
+   */
+  readonly flag?: string
+  /**
+   * The kid's context. With a request, the session's load; without one,
+   * `/offers`' read of the standing alone. Never throws for want of the
+   * kind's own content: the context records it, the standing answers
+   * not-yet, and `blocker` names it (§8 A31).
+   */
+  loadContext(playerId: string, now: Date, request?: LoadRequest): Promise<Ctx>
+  /** What this kind tells the others (A28.7); no kind publishes a fact yet */
+  facts?(ctx: Ctx): KidFacts
+  /** Pure; the readiness and mastered rules */
+  standing(ctx: Ctx, presentation: string, facts: KidFacts): Standing
+  level?(ctx: Ctx, presentation: string, settings: unknown, facts: KidFacts): LevelInfo | null
+  secondsPerItem?(ctx: Ctx, presentation: string): number
+  /**
+   * Why none of this kind's parts can run, in the kind's own error (arithmetic:
+   * `NoSkillsEnabledError`); null when they could. When no part of a plan
+   * runs, the host throws the first blocker among the plan's kinds, in plan
+   * order, else `NoEligiblePartsError`.
+   */
+  blocker?(ctx: Ctx): Error | null
+  /**
+   * What to do when every part sits out, as one sentence; the end of
+   * `NoEligiblePartsError`'s message, in plan order.
+   */
+  readonly remedy?: string
+  /** The session parts `plan` will build for this spec and their item counts, without building them */
+  outline(spec: PlanSpec, ctx: Ctx, request: PlanRequest): PartOutline[]
+  /** One plan part → one or more session parts, numbered from `spec.firstPartNumber` */
+  plan(spec: PlanSpec, ctx: Ctx, request: PlanRequest): Promise<PlannedPart<Part>[]>
+  sessionFields?(ctx: Ctx): SessionFields
+}
+
+/** The registry holds planners of every context type */
+export type AnyPartPlanner = PartPlanner<any, StoredPart>
+
+/** The registered planners, by kind id, in registry order. */
+export const partPlanners: ReadonlyMap<string, AnyPartPlanner> = new Map<string, AnyPartPlanner>([
+  [arithmeticPlanner.kind, arithmeticPlanner as AnyPartPlanner],
+])
+
+/**
+ * Which kinds are on (A28.5): a kind is off when its planner names a flag
+ * that is off; a kind with no planner or no flag is on. Reads only the
+ * flags some planner names.
+ */
+export async function availableKinds(): Promise<(kind: string) => boolean> {
+  const flagged = [...partPlanners.values()].filter((p) => p.flag !== undefined)
+  if (flagged.length === 0) return () => true
+  const flags = await Promise.all(flagged.map((p) => getFlag(p.flag!)))
+  const off = new Set(flagged.filter((_, i) => !flags[i]?.enabled).map((p) => p.kind))
+  return (kind) => !off.has(kind)
+}
+
+/** Every registered planner's context and the merged facts. */
+export interface LoadedPlanners {
+  contexts: ReadonlyMap<string, unknown>
+  facts: KidFacts
+}
+
+/**
+ * Each available planner's `loadContext`, in one `Promise.all`, then their
+ * `facts`. A planner whose kind is off is not loaded.
+ */
+export async function loadPlanners(
+  playerId: string,
+  now: Date,
+  request?: LoadRequest,
+  isKindOn: (kind: string) => boolean = () => true
+): Promise<LoadedPlanners> {
+  const planners = [...partPlanners.values()].filter((p) => isKindOn(p.kind))
+  const loaded = await Promise.all(planners.map((p) => p.loadContext(playerId, now, request)))
+  const contexts = new Map<string, unknown>()
+  let facts: KidFacts = {}
+  planners.forEach((planner, i) => {
+    contexts.set(planner.kind, loaded[i])
+    if (planner.facts) facts = { ...facts, ...planner.facts(loaded[i]) }
+  })
+  return { contexts, facts }
+}
+
+/** The loaded planner of a kind and its context; null when the kind has none or was not loaded. */
+function loadedPlanner(
+  loaded: LoadedPlanners,
+  kind: string
+): { planner: AnyPartPlanner; ctx: unknown } | null {
+  const planner = partPlanners.get(kind)
+  if (!planner || !loaded.contexts.has(kind)) return null
+  return { planner, ctx: loaded.contexts.get(kind) }
+}
+
+/** A part's standing through its kind's planner; null when the kind has no planner. */
+export function standingOf(
+  loaded: LoadedPlanners,
+  kind: string,
+  presentation: string
+): Standing | null {
+  const own = loadedPlanner(loaded, kind)
+  return own ? own.planner.standing(own.ctx, presentation, loaded.facts) : null
+}
+
+/** A part's level through its kind's planner (A28.8); null when it has none. */
+export function levelOf(
+  loaded: LoadedPlanners,
+  kind: string,
+  presentation: string,
+  settings: unknown
+): LevelInfo | null {
+  const own = loadedPlanner(loaded, kind)
+  return own?.planner.level?.(own.ctx, presentation, settings, loaded.facts) ?? null
+}
+
+/** A presentation's pace through its kind's planner; null when the kind gives none. */
+export function secondsPerItemOf(
+  loaded: LoadedPlanners,
+  kind: string,
+  presentation: string
+): number | null {
+  const own = loadedPlanner(loaded, kind)
+  return own?.planner.secondsPerItem?.(own.ctx, presentation) ?? null
+}
+
+/** The distinct kinds of some plan parts, in plan order. */
+function kindsInOrder(parts: readonly Pick<PlanPart, 'kind'>[]): string[] {
+  return [...new Set(parts.map((p) => p.kind))]
+}
+
+/** The first blocker among the plan's kinds, in plan order (§8 A31); null when none names one. */
+export function blockerOf(
+  loaded: LoadedPlanners,
+  parts: readonly Pick<PlanPart, 'kind'>[]
+): Error | null {
+  for (const kind of kindsInOrder(parts)) {
+    const own = loadedPlanner(loaded, kind)
+    const blocker = own?.planner.blocker?.(own.ctx) ?? null
+    if (blocker) return blocker
+  }
+  return null
+}
+
+/** What the plan's kinds say to do when every part sat out, in plan order. */
+export function remediesOf(parts: readonly Pick<PlanPart, 'kind'>[]): string[] {
+  return kindsInOrder(parts).flatMap((kind) => {
+    const remedy = partPlanners.get(kind)?.remedy
+    return remedy ? [remedy] : []
+  })
+}
+
+/**
+ * The session-wide fields, each from the planners of the running parts, in
+ * plan order (the first that gives it); a field none gives is absent, for
+ * the host's own default.
+ */
+export function sessionFieldsOf(
+  loaded: LoadedPlanners,
+  running: readonly Pick<PlanPart, 'kind'>[]
+): SessionFields {
+  const fields: SessionFields = {}
+  for (const kind of kindsInOrder(running)) {
+    const own = loadedPlanner(loaded, kind)
+    const given = own?.planner.sessionFields?.(own.ctx) ?? {}
+    for (const [key, value] of Object.entries(given) as [keyof SessionFields, never][]) {
+      if (value !== undefined && fields[key] === undefined) fields[key] = value
+    }
+  }
+  return fields
+}
