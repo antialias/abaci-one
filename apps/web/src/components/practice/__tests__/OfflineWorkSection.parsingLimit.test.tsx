@@ -5,13 +5,13 @@
  * the tile should show an "Upgrade Plan" link instead of a retry button.
  */
 
-import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { describe, it, expect, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { WorksheetParsingContextValue } from '@/contexts/WorksheetParsingContext'
 import type { ParsingContextState } from '@/lib/worksheet-parsing/state-machine'
 import { initialParsingState } from '@/lib/worksheet-parsing/state-machine'
-import type { WorksheetParsingContextValue } from '@/contexts/WorksheetParsingContext'
-import { OfflineWorkSection, type OfflineAttachment } from '../OfflineWorkSection'
+import { type OfflineAttachment, OfflineWorkSection } from '../OfflineWorkSection'
 
 // Mock Panda CSS
 vi.mock('../../../../styled-system/css', () => ({
@@ -198,5 +198,27 @@ describe('OfflineWorkSection - PARSING_LIMIT_REACHED', () => {
     expect(screen.getByLabelText('Parse worksheet')).toBeTruthy()
     expect(screen.queryByLabelText('Retry parsing')).toBeNull()
     expect(screen.queryByText('Upgrade Plan')).toBeNull()
+  })
+
+  it('a never-parsed worksheet refused at the limit shows "Upgrade Plan", not Parse again', () => {
+    // The server's 403 starts no task, so the worksheet keeps its empty status
+    mockContextValue.state = {
+      ...initialParsingState,
+      lastErrors: new Map([
+        ['att-1', { message: 'Monthly parsing limit reached', code: 'PARSING_LIMIT_REACHED' }],
+      ]),
+    }
+
+    const Wrapper = createWrapper()
+    render(
+      <Wrapper>
+        <OfflineWorkSection {...baseProps} attachments={[baseAttachment]} />
+      </Wrapper>
+    )
+
+    const upgradeLink = screen.getByText('Upgrade Plan').closest('a')
+    expect(upgradeLink?.getAttribute('href')).toBe('/pricing')
+    expect(upgradeLink?.getAttribute('title')).toBe("This month's worksheet scans are used up")
+    expect(screen.queryByLabelText('Parse worksheet')).toBeNull()
   })
 })

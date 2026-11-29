@@ -1,19 +1,19 @@
 import { createId } from '@paralleldrive/cuid2'
+import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm'
+import type Redis from 'ioredis'
 import { hostname } from 'os'
-import { eq, asc, inArray, and, lt, or, isNull } from 'drizzle-orm'
 import { db, schema } from '@/db'
-import { getSocketIO } from '../socket-server'
-import { createRedisClient, getRedisClient } from './redis'
 import type {
-  TaskType,
-  TaskStatus,
   BackgroundTask,
   BackgroundTaskEvent,
+  TaskStatus,
+  TaskType,
 } from '@/db/schema/background-tasks'
+import { getSocketIO } from '../socket-server'
+import { createRedisClient, getRedisClient } from './redis'
 import type { TaskEventBase } from './tasks/events'
-import type Redis from 'ioredis'
 
-export type { TaskType, TaskStatus, BackgroundTask, BackgroundTaskEvent }
+export type { BackgroundTask, BackgroundTaskEvent, TaskStatus, TaskType }
 
 // ============================================================================
 // Runner Identity & Constants
@@ -512,12 +512,84 @@ export async function getTaskEvents(taskId: string): Promise<TaskEvent[]> {
 }
 
 /**
+ * A cap on how many tasks of one type one user may start in a period: only
+ * tasks created since `since` whose status is one of `statuses` count.
+ */
+export interface TaskAllowance {
+  max: number
+  since: Date
+  statuses: readonly TaskStatus[]
+}
+
+/** The task was not created: its owner has used the allowance. */
+export class TaskAllowanceExceededError extends Error {
+  constructor(readonly max: number) {
+    super(`Task allowance of ${max} reached`)
+    this.name = 'TaskAllowanceExceededError'
+  }
+}
+
+/** How many of `userId`'s tasks of `type` count against `allowance` now. */
+export async function countTasksWithin(
+  type: TaskType,
+  userId: string,
+  allowance: TaskAllowance
+): Promise<number> {
+  const rows = await db
+    .select({ id: schema.backgroundTasks.id })
+    .from(schema.backgroundTasks)
+    .where(
+      and(
+        eq(schema.backgroundTasks.type, type),
+        eq(schema.backgroundTasks.userId, userId),
+        gte(schema.backgroundTasks.createdAt, allowance.since),
+        inArray(schema.backgroundTasks.status, [...allowance.statuses])
+      )
+    )
+    .all()
+  return rows.length
+}
+
+/** A `timestamp`-mode column's stored value: whole seconds. */
+const storedSeconds = (date: Date) => Math.floor(date.getTime() / 1000)
+
+/**
+ * Insert a pending task row only while its owner is under `allowance`: the
+ * count and the insert are one statement, so two requests at once (on one
+ * pod or several, against the one database) cannot both take the last place.
+ * Returns whether the row was inserted.
+ */
+async function insertTaskWithin(
+  row: { id: string; type: TaskType; input: unknown; createdAt: Date; userId: string },
+  allowance: TaskAllowance
+): Promise<boolean> {
+  const statuses = sql.join(
+    allowance.statuses.map((s) => sql`${s}`),
+    sql`, `
+  )
+  const inserted = await db.all<{ id: string }>(sql`
+    INSERT INTO background_tasks (id, type, status, input, created_at, user_id, runner_id)
+    SELECT ${row.id}, ${row.type}, 'pending', ${JSON.stringify(row.input ?? null)},
+      ${storedSeconds(row.createdAt)}, ${row.userId}, ${RUNNER_ID}
+    WHERE (
+      SELECT count(*) FROM background_tasks
+      WHERE type = ${row.type} AND user_id = ${row.userId}
+        AND created_at >= ${storedSeconds(allowance.since)} AND status IN (${statuses})
+    ) < ${allowance.max}
+    RETURNING id
+  `)
+  return inserted.length === 1
+}
+
+/**
  * Create and start a background task
  *
  * @param type - The type of task (for routing to correct handler)
  * @param input - Input data for the task
  * @param handler - Async function that performs the work
- * @param userId - Optional user ID to associate with task
+ * @param userId - Optional user ID to associate with task (its owner)
+ * @param allowance - Create the task only while the owner is under this cap
+ *   (needs `userId`); otherwise throws `TaskAllowanceExceededError`
  * @returns The task ID
  *
  * @example
@@ -540,21 +612,28 @@ export async function createTask<TInput, TOutput, TEvent extends TaskEventBase =
   type: TaskType,
   input: TInput,
   handler: (handle: TaskHandle<TOutput, TEvent>, input: TInput) => Promise<void>,
-  userId?: string
+  userId?: string,
+  allowance?: TaskAllowance
 ): Promise<string> {
   const id = createId()
   const now = new Date()
 
   // Persist task with runner ID
-  await db.insert(schema.backgroundTasks).values({
-    id,
-    type,
-    status: 'pending',
-    input: input as any,
-    createdAt: now,
-    userId: userId ?? null,
-    runnerId: RUNNER_ID,
-  })
+  if (allowance) {
+    if (!userId) throw new Error('A task allowance needs the task owner')
+    const admitted = await insertTaskWithin({ id, type, input, createdAt: now, userId }, allowance)
+    if (!admitted) throw new TaskAllowanceExceededError(allowance.max)
+  } else {
+    await db.insert(schema.backgroundTasks).values({
+      id,
+      type,
+      status: 'pending',
+      input: input as any,
+      createdAt: now,
+      userId: userId ?? null,
+      runnerId: RUNNER_ID,
+    })
+  }
 
   // Create handle for the handler
   const handle: TaskHandle<TOutput, TEvent> = {

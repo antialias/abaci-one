@@ -220,7 +220,10 @@ export async function startWorksheetReparse(input: WorksheetReparseInput): Promi
           .where(eq(practiceAttachments.id, attachmentId))
         throw error
       }
-    }
+    },
+    // The owner; re-parsing selected problems does not count against the
+    // monthly parsing allowance
+    input._userId
   )
 }
 

@@ -14,7 +14,7 @@ import { type ParsingStatus, practiceAttachments } from '@/db/schema/practice-at
 import { AiFeature } from '@/lib/ai-usage/features'
 import { createUsageRecordingMiddleware } from '@/lib/ai-usage/llm-middleware'
 import { createTaskLLM, llm } from '../llm'
-import { createTask, type TaskHandle } from '../task-manager'
+import { createTask, type TaskAllowance, type TaskHandle } from '../task-manager'
 import {
   buildWorksheetParsingPrompt,
   computeParsingStats,
@@ -88,8 +88,14 @@ export interface WorksheetParseOutput {
  *   }
  * })
  * ```
+ *
+ * The task's owner is `input._userId`. With `allowance`, the task is created
+ * only while that owner is under it (`TaskAllowanceExceededError` otherwise).
  */
-export async function startWorksheetParsing(input: WorksheetParseInput): Promise<string> {
+export async function startWorksheetParsing(
+  input: WorksheetParseInput,
+  allowance?: TaskAllowance
+): Promise<string> {
   // Validate required fields
   if (!input.imageDataUrl || !input.imageDataUrl.startsWith('data:image/')) {
     throw new Error('Invalid image data URL')
@@ -143,7 +149,9 @@ export async function startWorksheetParsing(input: WorksheetParseInput): Promise
           .where(eq(practiceAttachments.id, attachmentId))
         throw error
       }
-    }
+    },
+    input._userId,
+    allowance
   )
 }
 

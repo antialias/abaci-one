@@ -4,10 +4,10 @@ import { useMutation } from '@tanstack/react-query'
 import Link from 'next/link'
 import type { RefObject } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ParsingStatus } from '@/db/schema/practice-attachments'
 import { useWorksheetParsingContext } from '@/contexts/WorksheetParsingContext'
+import type { ParsingStatus } from '@/db/schema/practice-attachments'
 import { api } from '@/lib/queryClient'
-import type { WorksheetParsingResult, ReviewProgress } from '@/lib/worksheet-parsing'
+import type { ReviewProgress, WorksheetParsingResult } from '@/lib/worksheet-parsing'
 import { css } from '../../../styled-system/css'
 import { WorksheetReviewSummary } from '../worksheet-parsing'
 import { ParsingProgressOverlay } from './ParsingProgressOverlay'
@@ -549,14 +549,16 @@ export function OfflineWorkSection({
                   !att.sessionCreated &&
                   (() => {
                     const lastError = parsingContext.state.lastErrors.get(att.id)
-                    const isLimitReached =
-                      att.parsingStatus === 'failed' && lastError?.code === 'PARSING_LIMIT_REACHED'
+                    // A refused start leaves the worksheet as it was: never
+                    // parsed (no status) as often as failed before
+                    const isLimitReached = lastError?.code === 'PARSING_LIMIT_REACHED'
 
                     if (isLimitReached) {
                       return (
                         <Link
                           href="/pricing"
                           data-action="upgrade-parsing-limit"
+                          title="This month's worksheet scans are used up"
                           onClick={(e) => e.stopPropagation()}
                           className={css({
                             position: 'absolute',
