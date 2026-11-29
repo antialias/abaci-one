@@ -15,6 +15,7 @@ import { startTryClock, type TryResult } from '@/components/practice/session/use
 import { partStateOf } from '@/db/schema/session-plan-normalize'
 import type { BrowserKind } from '../browser-kind'
 import type { RetryRoundItem, RetryRoundsState } from '../cursor/retry-rounds'
+import { ReadAbacusItemCard } from './browser/ItemCard'
 import { ReadAbacusItemView } from './browser/ItemView'
 import { ReadAbacusObserverView, readColumnsOf } from './browser/ObserverView'
 import { ReadAbacusTryCard } from './browser/TryCard'
@@ -177,5 +178,6 @@ export const readAbacusSessionKind: SessionKind<
   ItemView: ReadAbacusItemView,
   ObserverView: ReadAbacusObserverView,
   TryCard: ReadAbacusTryCard,
+  ItemCard: ReadAbacusItemCard,
   Interlude: ReadAbacusInterlude,
 }

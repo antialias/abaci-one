@@ -81,6 +81,27 @@ const PRESETS = {
       useAdaptiveSelection: false,
     } satisfies GameBreakSettings,
   },
+  /**
+   * Abacus, Read the abacus, Visualize (K7): two items each, the order every
+   * real plan has them in, for the dots' numbering across kinds.
+   */
+  'read-abacus-three': {
+    durationMinutes: 6,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus' },
+      { kind: 'read_abacus', presentation: 'static' },
+      { kind: 'arithmetic', presentation: 'visualization' },
+    ],
+    overrideProblemsPerPart: 2,
+    gameBreakSettings: {
+      enabled: true,
+      maxDurationMinutes: 2,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
   /** 1 part (abacus only), 1 problem, no game break */
   minimal: {
     durationMinutes: 1,

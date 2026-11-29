@@ -6,7 +6,7 @@
 
 import { countedTries, isExcludedTry } from '@/db/schema/session-plan-helpers'
 import type { ProblemSlot, SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
-import { summarySlotsOf } from '@/lib/curriculum/parts/browser-registry'
+import { itemDotsIndexOf, summarySlotsOf } from '@/lib/curriculum/parts/browser-registry'
 
 // ============================================================================
 // Types
@@ -85,11 +85,9 @@ export function getProblemsWithContext(plan: SessionPlan): ProblemWithContext[] 
   }
 
   const problems: ProblemWithContext[] = []
-  let globalNumber = 0
 
-  for (const part of plan.parts) {
-    for (const slot of summarySlotsOf(part)) {
-      globalNumber++
+  plan.parts.forEach((part, partIndex) => {
+    summarySlotsOf(part).forEach((slot, slotIndex) => {
       const key = `${part.partNumber}-${slot.index}`
       const result = resultMap.get(key)
 
@@ -98,11 +96,12 @@ export function getProblemsWithContext(plan: SessionPlan): ProblemWithContext[] 
           result,
           slot,
           part,
-          problemNumber: globalNumber,
+          // The dots' number: every part's items before it count, whatever their kind
+          problemNumber: itemDotsIndexOf(plan.parts, partIndex, slotIndex) + 1,
         })
       }
-    }
-  }
+    })
+  })
 
   return problems
 }

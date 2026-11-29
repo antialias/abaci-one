@@ -21,6 +21,7 @@ import type {
 import { sameProblem } from '@/db/schema/session-plan-helpers'
 import type { GeneratedProblem, ProblemSlot, SlotResult } from '@/db/schema/session-plans'
 import type { BrowserKind } from '../browser-kind'
+import { ArithmeticItemCard } from './browser/ItemCard'
 import { ArithmeticItemView, answeredProblemIdentity } from './browser/ItemView'
 import { ArithmeticObserverView } from './browser/ObserverView'
 import { extractTargetSkillName } from './browser/PurposeBadge'
@@ -261,5 +262,6 @@ export const arithmeticSessionKind: SessionKind<
   ItemView: ArithmeticItemView,
   ObserverView: ArithmeticObserverView,
   TryCard: ArithmeticTryCard,
+  ItemCard: ArithmeticItemCard,
   Interlude: ArithmeticInterlude,
 }

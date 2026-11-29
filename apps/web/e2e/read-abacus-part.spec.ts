@@ -128,6 +128,24 @@ async function answerRead(page: Page, right: boolean, last = false) {
   return value
 }
 
+/**
+ * From the end of a part to the next one's first item: skips the transition
+ * and the game break, and puts the abacus away or picks it up when asked.
+ */
+async function throughBreak(page: Page) {
+  const transition = page.locator('[data-component="part-transition-screen"]')
+  await expect(transition).toBeVisible({ timeout: 15000 })
+  await page.locator('[data-action="skip-transition"]').click()
+  await expect(page.locator('[data-component="game-break-screen"]')).toBeVisible({
+    timeout: 15000,
+  })
+  await page.locator('[data-action="skip-break"]').click()
+  const notice = page.locator('[data-component="abacus-notice-screen"]')
+  const item = page.locator('[data-component="active-session"]')
+  await expect(notice.or(item).first()).toBeVisible({ timeout: 15000 })
+  if (await notice.isVisible()) await page.locator('[data-action="continue-abacus-notice"]').click()
+}
+
 test.describe('Read the abacus in a session (K7)', () => {
   test.setTimeout(120_000)
   test.beforeAll(async ({ request }) => {
@@ -236,6 +254,74 @@ test.describe('Read the abacus in a session (K7)', () => {
         'Read the abacus'
       )
       await shot(page, 'e2e-summary')
+    } finally {
+      await request.delete(`/api/players/${playerId}`).catch(() => {})
+    }
+  })
+  test('Abacus → Read → Visualize: the dots, "Back to #N" and browse count every kind', async ({
+    page,
+    request,
+  }) => {
+    const created = await request.post('/api/debug/practice-session', {
+      data: { preset: 'read-abacus-three' },
+    })
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const { playerId, sessionId, redirectUrl } = await created.json()
+    try {
+      const plan = await getPlan(request, playerId, sessionId)
+      expect(plan.parts.map((p) => p.kind ?? 'arithmetic')).toEqual([
+        'arithmetic',
+        'read_abacus',
+        'arithmetic',
+      ])
+      const counts = plan.parts.map((p) => p.slots?.length ?? p.content?.items.length ?? 0)
+      expect(counts).toEqual([2, 2, 2])
+
+      await page.goto(redirectUrl)
+      await page.waitForLoadState('networkidle')
+      for (let i = 0; i < counts[0]; i++) await answerArithmetic(page, request, playerId, sessionId)
+      await throughBreak(page)
+      await answerRead(page, true)
+      await answerRead(page, true)
+      await throughBreak(page)
+      // Visualize #1 answered: the kid is on Visualize #2, dot 6
+      await answerArithmetic(page, request, playerId, sessionId)
+      const onDot = counts[0] + counts[1] + 1
+      await expect(
+        page.locator(`[data-linear-index="${onDot}"][data-status="current"]`)
+      ).toBeVisible()
+
+      // Browse opens on the kid's own dot, and shows that Visualize problem
+      await page.locator('[data-action="toggle-browse"]').click()
+      const browse = page.locator('[data-component="browse-mode-view"]')
+      await expect(browse).toHaveAttribute('data-browse-index', String(onDot))
+      const visualize = plan.parts[2].slots as { problem: { terms: number[] } }[]
+      const termsShown = async () =>
+        (await browse.locator('[data-element="term-display"]').allTextContents()).map((t) =>
+          t.replace(/\D/g, '')
+        )
+      await expect(browse).toContainText('This is your current practice problem')
+      expect(await termsShown()).toEqual(visualize[1].problem.terms.map((t) => String(Math.abs(t))))
+
+      // A Visualize dot shows its Visualize problem; a read dot its picture
+      await page.locator(`[data-linear-index="${onDot - 1}"]`).click()
+      await expect(browse).toHaveAttribute('data-browse-index', String(onDot - 1))
+      expect(await termsShown()).toEqual(visualize[0].problem.terms.map((t) => String(Math.abs(t))))
+      await page.locator(`[data-linear-index="${counts[0]}"]`).click()
+      const readCard = browse.locator('[data-component="read-abacus-item-card"]')
+      await expect(readCard).toHaveAttribute(
+        'data-value',
+        String(plan.parts[1].content?.items[0].value)
+      )
+      await shot(page, 'browse-read')
+      await page.locator('[data-action="toggle-browse"]').click()
+
+      // Redoing Visualize #1 (dot 5), the way back names the kid's dot
+      await page.locator(`[data-linear-index="${onDot - 1}"]`).click()
+      const banner = page.locator('[data-element="redo-mode-banner"]')
+      await expect(banner).toContainText(`Redoing Problem #${onDot}`)
+      await expect(banner).toContainText(`Back to #${onDot + 1}`)
+      await shot(page, 'back-to-n')
     } finally {
       await request.delete(`/api/players/${playerId}`).catch(() => {})
     }

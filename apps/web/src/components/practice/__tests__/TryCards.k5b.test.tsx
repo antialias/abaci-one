@@ -12,11 +12,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ProblemSlot, SessionPart, SlotResult } from '@/db/schema/session-plans'
 import { LinearProblem } from '@/lib/curriculum/parts/arithmetic/browser/LinearProblem'
 import { VerticalProblem } from '@/lib/curriculum/parts/arithmetic/browser/VerticalProblem'
-import {
-  arithmeticItemCells,
-  arithmeticSlotsOf,
-  triesBeforeItem,
-} from '@/lib/curriculum/parts/arithmetic/result-view'
+import { arithmeticSlotsOf } from '@/lib/curriculum/parts/arithmetic/result-view'
 import {
   summarySlotsOf,
   TryCellProblem,
@@ -26,6 +22,7 @@ import {
   tryAnswerTextOf,
   tryCellsOf,
 } from '@/lib/curriculum/parts/browser-registry'
+import { itemCells, triesBeforeItem } from '@/lib/curriculum/parts/item-cells'
 import { reportOf, tenProblemSession } from '@/test/fixtures/session-report'
 import { AllProblemsSection } from '../AllProblemsSection'
 import { AnnotatedProblem } from '../AnnotatedProblem'
@@ -111,31 +108,33 @@ describe('tryAnswerTextOf: the answer a try shows', () => {
 })
 
 describe('TryCellProblem: the all-problems grid cell', () => {
+  // The cell's place: the part's first item (`slot-0`)
+  const at = { slotIndex: 0, itemId: 'slot-0' }
   const props = { terms: [3, 4], answer: 7, studentAnswer: 9, isCorrect: false, isDark: false }
 
   it('draws a vertical part as CompactVerticalProblem, with the props the grid passed', () => {
-    const cell = { part: partOf({ type: 'visualization' }), slot: slotOf(), shown: resultOf() }
+    const cell = { ...at, part: partOf({ type: 'visualization' }), shown: resultOf() }
     expect(html(<TryCellProblem cell={cell} isCorrect={false} isDark={false} />)).toBe(
       html(<CompactVerticalProblem {...props} />)
     )
   })
 
   it('draws a linear part as CompactLinearProblem', () => {
-    const cell = { part: partOf({ type: 'linear' }), slot: slotOf(), shown: resultOf() }
+    const cell = { ...at, part: partOf({ type: 'linear' }), shown: resultOf() }
     expect(html(<TryCellProblem cell={cell} isCorrect={false} isDark />)).toBe(
       html(<CompactLinearProblem {...props} isDark />)
     )
   })
 
   it('an unanswered cell draws its slot problem without an answer', () => {
-    const cell = { part: partOf(), slot: slotOf(), shown: null }
+    const cell = { ...at, part: partOf(), shown: null }
     expect(html(<TryCellProblem cell={cell} isDark={false} />)).toBe(
       html(<CompactVerticalProblem terms={[3, 4]} answer={7} isDark={false} />)
     )
   })
 
   it('draws nothing for a part of an unknown kind', () => {
-    const cell = { part: unknownPart(), slot: slotOf(), shown: resultOf() }
+    const cell = { ...at, part: unknownPart(), shown: resultOf() }
     expect(html(<TryCellProblem cell={cell} isDark={false} />)).toBe('')
   })
 })
@@ -234,7 +233,7 @@ describe("cells and slots through the registry are arithmetic's", () => {
     const fixture = tenProblemSession()
     const report = reportOf(fixture)
     const cells = tryCellsOf(fixture.plan, report)
-    expect(cells).toEqual(arithmeticItemCells(fixture.plan, report))
+    expect(cells).toEqual(itemCells(fixture.plan, report))
     for (const cell of cells.flat()) {
       expect(triesBeforeCell(fixture.plan, cell)).toEqual(triesBeforeItem(fixture.plan, cell))
     }
