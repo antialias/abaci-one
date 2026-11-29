@@ -7,6 +7,7 @@ import { useTheme } from '@/contexts/ThemeContext'
 import type { PlayerSessionPreferencesConfig } from '@/db/schema/player-session-preferences'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
+import type { PreferencesSave } from '@/hooks/usePlayerSessionPreferences'
 import {
   usePlayerSessionPreferences,
   useSavePlayerSessionPreferences,
@@ -107,12 +108,15 @@ export function StartPracticeModal({
   const saveMutation = useSavePlayerSessionPreferences(studentId)
   // The plan, every part's standing and the offer (practice-kinds A28.5).
   // When it cannot be read the screen draws the plan from the preferences.
+  // The draft is seeded only from an answer fetched since this dialog opened:
+  // a cached one may be older than the plan the last visit saved
   const offersQuery = usePracticeOffers(studentId)
-  const offers = offersOverride ?? offersQuery.data ?? null
-  const offersLoading = !offersOverride && offersQuery.isLoading
+  const offersFresh = offersQuery.isFetchedAfterMount
+  const offers = offersOverride ?? (offersFresh ? (offersQuery.data ?? null) : null)
+  const offersLoading = !offersOverride && !offersFresh
 
   // Debounced save: 1000ms after last change, at once on close and on Start
-  const debounced = useDebouncedSave<PlayerSessionPreferencesConfig>((prefs, callbacks) =>
+  const debounced = useDebouncedSave<PreferencesSave>((prefs, callbacks) =>
     saveMutation.mutate(prefs, callbacks)
   )
   const handleSavePreferences = debounced.schedule

@@ -134,7 +134,7 @@ const customPreferences: PlayerSessionPreferencesConfig = {
 interface WrapperOverrides {
   sessionMode?: SessionMode
   savedPreferences?: PlayerSessionPreferencesConfig | null
-  onSavePreferences?: (prefs: PlayerSessionPreferencesConfig) => void
+  onSavePreferences?: (prefs: Partial<PlayerSessionPreferencesConfig>) => void
   existingPlan?: { targetDurationMinutes: number } | null
 }
 
@@ -570,7 +570,7 @@ describe('StartPracticeModalContext — Saved Preferences', () => {
       expect(onSave).not.toHaveBeenCalled()
     })
 
-    it('includes all 13 persisted settings in the save payload', () => {
+    it('includes the 12 persisted settings, and not the plan the grown-up left alone', () => {
       const onSave = vi.fn()
 
       const { result } = renderHook(() => useStartPracticeModal(), {
@@ -585,7 +585,9 @@ describe('StartPracticeModalContext — Saved Preferences', () => {
       const payload = onSave.mock.calls[0][0] as PlayerSessionPreferencesConfig
       expect(payload).toHaveProperty('durationMinutes')
       expect(payload).toHaveProperty('problemLengthPreference')
-      expect(payload).toHaveProperty('partWeights')
+      // The plan and its weights go only when a grown-up edited the plan (A30)
+      expect(payload).not.toHaveProperty('partWeights')
+      expect(payload).not.toHaveProperty('plan')
       expect(payload).toHaveProperty('purposeWeights')
       expect(payload).toHaveProperty('shufflePurposes')
       expect(payload).toHaveProperty('gameBreakEnabled')

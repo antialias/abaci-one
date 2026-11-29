@@ -20,6 +20,7 @@ import type {
   SessionPlan,
   SkippedPart,
 } from '@/db/schema/session-plans'
+import type { PreferencesSave } from '@/hooks/usePlayerSessionPreferences'
 import {
   ActiveSessionExistsClientError,
   NoSkillsEnabledClientError,
@@ -264,7 +265,8 @@ interface StartPracticeModalProviderProps {
   /** Previously saved session preferences for this student */
   savedPreferences?: PlayerSessionPreferencesConfig | null
   /** Callback fired when settings change (caller should debounce) */
-  onSavePreferences?: (prefs: PlayerSessionPreferencesConfig) => void
+  /** A save of what changed (the server merges it onto the stored row) */
+  onSavePreferences?: (prefs: PreferencesSave) => void
   /** `/offers` (A28.5); absent or null: built from the registry and `savedPreferences` */
   offers?: OffersResponse | null
   /** See `StartPracticeModalContextValue.closeModal` */
@@ -318,15 +320,12 @@ export function StartPracticeModalProvider({
     () => planViewOf(plan.draft, offers.kinds, durationMinutes),
     [plan.draft, offers.kinds, durationMinutes]
   )
+  // The server's offer, unless the draft answers it or it was put away in this visit
   const offer = useMemo(() => {
-    const initial = savedPreferences?.offersPutAway ?? {}
-    const putAwayHere = new Set(
-      Object.keys(plan.offersPutAway).filter((k) => plan.offersPutAway[k] !== initial[k])
-    )
-    const shown = visibleOffer(offers.offer, plan.draft, putAwayHere)
+    const shown = visibleOffer(offers.offer, plan.draft, new Set(Object.keys(plan.putAwayHere)))
     const kind = shown ? offers.kinds.find((k) => k.key === shown.key) : undefined
     return shown && kind ? { offer: shown, kind } : null
-  }, [offers, plan.draft, plan.offersPutAway, savedPreferences?.offersPutAway])
+  }, [offers, plan.draft, plan.putAwayHere])
   // The arithmetic parts that run, with their unrounded minutes (today's per-mode estimate)
   const arithmeticMinutes = useMemo(() => {
     const minutes: Partial<Record<ArithmeticType, number>> = {}

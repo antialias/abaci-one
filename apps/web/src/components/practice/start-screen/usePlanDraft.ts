@@ -7,11 +7,14 @@
  * (shared with the server); nothing here changes the plan by itself.
  *
  * The draft is saved with the rest of the preferences (the dialog's debounced
- * save, `useDebouncedSave`): `plan`, the `partWeights` projected from it, and
- * `offersPutAway` (A28.1, A28.6).
+ * save, `useDebouncedSave`), and only what this visit changed (A30): `plan` and
+ * the `partWeights` projected from it once a grown-up has edited the plan, and
+ * the offers put away in this visit (the server merges them by key, A28.1,
+ * A28.6). A save of the length or the games alone leaves the stored plan as
+ * it is.
  */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { OfferPutAway, PracticePlan } from '@/db/schema/player-session-preferences'
 import type { KindOffer, Offer } from '@/lib/curriculum/plan/offers'
 import {
@@ -30,15 +33,21 @@ export type OffersPutAway = Record<string, OfferPutAway>
 
 export interface PlanDraft {
   draft: PracticePlan
-  offersPutAway: OffersPutAway
-  /** The fields the preferences save carries for the plan */
-  savedFields: { plan: PracticePlan; partWeights: LegacyWeights; offersPutAway?: OffersPutAway }
+  /** Whether a grown-up has changed the plan since the dialog opened */
+  edited: boolean
+  /** The offers put away in this visit, by record key (`<part key>:<type>`) */
+  putAwayHere: OffersPutAway
+  /** The fields the preferences save carries for the plan: only what this visit changed */
+  savedFields: { plan?: PracticePlan; partWeights?: LegacyWeights; offersPutAway?: OffersPutAway }
   moveMinute: (key: string, direction: MinuteDirection) => void
   addPart: (offer: Pick<KindOffer, 'kind' | 'presentation' | 'startingMinutes'>) => void
   removePart: (key: string) => void
   setGameAfter: (key: string, gameAfter: boolean) => void
   setSettings: (key: string, settings: unknown) => void
-  /** "Not yet" on a ready offer (times 1, then 2), "Keep" on a mastered one (for good) */
+  /**
+   * "Not yet" on a ready offer (times 1, or 2 when the record the dialog
+   * opened with already had 1), "Keep" on a mastered one (for good)
+   */
   putAway: (offer: Offer) => void
 }
 
@@ -60,7 +69,10 @@ export function usePlanDraft({
   now = currentTime,
 }: UsePlanDraftOptions): PlanDraft {
   const [draft, setDraft] = useState<PracticePlan>(initialPlan)
-  const [offersPutAway, setOffersPutAway] = useState<OffersPutAway>(initialPutAway ?? {})
+  // What the dialog opened with: the plan to compare edits against, and the
+  // put-away records `times` counts from
+  const opened = useRef({ plan: JSON.stringify(initialPlan), putAway: initialPutAway ?? {} })
+  const [putAwayHere, setPutAwayHere] = useState<OffersPutAway>({})
 
   const moveMinute = useCallback(
     (key: string, direction: MinuteDirection) =>
@@ -86,7 +98,7 @@ export function usePlanDraft({
     (key: string) => {
       setDraft((plan) => removePlanPart(plan, key, durationMinutes))
       const at = now().toISOString()
-      setOffersPutAway((prev) => ({ ...prev, [`${key}:ready`]: { at, times: 2 } }))
+      setPutAwayHere((prev) => ({ ...prev, [`${key}:ready`]: { at, times: 2 } }))
     },
     [durationMinutes, now]
   )
@@ -105,29 +117,26 @@ export function usePlanDraft({
     (offer: Offer) => {
       const at = now().toISOString()
       const record = `${offer.key}:${offer.type}`
-      setOffersPutAway((prev) => ({
-        ...prev,
-        [record]: {
-          at,
-          times: offer.type === 'mastered' || prev[record]?.times === 1 ? 2 : 1,
-        },
-      }))
+      const before = opened.current.putAway[record]
+      const times = offer.type === 'mastered' || before?.times === 1 ? 2 : 1
+      setPutAwayHere((prev) => (prev[record] ? prev : { ...prev, [record]: { at, times } }))
     },
     [now]
   )
 
+  const edited = JSON.stringify(draft) !== opened.current.plan
   const savedFields = useMemo(
     () => ({
-      plan: draft,
-      partWeights: weightsFromPlan(draft),
-      ...(Object.keys(offersPutAway).length > 0 ? { offersPutAway } : {}),
+      ...(edited ? { plan: draft, partWeights: weightsFromPlan(draft) } : {}),
+      ...(Object.keys(putAwayHere).length > 0 ? { offersPutAway: putAwayHere } : {}),
     }),
-    [draft, offersPutAway]
+    [draft, edited, putAwayHere]
   )
 
   return {
     draft,
-    offersPutAway,
+    edited,
+    putAwayHere,
     savedFields,
     moveMinute,
     addPart,

@@ -12,6 +12,7 @@ import {
   DEFAULT_SESSION_PREFERENCES,
   type PlayerSessionPreferencesConfig,
 } from '@/db/schema/player-session-preferences'
+import type { PreferencesSave } from '@/hooks/usePlayerSessionPreferences'
 import type { CurriculumPhase } from '@/lib/curriculum/definitions'
 import type { OffersResponse } from '@/lib/curriculum/plan/offers'
 import { weightsFromPlan } from '@/lib/curriculum/plan/practice-plan'
@@ -86,15 +87,17 @@ const saved: PlayerSessionPreferencesConfig = {
 }
 
 /** The provider with the dialog's debounced save, as `StartPracticeModal` wires it. */
-function setup(offers: OffersResponse = THREE_PART_OFFERS) {
-  const save = vi.fn(
-    (_prefs: PlayerSessionPreferencesConfig, callbacks: { onSuccess: () => void }) =>
-      callbacks.onSuccess()
+function setup(
+  offers: OffersResponse = THREE_PART_OFFERS,
+  prefs: PlayerSessionPreferencesConfig = saved
+) {
+  const save = vi.fn((_prefs: PreferencesSave, callbacks: { onSuccess: () => void }) =>
+    callbacks.onSuccess()
   )
   let flush: () => void = () => {}
   // biome-ignore lint/correctness/noComponentHookFactories: a test wrapper closes over its overrides
   function Wrapper({ children }: { children: ReactNode }) {
-    const debounced = useDebouncedSave<PlayerSessionPreferencesConfig>(save)
+    const debounced = useDebouncedSave<PreferencesSave>(save)
     flush = debounced.flush
     return (
       <StartPracticeModalProvider
@@ -102,7 +105,7 @@ function setup(offers: OffersResponse = THREE_PART_OFFERS) {
         studentName="Kid"
         focusDescription="Test focus"
         sessionMode={sessionMode}
-        savedPreferences={saved}
+        savedPreferences={prefs}
         onSavePreferences={debounced.schedule}
         offers={offers}
       >
@@ -114,7 +117,7 @@ function setup(offers: OffersResponse = THREE_PART_OFFERS) {
   return { ...hook, save, flush: () => flush() }
 }
 
-function savedBody(save: ReturnType<typeof setup>['save']): PlayerSessionPreferencesConfig {
+function savedBody(save: ReturnType<typeof setup>['save']): PreferencesSave {
   expect(save).toHaveBeenCalledTimes(1)
   return save.mock.calls[0][0]
 }
@@ -138,7 +141,6 @@ describe('usePlanDraft: each edit saves once, 1 s after the tap', () => {
     ['remove a part', (c) => c.plan.removePart('arithmetic:visualization')],
     ['a game mark', (c) => c.plan.setGameAfter('arithmetic:abacus', false)],
     ["a part's settings", (c) => c.plan.setSettings('arithmetic:linear', { abacus: 'half' })],
-    ['put an offer away', (c) => c.plan.putAway({ type: 'ready', key: 'flash:flash' })],
   ]
 
   for (const [name, edit] of edits) {
@@ -172,14 +174,65 @@ describe('usePlanDraft: each edit saves once, 1 s after the tap', () => {
     })
   })
 
-  it('Not yet puts a ready offer away once, then for good; the card goes', () => {
-    const { result } = setup()
+  it('Not yet: the card goes and stays gone after the save; the save carries times 1, once', () => {
+    const { result, save } = setup()
     expect(result.current.offer?.offer).toEqual({ type: 'ready', key: 'flash:flash' })
     act(() => result.current.plan.putAway({ type: 'ready', key: 'flash:flash' }))
-    expect(result.current.plan.offersPutAway['flash:flash:ready'].times).toBe(1)
     expect(result.current.offer).toBeNull()
+    act(() => vi.advanceTimersByTime(1000))
+    const body = savedBody(save)
+    expect(body.offersPutAway).toEqual({
+      'flash:flash:ready': { at: '2026-11-28T12:00:00.000Z', times: 1 },
+    })
+    expect(body.plan).toBeUndefined()
+    // A second tap in the same visit counts nothing more
     act(() => result.current.plan.putAway({ type: 'ready', key: 'flash:flash' }))
-    expect(result.current.plan.offersPutAway['flash:flash:ready'].times).toBe(2)
+    act(() => vi.advanceTimersByTime(5000))
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(result.current.offer).toBeNull()
+  })
+
+  it('Not yet on an offer put away once before puts it away for good', () => {
+    const { result, save } = setup(THREE_PART_OFFERS, {
+      ...saved,
+      offersPutAway: { 'flash:flash:ready': { at: '2026-11-01T00:00:00.000Z', times: 1 } },
+    })
+    act(() => result.current.plan.putAway({ type: 'ready', key: 'flash:flash' }))
+    act(() => vi.advanceTimersByTime(1000))
+    expect(savedBody(save).offersPutAway).toEqual({
+      'flash:flash:ready': { at: '2026-11-28T12:00:00.000Z', times: 2 },
+    })
+  })
+
+  it('a save of the length alone carries no plan and no put-away offers', () => {
+    const { result, save } = setup()
+    act(() => result.current.setDurationMinutes(15))
+    act(() => vi.advanceTimersByTime(1000))
+    const body = savedBody(save)
+    expect(body.durationMinutes).toBe(15)
+    expect(body).not.toHaveProperty('plan')
+    expect(body).not.toHaveProperty('partWeights')
+    expect(body).not.toHaveProperty('offersPutAway')
+  })
+
+  it('a save of the game breaks alone carries no plan and no put-away offers', () => {
+    const { result, save } = setup()
+    act(() => result.current.setGameBreakMinutes(3))
+    act(() => vi.advanceTimersByTime(1000))
+    const body = savedBody(save)
+    expect(body.gameBreakMinutes).toBe(3)
+    expect(body).not.toHaveProperty('plan')
+    expect(body).not.toHaveProperty('offersPutAway')
+  })
+
+  it('after an edit, a later save of the length still carries the edited plan', () => {
+    const { result, save } = setup()
+    act(() => result.current.plan.setGameAfter('arithmetic:abacus', false))
+    act(() => vi.advanceTimersByTime(1000))
+    act(() => result.current.setDurationMinutes(15))
+    act(() => vi.advanceTimersByTime(1000))
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save.mock.calls[1][0].plan).toEqual(result.current.plan.draft)
   })
 
   it('Add to plan answers the ready offer: the card goes', () => {
