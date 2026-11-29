@@ -39,6 +39,7 @@ import {
 } from '@/components/practice/session/useOutboxState'
 import { useMyAbacus } from '@/contexts/MyAbacusContext'
 import type { Player } from '@/db/schema/players'
+import { gameFollowsPart } from '@/db/schema/session-plan-helpers'
 import { currentBreakOf } from '@/db/schema/session-plan-normalize'
 import type {
   GameBreakSettings,
@@ -73,14 +74,17 @@ export type RedoState = ActiveRedo
 
 /**
  * The HUD's counts, read from the session report alone: its progress, and
- * the planned items of the parts after the report's own part (both from one
- * report, so a push that lands before or after the answer's reply never mixes
- * two positions). An ended report has no position: the HUD shows its final
+ * the planned items of the parts after the next game (both from one report,
+ * so a push that lands before or after the answer's reply never mixes two
+ * positions). The next game follows the first part at or after the report's
+ * own that the plan marks (`gameAfter`, practice-kinds A28.4; `parts`
+ * omitted or unmarked = every part, so the report's own part). An ended report has no position: the HUD shows its final
  * count (nothing left, no later part) for the frame before the summary.
  * Nothing until a report has loaded.
  */
 export function hudCountsOf(
-  report: SessionReport | null | undefined
+  report: SessionReport | null | undefined,
+  parts?: readonly { gameAfter?: boolean }[]
 ): Pick<SessionHudData, 'progress' | 'laterPartItems'> {
   if (!report) return {}
   const position = report.position
@@ -90,10 +94,16 @@ export function hudCountsOf(
     return { progress: { done: planned, total: planned }, laterPartItems: 0 }
   }
   const segment = position.segment
+  let gameAfterIndex = segment.kind === 'part' ? segment.partIndex : 0
+  if (parts && segment.kind === 'part') {
+    let i = segment.partIndex
+    while (i < parts.length - 1 && !gameFollowsPart(parts, i)) i++
+    gameAfterIndex = i
+  }
   const laterPartItems =
     segment.kind === 'part'
       ? report.parts
-          .filter((row) => row.partIndex > segment.partIndex)
+          .filter((row) => row.partIndex > gameAfterIndex)
           .reduce((sum, row) => sum + row.plannedProblems, 0)
       : 0
   return { progress: position.progress, laterPartItems }
@@ -1009,7 +1019,7 @@ export function PracticeClient({
         },
         results: currentPlan.results,
         // Counts from the report alone (none until it loads)
-        ...hudCountsOf(report),
+        ...hudCountsOf(report, currentPlan.parts),
         dots: arithmeticDotsPosition(currentPlan),
         sessionHealth: sessionHealth
           ? {

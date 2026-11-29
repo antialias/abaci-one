@@ -479,6 +479,18 @@ describe('hudCountsOf', () => {
     expect(hudCountsOf(ended)).toEqual({ progress: { done: 10, total: 10 }, laterPartItems: 0 })
   })
 
+  it('counts to the next game: a part marked gameAfter: false runs on into the next (A28.4)', () => {
+    const parts = liveMidPartOneSession().plan.parts
+    const rows = live.parts.map((row) => row.plannedProblems)
+    // Part 1 has no game after it: the badge counts on through part 2
+    const marked = parts.map((p, i) => ({ ...p, gameAfter: i !== 0 }))
+    expect(hudCountsOf(live, marked).laterPartItems).toBe(
+      rows.slice(2).reduce((a, b) => a + b, 0)
+    )
+    // Unmarked parts: as before
+    expect(hudCountsOf(live, parts)).toEqual(hudCountsOf(live))
+  })
+
   it('has nothing without a report', () => {
     expect(hudCountsOf(undefined)).toEqual({})
     expect(hudCountsOf({ ...live, position: null } as SessionReport)).toEqual({})

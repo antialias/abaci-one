@@ -606,6 +606,30 @@ describe('SessionProgressIndicator - game breaks', () => {
     expect(gameBreak).toBeInTheDocument()
   })
 
+  it('draws a game only in the gaps after a part marked for one (A28.4)', () => {
+    const marked = [
+      createPart({ partNumber: 1, gameAfter: false }),
+      createPart({ partNumber: 2, type: 'visualization' }),
+      createPart({ partNumber: 3, type: 'linear' }),
+    ]
+    render(
+      <SessionProgressIndicator
+        parts={marked}
+        results={[]}
+        currentPartIndex={0}
+        currentSlotIndex={0}
+        isBrowseMode={false}
+        isDark={false}
+        gameBreakEnabled={true}
+      />
+    )
+    // Gap 1→2 has none (a separator instead); gap 2→3 has the game
+    expect(document.querySelectorAll('[data-element="game-break-icon"]')).toHaveLength(1)
+    expect(
+      document.querySelector('[data-element="game-break-icon"][data-state="upcoming"]')
+    ).toBeInTheDocument()
+  })
+
   it('marks game break as current when in current part', () => {
     render(
       <SessionProgressIndicator

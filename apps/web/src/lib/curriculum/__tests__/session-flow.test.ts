@@ -6,6 +6,19 @@ import { describe, expect, it } from 'vitest'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { applyFlowEvent, InvalidFlowTransitionError } from '@/lib/curriculum/session-flow'
 
+/** Two parts, with the marks given (absent = a game follows, every part before K6a-1) */
+function twoParts(gameAfter: [boolean?, boolean?] = []): SessionPlan['parts'] {
+  return [0, 1].map((i) => ({
+    partNumber: (i + 1) as 1 | 2,
+    type: 'abacus' as const,
+    format: 'vertical' as const,
+    useAbacus: true,
+    slots: [],
+    estimatedMinutes: 5,
+    ...(gameAfter[i] !== undefined && { gameAfter: gameAfter[i] }),
+  })) as SessionPlan['parts']
+}
+
 function buildPlan(overrides: Partial<SessionPlan> = {}): SessionPlan {
   return {
     id: 'plan_1',
@@ -72,9 +85,12 @@ function expectNoLegacyWrite(patch: object) {
 describe('applyFlowEvent', () => {
   it('transitions part_transition -> break_pending -> break_active', () => {
     // Breaks follow the plan's settings, not the client's shouldRunBreak (Phase 3a)
+    // At part_transition the index has moved to the next part
     const transitionPlan = buildPlan({
       flowState: 'part_transition',
       flowVersion: 3,
+      parts: twoParts(),
+      currentPartIndex: 1,
       gameBreakSettings: {
         enabled: true,
         maxDurationMinutes: 5,
@@ -100,6 +116,35 @@ describe('applyFlowEvent', () => {
     expect(started.patch.breaks?.[0].game).toBe('type-racer-jr')
     expectNoLegacyWrite(completed.patch)
     expectNoLegacyWrite(started.patch)
+  })
+
+  it('runs no break after a part marked gameAfter: false, with breaks on (A28.4)', () => {
+    const settings = {
+      enabled: true,
+      maxDurationMinutes: 5,
+      selectionMode: 'kid-chooses' as const,
+      selectedGame: null,
+    }
+    const unmarked = applyFlowEvent(
+      buildPlan({
+        flowState: 'part_transition',
+        parts: twoParts([false]),
+        currentPartIndex: 1,
+        gameBreakSettings: settings,
+      }),
+      { type: 'PART_TRANSITION_COMPLETED', shouldRunBreak: true }
+    )
+    expect(unmarked.patch.flowState).toBe('practicing')
+    const marked = applyFlowEvent(
+      buildPlan({
+        flowState: 'part_transition',
+        parts: twoParts([true]),
+        currentPartIndex: 1,
+        gameBreakSettings: settings,
+      }),
+      { type: 'PART_TRANSITION_COMPLETED', shouldRunBreak: false }
+    )
+    expect(marked.patch.flowState).toBe('break_pending')
   })
 
   it('is idempotent for repeated BREAK_FINISHED', () => {

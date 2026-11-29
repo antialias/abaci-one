@@ -5,7 +5,7 @@
  * break before the part's first try.
  */
 import { describe, expect, it } from 'vitest'
-import { breaksEnabled } from '@/db/schema/session-plan-helpers'
+import { breakAfterPart, breaksEnabled } from '@/db/schema/session-plan-helpers'
 import type {
   BreakRecord,
   SessionFlowState,
@@ -159,6 +159,24 @@ describe('the transition screen carries the notice only when no break follows', 
       const applied = applyFlowEvent(p, { type: 'PART_TRANSITION_COMPLETED' })
       expect(applied.patch?.flowState === 'break_pending').toBe(breaksEnabled(p))
     }
+  })
+
+  it("a part marked gameAfter: false has no game after it: the transition carries the notice (A28.4, linear's half-and-half)", () => {
+    const halves = plan(['ramp', 'linear'], {
+      flowState: 'part_transition',
+      currentPartIndex: 1,
+      gameBreakSettings: breaksOn,
+    })
+    halves.parts[0] = { ...halves.parts[0], gameAfter: false }
+    expect(breakAfterPart(halves, 0)).toBe(false)
+    expect(abacusNoticeOnTransition(halves, 1)).toBe('put_away')
+    // ...and the flow machine agrees: no break in that gap
+    expect(applyFlowEvent(halves, { type: 'PART_TRANSITION_COMPLETED' }).patch?.flowState).toBe(
+      'practicing'
+    )
+    // Marked true (or unmarked): the break, and the notice waits for after it
+    halves.parts[0] = { ...halves.parts[0], gameAfter: true }
+    expect(abacusNoticeOnTransition(halves, 1)).toBeNull()
   })
 })
 
