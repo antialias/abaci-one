@@ -579,7 +579,8 @@ function toPracticeSession(session: ReportRow, report: SessionReport): SessionHi
     startedAt: session.startedAt || session.createdAt,
     completedAt: session.completedAt,
     // Resolution-aware "needs review" count for the session-list badge
-    unresolvedTimingCount: countUnresolvedFlagged(results),
+    // (the timing review's own rows: arithmetic's tries)
+    unresolvedTimingCount: countUnresolvedFlagged(results.filter(isPaceTry)),
     report: summarizeSessionReport(report),
   }
 }
@@ -595,6 +596,32 @@ async function toPracticeSessions(rows: ReportRow[]): Promise<SessionHistoryEntr
 
 /** Sessions the pace window pools attempts over (matches getRecentSessions). */
 const PACE_WINDOW_SESSIONS = 10
+
+/**
+ * Pace is arithmetic's statistic: its planner sizes a part by it (K7 review
+ * D), so only arithmetic's tries are timed into it, and the timing review
+ * lists only them. A row without a payload is arithmetic's (legacy).
+ */
+const PACE_KIND = 'arithmetic'
+function isPaceTry(result: SlotResult): boolean {
+  return (result.payload?.kind ?? PACE_KIND) === PACE_KIND
+}
+
+/** A session's counted tries that pace reads */
+function paceTries(results: readonly SlotResult[]): SlotResult[] {
+  return countedTries(results).filter(isPaceTry)
+}
+
+/**
+ * Whether a session belongs in the pace window: one whose counted tries are
+ * all another kind's (a session of Read the abacus only) does not, so it
+ * never pushes an arithmetic session out. A session with no counted try is
+ * in, as before.
+ */
+function inPaceWindow(results: readonly SlotResult[]): boolean {
+  const counted = countedTries(results)
+  return counted.length === 0 || counted.some(isPaceTry)
+}
 
 /** One row of the pace window: the projection every pace/review reader shares. */
 interface PaceWindowSession {
@@ -624,13 +651,17 @@ async function fetchPaceWindowSessions(playerId: string): Promise<PaceWindowSess
       )
     )
     .orderBy(desc(schema.sessionPlans.completedAt))
-    .limit(PACE_WINDOW_SESSIONS)
+    // Room for sessions of other kinds only, which the window skips
+    .limit(PACE_WINDOW_SESSIONS * 3)
 
-  return sessions.map((session) => ({
-    id: session.id,
-    results: (session.results as SlotResult[] | null) ?? [],
-    completedAt: session.completedAt,
-  }))
+  return sessions
+    .map((session) => ({
+      id: session.id,
+      results: (session.results as SlotResult[] | null) ?? [],
+      completedAt: session.completedAt,
+    }))
+    .filter((session) => inPaceWindow(session.results))
+    .slice(0, PACE_WINDOW_SESSIONS)
 }
 
 /** Flatten pace-window sessions into the `TimedAttempt[]` the estimator reads. */
@@ -638,7 +669,7 @@ function toTimedAttempts(sessions: readonly PaceWindowSession[]): TimedAttempt[]
   const attempts: TimedAttempt[] = []
   for (const session of sessions) {
     const completedAt = session.completedAt ? session.completedAt.toISOString() : null
-    for (const result of countedTries(session.results)) {
+    for (const result of paceTries(session.results)) {
       attempts.push({
         sessionId: session.id,
         completedAt,
@@ -718,7 +749,7 @@ export async function getTimingReviewData(playerId: string): Promise<TimingRevie
   // stats; Tier-2 is judged against the child's own windowed spread).
   const cleanEffectiveMs: number[] = []
   for (const session of windowSessions) {
-    for (const result of countedTries(session.results)) {
+    for (const result of paceTries(session.results)) {
       if (classifyAttemptTiming(result).tier === 'tier1') continue
       const effective = getEffectiveResponseTimeMs(result)
       if (effective != null) cleanEffectiveMs.push(effective)
@@ -730,7 +761,8 @@ export async function getTimingReviewData(playerId: string): Promise<TimingRevie
   for (const session of windowSessions) {
     const completedAt = session.completedAt ? session.completedAt.toISOString() : null
     session.results.forEach((result, resultIndex) => {
-      if (!isCountedTry(result)) return
+      // Only arithmetic's tries are timed (and only they have a problem to show)
+      if (!isCountedTry(result) || !isPaceTry(result)) return
       const classification = classifyAttemptTiming(result, childStats)
 
       let displayTier: 'tier1' | 'tier2'
