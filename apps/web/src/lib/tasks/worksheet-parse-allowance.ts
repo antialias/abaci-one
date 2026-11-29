@@ -1,9 +1,11 @@
 /**
  * The monthly worksheet-parsing allowance (`maxOfflineParsingPerMonth`).
  *
- * It is the student's: the best plan among the student's parents
- * (`getEffectiveTierForStudent`) sets it, and every parse of that student's
- * sheets counts, whichever adult scans. A scanner who is not the student's
+ * It is the student's: every parse of that student's sheets counts,
+ * whichever adult scans. Its size is the better of the best plan among the
+ * student's parents (`getEffectiveTierForStudent`) and the scanner's own plan
+ * (`getTierForUser`, which also sees a household owner's plan), so nobody
+ * gets fewer scans than their own plan gives them. A scanner who is not the student's
  * parent (a teacher of a present student) is also held to their own plan's
  * number across every student they scan for, so a class of family-plan
  * students does not lend the teacher thirty scans each.

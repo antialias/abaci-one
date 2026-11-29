@@ -294,6 +294,33 @@ describe('worksheet parsing: the monthly allowance', () => {
     })
   })
 
+  it('a parent covered only through a household owner’s plan gets the family number', async () => {
+    const max = TIER_LIMITS.family.maxOfflineParsingPerMonth
+    // The owner of a household the parent belongs to pays; nobody linked to
+    // the kid has a plan of their own
+    const db = getCurrentEphemeralDb()
+    await db
+      .insert(schema.users)
+      .values({ id: 'household-owner', guestId: 'guest-household-owner' })
+    await familyPlan('household-owner')
+    await db
+      .insert(schema.households)
+      .values({ id: 'home', name: 'Home', ownerId: 'household-owner' })
+    await db.insert(schema.householdMembers).values([
+      { householdId: 'home', userId: 'household-owner', role: 'owner' },
+      { householdId: 'home', userId: 'parent', role: 'member' },
+    ])
+    await pastTasks(max - 1, 'completed')
+    await parseToEnd('complete')
+    const res = await parse()
+    expect(res.status).toBe(403)
+    expect(await res.json()).toMatchObject({
+      code: 'PARSING_LIMIT_REACHED',
+      limit: max,
+      count: max,
+    })
+  })
+
   it('two parents of one student share one allowance', async () => {
     const max = TIER_LIMITS.free.maxOfflineParsingPerMonth
     await pastTasks(max - 1, 'completed', { userId: 'parent' })

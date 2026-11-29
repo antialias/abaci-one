@@ -85,17 +85,19 @@ export const POST = withAuth(async (request, { userId, params }) => {
       })
     }
 
-    // Enforce the monthly parsing allowance: the student's, by the best plan
-    // among the student's parents, whoever scans; a scanner who is not a
-    // parent (a teacher) is also held to their own plan's number. Parses
-    // that did not fail, this month. The count here turns most requests away
-    // early; the task's creation checks it again atomically
+    // Enforce the monthly parsing allowance: the student's, counted whoever
+    // scans, and as large as the better of the student's plan (best among
+    // the student's parents) and the scanner's own plan (which knows
+    // household plans), so nobody scans less than their own plan allows. A
+    // scanner who is not a parent (a teacher) is also held to their own
+    // plan's number. Parses that did not fail, this month. The count here
+    // turns most requests away early; the task's creation checks it again
+    // atomically
     const { tier: studentTier } = await getEffectiveTierForStudent(playerId, userId)
+    const scannerMax = (await getLimitsForUser(userId)).maxOfflineParsingPerMonth
     const allowance = worksheetParseAllowance({
-      studentMax: getLimitsForTier(studentTier).maxOfflineParsingPerMonth,
-      scannerMax: (await isParentOf(userId, playerId))
-        ? undefined
-        : (await getLimitsForUser(userId)).maxOfflineParsingPerMonth,
+      studentMax: Math.max(getLimitsForTier(studentTier).maxOfflineParsingPerMonth, scannerMax),
+      scannerMax: (await isParentOf(userId, playerId)) ? undefined : scannerMax,
     })
     const usedUp = await usedUpTaskCap('worksheet-parse', { userId, playerId }, allowance)
     if (usedUp) return parsingLimitReached(usedUp.max, usedUp.used)
