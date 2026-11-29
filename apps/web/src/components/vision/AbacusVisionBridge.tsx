@@ -289,8 +289,11 @@ export function AbacusVisionBridge({
     clearSession: remoteClearSession,
   } = useRemoteCameraDesktop()
   // The frame numbers are read from. In auto mode the phone crops, so a raw
-  // (full-desk) frame, sent only as boundary-training data, is never read;
-  // in manual mode the desktop crops with its own calibration, as before.
+  // (full-desk) frame, sent only as boundary-training data, is not read, and
+  // with no live cropped frame nothing is read. In manual mode, once the
+  // calibration is saved the phone crops with the desktop's corners, and the
+  // reading below then applies remoteCalibration again to that already-cut
+  // picture; that behaviour is unchanged here.
   const remoteReadFrame =
     remoteCalibrationMode === 'auto' ? remoteLatestAbacusFrame : remoteLatestFrame
   // Shown when not calibrating: the frame read, or the desk until one arrives

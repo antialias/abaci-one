@@ -6,7 +6,11 @@
 
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { pickAbacusFrame, useRemoteCameraDesktop } from '../useRemoteCameraDesktop'
+import {
+  ABACUS_FRAME_MAX_LAG_MS,
+  pickAbacusFrame,
+  useRemoteCameraDesktop,
+} from '../useRemoteCameraDesktop'
 
 // Mock socket.io-client - use vi.hoisted for variables referenced in vi.mock
 const { mockSocket, mockIo } = vi.hoisted(() => {
@@ -273,7 +277,7 @@ describe('useRemoteCameraDesktop', () => {
       expect(result.current.latestFrame).toEqual(testFrame)
     })
 
-    describe('full-desk (raw) frames are never the abacus picture', () => {
+    describe('full-desk (raw) frames are not the abacus picture', () => {
       const corners = {
         topLeft: { x: 0, y: 0 },
         topRight: { x: 10, y: 0 },
@@ -343,6 +347,44 @@ describe('useRemoteCameraDesktop', () => {
         type AnyFrame = { imageData: string; mode?: 'raw' | 'cropped' }
         expect(pickAbacusFrame<AnyFrame>(raw(2), cropped(1))).toEqual(cropped(1))
         expect(pickAbacusFrame<AnyFrame>(cropped(3), cropped(3))).toEqual(cropped(3))
+      })
+
+      it('pickAbacusFrame: the cropped frame stands up to the threshold, not past it', () => {
+        type AnyFrame = { imageData: string; timestamp?: number; mode?: 'raw' | 'cropped' }
+        const c = cropped(10_000)
+        const pick = (rawAt: number) => pickAbacusFrame<AnyFrame>(raw(rawAt), c)
+        expect(ABACUS_FRAME_MAX_LAG_MS).toBe(1000)
+        expect(pick(10_000 + ABACUS_FRAME_MAX_LAG_MS - 1)).toBe(c)
+        expect(pick(10_000 + ABACUS_FRAME_MAX_LAG_MS)).toBe(c)
+        expect(pick(10_000 + ABACUS_FRAME_MAX_LAG_MS + 1)).toBeNull()
+        // A frame that cannot be dated counts as stale
+        expect(
+          pickAbacusFrame<AnyFrame>(raw(10_100), { imageData: 'undated', mode: 'cropped' })
+        ).toBeNull()
+      })
+
+      it('keeps the same cropped frame object while fresh raw frames arrive', () => {
+        const { result } = renderHook(() => useRemoteCameraDesktop())
+        const first = cropped(1000)
+
+        send(first)
+        send(raw(1200))
+        expect(result.current.latestAbacusFrame).toBe(first)
+      })
+
+      it('offers no abacus frame once only raw frames arrive past the threshold, and again when cropping resumes', () => {
+        const { result } = renderHook(() => useRemoteCameraDesktop())
+
+        send(cropped(1000))
+        for (let t = 1200; t <= 1000 + ABACUS_FRAME_MAX_LAG_MS; t += 200) send(raw(t))
+        expect(result.current.latestAbacusFrame?.imageData).toBe('cropped-1000')
+
+        send(raw(1000 + ABACUS_FRAME_MAX_LAG_MS + 200))
+        expect(result.current.latestAbacusFrame).toBeNull()
+        expect(result.current.latestFrame?.mode).toBe('raw')
+
+        send(cropped(2400))
+        expect(result.current.latestAbacusFrame?.imageData).toBe('cropped-2400')
       })
     })
 

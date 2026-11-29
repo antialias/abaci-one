@@ -20,21 +20,48 @@ interface RemoteCameraFrame {
 }
 
 /**
- * The frame that shows the abacus itself, or null if none has arrived.
+ * How much older than the newest raw frame the newest cropped frame may be
+ * and still count as the live abacus picture, by the frames' own timestamps
+ * (both stamped with Date.now() on the phone, so one clock).
  *
- * While practising, the phone sends cut-out (cropped) abacus frames and, a
- * few times a second, full-desk (raw) frames with the detected corners, kept
- * only as boundary-detector training data. A raw frame is never the abacus
- * picture: when the newest frame is raw, the newest cropped frame stands.
- * A frame with no mode (an older phone page) is taken as the abacus picture,
- * as it always was.
+ * While practising the phone sends cropped frames about every 100 ms (its
+ * capture loop at the default 10 fps) and raw training frames at most every
+ * 200 ms (TRAINING_CAPTURE_INTERVAL_MS on the phone page), so a live cropped
+ * frame is normally under ~200 ms older than a raw one. 1,000 ms leaves a
+ * wide margin for a slow phone or a hiccup, while a phone that has stopped
+ * cropping (Manual then back to Auto in camera setup, or a reloaded page
+ * with the markers out of view) goes back to showing the desk within a
+ * second instead of freezing on an old abacus picture.
  */
-export function pickAbacusFrame<F extends { mode?: FrameMode }>(
+export const ABACUS_FRAME_MAX_LAG_MS = 1000
+
+/**
+ * The live frame that shows the abacus itself, or null if there is none.
+ *
+ * During practice the phone sends cut-out (cropped) abacus frames and, a
+ * few times a second, full-desk (raw) frames with the detected corners, kept
+ * only as boundary-detector training data. This picks the frame for the
+ * practice docked feed and the camera setup modal to read, save and send:
+ * when the newest frame is raw, the newest cropped frame stands, unless it
+ * is more than ABACUS_FRAME_MAX_LAG_MS older than that raw frame (then the
+ * phone is sending only raw frames and there is no live abacus picture).
+ * A frame without a usable timestamp cannot be dated, so in that comparison
+ * it counts as stale (null): better the desk than an old abacus. A frame
+ * with no mode (an older phone page) is taken as the abacus picture, as it
+ * always was.
+ *
+ * Not covered: the vision-training capture pages (CameraCapture) still use
+ * every frame, raw or cropped.
+ */
+export function pickAbacusFrame<F extends { mode?: FrameMode; timestamp?: number }>(
   latestFrame: F | null,
   latestCroppedFrame: F | null
 ): F | null {
   if (!latestFrame) return null
-  return latestFrame.mode === 'raw' ? latestCroppedFrame : latestFrame
+  if (latestFrame.mode !== 'raw') return latestFrame
+  if (!latestCroppedFrame) return null
+  const lag = Number(latestFrame.timestamp) - Number(latestCroppedFrame.timestamp)
+  return Number.isFinite(lag) && lag <= ABACUS_FRAME_MAX_LAG_MS ? latestCroppedFrame : null
 }
 
 interface UseRemoteCameraDesktopReturn {
@@ -47,9 +74,10 @@ interface UseRemoteCameraDesktopReturn {
   /** Latest cropped (rectified) frame - useful for preview during calibration */
   latestCroppedFrame: RemoteCameraFrame | null
   /**
-   * Latest frame showing the abacus (never a full-desk raw frame): what to
-   * read numbers from, save as column pictures and send to observers.
-   * See pickAbacusFrame.
+   * Latest live frame showing the abacus (not a full-desk raw frame, and null
+   * when the phone sends only raw frames): what practice's docked feed and
+   * the camera setup modal read numbers from, save as column pictures and
+   * send to observers. See pickAbacusFrame.
    */
   latestAbacusFrame: RemoteCameraFrame | null
   /** Frame rate (frames per second) */
