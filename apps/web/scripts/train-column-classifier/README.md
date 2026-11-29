@@ -258,6 +258,7 @@ training defaults to a fresh `local-<date>-<time>` id per run. Every weight file
 scripts/publish-vision-model.sh --dry-run column-classifier sitting-split-cnn-20261129
 scripts/publish-vision-model.sh column-classifier sitting-split-cnn-20261129
 scripts/publish-vision-model.sh --no-activate column-classifier ID   # upload only
+scripts/publish-vision-model.sh --activate-only column-classifier ID # serve an id already there
 ```
 
 Check what a running server serves, through the same code the browser uses:

@@ -2,6 +2,7 @@
 # Publish a trained vision model from this laptop to production, then serve it.
 #
 #   scripts/publish-vision-model.sh [--dry-run] [--no-activate] <type> <id>
+#   scripts/publish-vision-model.sh [--dry-run] --activate-only <type> <id>
 #
 # Uploads the top-level *.json and *.bin of
 #   data/vision-training/models/<type>/<id>/
@@ -15,10 +16,16 @@
 # An id is published once: its files are cached by browsers for a year, so an
 # id that already exists at the destination is refused (train again for a new
 # id; there is no force flag). Every weight file model.json names must be
-# present before anything is sent.
+# present before anything is sent. The files go up under a temporary folder
+# name and are renamed to <id> only when all of them have arrived, so an
+# upload that stops halfway never leaves a half-made id behind.
 #
 #   --dry-run      print what would run, change nothing
 #   --no-activate  upload the files, leave active.json as it is
+#   --activate-only  upload nothing; serve an id already published (after
+#                    --no-activate, or to go back to an earlier model)
+#
+# VISION_MODEL_SRC overrides the local models folder (for testing).
 #
 # VISION_MODEL_DEST overrides the destination models folder: either
 # user@host:/path or a local path (for testing).
@@ -30,7 +37,7 @@ set -euo pipefail
 DEFAULT_DEST='antialias@nas.home.network:/volume1/homes/antialias/projects/abaci.one/data/vision-training/models'
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="$(dirname "$SCRIPT_DIR")"
-MODELS_DIR="$APP_DIR/data/vision-training/models"
+MODELS_DIR="${VISION_MODEL_SRC:-$APP_DIR/data/vision-training/models}"
 
 usage() {
   sed -n '2,/^# Plain bash/p' "$0" | sed 's/^# \{0,1\}//'
@@ -39,11 +46,13 @@ usage() {
 
 DRY_RUN=0
 ACTIVATE=1
+ACTIVATE_ONLY=0
 POSITIONAL=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --no-activate) ACTIVATE=0 ;;
+    --activate-only) ACTIVATE_ONLY=1 ;;
     -h | --help) usage 0 ;;
     -*) echo "Unknown option: $1" >&2; usage 2 ;;
     *) POSITIONAL+=("$1") ;;
@@ -51,6 +60,10 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ "${#POSITIONAL[@]}" -eq 2 ] || usage 2
+if [ "$ACTIVATE" -eq 0 ] && [ "$ACTIVATE_ONLY" -eq 1 ]; then
+  echo "--no-activate and --activate-only cannot be used together" >&2
+  exit 2
+fi
 TYPE="${POSITIONAL[0]}"
 ID="${POSITIONAL[1]}"
 
@@ -65,12 +78,14 @@ if ! printf '%s' "$ID" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'; then
 fi
 
 SRC="$MODELS_DIR/$TYPE/$ID"
-if [ ! -f "$SRC/model.json" ]; then
+MISSING=""
+if [ "$ACTIVATE_ONLY" -eq 1 ]; then
+  : # nothing is read from this laptop
+elif [ ! -f "$SRC/model.json" ]; then
   echo "No model.json in $SRC" >&2
   exit 1
-fi
 # Every weight file model.json names, present beside it as a plain file.
-if ! MISSING="$(node -e '
+elif ! MISSING="$(node -e '
   const fs = require("fs"), path = require("path")
   const dir = process.argv[1]
   let manifest
@@ -137,6 +152,7 @@ dest_spec() {
 # The files to send: top-level, regular, plain-named, .json or .bin.
 FILES=()
 for f in "$SRC"/*.json "$SRC"/*.bin; do
+  [ "$ACTIVATE_ONLY" -eq 0 ] || break
   [ -f "$f" ] && [ ! -L "$f" ] || continue
   name="$(basename "$f")"
   if printf '%s' "$name" | grep -Eq '^[A-Za-z0-9_-][A-Za-z0-9._-]*$'; then
@@ -166,29 +182,61 @@ exists_at_dest() {
   test -e "$1"
 }
 
-if exists_at_dest "$MODEL_DEST"; then
-  echo "Not publishing: $TYPE/$ID already exists at $(dest_spec "$MODEL_DEST")." >&2
-  echo "An id is published once (browsers cache its files for a year); train again for a new id." >&2
-  exit 1
-fi
-TYPE_IS_NEW=0
-exists_at_dest "$TYPE_DEST" || TYPE_IS_NEW=1
+# What a stopped run leaves behind is removed on the way out: the temporary
+# pointer file here, and a half-sent upload folder at the destination.
+POINTER_TMP=""
+STAGING=""
+cleanup() {
+  if [ -n "$POINTER_TMP" ]; then
+    rm -f "$POINTER_TMP"
+  fi
+  if [ -n "$STAGING" ] && [ "$DRY_RUN" -eq 0 ]; then
+    if [ -n "$REMOTE" ]; then
+      ssh -o BatchMode=yes "$REMOTE" "$(printf ' %q' rm -rf "$STAGING")" >/dev/null 2>&1 || true
+    else
+      rm -rf "$STAGING" || true
+    fi
+  fi
+}
+trap cleanup EXIT
 
-echo "Publishing $TYPE/$ID (${#FILES[@]} files) to $(dest_spec "$MODEL_DEST")"
-[ "$DRY_RUN" -eq 1 ] && echo "(dry run: nothing is changed)"
-
-# Folders this creates are readable and searchable by everyone (the app reads them).
-at_dest mkdir -p "$MODEL_DEST"
-if [ "$TYPE_IS_NEW" -eq 1 ]; then
-  at_dest chmod a+rx "$TYPE_DEST" "$MODEL_DEST"
+if [ "$ACTIVATE_ONLY" -eq 1 ]; then
+  if ! exists_at_dest "$MODEL_DEST/model.json"; then
+    echo "Not serving: $TYPE/$ID is not published at $(dest_spec "$MODEL_DEST")." >&2
+    exit 1
+  fi
+  [ "$DRY_RUN" -eq 1 ] && echo "(dry run: nothing is changed)"
 else
-  at_dest chmod a+rx "$MODEL_DEST"
-fi
-run rsync -t --chmod=a+rX "${FILES[@]}" "$(dest_spec "$MODEL_DEST")/"
+  if exists_at_dest "$MODEL_DEST"; then
+    echo "Not publishing: $TYPE/$ID already exists at $(dest_spec "$MODEL_DEST")." >&2
+    echo "An id is published once (browsers cache its files for a year); train again for a new id." >&2
+    echo "To serve it as it is: --activate-only." >&2
+    exit 1
+  fi
+  TYPE_IS_NEW=0
+  exists_at_dest "$TYPE_DEST" || TYPE_IS_NEW=1
 
-if [ "$ACTIVATE" -eq 0 ]; then
-  echo "Uploaded; active.json left as it is (--no-activate)."
-  exit 0
+  echo "Publishing $TYPE/$ID (${#FILES[@]} files) to $(dest_spec "$MODEL_DEST")"
+  [ "$DRY_RUN" -eq 1 ] && echo "(dry run: nothing is changed)"
+
+  # Sent under a temporary name the app never serves (ids do not start with a
+  # dot), renamed to the id once every file is there. Folders this creates are
+  # readable and searchable by everyone (the app reads them).
+  STAGING="$TYPE_DEST/.$ID.publish-$$.tmp"
+  at_dest mkdir -p "$STAGING"
+  if [ "$TYPE_IS_NEW" -eq 1 ]; then
+    at_dest chmod a+rx "$TYPE_DEST" "$STAGING"
+  else
+    at_dest chmod a+rx "$STAGING"
+  fi
+  run rsync -t --chmod=a+rX "${FILES[@]}" "$(dest_spec "$STAGING")/"
+  at_dest mv "$STAGING" "$MODEL_DEST"
+  STAGING=""
+
+  if [ "$ACTIVATE" -eq 0 ]; then
+    echo "Uploaded; active.json left as it is (--no-activate)."
+    exit 0
+  fi
 fi
 
 POINTER_JSON="$(printf '{"id":"%s","activatedAt":"%s"}' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)")"
@@ -197,7 +245,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   POINTER="${TMPDIR:-/tmp}/vision-active.XXXXXX"
 else
   POINTER="$(mktemp "${TMPDIR:-/tmp}/vision-active.XXXXXX")"
-  trap 'rm -f "$POINTER"' EXIT
+  POINTER_TMP="$POINTER"
   printf '%s\n' "$POINTER_JSON" >"$POINTER"
 fi
 TEMP_NAME=".active.json.publish-$$.tmp"
