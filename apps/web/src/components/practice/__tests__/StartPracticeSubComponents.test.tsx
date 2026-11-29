@@ -4,10 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SESSION_PREFERENCES } from '@/db/schema/player-session-preferences'
 import type { CurriculumPhase } from '@/lib/curriculum/definitions'
 import { PurposeDistributionBar } from '@/lib/curriculum/parts/arithmetic/browser/settings/PurposeDistributionBar'
+import type { OffersResponse } from '@/lib/curriculum/plan/offers'
 import type { SessionMode } from '@/lib/curriculum/session-mode'
 import { StartPracticeModalProvider } from '../StartPracticeModalContext'
 import { DurationSelector, GameBreakSettings, SessionFocusInfo } from '../start-practice-modal'
 import { PlanStrip } from '../start-screen/PlanStrip'
+import { THREE_PART_OFFERS } from '../start-screen/pictureFixtures'
+import { fallbackOffers } from '../start-screen/plan-view'
 
 // Mock ThemeContext
 vi.mock('@/contexts/ThemeContext', () => ({
@@ -180,6 +183,7 @@ const remediationSessionMode: SessionMode = {
 interface WrapperProps {
   children: ReactNode
   sessionMode?: SessionMode
+  offers?: OffersResponse | null
 }
 
 function createWrapper(overrides: Partial<WrapperProps> = {}) {
@@ -191,6 +195,7 @@ function createWrapper(overrides: Partial<WrapperProps> = {}) {
         studentName="Test Student"
         focusDescription="Test focus"
         sessionMode={overrides.sessionMode ?? defaultSessionMode}
+        offers={overrides.offers ?? null}
         savedPreferences={{
           ...DEFAULT_SESSION_PREFERENCES,
           gameBreakEnabledGames: ['game1', 'game2'],
@@ -273,8 +278,17 @@ describe('PlanStrip (practice-kinds A28.11)', () => {
     expect(panel.querySelector('[data-element="part-time-minutes"]')).toHaveTextContent('4 min')
   })
 
+  /** The saved plan as `/offers` would answer it, with Linear ready to add */
+  function offersWithLinear(): OffersResponse {
+    const saved = fallbackOffers(DEFAULT_SESSION_PREFERENCES)
+    const linear = THREE_PART_OFFERS.kinds.find((k) => k.key === 'arithmetic:linear')!
+    return { ...saved, kinds: [...saved.kinds, { ...linear, inPlan: false }] }
+  }
+
   it('lists the parts to add, and adds one', () => {
-    render(<PlanStrip dialogWidth={null} />, { wrapper: createWrapper() })
+    render(<PlanStrip dialogWidth={null} />, {
+      wrapper: createWrapper({ offers: offersWithLinear() }),
+    })
 
     fireEvent.click(screen.getByRole('button', { name: /Add/ }))
     expect(screen.getByText('Add a part')).toBeInTheDocument()
@@ -284,6 +298,20 @@ describe('PlanStrip (practice-kinds A28.11)', () => {
 
     const tiles = document.querySelectorAll('[data-element="part-tile"]')
     expect(tiles).toHaveLength(3)
+  })
+
+  it('shows the saved plan alone when /offers could not be read: no + Add, no offer', () => {
+    render(<PlanStrip dialogWidth={null} />, { wrapper: createWrapper({ offers: null }) })
+
+    const saved = fallbackOffers(DEFAULT_SESSION_PREFERENCES)
+    const keys = [...document.querySelectorAll('[data-element="part-tile"]')].map(
+      (t) => (t as HTMLElement).dataset.part
+    )
+    expect(keys).toEqual(saved.plan.parts.map((p) => `${p.kind}:${p.presentation}`))
+    expect(saved.kinds.map((k) => k.key)).toEqual(keys)
+    expect(saved.offer).toBeNull()
+    expect(screen.queryByRole('button', { name: /Add/ })).toBeNull()
+    expect(document.querySelector('[data-element="offer-card"]')).toBeNull()
   })
 })
 

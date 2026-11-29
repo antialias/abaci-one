@@ -9,7 +9,8 @@
 
 import { css } from '../../../../styled-system/css'
 
-export const GAME_MARK_PX = 24
+/** One button between two tiles, no gap either side (A30) */
+export const GAME_MARK_PX = 30
 
 export interface GameMarkProps {
   /** The part the game follows */
@@ -30,8 +31,7 @@ export function GameMark({ name, on, onToggle }: GameMarkProps) {
       className={css({
         flex: `0 0 ${GAME_MARK_PX}px`,
         width: `${GAME_MARK_PX}px`,
-        height: '2.5rem',
-        alignSelf: 'center',
+        alignSelf: 'stretch',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -39,7 +39,7 @@ export function GameMark({ name, on, onToggle }: GameMarkProps) {
         border: 'none',
         background: 'none',
         cursor: 'pointer',
-        fontSize: '1.125rem',
+        fontSize: '18px',
         lineHeight: 1,
         borderRadius: '6px',
         transition: 'opacity 0.15s ease',

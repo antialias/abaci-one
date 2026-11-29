@@ -15,14 +15,17 @@ import { useTheme } from '@/contexts/ThemeContext'
 import { css } from '../../../../styled-system/css'
 import { useStartPracticeModal } from '../StartPracticeModalContext'
 import { AddList } from './AddList'
-import { AddTile } from './AddTile'
-import { GameMark } from './GameMark'
+import { ADD_TILE_PX, AddTile } from './AddTile'
+import { GAME_MARK_PX, GameMark } from './GameMark'
 import { PanelCard } from './PanelCard'
 import { PartPanel } from './PartPanel'
-import { PartTile, TILE_MIN_PX } from './PartTile'
-import { runsOf, WIDE_DIALOG_PX } from './plan-view'
+import { PartTile, TILE_MIN_PX, tileMaxPx } from './PartTile'
+import { WIDE_DIALOG_PX } from './plan-view'
 
-/** The gap between strip items (A28.11 sizing) */
+/**
+ * Space before + Add, and between two parts when no game marks show (A30:
+ * the pictures' proportions replace A28.11's 56/24/44/8).
+ */
 export const STRIP_GAP_PX = 8
 
 type Open = { type: 'part'; key: string } | { type: 'add' } | null
@@ -34,6 +37,7 @@ export function PlanStrip({ dialogWidth }: { dialogWidth: number | null }) {
     plan,
     planView,
     offers,
+    offersRead,
     durationMinutes,
     gameBreakEnabled,
     showGameBreakSettings,
@@ -95,7 +99,6 @@ export function PlanStrip({ dialogWidth }: { dialogWidth: number | null }) {
         : next
     )
 
-  const runs = runsOf(parts)
   const sole = parts.length <= 1
 
   return (
@@ -119,47 +122,59 @@ export function PlanStrip({ dialogWidth }: { dialogWidth: number | null }) {
       </div>
       <div
         data-element="plan-strip"
-        className={css({ display: 'flex', flexWrap: 'wrap', alignItems: 'stretch' })}
-        style={{ gap: STRIP_GAP_PX }}
+        className={css({ display: 'flex', flexWrap: 'wrap', alignItems: 'stretch', rowGap: '8px' })}
       >
-        {runs.map((run, r) => {
-          const runMinutes = run.reduce((sum, v) => sum + Math.max(v.minutes, 1), 0)
+        {parts.map((view, i) => {
+          const last = i === parts.length - 1
+          const mark = marksShown && !last
+          // A tile and the mark after it are one unit, so the strip wraps only
+          // after a mark and a mark never starts a line
+          const after = last ? 0 : mark ? GAME_MARK_PX : STRIP_GAP_PX
+          const minutes = Math.max(view.minutes, 0.5)
           return (
             <div
-              key={run[0].key}
-              data-element="plan-run"
+              key={view.key}
+              data-element="plan-unit"
+              data-part={view.key}
               className={css({ display: 'flex', flexWrap: 'nowrap', alignItems: 'stretch' })}
-              style={{ gap: STRIP_GAP_PX, flex: `${runMinutes} 1 0` }}
+              style={{
+                flex: `${minutes} 1 ${after}px`,
+                minWidth: TILE_MIN_PX + after,
+                maxWidth: tileMaxPx(view.minutes) + after,
+              }}
             >
-              {run.map((view, i) => (
-                <div key={view.key} className={css({ display: 'contents' })}>
-                  <div
-                    ref={anchor(view.key)}
-                    className={css({ display: 'flex' })}
-                    style={{ flex: `${Math.max(view.minutes, 1)} 1 0`, minWidth: TILE_MIN_PX }}
-                  >
-                    <PartTile
-                      view={view}
-                      selected={shown?.type === 'part' && shown.key === view.key}
-                      onSelect={() => toggle({ type: 'part', key: view.key })}
-                      onRemove={sole ? undefined : () => plan.removePart(view.key)}
-                    />
-                  </div>
-                  {marksShown && (i < run.length - 1 || r < runs.length - 1) && (
-                    <GameMark
-                      name={view.name}
-                      on={view.part.gameAfter}
-                      onToggle={() => plan.setGameAfter(view.key, !view.part.gameAfter)}
-                    />
-                  )}
-                </div>
-              ))}
+              <div
+                ref={anchor(view.key)}
+                className={css({ display: 'flex', flex: '1 1 0', minWidth: 0 })}
+              >
+                <PartTile
+                  view={view}
+                  selected={shown?.type === 'part' && shown.key === view.key}
+                  onSelect={() => toggle({ type: 'part', key: view.key })}
+                  onRemove={sole ? undefined : () => plan.removePart(view.key)}
+                />
+              </div>
+              {mark ? (
+                <GameMark
+                  name={view.name}
+                  on={view.part.gameAfter}
+                  onToggle={() => plan.setGameAfter(view.key, !view.part.gameAfter)}
+                />
+              ) : (
+                !last && <div aria-hidden="true" style={{ flex: `0 0 ${STRIP_GAP_PX}px` }} />
+              )}
             </div>
           )
         })}
-        <div ref={anchor('+add')} className={css({ display: 'flex' })}>
-          <AddTile open={shown?.type === 'add'} onToggle={() => toggle({ type: 'add' })} />
-        </div>
+        {offersRead && (
+          <div
+            ref={anchor('+add')}
+            className={css({ display: 'flex' })}
+            style={{ flex: `0 0 ${ADD_TILE_PX}px`, marginLeft: STRIP_GAP_PX }}
+          >
+            <AddTile open={shown?.type === 'add'} onToggle={() => toggle({ type: 'add' })} />
+          </div>
+        )}
       </div>
       {shown && (
         <div ref={panelRef}>

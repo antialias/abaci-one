@@ -8,7 +8,7 @@
 import { useTheme } from '@/contexts/ThemeContext'
 import { css } from '../../../../styled-system/css'
 
-export const ADD_TILE_PX = 44
+export const ADD_TILE_PX = 32
 
 export function AddTile({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const { resolvedTheme } = useTheme()
@@ -45,7 +45,7 @@ export function AddTile({ open, onToggle }: { open: boolean; onToggle: () => voi
       }}
     >
       <span className={css({ fontSize: '1.375rem', lineHeight: 1, fontWeight: '300' })}>+</span>
-      <span className={css({ fontSize: '0.75rem', lineHeight: 1.2 })}>Add</span>
+      <span className={css({ fontSize: '0.6875rem', lineHeight: 1.2 })}>Add</span>
     </button>
   )
 }

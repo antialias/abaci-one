@@ -100,24 +100,6 @@ export function tileMinutes(view: PartView): number {
   return displayMinutes(view.minutes)
 }
 
-/**
- * The runs of parts the strip keeps on one line: a run ends after a part with
- * a game after it (A28.11 sizing: the strip wraps only at game marks).
- */
-export function runsOf<T extends { part: PlanPart }>(parts: readonly T[]): T[][] {
-  const runs: T[][] = []
-  let run: T[] = []
-  parts.forEach((view, i) => {
-    run.push(view)
-    if (view.part.gameAfter && i < parts.length - 1) {
-      runs.push(run)
-      run = []
-    }
-  })
-  if (run.length > 0) runs.push(run)
-  return runs
-}
-
 /** The settings strip's width rule (A28.11): 400 px up to three parts, 100 more per part, at most 720. */
 export function dialogWidthFor(partCount: number): number {
   return Math.min(720, 400 + 100 * Math.max(0, partCount - 3))
@@ -128,9 +110,10 @@ export const WIDE_DIALOG_PX = 600
 
 /**
  * What the screen shows when `/offers` cannot be read: the plan the
- * preferences hold (derived when none is stored, A28.1), every registered
- * part, each ready, and no offer. The session's own standing still decides
- * what runs.
+ * preferences hold (derived when none is stored, A28.1), its own parts only,
+ * and no offer. Nothing else is offered: a kind may be switched off or not
+ * ready, and only `/offers` knows (the strip hides + Add). The session's own
+ * standing still decides what runs.
  */
 export function fallbackOffers(
   prefs: PlayerSessionPreferencesConfig | null | undefined
@@ -146,6 +129,7 @@ export function fallbackOffers(
   for (const [kindId, kind] of partKinds) {
     for (const presentation of kind.presentations.values()) {
       const key = planKey({ kind: kindId, presentation: presentation.id })
+      if (!inPlan.has(key)) continue
       kinds.push({
         key,
         kind: kindId,
@@ -154,7 +138,7 @@ export function fallbackOffers(
         emoji: presentation.emoji,
         family: presentation.family,
         sentence: presentation.sentence,
-        inPlan: inPlan.has(key),
+        inPlan: true,
         standing: { state: 'ready' },
         level: null,
         startingMinutes: presentation.startingMinutes,
@@ -169,6 +153,12 @@ export function fallbackOffers(
     kinds,
     offer: null,
   }
+}
+
+/** A sentence up to its first full stop: the offer card's body (C11, A30). */
+export function firstSentence(sentence: string): string {
+  const match = /^.*?\.(?=\s|$)/.exec(sentence)
+  return match ? match[0] : sentence
 }
 
 /** `{sentence}` with its first letter in lower case (A28.11 C11). */

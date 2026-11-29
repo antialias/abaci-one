@@ -100,8 +100,10 @@ interface StartPracticeModalContextValue {
   // Session config (state + setters)
   durationMinutes: number
   setDurationMinutes: (min: number) => void
-  /** What `/offers` answered (practice-kinds A28.5); built from the registry when it could not be read */
+  /** What `/offers` answered (practice-kinds A28.5); the saved plan alone when it could not be read */
   offers: OffersResponse
+  /** False when `/offers` could not be read: nothing can be added */
+  offersRead: boolean
   /** The plan on screen and its edits (A28.11); Start sends `draft` */
   plan: PlanDraft
   /** Each part of the draft with its minutes or why it sits out */
@@ -877,6 +879,7 @@ export function StartPracticeModalProvider({
     durationMinutes,
     setDurationMinutes,
     offers,
+    offersRead: offersProp != null,
     plan,
     planView,
     offer,

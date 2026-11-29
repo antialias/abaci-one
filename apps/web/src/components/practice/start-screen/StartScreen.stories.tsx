@@ -130,7 +130,7 @@ function Picture({
 async function measureStrip() {
   await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
   const strips = document.querySelectorAll<HTMLElement>(
-    '[data-element="plan-strip"], [data-element="summary-strip"], [data-element="plan-run"]'
+    '[data-element="plan-strip"], [data-element="summary-strip"], [data-element="plan-unit"]'
   )
   for (const strip of strips) {
     if (strip.scrollWidth > strip.clientWidth + 1) {

@@ -12,14 +12,15 @@ import { type APIRequestContext, expect, type Page, test } from '@playwright/tes
  * Create a test player via the debug API (creates player, initializes curriculum,
  * enables basic skills, and creates a session). Returns the playerId for cleanup.
  */
-async function createTestPlayer(page: Page): Promise<string> {
+async function createTestPlayer(
+  page: Page,
+  setup: { preset: 'minimal' | 'game-break'; setupOnly?: boolean } = { preset: 'minimal' }
+): Promise<string> {
   // Establish session cookies
   await page.goto('/')
   await page.waitForLoadState('networkidle')
 
-  const response = await page.request.post('/api/debug/practice-session', {
-    data: { preset: 'minimal' },
-  })
+  const response = await page.request.post('/api/debug/practice-session', { data: setup })
   expect(response.ok(), `Debug API failed: ${await response.text()}`).toBeTruthy()
 
   const { playerId } = await response.json()
@@ -216,20 +217,15 @@ test.describe('StartPracticeModal', () => {
   })
 
   test('game break toggle works', async ({ page }) => {
-    const playerId = await createTestPlayer(page)
+    // Game breaks show with two parts running: the preset's saved plan is
+    // Abacus, a game, Visualize
+    const playerId = await createTestPlayer(page, { preset: 'game-break', setupOnly: true })
     cleanupPlayerIds.push(playerId)
 
     await openModal(page, playerId)
     await expandSettings(page)
 
-    const gameBreakSetting = page.locator('[data-setting="game-break"]')
-
-    // Game break section might not be visible if only 1 practice mode is enabled
-    // (the minimal preset only enables abacus). If not visible, skip this test.
-    if (!(await gameBreakSetting.isVisible({ timeout: 2000 }).catch(() => false))) {
-      test.skip()
-      return
-    }
+    await expect(page.locator('[data-setting="game-break"]')).toBeVisible()
 
     const toggleButton = page.locator('[data-action="toggle-game-break"]')
     await expect(toggleButton).toBeVisible()
@@ -514,19 +510,13 @@ test.describe('StartPracticeModal', () => {
   })
 
   test('game break duration selection works', async ({ page }) => {
-    const playerId = await createTestPlayer(page)
+    const playerId = await createTestPlayer(page, { preset: 'game-break', setupOnly: true })
     cleanupPlayerIds.push(playerId)
 
     await openModal(page, playerId)
     await expandSettings(page)
 
-    const gameBreakSetting = page.locator('[data-setting="game-break"]')
-
-    // Skip if game break section not visible (single mode only)
-    if (!(await gameBreakSetting.isVisible({ timeout: 2000 }).catch(() => false))) {
-      test.skip()
-      return
-    }
+    await expect(page.locator('[data-setting="game-break"]')).toBeVisible()
 
     // Ensure game breaks are enabled
     const toggleButton = page.locator('[data-action="toggle-game-break"]')
@@ -550,7 +540,8 @@ test.describe('StartPracticeModal', () => {
 
 // ---------------------------------------------------------------------------
 // The start screen on the kid's saved plan (practice-kinds A28.10 K6b), on the
-// seeded skill ladder: Beginner (Linear not yet) and Advanced (Linear ready).
+// seeded skill ladder: Beginner (Linear not yet) and Advanced (Linear ready),
+// each as the server itself reads them; nothing here answers for /offers.
 // ---------------------------------------------------------------------------
 
 /** Seed one ladder student and wait for the task to finish */
@@ -594,26 +585,6 @@ async function resetPreferences(playerId: string) {
 async function waitForSaved(page: Page) {
   await expect(page.locator('[data-element="save-status"]')).toContainText('Saved', {
     timeout: 10_000,
-  })
-}
-
-/**
- * A28.10 has the seeded Advanced linear-ready; on the local database its
- * /offers reads Linear "not yet: … 0 of 6 there" (the server's standing, not
- * this screen's; A30). These tests are about the screen, so the browser is
- * shown the server's answer with Linear ready and offered, as Advanced's
- * would read.
- */
-async function showLinearReady(page: Page) {
-  await page.route('**/api/curriculum/*/offers', async (route) => {
-    const response = await route.fetch()
-    const body = await response.json()
-    for (const kind of body.kinds) {
-      if (kind.key === 'arithmetic:linear') kind.standing = { state: 'ready' }
-    }
-    const linear = body.kinds.find((k: { key: string }) => k.key === 'arithmetic:linear')
-    body.offer = linear?.inPlan ? null : { type: 'ready', key: 'arithmetic:linear' }
-    await route.fulfill({ response, json: body })
   })
 }
 
@@ -664,7 +635,6 @@ test.describe('the start screen on the saved plan', () => {
     page,
   }) => {
     await resetPreferences(students.advanced)
-    await showLinearReady(page)
     await openModal(page, students.advanced)
     const card = page.locator('[data-element="offer-card"]')
     await expect(card).toContainText('Linear is ready')
@@ -688,7 +658,6 @@ test.describe('the start screen on the saved plan', () => {
 
   test('Advanced: Not yet puts the card away; Linear stays in + Add', async ({ page }) => {
     await resetPreferences(students.advanced)
-    await showLinearReady(page)
     await openModal(page, students.advanced)
     const card = page.locator('[data-element="offer-card"]')
     await expect(card).toContainText('Linear is ready')
@@ -702,13 +671,19 @@ test.describe('the start screen on the saved plan', () => {
     await expect(linear.locator('[data-action="add-kind"]')).toBeVisible()
   })
 
-  test('Linear half-and-half: Start sends the plan with Linear split', async ({ page }) => {
+  test('Linear half-and-half: two Linear parts, the abacus put away between, no game', async ({
+    page,
+  }) => {
     await resetPreferences(students.advanced)
-    await showLinearReady(page)
     await openModal(page, students.advanced)
     await page.locator('[data-element="offer-card"] [data-action="offer-accept"]').click()
     await expandSettings(page)
-    await page.locator('[data-option="duration-20"]').click()
+    await page.locator('[data-option="duration-5"]').click()
+    // Linear alone, so the session is the two halves
+    for (const key of ['arithmetic:abacus', 'arithmetic:visualization']) {
+      await tile(page, key).locator('[data-action="remove-part"]').click()
+    }
+    expect(await stripKeys(page)).toEqual(['arithmetic:linear'])
 
     await openPart(page, 'arithmetic:linear')
     for (const choice of ['automatic', 'with', 'without', 'half']) {
@@ -725,63 +700,131 @@ test.describe('the start screen on the saved plan', () => {
     )
     await page.locator('[data-action="start-practice"]').click()
     const body = (await sent).postDataJSON() as {
-      plan: { parts: { presentation: string; gameAfter: boolean; settings?: unknown }[] }
+      plan: { parts: { presentation: string; settings?: unknown }[] }
       enabledParts?: unknown
       partTimeWeights?: unknown
     }
     expect(body.enabledParts).toBeUndefined()
     expect(body.partTimeWeights).toBeUndefined()
-    expect(body.plan.parts.map((p) => p.presentation)).toEqual([
-      'abacus',
-      'visualization',
-      'linear',
+    expect(body.plan.parts).toEqual([
+      expect.objectContaining({ presentation: 'linear', settings: { abacus: 'half' } }),
     ])
-    expect(body.plan.parts[2].settings).toEqual({ abacus: 'half' })
-    // The two linear halves, the abacus put away between and no game, are the
-    // server's (K6a-1's plan-on-students test): on this database the server
-    // still sits Linear out as not ready, so the session is not inspected here.
 
     const skip = page.getByRole('button', { name: 'Skip for now' })
     if (await skip.isVisible({ timeout: 5_000 }).catch(() => false)) await skip.click()
     await page.waitForURL(new RegExp(`/practice/${students.advanced}(\\?|$)`), {
       timeout: 60_000,
     })
+
+    // The server's session: Linear with the abacus, no game, Linear without
     const res = await page.request.get(`/api/curriculum/${students.advanced}/sessions/plans`)
-    const { plan } = (await res.json()) as { plan: { id: string } | null }
-    if (plan) {
+    const { plan } = (await res.json()) as {
+      plan: { id: string; parts: { type: string; useAbacus?: boolean; gameAfter?: boolean }[] }
+    }
+    try {
+      expect(plan.parts.map((p) => [p.type, p.useAbacus, p.gameAfter])).toEqual([
+        ['linear', true, false],
+        ['linear', false, expect.anything()],
+      ])
+
+      // Through the first half: every problem answered right, until the part ends
+      const transition = page.locator(
+        '[data-component="part-transition-screen"], [data-component="abacus-notice-screen"]'
+      )
+      const problem = page.locator('[data-component="linear-problem"][data-status="active"]')
+      for (let answered = 0; !(await transition.isVisible()); answered++) {
+        expect(answered, 'the first half ends').toBeLessThan(60)
+        await expect(problem.or(transition)).toBeVisible({ timeout: 15_000 })
+        if (await transition.isVisible()) break
+        const value = await problem.getAttribute('data-correct-answer')
+        expect(value).toBeTruthy()
+        await page.keyboard.type(String(value), { delay: 30 })
+        if (await problem.isVisible()) await page.keyboard.press('Enter')
+        await expect(problem.or(transition)).toBeVisible({ timeout: 15_000 })
+      }
+      await expect(transition.locator('[data-element="abacus-action"]')).toContainText(
+        'Put your abacus aside'
+      )
+      await expect(page.locator('[data-component="game-break-screen"]')).toHaveCount(0)
+      const next = page.locator('[data-action="skip-transition"]')
+      if (await next.isVisible()) await next.click()
+      await expect(page.locator('[data-component="linear-problem"]')).toBeVisible({
+        timeout: 15_000,
+      })
+      await expect(page.locator('[data-component="game-break-screen"]')).toHaveCount(0)
+    } finally {
       await page.request.patch(`/api/curriculum/${students.advanced}/sessions/plans/${plan.id}`, {
         data: { action: 'abandon' },
       })
     }
   })
 
-  test('phone: the dialog fills the screen and the strip wraps only at game marks', async ({
+  test('the strip: a tile is as wide as its minutes, from 54 px to 16 px a minute', async ({
     page,
   }) => {
+    await resetPreferences(students.advanced)
+    await openModal(page, students.advanced)
+    await page.locator('[data-element="offer-card"] [data-action="offer-accept"]').click()
+    await expandSettings(page)
+    await page.locator('[data-option="duration-20"]').click()
+    await expect(tile(page, 'arithmetic:abacus')).toContainText('10 min')
+    await expect(tile(page, 'arithmetic:visualization')).toContainText('5 min')
+    await expect(tile(page, 'arithmetic:linear')).toContainText('5 min')
+
+    const tiles = await page.locator('[data-element="part-tile"]').evaluateAll((els) =>
+      els.map((t) => ({
+        key: t.getAttribute('data-part'),
+        minutes: Number(/(\d+(?:\.\d+)?) min/.exec(t.textContent ?? '')?.[1]),
+        width: t.getBoundingClientRect().width,
+      }))
+    )
+    const modal = await page.locator('[data-component="start-practice-modal"]').boundingBox()
+    expect(modal?.width).toBe(400)
+    for (const a of tiles) {
+      expect(a.width).toBeGreaterThanOrEqual(53.5)
+      expect(a.width).toBeLessThanOrEqual(Math.max(54, a.minutes * 16) + 0.5)
+      for (const b of tiles) {
+        if (a.minutes > b.minutes)
+          expect(a.width, `${a.key} vs ${b.key}`).toBeGreaterThanOrEqual(b.width)
+      }
+    }
+    const width = (key: string) => tiles.find((t) => t.key === key)!.width
+    expect(width('arithmetic:abacus')).toBeGreaterThanOrEqual(
+      1.8 * width('arithmetic:visualization')
+    )
+  })
+
+  test('when /offers cannot be read: the saved plan alone, no + Add, no offer', async ({
+    page,
+  }) => {
+    await resetPreferences(students.advanced)
+    await page.route('**/api/curriculum/*/offers', (route) => route.fulfill({ status: 500 }))
+    await openModal(page, students.advanced)
+    await expandSettings(page)
+    expect(await stripKeys(page)).toEqual(['arithmetic:abacus', 'arithmetic:visualization'])
+    await expect(page.locator('[data-action="add-part"]')).toHaveCount(0)
+    await expect(page.locator('[data-element="offer-card"]')).toHaveCount(0)
+  })
+
+  test('phone: three parts, their two games and + Add share one line', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await resetPreferences(students.advanced)
-    await showLinearReady(page)
     const modal = await openModal(page, students.advanced)
     await page.locator('[data-element="offer-card"] [data-action="offer-accept"]').click()
     await expandSettings(page)
 
     const box = await modal.boundingBox()
     expect(box?.width).toBe(390)
-    const runs = page.locator('[data-element="plan-run"]')
-    await expect(runs).toHaveCount(3)
-    const lines = await runs.evaluateAll((els) =>
-      els.map((run) => {
-        const tops = [...run.children].map((c) => Math.round(c.getBoundingClientRect().top))
-        return { oneLine: new Set(tops).size === 1, top: tops[0] }
-      })
-    )
-    for (const line of lines) expect(line.oneLine).toBe(true)
-    // Three parts and two marks fill the line; + Add wraps under them
-    const addTop = await page
-      .locator('[data-action="add-part"]')
-      .evaluate((el) => Math.round(el.getBoundingClientRect().top))
-    expect(addTop).toBeGreaterThan(lines[0].top)
     const strip = page.locator('[data-element="plan-strip"]')
+    const tops = await strip.evaluate((el) =>
+      [
+        ...el.querySelectorAll(
+          '[data-element="part-tile"], [data-element="game-mark"], [data-action="add-part"]'
+        ),
+      ].map((c) => Math.round(c.getBoundingClientRect().top))
+    )
+    expect(tops).toHaveLength(6)
+    expect(new Set(tops).size).toBe(1)
     const overflow = await strip.evaluate((el) => el.scrollWidth - el.clientWidth)
     expect(overflow).toBeLessThanOrEqual(1)
   })

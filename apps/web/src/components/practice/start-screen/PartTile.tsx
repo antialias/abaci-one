@@ -4,14 +4,21 @@
  * One part of the settings strip (practice-kinds A28.11 `PartTile`, C4, C5,
  * C31, C32): `×`, the emoji, the name and its minutes; dimmed with why when it
  * sits out; a blue ring while its panel is open. Its width follows its
- * minutes (`flex: <minutes> 1 0`, at least 56 px).
+ * minutes: `flex: <minutes> 1 0`, at least 54 px, at most 16 px a minute
+ * (A30; the strip sets it). Its content never widens it.
  */
 
 import { useTheme } from '@/contexts/ThemeContext'
 import { css } from '../../../../styled-system/css'
 import { type PartView, tileMinutes } from './plan-view'
 
-export const TILE_MIN_PX = 56
+export const TILE_MIN_PX = 54
+export const TILE_PX_PER_MINUTE = 16
+
+/** The widest a tile of these minutes may grow */
+export function tileMaxPx(minutes: number): number {
+  return Math.max(TILE_MIN_PX, minutes * TILE_PX_PER_MINUTE)
+}
 
 export interface PartTileProps {
   view: PartView
@@ -33,8 +40,7 @@ export function PartTile({ view, selected, onRemove, onSelect }: PartTileProps) 
       data-part={view.key}
       data-selected={selected}
       data-sitting-out={sitting || undefined}
-      className={css({ position: 'relative', minWidth: `${TILE_MIN_PX}px` })}
-      style={{ flex: `${Math.max(view.minutes, 1)} 1 0` }}
+      className={css({ position: 'relative', flex: '1 1 0', minWidth: 0 })}
     >
       <button
         type="button"
@@ -50,7 +56,9 @@ export function PartTile({ view, selected, onRemove, onSelect }: PartTileProps) 
           alignItems: 'center',
           justifyContent: 'center',
           gap: '0.125rem',
-          padding: '1.25rem 0.25rem 0.5rem',
+          padding: '1.25rem 0 0.5rem',
+          minWidth: 0,
+          overflow: 'hidden',
           borderRadius: '10px',
           border: '2px solid',
           cursor: 'pointer',
@@ -84,9 +92,14 @@ export function PartTile({ view, selected, onRemove, onSelect }: PartTileProps) 
         <span
           data-element="part-name"
           className={css({
-            fontSize: '0.8125rem',
+            fontSize: '11px',
             fontWeight: '500',
             lineHeight: 1.2,
+            maxWidth: '100%',
+            minWidth: 0,
+            overflowWrap: 'normal',
+            wordBreak: 'keep-all',
+            lineClamp: '2',
             color: isDark ? 'gray.200' : 'gray.800',
           })}
         >
@@ -94,7 +107,15 @@ export function PartTile({ view, selected, onRemove, onSelect }: PartTileProps) 
         </span>
         <span
           data-element="part-minutes"
-          className={css({ fontSize: '0.8125rem', fontWeight: '600', lineHeight: 1.3 })}
+          className={css({
+            fontSize: '11px',
+            fontWeight: '600',
+            lineHeight: 1.3,
+            maxWidth: '100%',
+            minWidth: 0,
+            overflow: 'hidden',
+            whiteSpace: 'nowrap',
+          })}
           style={{ color: sitting ? (isDark ? '#9ca3af' : '#6b7280') : green }}
         >
           {sitting ? view.sitsOut : `${tileMinutes(view)} min`}

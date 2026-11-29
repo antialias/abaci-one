@@ -10,7 +10,7 @@
 import { useTheme } from '@/contexts/ThemeContext'
 import type { KindOffer, Offer } from '@/lib/curriculum/plan/offers'
 import { css } from '../../../../styled-system/css'
-import { lowerFirst } from './plan-view'
+import { firstSentence, lowerFirst } from './plan-view'
 
 export interface OfferCardProps {
   offer: Offer
@@ -27,7 +27,7 @@ export function OfferCard({ offer, kind, onAccept, onPutAway }: OfferCardProps) 
   const ready = offer.type === 'ready'
   const title = ready ? `${kind.name} is ready` : `${kind.name} looks mastered`
   const body = ready
-    ? `A new kind of practice: ${lowerFirst(kind.sentence)}`
+    ? `A new kind of practice: ${lowerFirst(firstSentence(kind.sentence))}`
     : 'At the top level for three sessions in a row.'
 
   return (
@@ -36,7 +36,7 @@ export function OfferCard({ offer, kind, onAccept, onPutAway }: OfferCardProps) 
       data-offer={offer.type}
       data-part={offer.key}
       className={css({
-        padding: '1rem 1.25rem',
+        padding: '1rem',
         borderRadius: '12px',
         border: '1px solid',
         bg: isDark ? 'green.900' : 'green.50',
@@ -61,7 +61,7 @@ export function OfferCard({ offer, kind, onAccept, onPutAway }: OfferCardProps) 
         data-element="offer-body"
         className={css({
           marginTop: '0.625rem',
-          fontSize: '0.875rem',
+          fontSize: '0.8125rem',
           lineHeight: 1.45,
           color: isDark ? 'gray.300' : 'gray.600',
         })}
