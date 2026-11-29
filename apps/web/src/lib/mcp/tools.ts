@@ -18,6 +18,8 @@ import { db, schema } from '@/db'
 import { parentChild, worksheetShares } from '@/db/schema'
 import type { GameBreakSettings } from '@/db/schema/session-plans'
 import { GLITCH_REF_PATTERN } from '@/lib/curriculum/glitches'
+import { getPracticePlanReadout } from '@/lib/curriculum/plan/offers'
+import { traceOf } from '@/lib/curriculum/plan/trace'
 import {
   getAllSkillMastery,
   getRecentSessionDates,
@@ -188,7 +190,8 @@ export const MCP_TOOLS = [
   {
     name: 'start_practice_session',
     description:
-      'Create and optionally start a new practice session for a student. Returns URLs for practice and observation.',
+      'Create and optionally start a new practice session for a student. Returns URLs for practice and observation. ' +
+      "Without enabled_parts the session runs the student's stored practice plan (the start screen's; see get_practice_plan).",
     inputSchema: {
       type: 'object',
       properties: {
@@ -207,7 +210,9 @@ export const MCP_TOOLS = [
         },
         enabled_parts: {
           type: 'object',
-          description: 'Which practice parts to enable. Default: all enabled.',
+          description:
+            "Which practice parts to include, at today's default shares (a part left out of this object is on). " +
+            "Omit to run the student's stored practice plan.",
           properties: {
             abacus: {
               type: 'boolean',
@@ -219,7 +224,7 @@ export const MCP_TOOLS = [
             },
             linear: {
               type: 'boolean',
-              description: 'Mental math with equations (default: true)',
+              description: 'Linear: number sentences, left to right (default: true)',
             },
           },
         },
@@ -251,10 +256,33 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: 'get_practice_plan',
+    description:
+      "A student's practice plan and what the start screen offers: the stored plan (derived from the old part weights " +
+      "when none is stored), every practice part with the student's standing on it (ready, not yet with the reason, " +
+      'looks mastered), at most one offer, and the trace of the last sessions (how each plan became its parts: ' +
+      'minutes, what sat out and why).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        player_id: {
+          type: 'string',
+          description: 'The student player ID',
+        },
+        sessions: {
+          type: 'number',
+          description: 'How many recent completed sessions to trace (1-50, default: 5)',
+        },
+      },
+      required: ['player_id'],
+    },
+  },
+  {
     name: 'get_active_session',
     description:
       'Get the current active practice session for a student, including URLs for practice and observation. ' +
-      'Progress and counts are the session report (same definitions as get_practice_sessions).',
+      'Progress and counts are the session report (same definitions as get_practice_sessions). ' +
+      'trace: how the practice plan became this session (null for a session from before practice plans).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -838,12 +866,16 @@ export async function startPracticeSession(
 ) {
   const { durationMinutes, autoStart = false, enabledParts, maxTerms, gameBreaks } = options
 
-  // Build enabled parts with defaults
-  const parts: EnabledParts = {
-    abacus: enabledParts?.abacus ?? true,
-    visualization: enabledParts?.visualization ?? true,
-    linear: enabledParts?.linear ?? true,
-  }
+  // With enabled_parts: those parts at today's default shares, a part left
+  // out on (as before). Without: the student's stored plan (practice-kinds
+  // A28.1), so no parts are passed.
+  const parts: EnabledParts | undefined = enabledParts
+    ? {
+        abacus: enabledParts.abacus ?? true,
+        visualization: enabledParts.visualization ?? true,
+        linear: enabledParts.linear ?? true,
+      }
+    : undefined
 
   // Build game break settings
   const gameBreakSettings: GameBreakSettings | undefined = gameBreaks
@@ -860,7 +892,7 @@ export async function startPracticeSession(
   let plan = await generateSessionPlan({
     playerId,
     durationMinutes,
-    enabledParts: parts,
+    ...(parts && { enabledParts: parts, planSource: 'mcp' as const }),
     gameBreakSettings,
     ...(maxTerms && {
       config: {
@@ -945,7 +977,17 @@ export async function getActiveSession(playerId: string) {
       totalProblems: progress.total,
       ...sessionReportNumbers(summary),
     },
+    /** How the practice plan became this session (A28.9); null before practice plans */
+    trace: traceOf(plan.summary),
   }
+}
+
+/**
+ * A student's practice plan, the start screen's offers, and the trace of the
+ * last completed sessions (practice-kinds A28.9)
+ */
+export async function getPracticePlan(playerId: string, sessions?: number) {
+  return getPracticePlanReadout(playerId, sessions)
 }
 
 /**

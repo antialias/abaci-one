@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { db, schema } from '@/db'
+import type { PracticePlan } from '@/db/schema/player-session-preferences'
 import type { GameBreakSettings, SessionPlan } from '@/db/schema/session-plans'
 import { withAuth } from '@/lib/auth/withAuth'
 import { canPerformAction } from '@/lib/classroom'
@@ -16,6 +17,25 @@ import type { SessionMode } from '@/lib/curriculum/session-mode'
 import { getEffectiveTierForStudent, getLimitsForTier } from '@/lib/subscription'
 import { startSessionPlanGeneration } from '@/lib/tasks/session-plan'
 import { getUserId } from '@/lib/viewer'
+
+/** Whether a body's `plan` has the shape of a `PracticePlan` (the planner checks the kinds). */
+function isPracticePlanBody(value: unknown): value is PracticePlan {
+  if (typeof value !== 'object' || value === null) return false
+  const parts = (value as { parts?: unknown }).parts
+  if (!Array.isArray(parts)) return false
+  return parts.every((part) => {
+    if (typeof part !== 'object' || part === null) return false
+    const p = part as Record<string, unknown>
+    return (
+      typeof p.kind === 'string' &&
+      typeof p.presentation === 'string' &&
+      typeof p.share === 'number' &&
+      Number.isFinite(p.share) &&
+      p.share > 0 &&
+      typeof p.gameAfter === 'boolean'
+    )
+  })
+}
 
 /**
  * Serialize a SessionPlan for JSON response.
@@ -62,8 +82,10 @@ export const GET = withAuth(async (_request, { params }) => {
  * - durationMinutes: number (required) - Total session duration
  * - abacusTermCount?: { min: number, max: number } - Term count for abacus part
  *   (visualization auto-calculates as 75% of abacus)
+ * - plan?: PracticePlan - the practice plan to build the session from (practice-kinds
+ *   A28.2: the start screen's draft); the session is built from it alone
  * - enabledParts?: { abacus: boolean, visualization: boolean, linear: boolean } - Which parts to include
- *   (default: all enabled)
+ *   (an older tab's body; with partTimeWeights it derives the plan when `plan` is absent)
  * - problemGenerationMode?: 'adaptive' | 'classic' - Problem generation algorithm
  *   - 'adaptive': BKT-based continuous scaling (default)
  *   - 'classic': Fluency-based discrete states
@@ -93,6 +115,7 @@ export const POST = withAuth(async (request, { params }) => {
     let {
       durationMinutes,
       abacusTermCount,
+      plan,
       enabledParts,
       partTimeWeights,
       purposeTimeWeights,
@@ -146,13 +169,29 @@ export const POST = withAuth(async (request, { params }) => {
       }
     }
 
-    // Validate enabledParts if provided
-    if (enabledParts) {
-      const validParts = ['abacus', 'visualization', 'linear']
-      const enabledCount = validParts.filter((p) => enabledParts[p] === true).length
-      if (enabledCount === 0) {
-        return NextResponse.json({ error: 'At least one part must be enabled' }, { status: 400 })
-      }
+    // A plan must be one; a plan or an older tab's toggles must ask for at least one part
+    if (plan !== undefined && !isPracticePlanBody(plan)) {
+      return NextResponse.json(
+        { error: 'plan must be { parts: [{ kind, presentation, share > 0, gameAfter }] }' },
+        { status: 400 }
+      )
+    }
+    if (plan && plan.parts.length === 0) {
+      return NextResponse.json(
+        { error: 'At least one part must be in the plan', code: 'NO_ELIGIBLE_PARTS' },
+        { status: 400 }
+      )
+    }
+    if (
+      !plan &&
+      enabledParts &&
+      !['abacus', 'visualization', 'linear'].some((p) => enabledParts[p] === true)
+    ) {
+      // An older tab's message, as before
+      return NextResponse.json(
+        { error: 'At least one part must be enabled', code: 'NO_ELIGIBLE_PARTS' },
+        { status: 400 }
+      )
     }
 
     // Pre-check for active session before creating the task
@@ -189,6 +228,7 @@ export const POST = withAuth(async (request, { params }) => {
       {
         playerId,
         durationMinutes,
+        ...(plan && { plan: plan as PracticePlan }),
         enabledParts: enabledParts as EnabledParts | undefined,
         problemGenerationMode: problemGenerationMode as ProblemGenerationMode | undefined,
         confidenceThreshold:

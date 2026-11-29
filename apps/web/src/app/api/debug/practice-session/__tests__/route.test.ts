@@ -32,9 +32,9 @@ vi.mock('@/lib/viewer', () => ({ getUserId: async () => viewer.userId }))
 
 const { POST } = await import('../route')
 
-async function post(body: unknown) {
+async function post(body: unknown, query = '') {
   const res = await (POST as unknown as (req: Request) => Promise<Response>)(
-    new Request('http://test/api/debug/practice-session', {
+    new Request(`http://test/api/debug/practice-session${query}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -105,6 +105,27 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
       visualization: 0,
       linear: 0,
     })
+    // ...and the plan Start runs (K6a-1)
+    expect(JSON.parse(prefs.config).plan).toEqual({
+      parts: [{ kind: 'arithmetic', presentation: 'abacus', share: 1, gameAfter: true }],
+    })
+  })
+
+  it('?kind=&presentation= runs that one part with the preset (K6a-1), traced as the dev route', async () => {
+    const { status, json } = await post(
+      { preset: 'game-break' },
+      '?kind=arithmetic&presentation=visualization'
+    )
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.parts.map((p) => [p.kind ?? 'arithmetic', p.presentation ?? p.type])).toEqual([
+      ['arithmetic', 'visualization'],
+    ])
+    expect(plan.parts[0].slots).toHaveLength(1)
+    expect((plan.summary as { composition?: { source: string } }).composition?.source).toBe('debug')
+
+    const unknown = await post({ preset: 'minimal' }, '?kind=arithmetic&presentation=nope')
+    expect(unknown.status).toBe(400)
   })
 
   it('an unknown preset is a 400 that lists the presets', async () => {

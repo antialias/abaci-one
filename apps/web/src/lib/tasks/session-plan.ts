@@ -1,3 +1,4 @@
+import type { PracticePlan } from '@/db/schema/player-session-preferences'
 import type { GameBreakSettings, SessionPlan } from '@/db/schema/session-plans'
 import {
   type EnabledParts,
@@ -7,11 +8,13 @@ import {
 import type { ProblemGenerationMode } from '@/lib/curriculum/config'
 import type { SessionMode } from '@/lib/curriculum/session-mode'
 import { createTask } from '../task-manager'
-import type { PlanTimingBreakdown, SessionPlanEvent } from './events'
+import type { SessionPlanEvent } from './events'
 
 export interface SessionPlanInput {
   playerId: string
   durationMinutes: number
+  /** The practice plan the session is built from (practice-kinds A28.2) */
+  plan?: PracticePlan
   enabledParts?: EnabledParts
   partTimeWeights?: { abacus: number; visualization: number; linear: number }
   purposeTimeWeights?: { focus: number; reinforce: number; review: number; challenge: number }
@@ -96,6 +99,7 @@ export async function startSessionPlanGeneration(
       const options: GenerateSessionPlanOptions = {
         playerId: input.playerId,
         durationMinutes: input.durationMinutes,
+        plan: input.plan,
         enabledParts: input.enabledParts,
         shufflePurposes: input.shufflePurposes,
         problemGenerationMode: input.problemGenerationMode,

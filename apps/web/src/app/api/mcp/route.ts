@@ -16,29 +16,30 @@ import { NextResponse } from 'next/server'
 import { validateMcpApiKey } from '@/lib/mcp/auth'
 import { listResources, readResource } from '@/lib/mcp/resources'
 import {
-  SONG_TOOLS,
   listSessionSongs,
   retrySessionSong,
+  SONG_TOOLS,
   type SongStatusFilter,
 } from '@/lib/mcp/song-tools'
 import {
-  MCP_TOOLS,
-  getGlitch,
-  listStudents,
-  verifyPlayerAccess,
-  getStudentOverview,
-  getSkills,
-  getRecentErrors,
-  getPracticeSessions,
-  getRecommendedFocus,
-  startPracticeSession,
-  getActiveSession,
   controlSession,
   createObservationLink,
-  listObservationLinks,
   generateWorksheet,
+  getActiveSession,
+  getGlitch,
+  getPracticePlan,
+  getPracticeSessions,
+  getRecentErrors,
+  getRecommendedFocus,
+  getSkills,
+  getStudentOverview,
   getWorksheetInfo,
   listDifficultyProfiles,
+  listObservationLinks,
+  listStudents,
+  MCP_TOOLS,
+  startPracticeSession,
+  verifyPlayerAccess,
 } from '@/lib/mcp/tools'
 import type { ShareDuration } from '@/lib/session-share'
 
@@ -301,6 +302,9 @@ async function executeTool(
 
     case 'get_active_session':
       return getActiveSession(playerId)
+
+    case 'get_practice_plan':
+      return getPracticePlan(playerId, args.sessions as number | undefined)
 
     case 'control_session':
       return controlSession(

@@ -4,6 +4,7 @@ import { db, schema } from '@/db'
 import { generateFamilyCode, parentChild } from '@/db/schema'
 import {
   DEFAULT_SESSION_PREFERENCES,
+  type PracticePlan,
   playerSessionPreferences,
 } from '@/db/schema/player-session-preferences'
 import type { GameBreakSettings, GeneratedProblem } from '@/db/schema/session-plans'
@@ -16,20 +17,21 @@ import {
   initializeStudent,
   startSessionPlan,
 } from '@/lib/curriculum'
+import { partKinds } from '@/lib/curriculum/parts/registry'
+import { weightsFromPlan } from '@/lib/curriculum/plan/practice-plan'
 import { setPracticingSkills } from '@/lib/curriculum/progress-manager'
 import { setPlanFields } from '@/lib/curriculum/row-cas'
-import type { EnabledParts } from '@/lib/curriculum/session-planner'
 import { getUserId } from '@/lib/viewer'
 
 /**
  * A part a preset asks for, named by `(kind, presentation)` (practice-kinds
- * §4 K4). Generation still takes arithmetic's three toggles until the
- * planner registry plans any kind (K6a, which adds the one-kind starter), so
- * a preset names arithmetic's presentations only.
+ * §4 K4). The session is built from a practice plan of these parts, equal
+ * shares, a game after each (A28.2). K6a-1 plans arithmetic only, so a preset
+ * names arithmetic's presentations.
  */
 interface PresetPart {
   kind: 'arithmetic'
-  presentation: keyof EnabledParts
+  presentation: 'abacus' | 'visualization' | 'linear'
 }
 
 interface Preset {
@@ -78,11 +80,16 @@ const PRESETS = {
 
 type PresetName = keyof typeof PRESETS
 
-/** The generator's toggles for a preset's parts: on for each presentation it names. */
-function enabledPartsOf(parts: readonly PresetPart[]): EnabledParts {
-  const enabled: EnabledParts = { abacus: false, visualization: false, linear: false }
-  for (const part of parts) enabled[part.presentation] = true
-  return enabled
+/** A practice plan of parts, equal shares, a game after each. */
+function planOf(parts: readonly { kind: string; presentation: string }[]): PracticePlan {
+  return {
+    parts: parts.map((part) => ({
+      kind: part.kind,
+      presentation: part.presentation,
+      share: 1,
+      gameAfter: true,
+    })),
+  }
 }
 
 /**
@@ -96,6 +103,10 @@ function enabledPartsOf(parts: readonly PresetPart[]): EnabledParts {
  *
  * When `setupOnly: true`, skips session generation (steps 3-4) and returns
  * player info so the caller can open the StartPracticeModal instead.
+ *
+ * `?kind=&presentation=` replaces the preset's parts with that one part (a
+ * registered `(kind, presentation)`; practice-kinds A28.10), keeping the
+ * preset's length, count and breaks.
  */
 export const POST = withAuth(
   async (req: NextRequest) => {
@@ -114,7 +125,26 @@ export const POST = withAuth(
       }
 
       const config = PRESETS[preset]
-      const enabledParts = enabledPartsOf(config.parts)
+      const query = new URL(req.url).searchParams
+      const onlyKind = query.get('kind')
+      const onlyPresentation = query.get('presentation')
+      if (onlyKind !== null || onlyPresentation !== null) {
+        const registered =
+          onlyKind !== null &&
+          onlyPresentation !== null &&
+          (partKinds.get(onlyKind)?.presentations.has(onlyPresentation) ?? false)
+        if (!registered) {
+          return NextResponse.json(
+            { error: `Unknown part: ${onlyKind ?? '?'}:${onlyPresentation ?? '?'}` },
+            { status: 400 }
+          )
+        }
+      }
+      const practicePlan = planOf(
+        onlyKind && onlyPresentation
+          ? [{ kind: onlyKind, presentation: onlyPresentation }]
+          : config.parts
+      )
 
       // 1. Get current viewer's database user ID
       const userId = await getUserId()
@@ -178,11 +208,9 @@ export const POST = withAuth(
           config: JSON.stringify({
             ...DEFAULT_SESSION_PREFERENCES,
             durationMinutes: config.durationMinutes,
-            partWeights: {
-              abacus: enabledParts.abacus ? 1 : 0,
-              visualization: enabledParts.visualization ? 1 : 0,
-              linear: enabledParts.linear ? 1 : 0,
-            },
+            // The old dialog reads the weights; the plan is what Start runs
+            partWeights: weightsFromPlan(practicePlan),
+            plan: practicePlan,
             gameBreakEnabled: config.gameBreakSettings.enabled,
             gameBreakMinutes: config.gameBreakSettings.maxDurationMinutes,
             gameBreakSelectionMode: config.gameBreakSettings.selectionMode,
@@ -204,7 +232,8 @@ export const POST = withAuth(
       const plan = await generateSessionPlan({
         playerId: player.id,
         durationMinutes: config.durationMinutes,
-        enabledParts,
+        plan: practicePlan,
+        planSource: 'debug',
         overrideProblemsPerPart: config.overrideProblemsPerPart,
         gameBreakSettings: config.gameBreakSettings,
       })
