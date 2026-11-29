@@ -38,6 +38,7 @@ import {
   type AttemptInput,
   arithmeticTryItems,
   type DigitEntryPhase,
+  type FlashShown,
   type InitialProblemData,
   type OutgoingAttempt,
 } from './browser/useDigitEntry'
@@ -54,6 +55,10 @@ import { type ArithmeticItem, MAX_RETRY_EPOCHS } from './state'
 
 /** What the check reads of an item: its problem (an item on the plan, or an attempt at one). */
 type Checked = { problem?: Pick<GeneratedProblem, 'answer'> }
+
+/** A Flash card before its first term, and once its terms are done (K8 review F5) */
+const FLASH_LEAD_IN: FlashShown = { term: null, done: false, replays: 0 }
+const FLASH_DONE: FlashShown = { term: null, done: true, replays: 0 }
 
 const check = (item: Checked, answer: number) =>
   item.problem !== undefined && answer === item.problem.answer
@@ -254,8 +259,11 @@ export const arithmeticSessionKind: SessionKind<
       purpose: slot?.purpose ?? 'focus',
       complexity: complexityOf(slot),
       item,
-      // Flash's card, for a live view that draws it in step (K8)
-      ...(attempt.flash ? { presentationState: attempt.flash } : {}),
+      // Flash's card, for a live view that draws it in step (K8): from an
+      // item's first broadcast, before the kid's card writes it (review F5)
+      ...(isFlashPart(parts[attempt.partIndex])
+        ? { presentationState: attempt.flash ?? FLASH_LEAD_IN }
+        : {}),
     }
   },
 
@@ -284,6 +292,8 @@ export const arithmeticSessionKind: SessionKind<
       startedAt,
       purpose: outgoingSlot?.purpose ?? 'focus',
       complexity: complexityOf(outgoingSlot),
+      // An answered Flash item: its card is done
+      ...(isFlashPart(parts[outgoing.partIndex]) ? { presentationState: FLASH_DONE } : {}),
       item: outgoingItem ?? {
         partIndex: outgoing.partIndex,
         itemId: outgoingSlot?.slotId ?? '',
