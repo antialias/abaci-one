@@ -8,6 +8,7 @@ import {
 import type { EffectiveTierResponse } from '@/hooks/useTier'
 import type { OffersResponse } from '@/lib/curriculum/plan/offers'
 import type { MaintenanceMode } from '@/lib/curriculum/session-mode'
+import type { PaceAssessment } from '@/lib/curriculum/timing/pace-estimation'
 import { billingKeys, sessionPreferencesKeys } from '@/lib/queryKeys'
 import { TIER_LIMITS } from '@/lib/tier-limits'
 import { css } from '../../../../styled-system/css'
@@ -50,6 +51,20 @@ const SESSION_MODE = {
     phase: {},
   },
 } as unknown as MaintenanceMode
+
+/** Timing history with nothing to review: the quiet "Review timing data" link. */
+const PACE: PaceAssessment = {
+  avgSecondsPerProblem: 14,
+  secondsPerTerm: PICTURE_SECONDS_PER_TERM,
+  secondsPerProblemExcludingFlagged: null,
+  sampleCount: 120,
+  isDefault: false,
+  tier1Count: 0,
+  tier2Count: 0,
+  unresolvedCount: 0,
+  affectedSessions: [],
+  windowSessionCount: 10,
+}
 
 function familyTier(): EffectiveTierResponse {
   const limits = TIER_LIMITS.family
@@ -97,6 +112,7 @@ function Picture({
             focusDescription="Mixed practice"
             sessionMode={SESSION_MODE}
             secondsPerTerm={PICTURE_SECONDS_PER_TERM}
+            paceAssessment={PACE}
             onClose={() => {}}
             open
             initialExpanded={expanded}

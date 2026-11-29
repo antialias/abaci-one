@@ -32,7 +32,7 @@ export function PanelCard({
         marginTop: '12px',
         borderRadius: '12px',
         border: '1px solid',
-        padding: '1rem',
+        padding: '0.875rem 0.75rem',
         boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
         '@media (max-width: 480px), (max-height: 700px)': {
           padding: '0.75rem',

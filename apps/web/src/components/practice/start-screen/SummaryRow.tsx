@@ -256,13 +256,14 @@ function SummaryStrip() {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: '0.375rem',
-                minWidth: 0,
+                gap: '0.25rem',
+                // A tile is never narrower than its emoji and minutes (picture 6)
+                minWidth: 'max-content',
                 height: '2.5rem',
-                padding: '0 0.375rem',
+                padding: '0 0.25rem',
                 borderRadius: '8px',
                 border: '1px solid',
-                fontSize: '0.9375rem',
+                fontSize: '0.8125rem',
                 fontWeight: '600',
                 whiteSpace: 'nowrap',
               })}
@@ -274,14 +275,14 @@ function SummaryStrip() {
                 opacity: sitting ? 0.4 : 1,
               }}
             >
-              <span className={css({ fontSize: '1.125rem', lineHeight: 1 })}>{view.emoji}</span>
+              <span className={css({ fontSize: '0.875rem', lineHeight: 1 })}>{view.emoji}</span>
               {!sitting && <span>{tileMinutes(view)}m</span>}
             </div>
             {game && (
               <span
                 data-element="summary-game"
                 aria-hidden="true"
-                className={css({ fontSize: '0.875rem', lineHeight: 1, flexShrink: 0 })}
+                className={css({ fontSize: '0.75rem', lineHeight: 1, flexShrink: 0 })}
               >
                 🎮
               </span>

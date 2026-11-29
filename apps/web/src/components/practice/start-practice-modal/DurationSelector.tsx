@@ -55,6 +55,8 @@ export function DurationSelector() {
         className={css({
           display: 'flex',
           gap: '0.375rem',
+          // The wide dialog keeps the four lengths at their 400 px size (picture 5)
+          maxWidth: '22rem',
           '@media (max-width: 480px), (max-height: 700px)': {
             gap: '0.25rem',
           },

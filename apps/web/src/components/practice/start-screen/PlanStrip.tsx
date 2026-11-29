@@ -19,7 +19,7 @@ import { AddTile } from './AddTile'
 import { GameMark } from './GameMark'
 import { PanelCard } from './PanelCard'
 import { PartPanel } from './PartPanel'
-import { PartTile } from './PartTile'
+import { PartTile, TILE_MIN_PX } from './PartTile'
 import { runsOf, WIDE_DIALOG_PX } from './plan-view'
 
 /** The gap between strip items (A28.11 sizing) */
@@ -129,14 +129,14 @@ export function PlanStrip({ dialogWidth }: { dialogWidth: number | null }) {
               key={run[0].key}
               data-element="plan-run"
               className={css({ display: 'flex', flexWrap: 'nowrap', alignItems: 'stretch' })}
-              style={{ gap: STRIP_GAP_PX, flex: `${runMinutes} 1 auto` }}
+              style={{ gap: STRIP_GAP_PX, flex: `${runMinutes} 1 0` }}
             >
               {run.map((view, i) => (
                 <div key={view.key} className={css({ display: 'contents' })}>
                   <div
                     ref={anchor(view.key)}
-                    className={css({ display: 'flex', minWidth: 0 })}
-                    style={{ flex: `${Math.max(view.minutes, 1)} 1 0` }}
+                    className={css({ display: 'flex' })}
+                    style={{ flex: `${Math.max(view.minutes, 1)} 1 0`, minWidth: TILE_MIN_PX }}
                   >
                     <PartTile
                       view={view}

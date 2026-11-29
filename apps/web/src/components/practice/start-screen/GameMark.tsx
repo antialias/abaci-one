@@ -31,6 +31,7 @@ export function GameMark({ name, on, onToggle }: GameMarkProps) {
         flex: `0 0 ${GAME_MARK_PX}px`,
         width: `${GAME_MARK_PX}px`,
         height: '2.5rem',
+        alignSelf: 'center',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
