@@ -5,7 +5,8 @@
  * each; the wrong read comes back in a retry round; the summary follows the
  * last part with no game after it.
  *
- * Turns `practice_kinds.read_abacus` on for the run and puts it back after.
+ * Turns `practice_kinds.read_abacus` on for the run and puts it back after (off
+ * when it had no row: none is left enabled).
  *
  *   BASE_URL=http://localhost:3032 npx playwright test read-abacus-part --workers=1
  */
@@ -62,14 +63,16 @@ async function setFlag(request: APIRequestContext, enabled: boolean) {
   return existing ? { exists: true, enabled: existing.enabled } : { exists: false, enabled: false }
 }
 
+/**
+ * Put the flag back as it was: off when no row was there. Migration 0151
+ * seeds every practice-kind flag's row (off), so a run never deletes one;
+ * no practice-kind flag is left enabled that was not before.
+ */
 async function restoreFlag(request: APIRequestContext) {
-  if (flagBefore.exists) {
-    await request.patch(`/api/admin/feature-flags/${FLAG}`, {
-      data: { enabled: flagBefore.enabled },
-    })
-  } else {
-    await request.delete(`/api/admin/feature-flags/${FLAG}`)
-  }
+  const r = await request.patch(`/api/admin/feature-flags/${FLAG}`, {
+    data: { enabled: flagBefore.enabled },
+  })
+  expect(r.ok(), await r.text()).toBeTruthy()
 }
 
 async function getPlan(request: APIRequestContext, playerId: string, planId: string) {
