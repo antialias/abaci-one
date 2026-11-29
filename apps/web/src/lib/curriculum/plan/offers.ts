@@ -3,11 +3,12 @@
  * A28.5, A28.6): the stored plan (derived when the row has none), every
  * registered part with the kid's standing on it, and at most one offer.
  *
- * The standing is the one `generateSessionPlan` uses: the same loads (the
- * kid's skills, the recent history, the teacher's vetoes, the
- * `linear_readiness.enabled` flag), here unconditionally, through the same
- * `parts/arithmetic/standing.ts`. With no skill turned on the standings are
- * what today's gates give, and Start fails as today.
+ * The standing is each kind's planner's (`parts/planner-registry.ts`), the
+ * one `generateSessionPlan` asks: arithmetic's reads the kid's skills, the
+ * recent history, the teacher's vetoes and the `linear_readiness.enabled`
+ * flag, here unconditionally (`loadContext` without a session request). With
+ * no skill turned on the standings are what today's gates give, and Start
+ * fails as today.
  *
  * Server-only: reads the database and the flags.
  */
@@ -20,18 +21,16 @@ import {
   type PlayerSessionPreferencesConfig,
   type PracticePlan,
 } from '@/db/schema/player-session-preferences'
-import { isVisualReady } from '@/db/schema/player-skill-mastery'
-import { getFlag } from '@/lib/feature-flags'
-import { computeBktFromHistory } from '../bkt'
-import { BKT_INTEGRATION_CONFIG } from '../config'
-import { resolveLinearEntryPolicy } from '../linear-entry-policy'
-import { explainLinearReadiness } from '../linear-readiness'
-import { arithmeticStanding, arithmeticStandingInputOf } from '../parts/arithmetic/standing'
 import type { Family, LevelInfo, Standing } from '../parts/kind'
+import {
+  availableKinds,
+  levelOf,
+  loadPlanners,
+  secondsPerItemOf,
+  standingOf,
+} from '../parts/planner-registry'
 import { partKinds } from '../parts/registry'
-import { getAllSkillMastery, getLinearReadinessVetoes } from '../progress-manager'
-import { getRecentSessionResults } from '../session-planner'
-import { canonicalize, planKey } from './practice-plan'
+import { canonicalize, planKey, settingsOf } from './practice-plan'
 import { loadPreferences, planOfPreferences } from './preferences'
 import { type PlanTrace, traceOf } from './trace'
 
@@ -73,36 +72,6 @@ export interface OffersResponse {
 /** Completed plans an offer put away once (`times: 1`) waits for before it returns (A28.6). */
 export const PUT_AWAY_SESSIONS = 5
 
-/** The arithmetic standings of the kid, from the loads `generateSessionPlan` makes. */
-async function loadArithmeticStandingInput(playerId: string) {
-  const [skillMastery, problemHistory, vetoes, linearFlag] = await Promise.all([
-    getAllSkillMastery(playerId),
-    getRecentSessionResults(playerId, BKT_INTEGRATION_CONFIG.sessionHistoryDepth),
-    getLinearReadinessVetoes(playerId),
-    getFlag('linear_readiness.enabled'),
-  ])
-  const linearReadinessEnabled = linearFlag?.enabled ?? false
-  const bktResults =
-    problemHistory.length > 0
-      ? new Map(computeBktFromHistory(problemHistory).skills.map((s) => [s.skillId, s]))
-      : undefined
-  const explanation = linearReadinessEnabled
-    ? explainLinearReadiness({
-        skillMastery,
-        problemHistory,
-        bktResults,
-        vetoedCategories: vetoes,
-        policy: resolveLinearEntryPolicy(linearFlag?.config),
-      })
-    : null
-  return arithmeticStandingInputOf({
-    hasVisualSkills: skillMastery.some((s) => isVisualReady(s.practiceLevel)),
-    linearReadinessEnabled,
-    explanation,
-    vetoedCategories: vetoes,
-  })
-}
-
 /**
  * Whether an offer is put away (A28.6): for good (`times: 2`), or once and
  * fewer than five of the kid's plans completed since.
@@ -143,14 +112,29 @@ export function buildOffers(params: {
   prefs: PlayerSessionPreferencesConfig | null
   standingOf: (kind: string, presentation: string) => Standing
   completedAt: readonly Date[]
+  /** A kind whose flag is off is absent (A28.5); default every kind on */
+  isKindOn?: (kind: string) => boolean
+  /** The kind's level for a presentation and the plan's settings for it (A28.8); default none */
+  levelOf?: (kind: string, presentation: string, settings: unknown) => LevelInfo | null
+  /** The kind's pace; default none (the screen keeps today's estimate) */
+  secondsPerItemOf?: (kind: string, presentation: string) => number | null
 }): OffersResponse {
-  const { prefs, standingOf, completedAt } = params
-  const { plan } = canonicalize(planOfPreferences(prefs).plan)
+  const {
+    prefs,
+    standingOf,
+    completedAt,
+    isKindOn = () => true,
+    levelOf = () => null,
+    secondsPerItemOf = () => null,
+  } = params
+  const { plan } = canonicalize(planOfPreferences(prefs).plan, isKindOn)
   const inPlan = new Set(plan.parts.map(planKey))
   const kinds: KindOffer[] = []
   for (const [kindId, kind] of partKinds) {
+    if (!isKindOn(kindId)) continue
     for (const presentation of kind.presentations.values()) {
       const key = planKey({ kind: kindId, presentation: presentation.id })
+      const planned = plan.parts.find((p) => planKey(p) === key)
       kinds.push({
         key,
         kind: kindId,
@@ -161,10 +145,10 @@ export function buildOffers(params: {
         sentence: presentation.sentence,
         inPlan: inPlan.has(key),
         standing: standingOf(kindId, presentation.id),
-        level: null,
+        level: levelOf(kindId, presentation.id, planned ? settingsOf(planned) : undefined),
         startingMinutes: presentation.startingMinutes,
         hasSettings: kindId === 'arithmetic' || presentation.settings !== undefined,
-        secondsPerItem: null,
+        secondsPerItem: secondsPerItemOf(kindId, presentation.id),
       })
     }
   }
@@ -208,17 +192,21 @@ export function buildOffers(params: {
 
 /** `GET /api/curriculum/[playerId]/offers` and MCP's `get_practice_plan`. */
 export async function getOffers(playerId: string): Promise<OffersResponse> {
-  const [prefs, standingInput] = await Promise.all([
+  const isKindOn = await availableKinds()
+  const [prefs, loaded] = await Promise.all([
     loadPreferences(playerId),
-    loadArithmeticStandingInput(playerId),
+    loadPlanners(playerId, new Date(), undefined, isKindOn),
   ])
   const completedAt = await completedSince(playerId, prefs?.offersPutAway)
   return buildOffers({
     prefs,
     completedAt,
-    // A kind without a planner standing is ready (A28.5)
+    isKindOn,
+    levelOf: (kind, presentation, settings) => levelOf(loaded, kind, presentation, settings),
+    secondsPerItemOf: (kind, presentation) => secondsPerItemOf(loaded, kind, presentation),
+    // A kind without a planner is ready (A28.5)
     standingOf: (kind, presentation) =>
-      kind === 'arithmetic' ? arithmeticStanding(standingInput, presentation) : { state: 'ready' },
+      standingOf(loaded, kind, presentation) ?? { state: 'ready' },
   })
 }
 

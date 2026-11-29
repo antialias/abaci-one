@@ -1,7 +1,7 @@
 import { db, schema } from '@/db'
 import { eq } from 'drizzle-orm'
 import { getPlayer } from '@/lib/arcade/player-manager'
-import { getRecentSessionResults } from '@/lib/curriculum/session-planner'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 import { getPlayerCurriculum } from '@/lib/curriculum/progress-manager'
 import { computeBktFromHistory } from '@/lib/curriculum/bkt/compute-bkt'
 import { getPhaseDisplayInfo } from '@/lib/curriculum/definitions'

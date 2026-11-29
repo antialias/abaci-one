@@ -21,8 +21,8 @@
  * Practice kinds K4 (plan of record §4 K4) adds the kind-blind gate: the
  * session shell (`components/practice/session/`, K5), the flow machine, the
  * report, the recorder, the practice plan (`lib/curriculum/plan/`, K6a-1;
- * the never-built `compose/` of the first K6 draft) and the
- * curriculum API read none of arithmetic's try fields either (`problem`,
+ * the never-built `compose/` of the first K6 draft), `generateSessionPlan`'s
+ * module (the kind-blind host, K6a-2) and the curriculum API read none of arithmetic's try fields either (`problem`,
  * `studentAnswer`, `skillsExercised`, `usedOnScreenAbacus`, `terms`), nor the
  * names above. A path that does not exist yet is listed with the phase that
  * makes it, so it is gated the day it appears; an exemption is listed with
@@ -68,6 +68,8 @@ const KIND_BLIND_PATHS = [
   // the glitch record (K5a-3c R1, §8 A23.3); its route is under app/api/curriculum
   'lib/curriculum/glitches.ts',
   'lib/curriculum/plan',
+  // generateSessionPlan, the kind-blind host (K6a-2): arithmetic's planning is its planner's
+  'lib/curriculum/session-planner.ts',
   'app/api/curriculum',
 ]
 /** Gated paths not written yet, by the phase that writes them. */

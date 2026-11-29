@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm'
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { PracticeTypeId } from '@/constants/practiceTypes'
 import type { GameResultsReport } from '@/lib/arcade/game-sdk/types'
-import type { TermCountExplanation } from '@/lib/curriculum/config/term-count-scaling'
+import type { TermCountExplanation } from '@/lib/curriculum/parts/arithmetic/config/term-count-scaling'
 import type { PlanTrace } from '@/lib/curriculum/plan/trace'
 import type { SkillSet } from '@/types/tutorial'
 import { players } from './players'
@@ -208,7 +208,14 @@ export interface PartSummary {
 }
 
 /** Why a requested part type was left out of the plan */
-export type SkippedPartReason = 'not-ready' | 'vetoed' | 'no-visual-skills' | 'too-short' | 'off'
+export type SkippedPartReason =
+  | 'not-ready'
+  | 'vetoed'
+  | 'no-visual-skills'
+  | 'too-short'
+  | 'off'
+  /** Arithmetic, in a plan where another kind ran: no skill is turned on (§8 A31) */
+  | 'no-skills'
 
 /**
  * A part of the plan that sat out: its readiness gate dropped it, or it was

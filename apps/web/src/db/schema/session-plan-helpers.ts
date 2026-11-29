@@ -10,13 +10,15 @@
 
 import {
   DEFAULT_SECONDS_PER_PROBLEM,
-  PART_TIME_WEIGHTS,
-  PURPOSE_COMPLEXITY_BOUNDS,
-  PURPOSE_WEIGHTS,
   REVIEW_INTERVAL_DAYS,
   SESSION_TIMEOUT_HOURS,
-  TERM_COUNT_RANGES,
 } from '@/lib/curriculum/config'
+import { PURPOSE_COMPLEXITY_BOUNDS } from '@/lib/curriculum/parts/arithmetic/config/complexity-budgets'
+import {
+  PART_TIME_WEIGHTS,
+  PURPOSE_WEIGHTS,
+  TERM_COUNT_RANGES,
+} from '@/lib/curriculum/parts/arithmetic/config/slot-distribution'
 import { arithmeticPartStateOf } from '@/lib/curriculum/parts/arithmetic/state'
 import { evidenceWeightOf } from '@/lib/curriculum/try-weight'
 import { itemSlotIndexOfRow } from './legacy-try-fields'

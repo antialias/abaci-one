@@ -12,10 +12,10 @@ import * as schema from '@/db/schema'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { getCurrentProblemInfo } from '@/lib/curriculum/parts/arithmetic/state'
 import { setPracticingSkills } from '@/lib/curriculum/progress-manager'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 import {
   approveSessionPlan,
   generateSessionPlan,
-  getRecentSessionResults,
   startSessionPlan,
 } from '@/lib/curriculum/session-planner'
 import { sendRecord } from '@/test/fixtures/legacy-try-bodies'

@@ -8,7 +8,7 @@ import {
   type SkillBktResult,
 } from '@/lib/curriculum/bkt'
 import { BKT_THRESHOLDS } from '@/lib/curriculum/config/bkt-integration'
-import { getRecentSessionResults } from '@/lib/curriculum/session-planner'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 
 /**
  * GET /api/settings/bkt/aggregate

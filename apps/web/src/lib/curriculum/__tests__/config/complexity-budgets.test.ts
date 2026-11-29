@@ -12,7 +12,7 @@ import {
   DEFAULT_COMPLEXITY_BUDGETS,
   PURPOSE_COMPLEXITY_BOUNDS,
   getComplexityBounds,
-} from '@/lib/curriculum/config/complexity-budgets'
+} from '@/lib/curriculum/parts/arithmetic/config/complexity-budgets'
 
 // =============================================================================
 // DEFAULT_COMPLEXITY_BUDGETS

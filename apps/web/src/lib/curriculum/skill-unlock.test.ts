@@ -25,8 +25,8 @@ vi.mock('./progress-manager', () => ({
   getRepeatedlySkippedTutorials: vi.fn(),
 }))
 
-// Mock the session-planner module
-vi.mock('./session-planner', () => ({
+// Mock the session-history module
+vi.mock('./session-history', () => ({
   getRecentSessionResults: vi.fn().mockResolvedValue([]),
 }))
 

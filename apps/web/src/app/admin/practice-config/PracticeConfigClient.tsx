@@ -16,7 +16,7 @@ import {
   type ModeScalingConfig,
   type TermCountScalingConfig,
   validateTermCountScaling,
-} from '@/lib/curriculum/config/term-count-scaling'
+} from '@/lib/curriculum/parts/arithmetic/config/term-count-scaling'
 import { presentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../../styled-system/css'
 

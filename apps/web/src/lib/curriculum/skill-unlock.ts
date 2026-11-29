@@ -22,7 +22,7 @@ import {
   getSkillTutorialProgress,
   isSkillTutorialSatisfied,
 } from '@/lib/curriculum/progress-manager'
-import { getRecentSessionResults } from '@/lib/curriculum/session-planner'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 
 // Import client-safe config for internal use
 import { SKILL_TUTORIAL_CONFIGS, getSkillDisplayName } from './skill-tutorial-config'

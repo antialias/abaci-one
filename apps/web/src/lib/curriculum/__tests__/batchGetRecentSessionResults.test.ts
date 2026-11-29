@@ -21,7 +21,7 @@ import {
   getCurrentEphemeralDb,
   setCurrentEphemeralDb,
 } from '@/test/journey-simulator/EphemeralDatabase'
-import { batchGetRecentSessionResults } from '../session-planner'
+import { batchGetRecentSessionResults } from '../session-history'
 
 // Mock the @/db module to use our ephemeral database
 vi.mock('@/db', () => ({
@@ -515,7 +515,7 @@ describe('batchGetRecentSessionResults', () => {
 
   it('getRecentSessionResults delegates to batch and returns correct results', async () => {
     // Import the single-player wrapper to verify it delegates correctly
-    const { getRecentSessionResults } = await import('../session-planner')
+    const { getRecentSessionResults } = await import('../session-history')
 
     const { playerId } = await createTestStudent(ephemeralDb.db, 'delegate')
 

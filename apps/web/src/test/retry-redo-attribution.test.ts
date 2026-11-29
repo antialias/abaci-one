@@ -31,10 +31,10 @@ import {
   getCurrentProblemInfo,
 } from '@/lib/curriculum/parts/arithmetic/state'
 import { getAllSkillMastery, setPracticingSkills } from '@/lib/curriculum/progress-manager'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 import {
   approveSessionPlan,
   generateSessionPlan,
-  getRecentSessionResults,
   getSessionPlan,
   type ProblemResultWithContext,
   SlotResultMismatchError,

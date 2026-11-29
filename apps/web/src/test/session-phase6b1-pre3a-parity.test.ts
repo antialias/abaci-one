@@ -31,7 +31,8 @@ import {
   getRecentSessionDates,
   getRecentSessions,
 } from '@/lib/curriculum/progress-manager'
-import { getRecentSessionResults, getSessionPlan } from '@/lib/curriculum/session-planner'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
+import { getSessionPlan } from '@/lib/curriculum/session-planner'
 import { summarizeSessionReport } from '@/lib/curriculum/session-report'
 import { buildSessionReports, reportRowColumns } from '@/lib/curriculum/session-report-batch'
 import { loadSessionReport } from '@/lib/curriculum/session-report-server'

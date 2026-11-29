@@ -8,7 +8,7 @@ import {
   parseTermCountScaling,
   type TermCountScalingConfig,
   validateTermCountScaling,
-} from '@/lib/curriculum/config/term-count-scaling'
+} from '@/lib/curriculum/parts/arithmetic/config/term-count-scaling'
 
 /**
  * Ensure the default settings row exists.

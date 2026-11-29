@@ -5,7 +5,7 @@ import type {
   SessionPlan,
   SessionSummary,
 } from '@/db/schema/session-plans'
-import type { TermCountExplanation } from '@/lib/curriculum/config/term-count-scaling'
+import type { TermCountExplanation } from '@/lib/curriculum/parts/arithmetic/config/term-count-scaling'
 import { createBasicSkillSet } from '@/types/tutorial'
 import { css } from '../../../styled-system/css'
 import { PlanReview } from './PlanReview'

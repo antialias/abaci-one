@@ -10,7 +10,7 @@ import { computeBktFromHistory, DEFAULT_BKT_OPTIONS } from '@/lib/curriculum/bkt
 import { BKT_THRESHOLDS } from '@/lib/curriculum/config/bkt-integration'
 import { computeComfortLevel, computeComfortLevelByMode } from './comfort-level'
 import { getPracticingSkills } from './progress-manager'
-import { getRecentSessionResults } from './session-planner'
+import { getRecentSessionResults } from './session-history'
 import type { SessionMode } from './session-mode'
 
 export interface SessionModeComfortResult {

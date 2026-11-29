@@ -420,11 +420,11 @@ export {
   getRecentSessionDates,
   getRecentSessions,
 } from './progress-manager'
+export { getRecentSessionResults } from './session-history'
 export type { ProblemResultWithContext } from './session-planner'
 export {
   getActiveSessionPlan,
   getMostRecentCompletedSession,
-  getRecentSessionResults,
   getSessionPlan,
 } from './session-planner'
 export type { PaceAssessment } from './timing/pace-estimation'

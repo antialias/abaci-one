@@ -10,7 +10,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { ActiveSessionExistsError, NoSkillsEnabledError } from '@/lib/curriculum/session-planner'
+import { NoSkillsEnabledError } from '@/lib/curriculum/plan/errors'
+import { ActiveSessionExistsError } from '@/lib/curriculum/session-planner'
 
 // =============================================================================
 // ActiveSessionExistsError

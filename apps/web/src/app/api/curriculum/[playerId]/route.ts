@@ -15,7 +15,7 @@ import {
   getRecentSessionDates,
   upsertPlayerCurriculum,
 } from '@/lib/curriculum/progress-manager'
-import { getRecentSessionResults } from '@/lib/curriculum/session-planner'
+import { getRecentSessionResults } from '@/lib/curriculum/session-history'
 import { evidenceSkillsOf } from '@/lib/curriculum/try-evidence'
 import { getUserId } from '@/lib/viewer'
 
