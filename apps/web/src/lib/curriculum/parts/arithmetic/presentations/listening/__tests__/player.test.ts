@@ -1,7 +1,7 @@
 /**
  * Listening's player (A36) over a fake audio clock: every piece scheduled
  * before the first sound, 60 ms inside an utterance and exactly the gap
- * between utterances; `ended` drives the reports in order; `stop()` silences
+ * between the loud parts of two utterances; `ended` drives the reports in order; `stop()` silences
  * and nothing is reported after; a second play cannot overlap; a clip that
  * cannot be had (or not within the screen's limit) falls to the browser's
  * speech, and none gives C62's `none`; the browser's speech is primed in the
@@ -45,7 +45,7 @@ async function ready(terms: number[], over = {}) {
 }
 
 describe('the schedule', () => {
-  it('every piece before the first sound; 60 ms inside a number; exactly the gap after the word', async () => {
+  it('every piece before the first sound; 60 ms inside a number; exactly the gap from loud part to loud part', async () => {
     const { clock, player, item } = await ready([23, -7, 5])
     const { callbacks } = recorder()
     player.play(item, 1200, 700, callbacks)
@@ -54,12 +54,17 @@ describe('the schedule', () => {
     expect(pieces.map((p) => p.startedAt !== null)).toEqual([true, true, true, true, true])
     const at = pieces.map((p) => p.startedAt!)
     const end = (i: number) => at[i] + pieces[i].duration!
+    // A synthetic clip's tone is its loud part; the piece is 20 ms wider each
+    // side (one smoothed window and the padding)
+    const EDGE = 0.02
+    const loudStart = (i: number) => at[i] + EDGE
+    const loudEnd = (i: number) => end(i) - EDGE
     // number-20 · number-3, then operator-minus · number-7, then number-5
     expect(at[0]).toBeCloseTo(0.7, 9)
     expect(at[1] - end(0)).toBeCloseTo(0.06, 9)
-    expect(at[2] - end(1)).toBeCloseTo(1.2, 9)
+    expect(loudStart(2) - loudEnd(1)).toBeCloseTo(1.2, 6)
     expect(at[3] - end(2)).toBeCloseTo(0.06, 9)
-    expect(at[4] - end(3)).toBeCloseTo(1.2, 9)
+    expect(loudStart(4) - loudEnd(3)).toBeCloseTo(1.2, 6)
     // Each piece is its word: the trim's span, never the whole clip
     for (const p of pieces) {
       expect(p.offset).toBeCloseTo(0.28, 2)

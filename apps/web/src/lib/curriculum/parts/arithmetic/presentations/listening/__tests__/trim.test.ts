@@ -61,6 +61,26 @@ describe('wordSpanOf', () => {
     expect(outside.after).toBe(0)
   })
 
+  it('the loud part is marked inside the span: the pace is counted from the vowel, not the hiss', () => {
+    // 0.4 s silence, 160 ms of −54 dB hiss, 0.4 s vowel, 0.6 s silence
+    const clip = made(
+      [
+        { seconds: 0.4, db: null },
+        { seconds: 0.16, db: -54, kind: 'hiss' },
+        { seconds: 0.4, db: -15 },
+        { seconds: 0.6, db: null },
+      ],
+      -64
+    )
+    const span = wordSpanOf([clip], RATE)!
+    near(span.coreStart, 0.56, 0.011)
+    near(span.coreEnd, 0.96, 0.011)
+    // The hiss is played, ahead of the loud part
+    expect(span.coreStart - span.start).toBeGreaterThan(0.14)
+    expect(span.start).toBeLessThanOrEqual(span.coreStart)
+    expect(span.end).toBeGreaterThanOrEqual(span.coreEnd)
+  })
+
   it('a quiet tail is kept (the "v" ending "five")', () => {
     const clip = made(
       [

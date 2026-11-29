@@ -20,6 +20,11 @@
  * 4. 10 ms kept either side, in which the player fades in and out
  *    (`FADE_MS`), so a cut never clicks.
  *
+ * The span is what is played. The core is kept beside it (`coreStart`,
+ * `coreEnd`), because the pace between two numbers is counted from loud part
+ * to loud part (`schedule.ts`): a word's quiet edges differ by up to 300 ms
+ * from clip to clip, and a gap counted from them is neither even nor short.
+ *
  * Pure: samples in, seconds out.
  */
 
@@ -45,8 +50,12 @@ export interface TrimOptions {
 
 /** The word's span in the clip, seconds from its start */
 export interface WordSpan {
+  /** What is played: the word with its quiet edges and the padding */
   start: number
   end: number
+  /** The loud part inside it (above `coreDb`): what the pace is counted from */
+  coreStart: number
+  coreEnd: number
 }
 
 export const TRIM_DEFAULTS = {
@@ -171,6 +180,8 @@ export function wordSpanOf(
   return {
     start: Math.max(0, (startWindow * window) / sampleRate - pad),
     end: Math.min(duration, Math.min(length, (endWindow + 1) * window) / sampleRate + pad),
+    coreStart: (first * window) / sampleRate,
+    coreEnd: Math.min(length, (last + 1) * window) / sampleRate,
   }
 }
 
