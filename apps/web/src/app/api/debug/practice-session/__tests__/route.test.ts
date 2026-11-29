@@ -175,8 +175,6 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
       seedPacedHistory: [
         { presentation: 'flash_anzan', level: 2 },
         { presentation: 'listening', level: 8 },
-        { presentation: 'nope', level: 3 },
-        { presentation: 'listening', level: 99 },
       ],
     })
     expect(status, JSON.stringify(json)).toBe(200)
@@ -193,6 +191,42 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     expect(rows).toHaveLength(2)
     expect(flashLevelSessionsOf(rows).map((s) => [s.level, s.firstTries.length])).toEqual([[2, 10]])
     expect(listeningLevelSessionsOf(rows).map((s) => s.level)).toEqual([8])
+  })
+
+  it('seedPacedHistory into a named existing player is refused, and writes nothing', async () => {
+    const first = await post({ preset: 'minimal', setupOnly: true })
+    const kid = first.json.playerId as string
+    const { status, json } = await post({
+      preset: 'listening',
+      setupOnly: true,
+      playerId: kid,
+      seedPacedHistory: [{ presentation: 'flash_anzan', level: 3 }],
+    })
+    expect(status).toBe(400)
+    expect(json.error).toBe(
+      'seedPacedHistory writes made-up sessions, so it is only for the debug player this request creates; leave out playerId to seed history'
+    )
+    const { loadPacedHistoryRows } = await import(
+      '@/lib/curriculum/parts/arithmetic/presentations/paced/history-query'
+    )
+    expect(await loadPacedHistoryRows(kid)).toEqual([])
+  })
+
+  it('a level outside its ladder, or a presentation with none, is a 400', async () => {
+    const nine = await post({
+      preset: 'listening',
+      setupOnly: true,
+      seedPacedHistory: [{ presentation: 'listening', level: 9 }],
+    })
+    expect(nine.status).toBe(400)
+    expect(nine.json.error).toBe('seedPacedHistory: listening has levels 1 to 8, not 9')
+    const nope = await post({
+      preset: 'listening',
+      setupOnly: true,
+      seedPacedHistory: [{ presentation: 'nope', level: 3 }],
+    })
+    expect(nope.status).toBe(400)
+    expect(nope.json.error).toBe('seedPacedHistory: no ladder to seed for "nope"')
   })
 
   it('an unknown preset is a 400 that lists the presets', async () => {

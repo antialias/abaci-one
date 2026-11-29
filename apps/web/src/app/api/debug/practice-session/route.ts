@@ -17,6 +17,7 @@ import {
   initializeStudent,
   startSessionPlan,
 } from '@/lib/curriculum'
+import { FLASH_STEPS } from '@/lib/curriculum/parts/arithmetic/presentations/flash-anzan/levels'
 import {
   LISTENING_STEPS,
   listeningLevel,
@@ -341,19 +342,32 @@ interface SeededSession {
   level: number
 }
 
-function seededSessionsOf(value: unknown): SeededSession[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap((v): SeededSession[] => {
+/** Each seedable ladder's steps: a level outside its ladder is refused */
+const SEEDABLE_STEPS: Record<SeededSession['presentation'], number> = {
+  flash_anzan: FLASH_STEPS,
+  listening: LISTENING_STEPS,
+}
+
+/** The sessions asked for, or why they cannot be (a 400) */
+function seededSessionsOf(value: unknown): { sessions: SeededSession[] } | { error: string } {
+  if (value === undefined) return { sessions: [] }
+  if (!Array.isArray(value)) return { error: 'seedPacedHistory must be a list' }
+  const sessions: SeededSession[] = []
+  for (const v of value) {
     const presentation = (v as { presentation?: unknown })?.presentation
     const level = (v as { level?: unknown })?.level
-    return (presentation === 'flash_anzan' || presentation === 'listening') &&
-      typeof level === 'number' &&
-      Number.isInteger(level) &&
-      level >= 1 &&
-      level <= 9
-      ? [{ presentation, level }]
-      : []
-  })
+    if (presentation !== 'flash_anzan' && presentation !== 'listening') {
+      return { error: `seedPacedHistory: no ladder to seed for ${JSON.stringify(presentation)}` }
+    }
+    const steps = SEEDABLE_STEPS[presentation]
+    if (typeof level !== 'number' || !Number.isInteger(level) || level < 1 || level > steps) {
+      return {
+        error: `seedPacedHistory: ${presentation} has levels 1 to ${steps}, not ${JSON.stringify(level)}`,
+      }
+    }
+    sessions.push({ presentation, level })
+  }
+  return { sessions }
 }
 
 /**
@@ -442,6 +456,10 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
  * `seedPacedHistory: [{ presentation: 'flash_anzan' | 'listening', level }]`
  * first adds completed sessions of those parts (K10: a Flash level for
  * Listening's standing, a held top level for its looks-mastered offer).
+ * Only into the player this request creates: this route runs in production
+ * for admins, so made-up history is never written into a real child (a
+ * request naming `playerId` and asking for it is a 400), and a level
+ * outside its ladder is a 400.
  */
 export const POST = withAuth(
   async (req: NextRequest) => {
@@ -455,6 +473,20 @@ export const POST = withAuth(
       if (!(preset in PRESETS)) {
         return NextResponse.json(
           { error: `Unknown preset: ${preset}. Available: ${Object.keys(PRESETS).join(', ')}` },
+          { status: 400 }
+        )
+      }
+
+      const seeded = seededSessionsOf(body.seedPacedHistory)
+      if ('error' in seeded) {
+        return NextResponse.json({ error: seeded.error }, { status: 400 })
+      }
+      if (typeof body.playerId === 'string' && seeded.sessions.length > 0) {
+        return NextResponse.json(
+          {
+            error:
+              'seedPacedHistory writes made-up sessions, so it is only for the debug player this request creates; leave out playerId to seed history',
+          },
           { status: 400 }
         )
       }
@@ -569,8 +601,8 @@ export const POST = withAuth(
         await setPracticingSkills(player.id, ['basic.+1', 'basic.+2', 'basic.+3', ...extraSkills])
       }
 
-      // 4b. Seeded paced history (K10)
-      await seedPacedSessions(player.id, seededSessionsOf(body.seedPacedHistory))
+      // 4b. Seeded paced history (K10): only ever the player just created (refused above otherwise)
+      if (!existingPlayerId) await seedPacedSessions(player.id, seeded.sessions)
 
       // If setupOnly, save preset config as player session preferences
       // so the StartPracticeModal initializes with the preset's settings
