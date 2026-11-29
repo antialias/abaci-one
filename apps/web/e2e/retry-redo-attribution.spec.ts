@@ -3,7 +3,7 @@
  *
  * Each test seeds its own "⚡ Fast Responder" student (mid-L1, tutorials done,
  * mostly strong skills), starts a short session through the dev route's
- * `retry-attribution` preset (abacus + visualization, 3 + 3 problems, a game
+ * `retry-attribution` preset (abacus + visualization, 4 + 4 problems, a game
  * break between parts), and drives the session with the keyboard. Every check reads both the screen and the plan the server holds.
  *
  * Run against an already-running server:
@@ -106,7 +106,7 @@ async function startSession(
   opts: { breaks?: boolean } = {}
 ): Promise<Plan> {
   // The dev route generates, approves and starts the session: abacus, a
-  // 1-minute matching break, visualization, three problems each (its count
+  // 1-minute matching break, visualization, four problems each (its count
   // override keeps both parts, where the real route drops a part under the
   // 2-minute floor)
   const created = await request.post('/api/debug/practice-session', {

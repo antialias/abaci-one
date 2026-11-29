@@ -1,7 +1,9 @@
 /**
  * The sample the golden plan tests run by default (`golden-plan.test.ts`,
  * `golden-plan-ramp.test.ts`): a stride over each case list, offset by the
- * profile's index, every sampled line looked up in the recording. Each test
+ * profile's index, plus every case for the profiles whose recorded lines
+ * vary along what the file is about; every sampled line is looked up in the
+ * recording. Each test
  * file's top comment says what its sample covers; `GOLDEN_PLAN_FULL=1` runs
  * the whole matrix instead, the only mode that can write a recording.
  */
@@ -9,8 +11,20 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-/** `GOLDEN_PLAN_FULL=1`: the whole matrix against the recordings */
-export const GOLDEN_PLAN_FULL = process.env.GOLDEN_PLAN_FULL === '1'
+/**
+ * `GOLDEN_PLAN_FULL=1`: the whole matrix against the recordings. Unset or
+ * empty is the sample; any other value is refused, so a `true` cannot
+ * quietly run the sample.
+ */
+export const GOLDEN_PLAN_FULL = fullModeOf(process.env.GOLDEN_PLAN_FULL)
+
+function fullModeOf(value: string | undefined): boolean {
+  if (value === undefined || value === '') return false
+  if (value === '1') return true
+  throw new Error(
+    `GOLDEN_PLAN_FULL=${JSON.stringify(value)}: use GOLDEN_PLAN_FULL=1 for the full matrix, or leave it unset (or empty) for the sample`
+  )
+}
 
 /** What a sampled line is compared with when the recording has no line for it */
 export const MISSING = '<missing>'
@@ -47,4 +61,18 @@ export function sampleOf<T>(
 ): T[] {
   if (stride > profileCount) throw new Error('a stride over the profile count skips cases')
   return cases.filter((_, i) => i % stride === profileIndex % stride)
+}
+
+/**
+ * The profiles of a recording whose lines pass `test`, in recording order. A
+ * rule that selects no profile is an error: it would test nothing.
+ */
+export function profilesWhere(
+  recording: Map<string, Map<string, string>>,
+  rule: string,
+  test: (lines: Map<string, string>) => boolean
+): Set<string> {
+  const selected = new Set([...recording].filter(([, lines]) => test(lines)).map(([p]) => p))
+  if (selected.size === 0) throw new Error(`no profile in the recording has ${rule}`)
+  return selected
 }

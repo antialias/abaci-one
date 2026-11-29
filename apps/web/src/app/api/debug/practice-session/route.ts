@@ -304,9 +304,11 @@ const PRESETS = {
     } satisfies GameBreakSettings,
   },
   /**
-   * Abacus, a 1-minute game, then Visualize: three problems each. The retry
+   * Abacus, a 1-minute game, then Visualize: four problems each. The retry
    * and do-over browser checks (`e2e/retry-redo-attribution.spec.ts`) play
-   * with slots 0 to 2 of the first part, so three is the fewest they need.
+   * with slots 0 to 2 of the first part; the fourth keeps a problem after
+   * them, so "the rest of the part" is never empty and the 503 check's
+   * queued answer is not the one that ends the part.
    */
   'retry-attribution': {
     durationMinutes: 2,
@@ -314,7 +316,7 @@ const PRESETS = {
       { kind: 'arithmetic', presentation: 'abacus' },
       { kind: 'arithmetic', presentation: 'visualization' },
     ],
-    overrideProblemsPerPart: 3,
+    overrideProblemsPerPart: 4,
     gameBreakSettings: {
       enabled: true,
       maxDurationMinutes: 1,
