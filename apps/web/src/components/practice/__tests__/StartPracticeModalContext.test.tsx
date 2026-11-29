@@ -125,7 +125,6 @@ interface WrapperProps {
 }
 
 function createWrapper(overrides: Partial<WrapperProps> = {}) {
-  // biome-ignore lint/correctness/noComponentHookFactories: a test wrapper closes over its overrides
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <StartPracticeModalProvider
