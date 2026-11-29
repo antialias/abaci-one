@@ -303,6 +303,27 @@ const PRESETS = {
       useAdaptiveSelection: false,
     } satisfies GameBreakSettings,
   },
+  /**
+   * Abacus, a 1-minute game, then Visualize: three problems each. The retry
+   * and do-over browser checks (`e2e/retry-redo-attribution.spec.ts`) play
+   * with slots 0 to 2 of the first part, so three is the fewest they need.
+   */
+  'retry-attribution': {
+    durationMinutes: 2,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus' },
+      { kind: 'arithmetic', presentation: 'visualization' },
+    ],
+    overrideProblemsPerPart: 3,
+    gameBreakSettings: {
+      enabled: true,
+      maxDurationMinutes: 1,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
   /** 1 part (abacus only), 1 problem, no game break */
   minimal: {
     durationMinutes: 1,
@@ -460,6 +481,10 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
  * for admins, so made-up history is never written into a real child (a
  * request naming `playerId` and asking for it is a 400), and a level
  * outside its ladder is a 400.
+ *
+ * `breaks: false` turns the preset's game breaks off for this session
+ * (`true`, or leaving it out, keeps the preset's); anything but a boolean is
+ * a 400.
  */
 export const POST = withAuth(
   async (req: NextRequest) => {
@@ -477,6 +502,10 @@ export const POST = withAuth(
         )
       }
 
+      if (body.breaks !== undefined && typeof body.breaks !== 'boolean') {
+        return NextResponse.json({ error: 'breaks must be true or false' }, { status: 400 })
+      }
+
       const seeded = seededSessionsOf(body.seedPacedHistory)
       if ('error' in seeded) {
         return NextResponse.json({ error: seeded.error }, { status: 400 })
@@ -492,6 +521,10 @@ export const POST = withAuth(
       }
 
       const config = PRESETS[preset]
+      const gameBreakSettings: GameBreakSettings =
+        body.breaks === false
+          ? { ...config.gameBreakSettings, enabled: false }
+          : config.gameBreakSettings
       const query = new URL(req.url).searchParams
       const onlyKind = query.get('kind')
       const onlyPresentation = query.get('presentation')
@@ -615,10 +648,10 @@ export const POST = withAuth(
             // The old dialog reads the weights; the plan is what Start runs
             partWeights: weightsFromPlan(practicePlan),
             plan: practicePlan,
-            gameBreakEnabled: config.gameBreakSettings.enabled,
-            gameBreakMinutes: config.gameBreakSettings.maxDurationMinutes,
-            gameBreakSelectionMode: config.gameBreakSettings.selectionMode,
-            gameBreakSelectedGame: config.gameBreakSettings.selectedGame,
+            gameBreakEnabled: gameBreakSettings.enabled,
+            gameBreakMinutes: gameBreakSettings.maxDurationMinutes,
+            gameBreakSelectionMode: gameBreakSettings.selectionMode,
+            gameBreakSelectedGame: gameBreakSettings.selectedGame,
             gameBreakEnabledGames: [...PRACTICE_APPROVED_GAMES],
           }),
           updatedAt: Date.now(),
@@ -643,7 +676,7 @@ export const POST = withAuth(
         plan: practicePlan,
         planSource: 'debug',
         overrideProblemsPerPart: config.overrideProblemsPerPart,
-        gameBreakSettings: config.gameBreakSettings,
+        gameBreakSettings,
       })
 
       // 5a. A Listening part built directly in the last part's place (K10)

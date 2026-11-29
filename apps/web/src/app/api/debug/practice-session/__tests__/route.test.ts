@@ -93,6 +93,56 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     expect(plan.gameBreakSettings).toMatchObject({ enabled: true, selectedGame: 'matching' })
   })
 
+  it('preset retry-attribution: abacus then visualization, three problems each, a 1-minute break', async () => {
+    const { status, json } = await post({ preset: 'retry-attribution' })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.status).toBe('in_progress')
+    expect(plan.parts.map((p) => [p.kind ?? 'arithmetic', p.presentation ?? p.type])).toEqual([
+      ['arithmetic', 'abacus'],
+      ['arithmetic', 'visualization'],
+    ])
+    expect(plan.parts.map((p) => p.slots.length)).toEqual([3, 3])
+    expect(plan.gameBreakSettings).toEqual({
+      enabled: true,
+      maxDurationMinutes: 1,
+      selectionMode: 'auto-start',
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    })
+  })
+
+  it("breaks: false turns the preset's game breaks off; true keeps them", async () => {
+    const off = await post({ preset: 'retry-attribution', breaks: false })
+    expect(off.status, JSON.stringify(off.json)).toBe(200)
+    const offPlan = await planOf(off.json.sessionId as string)
+    expect(offPlan.gameBreakSettings).toMatchObject({ enabled: false, selectedGame: 'matching' })
+    expect(offPlan.parts.map((p) => p.slots.length)).toEqual([3, 3])
+
+    const on = await post({ preset: 'retry-attribution', breaks: true })
+    expect(on.status, JSON.stringify(on.json)).toBe(200)
+    expect((await planOf(on.json.sessionId as string)).gameBreakSettings?.enabled).toBe(true)
+  })
+
+  it('breaks: false reaches the preferences setupOnly saves', async () => {
+    const { status, json } = await post({ preset: 'game-break', setupOnly: true, breaks: false })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const [prefs] = await getCurrentEphemeralDb()
+      .select()
+      .from(playerSessionPreferences)
+      .where(eq(playerSessionPreferences.playerId, json.playerId as string))
+    expect(JSON.parse(prefs.config).gameBreakEnabled).toBe(false)
+  })
+
+  it('breaks that is not a boolean is a 400, and creates nothing', async () => {
+    const before = await getCurrentEphemeralDb().select().from(schema.players)
+    const { status, json } = await post({ preset: 'retry-attribution', breaks: 'no' })
+    expect(status).toBe(400)
+    expect(json.error).toBe('breaks must be true or false')
+    expect(await getCurrentEphemeralDb().select().from(schema.players)).toHaveLength(before.length)
+  })
+
   it('setupOnly saves the preset as preferences: a weight per presentation it names', async () => {
     const { status, json } = await post({ preset: 'minimal', setupOnly: true })
     expect(status, JSON.stringify(json)).toBe(200)
