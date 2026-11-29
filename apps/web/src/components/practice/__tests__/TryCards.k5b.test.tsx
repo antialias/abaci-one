@@ -277,6 +277,7 @@ describe('the panels with a part of an unknown kind', () => {
         problem={{
           result: resultOf(),
           slot: slotOf(),
+          index: 0,
           part: unknownPart(),
           problemNumber: 3,
           reasons: ['incorrect'],

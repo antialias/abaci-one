@@ -7,6 +7,7 @@
 import { countedTries, isExcludedTry } from '@/db/schema/session-plan-helpers'
 import type { ProblemSlot, SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import { itemDotsIndexOf, summarySlotsOf } from '@/lib/curriculum/parts/browser-registry'
+import { partItemsOf } from '@/lib/curriculum/parts/registry'
 
 // ============================================================================
 // Types
@@ -18,8 +19,10 @@ import { itemDotsIndexOf, summarySlotsOf } from '@/lib/curriculum/parts/browser-
 export interface ProblemWithContext {
   /** The result data (if completed) */
   result: SlotResult
-  /** The problem slot */
-  slot: ProblemSlot
+  /** Arithmetic's slot of the problem; null for an item of another kind */
+  slot: ProblemSlot | null
+  /** The item's place in its part: its slot's `index`, else its position in `items()` (its tries' `slotIndex`) */
+  index: number
   /** The session part this problem belongs to */
   part: SessionPart
   /** Global problem number (1-based, across all parts) */
@@ -76,7 +79,8 @@ export function getResultForProblem(
 }
 
 /**
- * Build a list of all completed problems with their context.
+ * Build a list of all completed problems with their context: every item of
+ * every part (`items()`), whatever its kind, numbered as the dots number it.
  */
 export function getProblemsWithContext(plan: SessionPlan): ProblemWithContext[] {
   const resultMap = new Map<string, SlotResult>()
@@ -87,17 +91,20 @@ export function getProblemsWithContext(plan: SessionPlan): ProblemWithContext[] 
   const problems: ProblemWithContext[] = []
 
   plan.parts.forEach((part, partIndex) => {
-    summarySlotsOf(part).forEach((slot, slotIndex) => {
-      const key = `${part.partNumber}-${slot.index}`
-      const result = resultMap.get(key)
+    const slots = summarySlotsOf(part)
+    partItemsOf(part).forEach((_item, position) => {
+      const slot = slots[position] ?? null
+      const index = slot ? slot.index : position
+      const result = resultMap.get(`${part.partNumber}-${index}`)
 
       if (result) {
         problems.push({
           result,
           slot,
+          index,
           part,
           // The dots' number: every part's items before it count, whatever their kind
-          problemNumber: itemDotsIndexOf(plan.parts, partIndex, slotIndex) + 1,
+          problemNumber: itemDotsIndexOf(plan.parts, partIndex, position) + 1,
         })
       }
     })
@@ -122,7 +129,7 @@ export function reportedProblems<T extends ProblemWithContext>(
     if (!held || (r.kind === 'first' && held.kind !== 'first')) firstTry.set(key, r)
   }
   return problems.filter((p) => {
-    const first = firstTry.get(`${p.part.partNumber}-${p.slot.index}`)
+    const first = firstTry.get(`${p.part.partNumber}-${p.index}`)
     return first !== undefined && !isExcludedTry(first)
   })
 }

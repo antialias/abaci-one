@@ -250,9 +250,16 @@ test.describe('Read the abacus in a session (K7)', () => {
         fixedInRetries: 1,
         unresolved: 0,
       })
-      await expect(page.locator('[data-component="practice-summary-page"]')).toContainText(
-        'Read the abacus'
-      )
+      const summary = page.locator('[data-component="practice-summary-page"]')
+      await expect(summary).toContainText('Read the abacus')
+      // A misread fixed in a retry is no "Perfect!"
+      await expect(summary.locator('[data-component="problems-to-review-panel"]')).toBeVisible()
+      await expect(summary.locator('[data-section="all-correct"]')).toHaveCount(0)
+      // All Problems names the read part and draws its cells
+      await summary.getByText(/All Session Problems/).click()
+      const readSection = summary.locator('[data-section="part-2"]')
+      await expect(readSection.locator('h3')).toContainText('Read the abacus')
+      await expect(readSection.locator('[data-component="read-abacus-item-card"]')).toHaveCount(2)
       await shot(page, 'e2e-summary')
     } finally {
       await request.delete(`/api/players/${playerId}`).catch(() => {})

@@ -99,6 +99,8 @@ const linear: Presentation<SessionPart, LinearSettings> = {
   styles: {
     compact: { label: 'Mental', emoji: '📝' },
     pause: { label: 'Linear Math', emoji: '📝' },
+    // The summary has always called number sentences this
+    summary: { label: 'Mental Math', emoji: '📝' },
   },
 }
 

@@ -196,8 +196,11 @@ export interface PresentationName {
   emoji: string
 }
 
-/** Where a screen names a presentation other than by its `label` (K5b). */
-export type PresentationStyle = 'compact' | 'pause'
+/**
+ * Where a screen names a presentation other than by its `label` (K5b);
+ * `summary` = the session summary's part headers (K7).
+ */
+export type PresentationStyle = 'compact' | 'pause' | 'summary'
 
 /**
  * What a recorded try gives a story about it (the session song, practice-kinds

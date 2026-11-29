@@ -25,10 +25,10 @@ import {
   tryCellEquationOf,
   tryCellsOf,
 } from '@/lib/curriculum/parts/browser-registry'
+import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import { css } from '../../../styled-system/css'
 import { calculateAutoPauseInfo, formatMs } from './autoPauseCalculator'
-import { getPartTypeLabel } from './sessionSummaryUtils'
 
 export interface AllProblemsSectionProps {
   /** The session plan: the problems themselves */
@@ -457,7 +457,7 @@ function ProblemDetailPopover({
                 color: isDark ? 'gray.200' : 'gray.800',
               })}
             >
-              {getPartTypeLabel(part.type)}
+              {partPresentationLabelOf(part, 'summary').label}
             </span>
           </div>
 
@@ -720,7 +720,7 @@ export function AllProblemsSection({ plan, report, isDark }: AllProblemsSectionP
                     letterSpacing: '0.05em',
                   })}
                 >
-                  Part {part.partNumber}: {getPartTypeLabel(part.type)}
+                  Part {part.partNumber}: {partPresentationLabelOf(part, 'summary').label}
                   <span
                     className={css({
                       fontWeight: 'normal',

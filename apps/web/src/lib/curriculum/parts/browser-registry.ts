@@ -40,6 +40,7 @@ import {
   triesBeforeItem,
 } from './item-cells'
 import type { StoredPart } from './kind'
+import { partPresentationLabelOf } from './presentations'
 import { readAbacusSessionKind } from './read-abacus/browser'
 import { findPartKind, kindIdOf, partItemsOf } from './registry'
 
@@ -341,7 +342,10 @@ export function TryCellProblem({
   })
 }
 
-/** A try to review (the summary's problems to review): annotated, by its skills' mastery when expanded. */
+/**
+ * A try to review (the summary's problems to review): arithmetic's annotated
+ * problem, by its skills' mastery when expanded; another kind's try card.
+ */
 export function TryReviewProblem({
   part,
   slot,
@@ -351,14 +355,23 @@ export function TryReviewProblem({
   isDark,
 }: {
   part: SessionPart
-  slot: ProblemSlot
+  /** Arithmetic's slot of the try's item; null for an item of another kind */
+  slot: ProblemSlot | null
   result: SlotResult
   skillMasteries?: Map<string, SkillBktResult> | Record<string, SkillBktResult>
   expanded: boolean
   isDark: boolean
 }): ReactElement | null {
-  if (kindIdOf(part) !== arithmeticSessionKind.id) return null
-  const problem = slot.problem
+  if (kindIdOf(part) !== arithmeticSessionKind.id) {
+    const kind = browserKindOf(part)
+    if (!kind) return null
+    return createElement(kind.TryCard, {
+      result,
+      presentation: partPresentationLabelOf(part).id,
+      isDark,
+    })
+  }
+  const problem = slot?.problem
   if (!problem) return null
   return createElement(AnnotatedProblem, {
     terms: problem.terms,
