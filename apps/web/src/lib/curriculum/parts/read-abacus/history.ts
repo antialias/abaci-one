@@ -1,8 +1,10 @@
 /**
  * Read the abacus's history (A28.8 "The history, named"), as the ladder
- * reads it: one per completed session that ran this plan key, newest first,
- * with the level its part ran at and its counted first tries in order. Pure:
- * the planner's one query hands it the rows.
+ * reads it: one per completed session that ran this plan key and holds at
+ * least one counted first try of it, newest first, with the level its part
+ * ran at and those first tries in order. A session ended early is stored as
+ * `completed` too: one that never reached the part does not count. Pure: the
+ * planner's one query hands it the rows.
  */
 
 import { isCountedTry, isExcludedTry } from '@/db/schema/session-plan-helpers'
@@ -46,6 +48,8 @@ export function levelSessionsOf(rows: readonly HistoryRow[], presentation: strin
           !isExcludedTry(t.result)
       )
       .map((t) => t.isCorrect)
+    // Ended before the part was reached (or every try excluded): not a session of it
+    if (firstTries.length === 0) continue
     sessions.push({
       sessionId: row.id,
       completedAt: isoOf(row.completedAt),
