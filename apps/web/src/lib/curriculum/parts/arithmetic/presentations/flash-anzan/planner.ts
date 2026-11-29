@@ -16,7 +16,10 @@ import type { PlayerSkillMastery } from '@/db/schema/player-skill-mastery'
 import type { ProblemSlot } from '@/db/schema/session-plans'
 import type { SkillCostCalculator } from '@/utils/skillComplexity'
 import type { LinearReadinessExplanation } from '../../../../linear-readiness'
-import { generateProblemFromConstraints } from '../../../../problem-generator'
+import {
+  generateProblemFromConstraints,
+  ProblemGenerationError,
+} from '../../../../problem-generator'
 import { slimPartsSql } from '../../../../session-report-batch'
 import type { LevelInfo, Standing } from '../../../kind'
 import { heldTop, type LevelSession, nextLevel } from '../../../ladder'
@@ -113,26 +116,44 @@ export function flashSecondsPerItemOf(flash: FlashContext | null, settings: unkn
   return flashSecondsPerItem(flashLevelInfo(flash, settings).level)
 }
 
-function itemCount(spec: PlanSpec, override?: number): number {
-  const level = spec.level?.level ?? 1
+function itemCount(spec: PlanSpec, override?: number, level = spec.level?.level ?? 1): number {
   return override ?? Math.max(2, Math.floor((spec.minutes * 60) / flashSecondsPerItem(level)))
 }
 
+/**
+ * The session's progress preview counts the part at the level asked; a part
+ * that runs lower (`buildFlashPart`) holds more items than it said. Only the
+ * "Generating N problems" message reads this count; the plan's own counts
+ * come from the parts built.
+ */
 export function flashOutline(spec: PlanSpec, override?: number): PartOutline[] {
   return [{ type: FLASH_ANZAN, problemCount: itemCount(spec, override) }]
 }
 
-/**
- * The part: `count` problems of exactly the level's terms, on the ready
- * skills alone, at arithmetic's digit range; its level and pacing stored on it
- */
-export function buildFlashPart(
+/** Generator calls a slot gets before its level is judged too long for the kid's skills */
+const CALLS_PER_SLOT = 4
+
+function problemOf(
+  constraints: ProblemSlot['constraints'],
+  costCalculator: SkillCostCalculator | undefined
+) {
+  for (let call = 1; ; call++) {
+    try {
+      return generateProblemFromConstraints(constraints, costCalculator)
+    } catch (error) {
+      if (!(error instanceof ProblemGenerationError) || call >= CALLS_PER_SLOT) throw error
+    }
+  }
+}
+
+/** The part at one level: `count` problems of exactly its terms, or a generation error */
+function flashPartAt(
   spec: PlanSpec,
   flash: FlashContext,
   costCalculator: SkillCostCalculator | undefined,
+  level: ReturnType<typeof flashLevel>,
   override?: number
 ): PlannedPart<FlashPart> {
-  const level = flashLevel(spec.level?.level ?? 1)
   const base = buildConstraintsFromPracticingSkills(flash.readySkills)
   const constraints = {
     allowedSkills: base.allowedSkills,
@@ -141,13 +162,13 @@ export function buildFlashPart(
     termCount: { min: level.terms, max: level.terms },
     digitRange: { min: 1, max: 2 },
   }
-  const count = itemCount(spec, override)
+  const count = itemCount(spec, override, level.level)
   const slots: ProblemSlot[] = Array.from({ length: count }, (_, index) => ({
     slotId: crypto.randomUUID(),
     index,
     purpose: 'focus',
     constraints,
-    problem: generateProblemFromConstraints(constraints, costCalculator),
+    problem: problemOf(constraints, costCalculator),
   }))
   return {
     kind: 'arithmetic',
@@ -161,5 +182,28 @@ export function buildFlashPart(
     gameAfter: spec.part.gameAfter,
     level: level.level,
     pacing: { perTermMs: level.perTermMs },
+  }
+}
+
+/**
+ * The part at the highest level, at most the one asked, that the kid's ready
+ * skills can make: a long sum of addition-only skills is often impossible
+ * (seven numbers on `basic.directAddition` alone mostly are). A level whose
+ * slot fails all its calls is dropped for the one below, the whole part
+ * built again there (terms, pacing, items); at level 1 the error stands. The
+ * part stores the level it runs, so its tries and the ladder read the truth.
+ */
+export function buildFlashPart(
+  spec: PlanSpec,
+  flash: FlashContext,
+  costCalculator: SkillCostCalculator | undefined,
+  override?: number
+): PlannedPart<FlashPart> {
+  for (let level = flashLevel(spec.level?.level ?? 1).level; ; level--) {
+    try {
+      return flashPartAt(spec, flash, costCalculator, flashLevel(level), override)
+    } catch (error) {
+      if (!(error instanceof ProblemGenerationError) || level <= 1) throw error
+    }
   }
 }

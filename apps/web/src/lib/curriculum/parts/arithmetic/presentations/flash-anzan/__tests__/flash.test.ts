@@ -230,6 +230,48 @@ describe('the level and the part', () => {
   })
 })
 
+describe('the level the ready skills can make (review F1)', () => {
+  const BASICS = [
+    'basic.directAddition',
+    'basic.heavenBead',
+    'basic.simpleCombinations',
+    'basic.directSubtraction',
+    'basic.heavenBeadSubtraction',
+    'basic.simpleCombinationsSub',
+  ]
+  const ctxOf = (skills: string[]) => ({
+    history: [],
+    readySkillIds: new Set(skills),
+    frontier: null,
+    readySkills: skills.map(mastery),
+  })
+
+  it('direct addition alone at level 6: runs lower, every problem at the level it runs', () => {
+    for (let i = 0; i < 20; i++) {
+      const part = buildFlashPart(spec(6), ctxOf(['basic.directAddition']), undefined, 6)
+      const run = flashLevel(part.level)
+      expect(run.terms).toBeLessThanOrEqual(5)
+      expect(part.pacing).toEqual({ perTermMs: run.perTermMs })
+      expect(part.slots).toHaveLength(6)
+      for (const slot of part.slots) expect(slot.problem!.terms).toHaveLength(run.terms)
+    }
+  })
+
+  it('a dropped level sizes its items at the level it runs', () => {
+    const part = buildFlashPart(spec(6, 2), ctxOf(['basic.directAddition']), undefined)
+    expect(part.slots).toHaveLength(Math.floor(120 / flashSecondsPerItem(part.level)))
+  })
+
+  it('all six basics at level 9 run at level 9', () => {
+    for (let i = 0; i < 20; i++) {
+      const part = buildFlashPart(spec(9), ctxOf(BASICS), undefined, 6)
+      expect(part.level).toBe(9)
+      expect(part.pacing).toEqual({ perTermMs: 700 })
+      for (const slot of part.slots) expect(slot.problem!.terms).toHaveLength(7)
+    }
+  })
+})
+
 describe('a try (recorded, not counted)', () => {
   const part = {
     kind: 'arithmetic',
