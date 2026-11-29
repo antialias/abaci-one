@@ -70,7 +70,7 @@ def parse_args():
         "--validation-split",
         type=float,
         default=0.2,
-        help="Validation split ratio",
+        help="Validation share: steers early stopping and learning rate, not reported",
     )
     parser.add_argument(
         "--no-augmentation",
@@ -101,6 +101,13 @@ def parse_args():
         help="Path to manifest JSON listing specific items to train on (for filtered training).",
     )
     parser.add_argument(
+        "--test-split",
+        type=float,
+        default=0.2,
+        help="Share held out as the test part, which the reported accuracy comes from "
+        "(--validation-split is the part that steers early stopping)",
+    )
+    parser.add_argument(
         "--arch",
         choices=MODEL_ARCHS,
         default=DEFAULT_ARCH,
@@ -110,7 +117,7 @@ def parse_args():
         "--seed",
         type=int,
         default=42,
-        help="Seed for the burst split, weight init and augmentation",
+        help="Seed for the split, weight init and augmentation",
     )
     parser.add_argument(
         "--color-augmentation",
@@ -132,7 +139,7 @@ def load_dataset(data_dir: str, use_json: bool = False, manifest_file: str = Non
 
     Returns:
         Tuple of (images array, labels array, file names array). The file names
-        carry the capture time, source and column index that burst_groups()
+        carry the capture time, source and column index that capture_groups()
         and evaluate_predictions() read.
     """
     from PIL import Image
@@ -454,9 +461,14 @@ def create_augmentation_layer(params=None):
 # Bursts, sources and the held-out split
 # ---------------------------------------------------------------------------
 
-# Wizard frames closer together than this belong to one burst (they come
-# ~1.4 s apart while the same number is held up).
-BURST_GAP_MS = 5000
+# Split groups: a group is a capture sitting. Wizard frames come ~1.4 s apart
+# while a number is held up, and the same number is often still showing after
+# a pause of 5-20 s, so a short gap would put near-copies on both sides of the
+# split. A pause of more than GROUP_GAP_MS starts a new sitting.
+GROUP_GAP_MS = 60_000
+# Consecutive-frame runs (for the three-frames-in-a-row figure only): frames
+# of one column no more than this apart.
+FRAME_RUN_GAP_MS = 5_000
 
 
 def parse_crop_name(name):
@@ -487,14 +499,28 @@ def parse_crop_name(name):
     return {"timestamp": ts, "key": key, "column": col, "source": source}
 
 
-def burst_groups(names):
-    """Assign every crop to a capture group for splitting.
+def _chain_by_gap(info, idx, gap_ms):
+    """Number the runs in idx (indices into info) split wherever the gap exceeds gap_ms."""
+    idx = sorted(idx, key=lambda i: (info[i]["timestamp"] or 0))
+    out = {}
+    run = 0
+    prev = None
+    for i in idx:
+        ts = info[i]["timestamp"] or 0
+        if prev is not None and ts - prev > gap_ms:
+            run += 1
+        prev = ts
+        out[i] = run
+    return out
 
-    - Practice crops: one group per practice session. A session shares light
-      and framing, and repeats the same leading-zero columns, so letting it
-      straddle the split would leak near-duplicates.
-    - Wizard crops (one long "session"): split into bursts wherever frames are
-      more than BURST_GAP_MS apart.
+
+def capture_groups(names):
+    """Assign every crop to a capture group (a sitting) for splitting.
+
+    - Practice crops: one group per practice session (shared light and
+      framing, and the same leading-zero columns over and over).
+    - Wizard crops (all saved under one "session"): one group per sitting,
+      cut wherever frames are more than GROUP_GAP_MS apart.
 
     Returns an array of group ids (strings), one per name.
     """
@@ -508,15 +534,8 @@ def burst_groups(names):
             for i in idx:
                 groups[i] = f"practice:{key}"
             continue
-        idx = sorted(idx, key=lambda i: (info[i]["timestamp"] or 0))
-        burst = 0
-        prev = None
-        for i in idx:
-            ts = info[i]["timestamp"] or 0
-            if prev is not None and ts - prev > BURST_GAP_MS:
-                burst += 1
-            prev = ts
-            groups[i] = f"wizard:{key}:{burst}"
+        for i, run in _chain_by_gap(info, idx, GROUP_GAP_MS).items():
+            groups[i] = f"wizard:{key}:{run}"
     return groups.astype(str)
 
 
@@ -525,7 +544,7 @@ def crop_sources(names):
 
 
 def grouped_folds(y, groups, n_splits, seed=42):
-    """Deterministic stratified k-fold over groups. Returns [(train_idx, test_idx)]."""
+    """Deterministic stratified k-fold over groups. Returns [(rest_idx, fold_idx)]."""
     from sklearn.model_selection import StratifiedGroupKFold
 
     n_groups = len(set(groups))
@@ -534,16 +553,96 @@ def grouped_folds(y, groups, n_splits, seed=42):
     return list(sgkf.split(np.zeros(len(y)), y, groups))
 
 
-def grouped_split(y, groups, validation_split=0.2, seed=42):
-    """Hold out whole bursts: returns (train_idx, val_idx), deterministic for a seed."""
-    n_splits = max(2, int(round(1.0 / max(validation_split, 1e-6))))
-    if len(set(groups)) < n_splits:
-        # Too few bursts to hold any out whole; fall back to a per-picture split.
-        from sklearn.model_selection import train_test_split
+def _missing_digits(y, idx):
+    present = set(int(d) for d in np.asarray(y)[idx])
+    return [d for d in range(10) if d not in present]
+
+
+def split_parts(y, groups, validation_split=0.2, test_split=0.2, seed=42, test_fold=0):
+    """Three-way split by capture group: train, validation, test.
+
+    - test: fold `test_fold` of a stratified group k-fold with
+      k = round(1 / test_split). Nothing in training sees it; the reported
+      accuracy comes from here. (With few, mixed sittings sklearn's
+      StratifiedGroupKFold uses the seed only to break ties, so different
+      seeds may give the same folds.)
+    - validation: one fold of the same kind over the remaining groups (the
+      one nearest validation_split of the whole, preferring folds with every
+      digit). It only steers training (early stopping, learning-rate drops).
+    - train: the rest.
+
+    train_model.py uses test_fold=0; evaluate.py's cross-validation walks
+    test_fold over 0..k-1, so both get their split from here.
+
+    If there are too few groups for whole groups on every side, the split
+    falls back to per picture and says so (mode "picture"); numbers from such
+    a split are not held out from near-copies.
+
+    Returns a dict: train, val, test (index arrays), mode ("group" or
+    "picture"), n_groups, missing_digits {"val": [...], "test": [...]}.
+    """
+    y = np.asarray(y)
+    groups = np.asarray(groups)
+    n_groups = len(set(groups))
+    k_test = max(2, int(round(1.0 / max(test_split, 1e-6))))
+    inner_frac = validation_split / max(1e-6, 1.0 - test_split)
+    k_val = max(2, int(round(1.0 / max(inner_frac, 1e-6))))
+
+    mode = "group"
+    if n_groups >= k_test + k_val:
+        folds = grouped_folds(y, groups, k_test, seed)
+        rest, test = folds[test_fold % len(folds)]
+        if len(set(groups[rest])) >= k_val:
+            # Sittings differ a lot in size, so the inner folds do too. Take
+            # the one nearest the intended validation size, preferring folds
+            # that contain every digit.
+            target = validation_split * len(y)
+            inner = grouped_folds(y[rest], groups[rest], k_val, seed)
+            inner_rest, inner_val = min(
+                inner,
+                key=lambda f: (len(_missing_digits(y[rest], f[1])) > 0, abs(len(f[1]) - target)),
+            )
+            train, val = rest[inner_rest], rest[inner_val]
+        else:
+            mode = "picture"
+    else:
+        mode = "picture"
+
+    if mode == "picture":
+        from sklearn.model_selection import StratifiedKFold, train_test_split
 
         idx = np.arange(len(y))
-        return train_test_split(idx, test_size=validation_split, stratify=y, random_state=seed)
-    return grouped_folds(y, groups, n_splits, seed)[0]
+        try:
+            skf = StratifiedKFold(n_splits=k_test, shuffle=True, random_state=seed)
+            rest, test = list(skf.split(idx, y))[test_fold % k_test]
+        except ValueError:
+            perm = np.random.default_rng(seed).permutation(len(y))
+            chunks = np.array_split(perm, k_test)
+            test = np.sort(chunks[test_fold % k_test])
+            rest = np.setdiff1d(idx, test)
+        try:
+            train, val = train_test_split(rest, test_size=inner_frac, stratify=y[rest], random_state=seed)
+        except ValueError:
+            train, val = train_test_split(rest, test_size=inner_frac, random_state=seed)
+
+    return {
+        "train": np.sort(train),
+        "val": np.sort(val),
+        "test": np.sort(test),
+        "mode": mode,
+        "n_groups": n_groups,
+        "missing_digits": {"val": _missing_digits(y, val), "test": _missing_digits(y, test)},
+    }
+
+
+SPLIT_RECORD = Path("heldout") / "split.json"
+
+
+def write_split_record(output_dir, record):
+    path = Path(output_dir) / SPLIT_RECORD
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record))
+    return path
 
 
 # ---------------------------------------------------------------------------
@@ -565,7 +664,7 @@ def evaluate_predictions(y_true, y_pred, names=None, min_consecutive=3):
     (rows = true digit) and its worst off-diagonal pairs. With file names:
     accuracy per source, per whole number (a frame whose every column was
     held out), and how often a wrong reading lasts min_consecutive frames in a
-    row inside one burst (the live stability rule, DEFAULT_STABILITY_CONFIG
+    row inside one run of frames (the live stability rule, DEFAULT_STABILITY_CONFIG
     .minConsecutiveFrames in src/types/vision.ts).
     """
     y_true = np.asarray(y_true).astype(int)
@@ -623,13 +722,17 @@ def evaluate_predictions(y_true, y_pred, names=None, min_consecutive=3):
         for s, v in per_src_frames.items()
     }
 
-    # Consecutive frames: within a burst, the same column across successive frames.
-    groups = burst_groups(names)
+    # Consecutive frames: the same column in successive frames of one run
+    # (frames no more than FRAME_RUN_GAP_MS apart).
     streams = {}
+    by_key = {}
     for i, inf in enumerate(info):
         if inf["timestamp"] is None or inf["column"] is None:
             continue
-        streams.setdefault((groups[i], inf["column"]), []).append(i)
+        by_key.setdefault((inf["key"], inf["column"]), []).append(i)
+    for (key, col), idx in by_key.items():
+        for i, run in _chain_by_gap(info, idx, FRAME_RUN_GAP_MS).items():
+            streams.setdefault((key, col, run), []).append(i)
     windows = 0
     wrong_frames_in_windows = 0
     surviving = 0
@@ -1298,25 +1401,57 @@ def main():
         }, use_json)
         sys.exit(1)
 
-    # Split into train/validation by burst: pictures of one burst are near
-    # duplicates, so a per-picture split puts copies of a validation picture
-    # in training and the reported accuracy flatters the model.
-    groups = burst_groups(names)
-    train_idx, val_idx = grouped_split(y, groups, args.validation_split, seed=args.seed)
-    X_train, X_val = X[train_idx], X[val_idx]
-    y_train, y_val = y[train_idx], y[val_idx]
-    names_val = names[val_idx]
+    # Three-way split by capture group (a sitting): train; validation, which
+    # only steers training (early stopping, learning rate); and test, which
+    # nothing in training sees. The accuracies in the complete event come
+    # from the test part. Pictures of one sitting are near copies, so a
+    # per-picture split would put copies of test pictures in training.
+    groups = capture_groups(names)
+    parts = split_parts(y, groups, args.validation_split, args.test_split, seed=args.seed)
+    train_idx, val_idx, test_idx = parts["train"], parts["val"], parts["test"]
+    X_train, X_val, X_test = X[train_idx], X[val_idx], X[test_idx]
+    y_train, y_val, y_test = y[train_idx], y[val_idx], y[test_idx]
+    names_test = names[test_idx]
+    split_mode = parts["mode"]
+    split_label = "by sitting" if split_mode == "group" else "PER PICTURE (too few sittings to split by sitting)"
 
     emit_progress("status", {
-        "message": f"Split by burst: {len(X_train)} training, {len(X_val)} validation "
-                   f"({len(set(groups[val_idx]))} of {len(set(groups))} bursts held out)",
+        "message": f"Split {split_label}: {len(X_train)} training, {len(X_val)} validation, "
+                   f"{len(X_test)} test ({len(set(groups[train_idx]))}/{len(set(groups[val_idx]))}/"
+                   f"{len(set(groups[test_idx]))} of {parts['n_groups']} sittings)"
+                   + (f"; digits missing from validation {parts['missing_digits']['val']}"
+                      if parts["missing_digits"]["val"] else "")
+                   + (f"; digits missing from test {parts['missing_digits']['test']}"
+                      if parts["missing_digits"]["test"] else ""),
         "phase": "loading",
         "train_count": len(X_train),
         "val_count": len(X_val),
-        "split": "burst",
-        "train_bursts": len(set(groups[train_idx])),
-        "val_bursts": len(set(groups[val_idx])),
+        "test_count": len(X_test),
+        "split": split_mode,
+        "groups": parts["n_groups"],
+        "group_gap_s": GROUP_GAP_MS / 1000,
+        "train_groups": len(set(groups[train_idx])),
+        "val_groups": len(set(groups[val_idx])),
+        "test_groups": len(set(groups[test_idx])),
+        "missing_digits": parts["missing_digits"],
     }, use_json)
+
+    # Record what was held out, so evaluate.py --model-dir can score exactly
+    # the test part later. It lives in a subfolder: the app copies only the
+    # regular files of a model folder into public/, and the file names carry
+    # player and session id prefixes.
+    write_split_record(args.output_dir, {
+        "seed": args.seed,
+        "split": split_mode,
+        "group_rule": {"practice": "one group per session", "wizard_gap_s": GROUP_GAP_MS / 1000},
+        "validation_split": args.validation_split,
+        "test_split": args.test_split,
+        "groups": parts["n_groups"],
+        "train_count": int(len(train_idx)),
+        "missing_digits": parts["missing_digits"],
+        "validation_files": [f"{int(y[i])}/{names[i]}" for i in val_idx],
+        "test_files": [f"{int(y[i])}/{names[i]}" for i in test_idx],
+    })
 
     # Train model
     model, history = train_model(
@@ -1332,27 +1467,27 @@ def main():
         seed=args.seed,
     )
 
-    # Evaluate final accuracy (multi-output model)
-    # Convert validation labels to bead positions
-    y_val_heaven = np.array([digit_to_beads(d)[0] for d in y_val], dtype=np.float32)
-    y_val_earth = np.array([digit_to_beads(d)[1] for d in y_val], dtype=np.int32)
+    # Evaluate final accuracy (multi-output model) on the test part
+    # Convert test labels to bead positions
+    y_test_heaven = np.array([digit_to_beads(d)[0] for d in y_test], dtype=np.float32)
+    y_test_earth = np.array([digit_to_beads(d)[1] for d in y_test], dtype=np.int32)
 
     # Debug: Log model output names and metric names
     emit_progress("debug_model", {
         "output_names": model.output_names,
         "metrics_names": model.metrics_names,
-        "y_val_heaven_shape": list(y_val_heaven.shape),
-        "y_val_heaven_dtype": str(y_val_heaven.dtype),
+        "y_val_heaven_shape": list(y_test_heaven.shape),
+        "y_val_heaven_dtype": str(y_test_heaven.dtype),
         "y_val_heaven_distribution": {
-            "zeros": int(np.sum(y_val_heaven == 0)),
-            "ones": int(np.sum(y_val_heaven == 1)),
+            "zeros": int(np.sum(y_test_heaven == 0)),
+            "ones": int(np.sum(y_test_heaven == 1)),
         },
     }, use_json)
 
     # Use return_dict=True for Keras 3.x compatibility (metric names are different)
     eval_results = model.evaluate(
-        X_val,
-        {"heaven": y_val_heaven, "earth": y_val_earth},
+        X_test,
+        {"heaven": y_test_heaven, "earth": y_test_earth},
         verbose=0,
         return_dict=True
     )
@@ -1368,16 +1503,16 @@ def main():
     earth_acc = eval_results.get("earth_accuracy", 0)
 
     # Compute actual digit accuracy by checking both heads
-    predictions = model.predict(X_val, verbose=0)
+    predictions = model.predict(X_test, verbose=0)
     heaven_preds = (predictions[0] > 0.5).astype(int).flatten()
     earth_preds = np.argmax(predictions[1], axis=1)
     digit_preds = heaven_preds * 5 + earth_preds
-    digit_accuracy = np.mean(digit_preds == y_val)
-    held_out = evaluate_predictions(y_val, digit_preds, names_val)
+    digit_accuracy = np.mean(digit_preds == y_test)
+    held_out = evaluate_predictions(y_test, digit_preds, names_test)
 
     # Debug: Check if heaven predictions are inverted
     heaven_raw = predictions[0].flatten()
-    heaven_true = y_val_heaven
+    heaven_true = y_test_heaven
 
     # Compute accuracy both ways
     normal_acc = np.mean((heaven_raw > 0.5) == heaven_true)
@@ -1390,7 +1525,7 @@ def main():
         "std_prediction": float(np.std(heaven_raw)),
         "prediction_samples": [float(x) for x in heaven_raw[:10]],
         "true_labels_samples": [int(x) for x in heaven_true[:10]],
-        "digits_samples": [int(x) for x in y_val[:10]],
+        "digits_samples": [int(x) for x in y_test[:10]],
         "heaven_distribution": {
             "true_0": int(np.sum(heaven_true == 0)),
             "true_1": int(np.sum(heaven_true == 1)),
@@ -1425,8 +1560,8 @@ def main():
     # Emit completion event
     emit_progress("complete", {
         "final_accuracy": float(digit_accuracy),
-        # From the thresholded predictions on the held-out bursts (Keras's
-        # metric names for multi-output models change between versions).
+        # All from the test part. Heads from the thresholded predictions
+        # (Keras's metric names for multi-output models change between versions).
         "heaven_accuracy": float(held_out["heaven_accuracy"]),
         "earth_accuracy": float(held_out["earth_accuracy"]),
         "final_loss": float(val_loss),
@@ -1436,9 +1571,13 @@ def main():
         "session_id": args.session_id,  # Session ID for database tracking
         # Additive fields: where the numbers above come from, and their detail
         "arch": args.arch,
-        "split": "burst",
+        "split": split_mode,
+        "groups": parts["n_groups"],
+        "group_gap_s": GROUP_GAP_MS / 1000,
         "seed": args.seed,
         "val_count": int(len(y_val)),
+        "test_count": int(len(y_test)),
+        "missing_digits": parts["missing_digits"],
         "parameters": int(model.count_params()),
         "per_digit_accuracy": held_out["per_digit_accuracy"],
         "confusion_matrix": held_out["confusion_matrix"],

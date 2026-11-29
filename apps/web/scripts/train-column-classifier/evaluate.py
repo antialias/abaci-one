@@ -2,29 +2,32 @@
 """
 Grouped held-out report for the column classifier recipe.
 
-Runs k-fold cross-validation over capture bursts (never over single
-pictures: one burst is many near-identical frames), trains the recipe in
-train_model.py on each training side, and prints what the model reads on the
-bursts it never saw:
+Runs k-fold cross-validation over capture sittings (never over single
+pictures: one sitting is many near-identical frames), trains the recipe in
+train_model.py on each fold, and prints what the model reads on the sittings
+it never saw:
 
   - digit, heaven and earth accuracy per column, per source (wizard, practice)
   - per-digit accuracy and the worst confusion pairs
   - whole-number accuracy (frames whose every column was held out)
-  - how often a misread lasts three consecutive frames of a burst
+  - how often a misread lasts three consecutive frames
   - the 3-nearest-neighbour floor on the same folds (16x32 raw pixels),
     which any trained model must clear
 
-Early stopping inside each fold uses a burst split of that fold's training
-side, so the held-out fold never steers training.
+Each fold is the same three-way split train_model.py makes
+(split_parts(): train, a validation part that only steers early stopping,
+and the test fold that is scored), so the scored fold never steers training.
 
 Usage (from apps/web):
     python scripts/train-column-classifier/evaluate.py --data-dir ./data/vision-training/collected
     python scripts/train-column-classifier/evaluate.py --data-dir DIR --arch cnn,transfer --augmentation fixed,none
 
 With --model-dir it trains nothing: it loads a model folder train_model.py
-wrote, rebuilds that run's held-out bursts (same --seed and
---validation-split), prints the same report for them, and with --json-out
-writes the crops and Keras's readings for check-browser-path.ts.
+wrote, reads the split that run recorded (heldout/split.json), and reports
+exactly the recorded test files. With --json-out it also writes the crops and
+Keras's readings for check-browser-path.ts. If the record is missing, or any
+recorded test file is gone from --data-dir, it says so and prints no
+held-out number (exit 1).
 """
 
 import argparse
@@ -99,14 +102,13 @@ def run_fold(job):
     tf.config.threading.set_inter_op_parallelism_threads(2)
     trainer = load_trainer(job["trainer"])
     X, y, names = load_data(trainer, job["data_dir"])
-    groups = trainer.burst_groups(names)
     tr = np.array(job["train_idx"])
+    va = np.array(job["val_idx"])
     te = np.array(job["test_idx"])
 
-    inner_tr, inner_val = trainer.grouped_split(y[tr], groups[tr], 0.2, seed=job["seed"])
     t0 = time.time()
     model, history = trainer.train_model(
-        X[tr][inner_tr], y[tr][inner_tr], X[tr][inner_val], y[tr][inner_val],
+        X[tr], y[tr], X[va], y[va],
         epochs=job["epochs"], batch_size=job["batch_size"],
         use_augmentation=job["augmentation"] != "none",
         use_json=False, arch=job["arch"], seed=job["seed"], quiet=True,
@@ -141,27 +143,50 @@ def print_detail(name, rep):
         print(f"whole numbers, {s}: {fmt(r['number_accuracy'])} of {r['frames']} frames")
     cf = rep.get("consecutive_frames")
     if cf and cf["windows"]:
-        print(f"{cf['window']} frames in a row (within a burst, {cf['windows']} windows): single-frame error "
+        print(f"{cf['window']} frames in a row ({cf['windows']} windows of consecutive frames): single-frame error "
               f"{fmt(cf['single_frame_error_rate'])}, misread surviving all {cf['window']} "
               f"{fmt(cf['surviving_misread_rate'])} ({cf['surviving_misreads']} windows)")
 
 
-def evaluate_model_dir(args, trainer, X, y, names, groups):
+def evaluate_model_dir(args, trainer, X, y, names):
+    record_path = Path(args.model_dir) / trainer.SPLIT_RECORD
+    if not record_path.exists():
+        print(f"NO HELD-OUT NUMBER: {record_path} is missing, so which pictures this model "
+              f"never saw is unknown. Retrain with the current train_model.py, which records its split.")
+        sys.exit(1)
+    record = json.loads(record_path.read_text())
+    keys = np.array([f"{int(d)}/{n}" for d, n in zip(y, names)])
+    where = {k: i for i, k in enumerate(keys)}
+    wanted = record.get("test_files", [])
+    missing = [f for f in wanted if f not in where]
+    if not wanted or missing:
+        print(f"NO HELD-OUT NUMBER: {len(missing)} of {len(wanted)} recorded test files are not in "
+              f"{args.data_dir} (moved, relabelled or deleted), e.g. {missing[:3]}. Scoring the rest "
+              f"would not be the part this model was tested on.")
+        sys.exit(1)
+    test_idx = np.array([where[f] for f in wanted])
+
     import tensorflow as tf
 
     tf.get_logger().setLevel("ERROR")
     model = tf.keras.models.load_model(str(Path(args.model_dir) / "column-classifier.keras"))
-    train_idx, val_idx = trainer.grouped_split(y, groups, args.validation_split, seed=args.seed)
-    pred, _, _ = trainer.predict_digits(model, X[val_idx])
-    rep = trainer.evaluate_predictions(y[val_idx], pred, names[val_idx])
-    print(f"{args.model_dir}: {len(val_idx)} held-out crops from "
-          f"{len(set(groups[val_idx]))} of {len(set(groups))} bursts (seed {args.seed})")
-    print_detail("Keras on held-out bursts", rep)
+    pred, _, _ = trainer.predict_digits(model, X[test_idx])
+    rep = trainer.evaluate_predictions(y[test_idx], pred, names[test_idx])
+    split = record.get("split")
+    how = ("held out by sitting" if split == "group"
+           else "split PER PICTURE (near-copies of these are in training; not a held-out figure)")
+    print(f"{args.model_dir}: {len(test_idx)} recorded test crops, {how}; "
+          f"{record.get('groups')} sittings, wizard gap {record.get('group_rule', {}).get('wizard_gap_s')} s, "
+          f"seed {record.get('seed')}")
+    if record.get("missing_digits", {}).get("test"):
+        print(f"  digits absent from the test part: {record['missing_digits']['test']}")
+    print_detail("Keras on the recorded test part", rep)
     if args.json_out:
         out = {
             "model_dir": args.model_dir,
-            "names": [f"{int(d)}/{n}" for d, n in zip(y[val_idx], names[val_idx])],
-            "labels": [int(d) for d in y[val_idx]],
+            "split": split,
+            "names": [str(k) for k in keys[test_idx]],
+            "labels": [int(d) for d in y[test_idx]],
             "keras_predictions": [int(p) for p in pred],
             "report": rep,
         }
@@ -183,23 +208,34 @@ def main():
                     help="trainer module to evaluate (default: the sibling train_model.py)")
     ap.add_argument("--json-out", default=None, help="write the full report and predictions here")
     ap.add_argument("--model-dir", default=None,
-                    help="evaluate a trained model folder on its own held-out bursts instead of cross-validating")
-    ap.add_argument("--validation-split", type=float, default=0.2,
-                    help="with --model-dir: the split the model was trained with")
+                    help="evaluate a trained model folder on its recorded test part instead of cross-validating")
     args = ap.parse_args()
 
     trainer = load_trainer(args.trainer)
     X, y, names = load_data(trainer, args.data_dir)
-    groups = trainer.burst_groups(names)
-    sources = trainer.crop_sources(names)
 
     if args.model_dir:
-        evaluate_model_dir(args, trainer, X, y, names, groups)
+        evaluate_model_dir(args, trainer, X, y, names)
         return
-    folds = trainer.grouped_folds(y, groups, args.folds, seed=args.seed)
-    print(f"{len(y)} crops, {len(set(groups))} bursts "
+
+    groups = trainer.capture_groups(names)
+    sources = trainer.crop_sources(names)
+    share = 1.0 / args.folds
+    parts = [trainer.split_parts(y, groups, validation_split=share, test_split=share,
+                                 seed=args.seed, test_fold=f) for f in range(args.folds)]
+    modes = sorted(set(p["mode"] for p in parts))
+    print(f"{len(y)} crops, {len(set(groups))} sittings "
           f"(wizard {int((sources == 'wizard').sum())}, practice {int((sources == 'practice').sum())}), "
-          f"{len(folds)} folds by burst, seed {args.seed}")
+          f"{args.folds} folds, split {'/'.join(modes)}, seed {args.seed}")
+    if "picture" in modes:
+        print("WARNING: too few sittings; folds were split PER PICTURE and these are not held-out figures")
+    for f, p in enumerate(parts):
+        ng = lambda idx: len(set(groups[idx]))  # noqa: E731
+        print(f"  fold {f}: train {len(p['train'])} ({ng(p['train'])} sittings), "
+              f"val {len(p['val'])} ({ng(p['val'])}), test {len(p['test'])} ({ng(p['test'])})"
+              + (f", digits missing from test {p['missing_digits']['test']}" if p["missing_digits"]["test"] else "")
+              + (f", from val {p['missing_digits']['val']}" if p["missing_digits"]["val"] else ""))
+    folds = [(np.concatenate([p["train"], p["val"]]), p["test"]) for p in parts]
 
     reports = {}
     knn = knn_floor(X, y, folds)
@@ -209,10 +245,11 @@ def main():
     threads = max(1, (os.cpu_count() or 4) // max(1, args.jobs))
     jobs = []
     for arch, aug in configs:
-        for f, (tr, te) in enumerate(folds):
+        for f, p in enumerate(parts):
             jobs.append({
                 "config": f"{arch} / aug {aug}", "arch": arch, "augmentation": aug, "fold": f,
-                "train_idx": tr.tolist(), "test_idx": te.tolist(), "seed": args.seed,
+                "train_idx": p["train"].tolist(), "val_idx": p["val"].tolist(),
+                "test_idx": p["test"].tolist(), "seed": args.seed,
                 "epochs": args.epochs, "batch_size": args.batch_size,
                 "data_dir": args.data_dir, "trainer": args.trainer, "threads": threads,
             })
