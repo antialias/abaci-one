@@ -28,6 +28,7 @@ import { formatReadValue, readAbacusContentOf } from '../content'
 import { readAbacusLevel } from '../levels'
 import { ReadAbacusPicture } from './Picture'
 import type { ReadAttempt, ReadOutgoing, ReadTryItem } from './types'
+import { usePictureClock } from './usePictureClock'
 
 /** The widest number any level shows */
 const MAX_DIGITS = 4
@@ -113,6 +114,7 @@ export function ReadAbacusItemView({
   slidePending,
   handle,
   hidden,
+  showing,
   banner,
   overlays,
   note,
@@ -141,15 +143,9 @@ export function ReadAbacusItemView({
   // The auto-pause threshold from the kid's history, as the shell's timing guard caps by it
   const capMs = calculateAutoPauseInfo(historicalResults ?? []).threshold
 
-  // The picture hides `hideAfterMs` after the item shows (levels 5 and 6)
-  const [pictureHidden, setPictureHidden] = useState(false)
+  // The picture hides once the kid has seen it `hideAfterMs` (levels 5 and 6)
   const tryId = attempt?.tryId
-  useEffect(() => {
-    setPictureHidden(false)
-    if (!tryId || hideAfterMs === undefined) return
-    const timer = setTimeout(() => setPictureHidden(true), hideAfterMs)
-    return () => clearTimeout(timer)
-  }, [tryId, hideAfterMs])
+  const pictureHidden = usePictureClock(tryId, hideAfterMs, showing)
 
   // Digit entry, over the phase the shell's lifecycle holds
   const setAnswer = useCallback(

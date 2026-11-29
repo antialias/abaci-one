@@ -151,6 +151,12 @@ export interface ItemViewProps<I, A extends TryClock, O, X extends EntryPhase<A>
   handle: MutableRefObject<ItemViewHandle | null>
   /** Loading or browsing: the view stays mounted (its hooks run) and draws nothing */
   hidden: boolean
+  /**
+   * Whether the kid can see the item now: one is on screen and nothing
+   * covers it (no part transition, no round interlude, no pause). A kind
+   * that times what the kid sees counts only while this is true.
+   */
+  showing: boolean
   /** The shell's do-over banner, drawn at the top of the item */
   banner: ReactNode
   /** The shell's overlays (the pause modal, the round interlude), drawn last */

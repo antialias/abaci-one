@@ -29,9 +29,15 @@ import { getUserId } from '@/lib/viewer'
  * shares, a game after each (A28.2). K6a-1 plans arithmetic only, so a preset
  * names arithmetic's presentations.
  */
-type PresetPart =
+type PresetPart = (
   | { kind: 'arithmetic'; presentation: 'abacus' | 'visualization' | 'linear' }
   | { kind: 'read_abacus'; presentation: 'static' }
+) & {
+  /** A game after the part (default true) */
+  gameAfter?: boolean
+  /** The kind's own settings for the part (a level nudge) */
+  settings?: unknown
+}
 
 interface Preset {
   durationMinutes: number
@@ -102,6 +108,31 @@ const PRESETS = {
       useAdaptiveSelection: false,
     } satisfies GameBreakSettings,
   },
+  /**
+   * Abacus straight into Read the abacus at level 5 (K7): no game between
+   * them, so the part transition covers the first read item, whose picture
+   * hides 2 s after the kid can see it.
+   */
+  'read-abacus-level5': {
+    durationMinutes: 4,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus', gameAfter: false },
+      {
+        kind: 'read_abacus',
+        presentation: 'static',
+        settings: { level: { level: 5, at: '2000-01-01T00:00:00.000Z' } },
+      },
+    ],
+    overrideProblemsPerPart: 2,
+    gameBreakSettings: {
+      enabled: true,
+      maxDurationMinutes: 2,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
   /** 1 part (abacus only), 1 problem, no game break */
   minimal: {
     durationMinutes: 1,
@@ -120,14 +151,17 @@ const PRESETS = {
 
 type PresetName = keyof typeof PRESETS
 
-/** A practice plan of parts, equal shares, a game after each. */
-function planOf(parts: readonly { kind: string; presentation: string }[]): PracticePlan {
+/** A practice plan of parts, equal shares, a game after each unless the part says not. */
+function planOf(
+  parts: readonly { kind: string; presentation: string; gameAfter?: boolean; settings?: unknown }[]
+): PracticePlan {
   return {
     parts: parts.map((part) => ({
       kind: part.kind,
       presentation: part.presentation,
       share: 1,
-      gameAfter: true,
+      gameAfter: part.gameAfter ?? true,
+      ...(part.settings !== undefined ? { settings: part.settings } : {}),
     })),
   }
 }

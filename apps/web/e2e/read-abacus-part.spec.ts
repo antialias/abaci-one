@@ -333,4 +333,47 @@ test.describe('Read the abacus in a session (K7)', () => {
       await request.delete(`/api/players/${playerId}`).catch(() => {})
     }
   })
+  test('level 5 through a part transition: the first picture is still there when it ends', async ({
+    page,
+    request,
+  }) => {
+    const created = await request.post('/api/debug/practice-session', {
+      data: { preset: 'read-abacus-level5' },
+    })
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const { playerId, sessionId, redirectUrl } = await created.json()
+    try {
+      const plan = await getPlan(request, playerId, sessionId)
+      expect(plan.parts[1].content?.level).toBe(5)
+      await page.goto(redirectUrl)
+      await page.waitForLoadState('networkidle')
+      for (let i = 0; i < (plan.parts[0].slots?.length ?? 0); i++) {
+        await answerArithmetic(page, request, playerId, sessionId)
+      }
+
+      // No game between the parts: the transition covers the read item
+      // until its own countdown ends (7 s, past the 2 s the picture shows)
+      const transition = page.locator('[data-component="part-transition-screen"]')
+      await expect(transition).toBeVisible({ timeout: 15000 })
+      await expect(transition).toBeHidden({ timeout: 20000 })
+      const notice = page.locator('[data-component="abacus-notice-screen"]')
+      if (await notice.isVisible())
+        await page.locator('[data-action="continue-abacus-notice"]').click()
+
+      const session = page.locator('[data-component="active-session"][data-kind="read_abacus"]')
+      await expect(session).toHaveAttribute('data-level', '5')
+      const frame = session.locator('[data-element="read-abacus-frame"]')
+      await expect(frame).toHaveAttribute('data-picture', 'shown')
+      // ...and hides once the kid has seen it for its 2 s
+      await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 5000 })
+
+      await answerRead(page, true)
+      await answerRead(page, true, true)
+      await expect(page.locator('[data-component="practice-summary-page"]')).toBeVisible({
+        timeout: 30_000,
+      })
+    } finally {
+      await request.delete(`/api/players/${playerId}`).catch(() => {})
+    }
+  })
 })

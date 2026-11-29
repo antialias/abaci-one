@@ -1147,6 +1147,11 @@ export function PracticeClient({
             >
               <SessionShell
                 plan={currentPlan}
+                covered={
+                  transitionKey !== null &&
+                  transitionParts !== null &&
+                  transitionShown?.key === transitionKey
+                }
                 historicalResults={historicalResults}
                 student={{
                   id: player.id,
