@@ -196,12 +196,14 @@ describe('the planner contract (K6a-2, §8 A31)', () => {
       expect(events).toEqual(['plan_loading_data', 'plan_analyzing_skills'])
     }
     // The only kind flags read are the two kinds' that name one, Read the
-    // abacus (K7) and Friends (K9), and Flash's, the one presentation that does (K8)
+    // abacus (K7) and Friends (K9), and the two presentations' that do,
+    // Flash (K8) and Listening (K10)
     expect(new Set(flagReads.filter((k) => k !== 'linear_readiness.enabled'))).toEqual(
       new Set([
         'practice_kinds.read_abacus',
         'practice_kinds.friends',
         'practice_kinds.flash_anzan',
+        'practice_kinds.listening',
       ])
     )
   })

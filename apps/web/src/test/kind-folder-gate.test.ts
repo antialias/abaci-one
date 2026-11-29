@@ -127,6 +127,11 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string; typeOnly?:
     why: "arithmetic's slots for the plan review (K5)",
   },
 
+  'app/api/debug/practice-session/route.ts': {
+    modules: [`${A}/presentations/listening/levels`, `${A}/presentations/listening/planner`],
+    why: "the dev route's listening preset builds a Listening part at a chosen level, past the standing gate, for e2e and photos (K10; dev only)",
+  },
+
   'components/vision/ProblemVideoPlayer.tsx': {
     modules: [`${A}/browser/VerticalProblem`],
     why: 'the problem drawn over a vision replay (K5a-2 moved it; K5b reads answerText)',
@@ -490,7 +495,7 @@ describe('kind-folder gate: a kind folder is imported only by the registries and
     // 13, and the seven readers of arithmetic's planning tables (K6a-2 moved
     // them, R7; K6b moved the max-terms selector into arithmetic's folder);
     // K6a-1's two standing readers now go through the planner registry
-    expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(20)
+    expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(21)
   })
 })
 
