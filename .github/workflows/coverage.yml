@@ -70,7 +70,37 @@ jobs:
         working-directory: apps/web
         run: npx @biomejs/biome@2.4.5 lint .
 
+      - name: Decide whether the golden plans run in full
+        # The golden-plan tests check a sample by default. A push that touches
+        # what the planner reads runs the whole matrix; so do a manual run, a
+        # new branch (an all-zero `before`), and any push whose changed files
+        # cannot be worked out. The path list is the one the tests' top
+        # comments name (apps/web/src/test/golden-plan*.test.ts).
+        # GitHub's bash runs with -e and pipefail: every command that may fail
+        # sits in an `if`, and grep reads a here-string, not a pipe (a pipe's
+        # writer can die of SIGPIPE once `grep -q` has matched, which pipefail
+        # would turn into "no match").
+        id: golden
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          full=1
+          pattern='^apps/web/(src/(lib/(curriculum|seed)/|lib/SeededRandom\.ts$|(utils|constants|db|types|test)/)|drizzle/)'
+          if [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+            && git fetch --quiet --depth=1 origin "$BEFORE"; then
+            if changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA"); then
+              if ! grep -qE "$pattern" <<< "$changed"; then
+                full=
+              fi
+            fi
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "GOLDEN_PLAN_FULL=${full:-<unset: sample>}"
+
       - name: Run tests with coverage
+        env:
+          GOLDEN_PLAN_FULL: ${{ steps.golden.outputs.full }}
         run: pnpm --filter @soroban/web run test:coverage
 
       - name: Upload coverage HTML report

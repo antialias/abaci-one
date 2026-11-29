@@ -2,9 +2,9 @@
  * End-to-end check of retry / do-over attribution in a real practice session.
  *
  * Each test seeds its own "⚡ Fast Responder" student (mid-L1, tutorials done,
- * mostly strong skills), generates a 1-minute plan (abacus + visualization,
- * 3 + 2 problems, game break between parts), and drives the session with the
- * keyboard. Every check reads both the screen and the plan the server holds.
+ * mostly strong skills), starts a short session through the dev route's
+ * `retry-attribution` preset (abacus + visualization, 4 + 4 problems, a game
+ * break between parts), and drives the session with the keyboard. Every check reads both the screen and the plan the server holds.
  *
  * Run against an already-running server:
  *   BASE_URL=http://localhost:3021 npx playwright test retry-redo-attribution --workers=1
@@ -105,42 +105,16 @@ async function startSession(
   playerId: string,
   opts: { breaks?: boolean } = {}
 ): Promise<Plan> {
-  const gen = await request.post(`/api/curriculum/${playerId}/sessions/plans`, {
-    data: {
-      // A part under the 2-minute floor sits out (practice-kinds A28.3): at
-      // today's default weights (0.625 / 0.375 of the length) 6 minutes is the
-      // shortest that keeps both parts
-      durationMinutes: 6,
-      enabledParts: { abacus: true, visualization: true, linear: false },
-      gameBreakSettings: {
-        enabled: opts.breaks ?? true,
-        maxDurationMinutes: 1,
-        selectionMode: 'auto-start',
-        selectedGame: 'matching',
-        skipSetupPhase: true,
-        useAdaptiveSelection: false,
-      },
-    },
+  // The dev route generates, approves and starts the session: abacus, a
+  // 1-minute matching break, visualization, four problems each (its count
+  // override keeps both parts, where the real route drops a part under the
+  // 2-minute floor)
+  const created = await request.post('/api/debug/practice-session', {
+    data: { preset: 'retry-attribution', playerId, breaks: opts.breaks ?? true },
   })
-  expect(gen.status(), await gen.text()).toBe(202)
-  let planId = ''
-  await expect
-    .poll(
-      async () => {
-        const r = await request.get(`/api/curriculum/${playerId}/sessions/plans`)
-        planId = (await r.json()).plan?.id ?? ''
-        return planId
-      },
-      { timeout: 60_000 }
-    )
-    .not.toBe('')
-  for (const action of ['approve', 'start']) {
-    const r = await request.patch(`/api/curriculum/${playerId}/sessions/plans/${planId}`, {
-      data: { action },
-    })
-    expect(r.ok(), `${action}: ${await r.text()}`).toBeTruthy()
-  }
-  const plan = await getPlan(request, playerId, planId)
+  expect(created.ok(), await created.text()).toBeTruthy()
+  const { sessionId } = (await created.json()) as { sessionId: string }
+  const plan = await getPlan(request, playerId, sessionId)
   if (capture) capture.start = plan
   // The scenarios below rely on a part of at least 3 problems before a second part
   expect(plan.parts.length).toBeGreaterThanOrEqual(2)
