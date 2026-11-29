@@ -117,6 +117,15 @@ function ClockBar({
   )
 }
 
+/** A key sent to something that takes typing: a field, a list or editable text */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable || target.closest('[contenteditable]:not([contenteditable="false"])'))
+    return true
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+}
+
 export function FriendsItemView({
   plan,
   historicalResults,
@@ -253,6 +262,8 @@ export function FriendsItemView({
     if (hasPhysicalKeyboard === false || !listening) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
+      // A digit typed into a field (a teacher's note, the debug panel) is not an answer
+      if (isTypingTarget(e.target)) return
       if (/^[1-9]$/.test(e.key)) answerWith(e.key)
     }
     document.addEventListener('keydown', onKeyDown)
