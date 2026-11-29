@@ -3,11 +3,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import {
-  breakAfterPart,
-  gameFollowsPart,
-  nextBreakAfter,
-} from '@/db/schema/session-plan-helpers'
+import { breakAfterPart, gameFollowsPart, nextBreakAfter } from '@/db/schema/session-plan-helpers'
 import type { GameBreakSettings } from '@/db/schema/session-plans'
 
 const on = { enabled: true } as GameBreakSettings

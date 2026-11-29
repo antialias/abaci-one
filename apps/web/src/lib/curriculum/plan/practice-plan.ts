@@ -326,11 +326,7 @@ export function addPart(
  * game when either it or the removed part had one). The sole part is never
  * removed.
  */
-export function removePart(
-  plan: PracticePlan,
-  key: string,
-  durationMinutes: number
-): PracticePlan {
+export function removePart(plan: PracticePlan, key: string, durationMinutes: number): PracticePlan {
   const minutes = normalizeToMinutes(plan, durationMinutes)
   const index = minutes.parts.findIndex((p) => planKey(p) === key)
   if (index < 0 || minutes.parts.length <= 1) return plan

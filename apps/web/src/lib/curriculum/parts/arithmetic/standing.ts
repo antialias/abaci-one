@@ -51,7 +51,9 @@ function notYet(
   reason: string,
   progress?: { done: number; of: number }
 ): Standing {
-  return progress ? { state: 'not-yet', code, reason, progress } : { state: 'not-yet', code, reason }
+  return progress
+    ? { state: 'not-yet', code, reason, progress }
+    : { state: 'not-yet', code, reason }
 }
 
 function joinNames(names: readonly string[]): string {

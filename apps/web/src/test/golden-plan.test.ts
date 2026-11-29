@@ -59,7 +59,9 @@ vi.mock('@/db', () => ({
 const flagState = { linearReadiness: false }
 vi.mock('@/lib/feature-flags', () => ({
   getFlag: async (key: string) =>
-    key === 'linear_readiness.enabled' ? { enabled: flagState.linearReadiness, config: null } : null,
+    key === 'linear_readiness.enabled'
+      ? { enabled: flagState.linearReadiness, config: null }
+      : null,
   getFlagEnabled: async (key: string) =>
     key === 'linear_readiness.enabled' ? flagState.linearReadiness : false,
 }))
@@ -123,7 +125,11 @@ function todayProjection(plan: SessionPlan): unknown {
     })
     return out
   })
-  const { composition: _composition, skippedParts, ...summary } = plan.summary as typeof plan.summary & {
+  const {
+    composition: _composition,
+    skippedParts,
+    ...summary
+  } = plan.summary as typeof plan.summary & {
     composition?: unknown
   }
   return {
@@ -186,10 +192,7 @@ function goldenCases(durations: number[], subsetFilter: (s: PartKey[]) => boolea
   return cases
 }
 
-type Runner = (
-  playerId: string,
-  c: Case
-) => Promise<SessionPlan | { error: string }>
+type Runner = (playerId: string, c: Case) => Promise<SessionPlan | { error: string }>
 
 /** Run every case for every profile; one line per case. */
 async function runMatrix(

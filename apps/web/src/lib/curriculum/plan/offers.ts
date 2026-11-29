@@ -31,8 +31,8 @@ import type { Family, LevelInfo, Standing } from '../parts/kind'
 import { partKinds } from '../parts/registry'
 import { getAllSkillMastery, getLinearReadinessVetoes } from '../progress-manager'
 import { getRecentSessionResults } from '../session-planner'
-import { loadPreferences, planOfPreferences } from './preferences'
 import { canonicalize, planKey } from './practice-plan'
+import { loadPreferences, planOfPreferences } from './preferences'
 import { type PlanTrace, traceOf } from './trace'
 
 export type { Family, LevelInfo, Standing }
@@ -58,9 +58,7 @@ export interface KindOffer {
   secondsPerItem: number | null
 }
 
-export type Offer =
-  | { type: 'ready'; key: string }
-  | { type: 'mastered'; key: string }
+export type Offer = { type: 'ready'; key: string } | { type: 'mastered'; key: string }
 
 export interface OffersResponse {
   /** Canonical; derived when the row has none */
@@ -109,10 +107,7 @@ async function loadArithmeticStandingInput(playerId: string) {
  * Whether an offer is put away (A28.6): for good (`times: 2`), or once and
  * fewer than five of the kid's plans completed since.
  */
-export function isPutAway(
-  record: OfferPutAway | undefined,
-  completedAt: readonly Date[]
-): boolean {
+export function isPutAway(record: OfferPutAway | undefined, completedAt: readonly Date[]): boolean {
   if (!record) return false
   if (record.times >= 2) return true
   const at = new Date(record.at).getTime()
@@ -250,10 +245,7 @@ export async function getPracticePlanReadout(
       })
       .from(schema.sessionPlans)
       .where(
-        and(
-          eq(schema.sessionPlans.playerId, playerId),
-          eq(schema.sessionPlans.status, 'completed')
-        )
+        and(eq(schema.sessionPlans.playerId, playerId), eq(schema.sessionPlans.status, 'completed'))
       )
       .orderBy(desc(schema.sessionPlans.completedAt))
       .limit(Math.max(1, Math.min(50, Math.floor(sessions))))

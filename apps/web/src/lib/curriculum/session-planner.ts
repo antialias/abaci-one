@@ -85,8 +85,8 @@ import type { Standing } from './parts/kind'
 import { presentationLabelOf } from './parts/presentations'
 import { isPartPlayable } from './parts/registry'
 import { allotMinutes, displayMinutes, FLOOR_MINUTES } from './plan/minutes'
-import { loadPreferences, planOfPreferences } from './plan/preferences'
 import { canonicalize, planFromLegacy, planKey, settingsOf } from './plan/practice-plan'
+import { loadPreferences, planOfPreferences } from './plan/preferences'
 import type { PlanSource, PlanTrace, PlanTracePart, PlanTraceSatOut } from './plan/trace'
 import { generateProblemFromConstraints } from './problem-generator'
 import {
@@ -640,7 +640,12 @@ export async function generateSessionPlan(
     if (choice === 'half') {
       // Halving a fraction is exact, so each half is `minutes / 2` to the bit
       const half = allotment.fraction / 2
-      partSlotStructures.push({ ...shared, normalizedWeight: half, useAbacus: true, gameAfter: false })
+      partSlotStructures.push({
+        ...shared,
+        normalizedWeight: half,
+        useAbacus: true,
+        gameAfter: false,
+      })
       partSlotStructures.push({
         ...shared,
         normalizedWeight: half,

@@ -484,9 +484,7 @@ describe('hudCountsOf', () => {
     const rows = live.parts.map((row) => row.plannedProblems)
     // Part 1 has no game after it: the badge counts on through part 2
     const marked = parts.map((p, i) => ({ ...p, gameAfter: i !== 0 }))
-    expect(hudCountsOf(live, marked).laterPartItems).toBe(
-      rows.slice(2).reduce((a, b) => a + b, 0)
-    )
+    expect(hudCountsOf(live, marked).laterPartItems).toBe(rows.slice(2).reduce((a, b) => a + b, 0))
     // Unmarked parts: as before
     expect(hudCountsOf(live, parts)).toEqual(hudCountsOf(live))
   })

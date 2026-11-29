@@ -34,7 +34,12 @@ export type LinearAbacusChoice = 'automatic' | 'with' | 'without' | 'half'
 export interface LinearSettings {
   abacus: LinearAbacusChoice
 }
-const LINEAR_ABACUS_CHOICES: readonly LinearAbacusChoice[] = ['automatic', 'with', 'without', 'half']
+const LINEAR_ABACUS_CHOICES: readonly LinearAbacusChoice[] = [
+  'automatic',
+  'with',
+  'without',
+  'half',
+]
 
 /** A stored value as linear's settings, or null when it is not one (the server then keeps the defaults). */
 export function parseLinearSettings(value: unknown): LinearSettings | null {
