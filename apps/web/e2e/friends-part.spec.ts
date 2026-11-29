@@ -232,9 +232,9 @@ test.describe('Friends of 5 and 10 in a session (K9)', () => {
 
       // 1: right
       const one = await nextSentence(page)
-      await expect(
-        session(page).locator('[data-element="friends-sentence"]').first()
-      ).toContainText(`${byId.get(one.itemId)?.shown} +`)
+      const sentence = session(page).locator('[data-element="friends-sentence"]').first()
+      await expect(sentence).toHaveAttribute('data-shown', String(byId.get(one.itemId)?.shown))
+      await expect(sentence).toHaveAttribute('data-target', String(byId.get(one.itemId)?.target))
       await typeDigit(page, request, ids, one.answer)
       // 2: wrong (another digit)
       const two = await nextSentence(page)
@@ -303,11 +303,10 @@ test.describe('Friends of 5 and 10 in a session (K9)', () => {
         unresolved: 0,
       })
       await expect(summary).toContainText('Friends of 5 and 10')
-      // A miss and a timeout fixed in retries are no "Perfect!"; the timeout says so
-      const review = summary.locator('[data-component="problems-to-review-panel"]')
-      await expect(review).toBeVisible()
+      // A miss and a timeout fixed in retries are no "Perfect!"; the summary counts them
+      await expect(summary.locator('[data-component="problems-to-review-panel"]')).toBeVisible()
       await expect(summary.locator('[data-section="all-correct"]')).toHaveCount(0)
-      await expect(review.locator('[data-element="friends-try-timeout"]')).toHaveCount(1)
+      await expect(summary).toContainText('2 fixed in retries')
       await summary.getByText(/All Session Problems/).click()
       const section = summary.locator('[data-section="part-2"]')
       await expect(section.locator('h3')).toContainText('Friends of 5 and 10')
@@ -364,9 +363,8 @@ test.describe('Friends of 5 and 10 in a session (K9)', () => {
       const card = browse.locator('[data-component="friends-item-card"]')
       await expect(card).toBeVisible()
       const first = plan.parts[1].content!.items[0]
-      await expect(card).toContainText(
-        `${first.shown} + ${first.target - first.shown} = ${first.target}`
-      )
+      // The sentence filled with the kid's (right) digit
+      await expect(card).toHaveText(`${first.shown}+${first.target - first.shown}=${first.target}`)
       await shot(page, 'browse-friends')
       await page.locator('[data-action="toggle-browse"]').click()
 
