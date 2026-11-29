@@ -628,3 +628,53 @@ describe('PracticeClient — an answer resolves to the server reply (K5a-3c R2)'
     expect(h.recordTry).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('PracticeClient — the end-early question covers the session (K9 review, F2)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    h.report = undefined
+    resetOutboxStore()
+  })
+
+  it('passes the shell covered while the question is open, and not after Wait', async () => {
+    // The write never returns: the try stays unsaved
+    h.recordTry.mockImplementationOnce(() => new Promise(() => {}))
+    renderPage(liveMidPartOneSession().plan)
+    const props = () =>
+      h.activeProps as {
+        covered: boolean
+        onAnswer: (r: unknown) => Promise<RecordReply | null>
+        onEndEarly: (reason?: string) => void
+      }
+    expect(props().covered).toBe(false)
+    // A try still unsaved (its write never returns), then End early: the question
+    await act(async () => {
+      void props().onAnswer({
+        tryId: 'try-unsaved',
+        partIndex: 0,
+        slotIndex: 3,
+        slotId: 'fx-p0s3',
+        epochNumber: 0,
+        problem: { terms: [13, 6], answer: 19, skillsRequired: [] },
+        studentAnswer: 19,
+        isCorrect: true,
+        responseTimeMs: 1000,
+        skillsExercised: [],
+        usedOnScreenAbacus: false,
+        hadHelp: false,
+        incorrectAttempts: 0,
+      })
+    })
+    // The page re-renders with the outbox's count
+    await act(async () => {})
+    expect(h.recordTry).toHaveBeenCalledTimes(1)
+    act(() => props().onEndEarly('Session ended by user'))
+    expect(document.querySelector('[data-component="end-early-confirm"]')).not.toBeNull()
+    expect(props().covered).toBe(true)
+    act(() => {
+      fireEvent.click(document.querySelector('[data-action="end-early-wait"]')!)
+    })
+    expect(document.querySelector('[data-component="end-early-confirm"]')).toBeNull()
+    expect(props().covered).toBe(false)
+  })
+})

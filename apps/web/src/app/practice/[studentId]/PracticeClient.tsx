@@ -1148,9 +1148,12 @@ export function PracticeClient({
               <SessionShell
                 plan={currentPlan}
                 covered={
-                  transitionKey !== null &&
-                  transitionParts !== null &&
-                  transitionShown?.key === transitionKey
+                  // The part transition is up, or the end-early question:
+                  // either way the item is not to be answered and its clock stops
+                  endEarlyAsked !== null ||
+                  (transitionKey !== null &&
+                    transitionParts !== null &&
+                    transitionShown?.key === transitionKey)
                 }
                 historicalResults={historicalResults}
                 student={{
