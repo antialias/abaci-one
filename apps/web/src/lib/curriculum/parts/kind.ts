@@ -171,6 +171,11 @@ export interface LevelInfo {
   level: number
   of: number
   label: string
+  /**
+   * Every level's label, the first level's first (K7): the start screen names
+   * a level a grown-up nudged to in this visit, before the server reads it
+   */
+  labels?: readonly string[]
 }
 
 /**

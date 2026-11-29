@@ -47,7 +47,9 @@ export function shownLevel(
   )
   const setBefore = levelSettingOf(before?.settings)
   if (set && set.at !== setBefore?.at) {
-    return { level: set.level, of: info.of, label: set.level === info.level ? info.label : null }
+    // A kind that lists its labels names the nudged level; else only the kid's own has one
+    const label = info.labels?.[set.level - 1] ?? (set.level === info.level ? info.label : null)
+    return { level: set.level, of: info.of, label }
   }
   return { level: info.level, of: info.of, label: info.label }
 }

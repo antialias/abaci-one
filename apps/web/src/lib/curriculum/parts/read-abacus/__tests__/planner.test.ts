@@ -19,6 +19,7 @@ import {
   setCurrentEphemeralDb,
 } from '@/test/journey-simulator/EphemeralDatabase'
 import type { ReadAbacusPart } from '../content'
+import { READ_ABACUS_LEVELS } from '../levels'
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/db', () => ({
@@ -165,7 +166,7 @@ describe("Read the abacus's planner (K7)", () => {
       sentence: 'See a number on the abacus and type it.',
       startingMinutes: 2,
       standing: { state: 'ready' },
-      level: { level: 1, of: 6, label: '1 column' },
+      level: { level: 1, of: 6, label: '1 column', labels: READ_ABACUS_LEVELS.map((l) => l.label) },
       secondsPerItem: 12,
     })
   })
@@ -191,7 +192,7 @@ describe("Read the abacus's planner (K7)", () => {
       expect(item.skills).toEqual(['place.ones'])
     }
     const trace = traceOf(session.summary)!
-    expect(trace.parts.find((p) => p.key === 'read_abacus:static')?.level).toEqual({
+    expect(trace.parts.find((p) => p.key === 'read_abacus:static')?.level).toMatchObject({
       level: 1,
       of: 6,
       label: '1 column',

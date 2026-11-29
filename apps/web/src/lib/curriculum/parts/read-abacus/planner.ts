@@ -13,7 +13,7 @@ import { heldTop, type LevelSession, nextLevel } from '../ladder'
 import type { PartOutline, PartPlanner, PlannedPart, PlanSpec } from '../planner-registry'
 import { READ_ABACUS_KIND, type ReadAbacusPart } from './content'
 import { type HistoryRow, levelSessionsOf } from './history'
-import { READ_ABACUS_STEPS, readAbacusLevel } from './levels'
+import { READ_ABACUS_LEVELS, READ_ABACUS_STEPS, readAbacusLevel } from './levels'
 import { readAbacusItems } from './plan'
 import { parseReadAbacusSettings, readAbacusStatic } from './presentations'
 
@@ -82,7 +82,12 @@ export const readAbacusPlanner: PartPlanner<ReadAbacusContext, ReadAbacusPart> =
     const start = Math.min(4, facts.widestAnswerDigits ?? 1)
     const nudge = parseReadAbacusSettings(settings)?.level
     const level = nextLevel(ctx.history, start, READ_ABACUS_STEPS, nudge)
-    return { level, of: READ_ABACUS_STEPS, label: readAbacusLevel(level).label }
+    return {
+      level,
+      of: READ_ABACUS_STEPS,
+      label: readAbacusLevel(level).label,
+      labels: READ_ABACUS_LEVELS.map((l) => l.label),
+    }
   },
 
   secondsPerItem: (ctx) => ctx.secondsPerItem,
