@@ -20,7 +20,8 @@ Usage:
 
 Options:
     --data-dir DIR      Training data directory (default: ./data/vision-training/boundary-frames)
-    --output-dir DIR    Output directory for model (default: ./public/models/abacus-boundary-detector)
+    --output-dir DIR    Output directory for model (default: ./data/vision-training/models/boundary-detector/local-<date>-<time>,
+                        a fresh id per run: a published id never changes)
     --epochs N          Number of training epochs (default: 100)
     --batch-size N      Batch size (default: 16)
     --validation-split  Validation split ratio (default: 0.2)
@@ -238,7 +239,7 @@ def parse_args():
     parser.add_argument(
         "--output-dir",
         type=str,
-        default="./public/models/abacus-boundary-detector",
+        default=time.strftime("./data/vision-training/models/boundary-detector/local-%Y%m%d-%H%M%S"),
         help="Output directory for model",
     )
     parser.add_argument(

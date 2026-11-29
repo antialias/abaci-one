@@ -1,11 +1,11 @@
 import { spawn, type ChildProcess } from 'child_process'
 import fs from 'fs'
 import path from 'path'
-import { promises as fsPromises } from 'fs'
 import { createId } from '@paralleldrive/cuid2'
 import { db } from '@/db'
 import { visionTrainingSessions } from '@/db/schema/vision-training-sessions'
-import { eq, and } from 'drizzle-orm'
+import { activateSession } from '@/lib/vision/activateSession'
+import { ModelFilesMissingError, ModelStoreNotWritableError } from '@/lib/vision/modelStore'
 import { createTask, type TaskHandle } from '../task-manager'
 import type { VisionTrainingEvent } from './events'
 import {
@@ -43,6 +43,10 @@ export interface VisionTrainingOutput {
   }
   trainingDurationSeconds: number | null
   epochCount: number
+  /** The new model is the one served (false when its export was incomplete) */
+  activated: boolean
+  /** Why it was not activated, when it was not */
+  activationNote: string | null
 }
 
 /**
@@ -63,40 +67,19 @@ const MODEL_CONFIG = {
 
 const MANIFESTS_DIR = path.join(process.cwd(), 'data/vision-training/manifests')
 
-const MODEL_TYPE_TO_PUBLIC_DIR: Record<string, string> = {
-  'column-classifier': 'abacus-column-classifier',
-  'boundary-detector': 'abacus-boundary-detector',
-}
-
 // Track active training processes by task ID (for cancellation)
 const activeProcesses = new Map<string, { process: ChildProcess; stopFilePath: string }>()
 
-/**
- * Copy model files to public/models/
- */
-async function copyModelToPublic(
-  modelPath: string,
-  modelType: 'column-classifier' | 'boundary-detector'
-): Promise<void> {
-  const sourceDir = path.join(process.cwd(), 'data/vision-training/models', modelPath)
-  const targetDir = path.join(process.cwd(), 'public/models', MODEL_TYPE_TO_PUBLIC_DIR[modelType])
-
-  await fsPromises.mkdir(targetDir, { recursive: true })
-
-  const files = await fsPromises.readdir(sourceDir)
-  for (const file of files) {
-    const sourceFilePath = path.join(sourceDir, file)
-    const targetPath = path.join(targetDir, file)
-    const stat = await fsPromises.stat(sourceFilePath)
-    if (stat.isFile()) {
-      await fsPromises.copyFile(sourceFilePath, targetPath)
-      console.log(`[VisionTraining] Copied ${file} to ${targetDir}`)
-    }
-  }
+/** Whether a finished run's model was put into service, and why not if not */
+interface ActivationOutcome {
+  activated: boolean
+  reason?: string
 }
 
 /**
- * Save training session to database
+ * Save training session to database, then serve its model if the run left a
+ * complete export (model.json and every weight file it names). A run without
+ * one is recorded, inactive, and the model served before stays served.
  */
 async function saveTrainingSession(
   sessionId: string,
@@ -105,40 +88,38 @@ async function saveTrainingSession(
   datasetInfo: Record<string, unknown>,
   epochHistory: Array<Record<string, unknown>>,
   completeData: Record<string, unknown>
-): Promise<void> {
+): Promise<ActivationOutcome> {
   const modelPath = `${modelType}/${sessionId}`
   const displayName = `${modelType === 'column-classifier' ? 'Column Classifier' : 'Boundary Detector'} - ${new Date().toLocaleDateString()}`
 
-  // Deactivate any existing active model for this type
-  await db
-    .update(visionTrainingSessions)
-    .set({ isActive: false })
-    .where(
-      and(
-        eq(visionTrainingSessions.modelType, modelType),
-        eq(visionTrainingSessions.isActive, true)
-      )
-    )
-
-  // Copy model files to public directory
-  await copyModelToPublic(modelPath, modelType)
-
-  // Create the new session
-  await db.insert(visionTrainingSessions).values({
-    modelType,
-    displayName,
-    config: config as any,
-    datasetInfo: datasetInfo as any,
-    result: completeData as any,
-    epochHistory: epochHistory as any,
-    modelPath,
-    isActive: true,
-    notes: null,
-    tags: [],
-    trainedAt: new Date(),
-  })
-
+  const [session] = await db
+    .insert(visionTrainingSessions)
+    .values({
+      modelType,
+      displayName,
+      config: config as any,
+      datasetInfo: datasetInfo as any,
+      result: completeData as any,
+      epochHistory: epochHistory as any,
+      modelPath,
+      isActive: false,
+      notes: null,
+      tags: [],
+      trainedAt: new Date(),
+    })
+    .returning()
   console.log('[VisionTraining] Session saved to database:', sessionId)
+
+  try {
+    await activateSession(session)
+    return { activated: true }
+  } catch (error) {
+    if (error instanceof ModelFilesMissingError || error instanceof ModelStoreNotWritableError) {
+      console.warn(`[VisionTraining] Not activated: ${error.message}`)
+      return { activated: false, reason: error.message }
+    }
+    throw error
+  }
 }
 
 /**
@@ -335,7 +316,7 @@ export async function startVisionTraining(input: VisionTrainingInput): Promise<s
           if (code === 0 && completeData && datasetInfo) {
             try {
               // Save to database
-              await saveTrainingSession(
+              const activation = await saveTrainingSession(
                 sessionId,
                 modelType,
                 {
@@ -367,6 +348,8 @@ export async function startVisionTraining(input: VisionTrainingInput): Promise<s
                 },
                 trainingDurationSeconds: (completeData as any).training_duration_seconds ?? null,
                 epochCount: epochHistory.length,
+                activated: activation.activated,
+                activationNote: activation.reason ?? null,
               })
               resolve()
             } catch (err) {

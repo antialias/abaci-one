@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs'
 import path from 'path'
+import { isModelId, isVisionModelType, type VisionModelType } from './activeModel'
 
 /**
  * Where a training session's model lives on disk.
@@ -10,12 +11,7 @@ import path from 'path'
  * `modelPath` onto a directory.
  */
 
-export type VisionModelType = 'column-classifier' | 'boundary-detector'
-
-const MODEL_TYPES: readonly VisionModelType[] = ['column-classifier', 'boundary-detector']
-
-/** A plain folder name: letters, digits, dash, underscore; starts with a letter or digit */
-const PLAIN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
+export type { VisionModelType }
 
 export interface ModelLocation {
   type: VisionModelType
@@ -32,9 +28,8 @@ export function parseModelPath(modelPath: unknown): ModelLocation | null {
   const parts = modelPath.split('/')
   if (parts.length !== 2) return null
   const [type, id] = parts
-  if (!MODEL_TYPES.includes(type as VisionModelType)) return null
-  if (!PLAIN_ID.test(id)) return null
-  return { type: type as VisionModelType, id }
+  if (!isVisionModelType(type) || !isModelId(id)) return null
+  return { type, id }
 }
 
 /** The folder of one model. Only ever built from a parsed location. */

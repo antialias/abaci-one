@@ -6,7 +6,8 @@ import {
   type VisionTrainingSession,
 } from '@/db/schema/vision-training-sessions'
 import { withAuth } from '@/lib/auth/withAuth'
-import { removeModelDir } from '@/lib/vision/modelPath'
+import { parseModelPath, removeModelDir } from '@/lib/vision/modelPath'
+import { isServed } from '@/lib/vision/modelStore'
 
 /**
  * Serialize a VisionTrainingSession for JSON response.
@@ -113,8 +114,13 @@ export const DELETE = withAuth(async (_request, { params }) => {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 })
     }
 
-    // Don't allow deleting the active model without confirmation
-    if (session.isActive) {
+    // Don't allow deleting the active model without confirmation. "Active" is
+    // the database flag or the store's pointer (the model devices load). The
+    // pointer is checked on exactly the folder removeModelDir would remove
+    // (same parser, whatever the row's modelType says), so the served
+    // model's folder never goes through here.
+    const location = parseModelPath(session.modelPath)
+    if (session.isActive || (location && (await isServed(location)))) {
       return NextResponse.json(
         {
           error: 'Cannot delete active model. Activate a different model first.',

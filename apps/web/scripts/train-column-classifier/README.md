@@ -76,8 +76,9 @@ also report any digit missing from the validation or test part.
 
 Training writes the split to `heldout/split.json` in the model folder (seed,
 group rule, validation and test file names). It sits in a subfolder because
-the app copies only a model folder's regular files into `public/`, and the
-file names carry player and session id prefixes. `evaluate.py --model-dir`
+the model routes serve only plain `.json` / `.bin` files directly in a model
+folder (see "Serving a model"), and the file names carry player and session
+id prefixes. `evaluate.py --model-dir`
 scores exactly the recorded test files and refuses (exit 1, no number) when
 the record or any of its files is missing.
 
@@ -222,4 +223,47 @@ python scripts/train-column-classifier/train_model.py --epochs 50
 3. **Review**: Check `/vision-training` page to view/filter collected data
 4. **Check**: Run `evaluate.py` when the recipe or the data changes a lot
 5. **Train**: Run `train_model.py` (it exports the TensorFlow.js model itself)
-6. **Deploy**: Commit updated model to `public/models/abacus-column-classifier/`
+6. **Serve**: activate it in the app, or publish it from a laptop (below)
+
+## Serving a model
+
+Models stay where training writes them, `data/vision-training/models/<type>/<id>/`
+(in production that is the shared volume from the NAS). The served one is named
+by `data/vision-training/models/<type>/active.json` (`{ id, activatedAt }`),
+written atomically. Activating a session in `/vision-training` writes it first,
+then the database flag; the sessions page offers Activate on every session the
+pointer does not name. A training run whose export is incomplete is recorded
+but not activated, and its result says so.
+
+Production's models folder is written only by publishing from a laptop; the
+app there never trains or activates. An admin who presses Activate on
+production gets a plain refusal rather than a crash: "Model files not found"
+(404, with the missing files) when the folder is not there, or "This server's
+models folder is written only by publishing…" (409) when the pointer cannot be
+written.
+
+The browser asks `GET /api/vision/models/<type>/active` (404 = no model: manual
+mode), then loads `/api/vision/models/<type>/<id>/model.json`; the weights resolve
+beside it. Only plain-named `.json` / `.bin` files directly in the model folder
+are served, so `heldout/` never is. Nothing is copied into `public/`.
+
+From a laptop to production (uploads the top-level `*.json` / `*.bin` into
+folders readable and searchable by everyone, then switches `active.json` with an
+atomic rename on the far side). An id is published once: browsers cache a
+model's files for a year, so an id that already exists there is refused, and
+training defaults to a fresh `local-<date>-<time>` id per run. Every weight file
+`model.json` names must be present first.
+
+```bash
+scripts/publish-vision-model.sh --dry-run column-classifier sitting-split-cnn-20261129
+scripts/publish-vision-model.sh column-classifier sitting-split-cnn-20261129
+scripts/publish-vision-model.sh --no-activate column-classifier ID   # upload only
+scripts/publish-vision-model.sh --activate-only column-classifier ID # serve an id already there
+```
+
+Check what a running server serves, through the same code the browser uses:
+
+```bash
+npx tsx scripts/train-column-classifier/check-browser-path.ts --base-url http://localhost:3000 \
+  --data-dir DIR --compare /tmp/keras.json
+```

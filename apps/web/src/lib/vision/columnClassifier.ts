@@ -5,6 +5,8 @@
  * Follows the lazy-loading pattern from useDocumentDetection.ts.
  */
 
+import { activeModelUrl, createActiveModelSource } from './activeModel'
+
 // TensorFlow.js types (dynamically imported)
 type TFLite = typeof import('@tensorflow/tfjs')
 type LayersModel = import('@tensorflow/tfjs').LayersModel
@@ -13,8 +15,10 @@ type GraphModel = import('@tensorflow/tfjs').GraphModel
 // Model types we support
 type SupportedModel = LayersModel | GraphModel
 
-// Model configuration
-const MODEL_PATH = '/models/abacus-column-classifier/model.json'
+// Model configuration: the served model is resolved by id (see activeModel.ts)
+const MODEL_TYPE = 'column-classifier'
+/** Which model is served: "none" is remembered, a failure is asked again after 30 s */
+const activeModel = createActiveModelSource(MODEL_TYPE)
 const INPUT_WIDTH = 64
 const INPUT_HEIGHT = 128
 
@@ -46,25 +50,6 @@ async function loadTensorFlow(): Promise<TFLite> {
 }
 
 /**
- * Check if the model file exists before attempting to load it
- */
-async function checkModelExists(): Promise<boolean> {
-  if (modelCheckFailed) return false
-
-  try {
-    const response = await fetch(MODEL_PATH, { method: 'HEAD' })
-    if (!response.ok) {
-      modelCheckFailed = true
-      return false
-    }
-    return true
-  } catch {
-    modelCheckFailed = true
-    return false
-  }
-}
-
-/**
  * Lazy load the classification model
  * Returns null if model doesn't exist (not yet trained)
  */
@@ -76,16 +61,25 @@ async function loadModel(): Promise<SupportedModel | null> {
   if (modelLoadPromise) return modelLoadPromise
 
   modelLoadPromise = (async () => {
-    // Check if model exists before trying to load
-    const exists = await checkModelExists()
-    if (!exists) {
+    // Ask which model is served before trying to load it
+    const lookup = await activeModel.lookup()
+    if (lookup.kind === 'unavailable') {
+      // Not remembered: asked again (at most every 30 s) when next wanted
+      console.warn('[ColumnClassifier] Could not ask which model is served; will ask again later')
+      modelLoadPromise = null
+      return null
+    }
+    if (lookup.kind === 'none') {
+      modelCheckFailed = true
       console.warn(
         '[ColumnClassifier] Model not found at',
-        MODEL_PATH,
+        activeModelUrl(MODEL_TYPE),
         '- ML classification disabled. Vision will work in manual mode only.'
       )
       return null
     }
+    const active = lookup.model
+    const modelUrl = active.modelUrl
 
     const tf = await loadTensorFlow()
     const startTime = performance.now()
@@ -94,11 +88,11 @@ async function loadModel(): Promise<SupportedModel | null> {
     let model: SupportedModel | null = null
 
     try {
-      model = await tf.loadGraphModel(MODEL_PATH)
+      model = await tf.loadGraphModel(modelUrl)
       isGraphModel = true
     } catch {
       try {
-        model = await tf.loadLayersModel(MODEL_PATH)
+        model = await tf.loadLayersModel(modelUrl)
         isGraphModel = false
 
         // Verify this is a two-head model for LayersModel
@@ -372,6 +366,7 @@ export function resetModelState(): void {
   modelInstance = null
   modelLoadPromise = null
   modelCheckFailed = false
+  activeModel.reset()
 }
 
 /**

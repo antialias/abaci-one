@@ -11,9 +11,15 @@
  * Compares the digits with the Keras predictions evaluate.py --model-dir
  * wrote for the same crops.
  *
+ * With --base-url instead of --model-dir it checks what a running server
+ * serves: it asks /api/vision/models/column-classifier/active through the
+ * browser's own lookupActiveModel() (src/lib/vision/activeModel.ts), then
+ * loads model.json and its weights over HTTP from the URL that returns.
+ *
  * Usage (from apps/web):
  *   python scripts/train-column-classifier/evaluate.py --data-dir DIR --model-dir MODEL --json-out /tmp/keras.json
  *   npx tsx scripts/train-column-classifier/check-browser-path.ts --model-dir MODEL --data-dir DIR --compare /tmp/keras.json
+ *   npx tsx scripts/train-column-classifier/check-browser-path.ts --base-url http://localhost:3000 --data-dir DIR --compare /tmp/keras.json
  *
  * Exits 1 if the two differ by more than one point of accuracy, or if fewer
  * than 99 % of crops get the same digit from both.
@@ -22,6 +28,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
 import * as tf from '@tensorflow/tfjs'
+import { lookupActiveModel } from '../../src/lib/vision/activeModel'
 import { classifyColumnsWithModel } from '../../src/lib/vision/columnClassifier'
 
 interface KerasHeldOut {
@@ -61,12 +68,12 @@ function fileHandler(modelDir: string): tf.io.IOHandler {
   }
 }
 
-async function loadLikeTheBrowser(modelDir: string) {
+async function loadLikeTheBrowser(source: string | tf.io.IOHandler) {
   try {
-    return { model: await tf.loadGraphModel(fileHandler(modelDir)), kind: 'GraphModel' }
+    return { model: await tf.loadGraphModel(source), kind: 'GraphModel' }
   } catch (graphErr) {
     try {
-      return { model: await tf.loadLayersModel(fileHandler(modelDir)), kind: 'LayersModel' }
+      return { model: await tf.loadLayersModel(source), kind: 'LayersModel' }
     } catch (layersErr) {
       throw new Error(`neither loader accepted the model: ${graphErr} / ${layersErr}`)
     }
@@ -96,17 +103,35 @@ async function toImageData(file: string): Promise<ImageData> {
 
 async function main() {
   const modelDir = arg('model-dir')
+  const baseUrl = arg('base-url')?.replace(/\/$/, '')
   const dataDir = arg('data-dir')
   const compare = arg('compare')
-  if (!modelDir || !dataDir || !compare) {
-    console.error('usage: check-browser-path.ts --model-dir DIR --data-dir DIR --compare keras.json')
+  if (!modelDir === !baseUrl || !dataDir || !compare) {
+    console.error(
+      'usage: check-browser-path.ts (--model-dir DIR | --base-url URL) --data-dir DIR --compare keras.json'
+    )
     process.exit(2)
   }
   await tf.setBackend('cpu')
   await tf.ready()
 
   const ref: KerasHeldOut = JSON.parse(fs.readFileSync(compare, 'utf-8'))
-  const { model, kind } = await loadLikeTheBrowser(modelDir)
+  let source: string | tf.io.IOHandler
+  let from: string
+  if (baseUrl) {
+    const lookup = await lookupActiveModel('column-classifier', { baseUrl })
+    if (lookup.kind !== 'active') {
+      console.error(`FAIL: no active column-classifier at ${baseUrl} (${lookup.kind})`)
+      process.exit(1)
+    }
+    const active = lookup.model
+    source = active.modelUrl
+    from = `${active.modelUrl} (active id ${active.id}, since ${active.activatedAt})`
+  } else {
+    source = fileHandler(modelDir as string)
+    from = modelDir as string
+  }
+  const { model, kind } = await loadLikeTheBrowser(source)
 
   const browser: number[] = []
   const t0 = performance.now()
@@ -134,7 +159,7 @@ async function main() {
   const kerasAcc = acc(ref.keras_predictions)
   const browserAcc = acc(browser)
   const pct = (x: number) => `${(100 * x).toFixed(1)}%`
-  console.log(`model: ${kind} from ${modelDir}`)
+  console.log(`model: ${kind} from ${from}`)
   console.log(`held-out crops: ${n}`)
   console.log(`Keras digit accuracy:        ${pct(kerasAcc)}`)
   console.log(`browser-path digit accuracy: ${pct(browserAcc)}`)

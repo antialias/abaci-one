@@ -7,6 +7,7 @@ Usage:
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 import numpy as np
@@ -178,14 +179,26 @@ def test_normalization_comparison(model_path, data_dir, digit=0):
         print(f"  {name:12s}: heaven={heaven_pred} (raw={heaven_raw:.3f}), earth={earth_pred}, digit={digit_pred} {correct}")
 
 
+def active_model_dir(model_type: str) -> Path:
+    """The folder of the model this checkout serves (models/<type>/active.json)."""
+    base = Path(__file__).resolve().parent.parent / "data/vision-training/models" / model_type
+    try:
+        model_id = json.loads((base / "active.json").read_text())["id"]
+    except (OSError, ValueError, KeyError):
+        sys.exit(f"No active {model_type} model in {base}; pass the model path explicitly")
+    return base / model_id
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", default="./public/models/abacus-column-classifier/column-classifier.keras")
+    parser.add_argument("--model", default=None, help="Keras file (default: the active model's column-classifier.keras)")
     parser.add_argument("--data-dir", default="./data/vision-training/collected")
     parser.add_argument("--digit", type=int, default=None, help="Test specific digit")
     parser.add_argument("--count", type=int, default=5, help="Number of images to test per digit")
     parser.add_argument("--compare-norm", action="store_true", help="Compare normalization approaches")
     args = parser.parse_args()
+    if args.model is None:
+        args.model = str(active_model_dir("column-classifier") / "column-classifier.keras")
 
     if args.compare_norm:
         test_normalization_comparison(args.model, args.data_dir, args.digit or 0)
