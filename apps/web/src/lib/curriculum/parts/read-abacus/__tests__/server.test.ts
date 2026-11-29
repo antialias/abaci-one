@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SlotResult } from '@/db/schema/session-plans'
+import { MalformedTrySubmissionError } from '@/lib/curriculum/record-try-errors'
 import type { ReadAbacusPart } from '../content'
 import { readAbacusItemOf, readAbacusItems } from '../plan'
 import { parseReadAbacusSettings } from '../presentations'
@@ -64,6 +65,26 @@ describe('Read the abacus, the server kind (§5.2)', () => {
       payload: { kind: 'read_abacus' },
     })
     expect(skip?.fields).toMatchObject({ studentAnswer: 305, hadHelp: true })
+  })
+
+  it('refuses an answered try whose answer is not a finite number (E3)', () => {
+    for (const answer of ['1247', null, Number.NaN, Number.POSITIVE_INFINITY, { value: 1247 }]) {
+      expect(() =>
+        readAbacusKind.snapshotOf?.(content, 'a', {
+          outcome: 'answered',
+          answer,
+          payload: { kind: 'read_abacus' },
+        })
+      ).toThrow(MalformedTrySubmissionError)
+    }
+    // a skip carries no answer and is still recorded
+    expect(
+      readAbacusKind.snapshotOf?.(content, 'a', {
+        outcome: 'skipped',
+        answer: null,
+        payload: { kind: 'read_abacus' },
+      })?.fields.studentAnswer
+    ).toBe(1247)
   })
 
   it('records and does not count: no evidence', () => {

@@ -10,6 +10,7 @@
  * arithmetic's evidence or the skill model sees them (plan of record A32).
  */
 
+import { MalformedTrySubmissionError } from '../../record-try-errors'
 import { retryRoundsCursor } from '../cursor/retry-rounds'
 import type { PartKind } from '../kind'
 import {
@@ -88,13 +89,18 @@ export const readAbacusKind: PartKind<ReadAbacusContent, State, ShownItem, ReadA
     if (itemIndex < 0) return null
     const { itemId: _id, ...item } = content.items[itemIndex]
     const answered = t.outcome === 'answered'
+    // An answer read off the abacus is a number; anything else is refused
+    // as the recorder refuses any other malformed envelope (K7 review E3)
+    if (answered && !(typeof t.answer === 'number' && Number.isFinite(t.answer))) {
+      throw new MalformedTrySubmissionError('answer')
+    }
     const payload: ReadAbacusPayload = { kind: READ_ABACUS_KIND, item, level: content.level }
     return {
       fields: {
         slotId: itemId,
         slotIndex: itemIndex,
         // A skip records the number shown, as arithmetic's does
-        studentAnswer: answered && typeof t.answer === 'number' ? t.answer : item.value,
+        studentAnswer: answered ? (t.answer as number) : item.value,
         skillsExercised: [],
         usedOnScreenAbacus: false,
         ...(answered ? {} : { hadHelp: true, helpTrigger: 'manual' as const }),
