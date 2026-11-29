@@ -13,7 +13,7 @@ import {
   useState,
 } from 'react'
 import type { PlayerSessionPreferencesConfig } from '@/db/schema/player-session-preferences'
-import { DEFAULT_GAME_BREAK_SETTINGS, DEFAULT_PLAN_CONFIG } from '@/db/schema/session-plan-helpers'
+import { DEFAULT_GAME_BREAK_SETTINGS } from '@/db/schema/session-plan-helpers'
 import type {
   GameBreakSelectionMode,
   PracticeBreakGameConfig,
@@ -33,6 +33,7 @@ import {
 import type { PracticeBreakConfig } from '@/lib/arcade/manifest-schema'
 import { getPracticeApprovedGames } from '@/lib/arcade/practice-approved-games'
 import { computeTermCountRange } from '@/lib/curriculum/config/term-count-scaling'
+import type { KindOffer, Offer, OffersResponse } from '@/lib/curriculum/plan/offers'
 import type { SessionMode } from '@/lib/curriculum/session-mode'
 import {
   getSkillTutorialConfig,
@@ -44,6 +45,8 @@ import {
   TIME_ESTIMATION_DEFAULTS,
 } from '@/lib/curriculum/time-estimation'
 import type { PaceAssessment } from '@/lib/curriculum/timing/pace-estimation'
+import { fallbackOffers, type PlanView, planViewOf } from './start-screen/plan-view'
+import { type PlanDraft, usePlanDraft, visibleOffer } from './start-screen/usePlanDraft'
 
 // Problem length preference type and comfort adjustments
 export type ProblemLengthPreference = 'shorter' | 'recommended' | 'longer'
@@ -54,17 +57,11 @@ export const COMFORT_ADJUSTMENTS: Record<ProblemLengthPreference, number> = {
   longer: 0.2,
 }
 
-// Part types configuration
-export const PART_TYPES = [
-  { type: 'abacus' as const, emoji: '🧮', label: 'Abacus', defaultWeight: 2 },
-  {
-    type: 'visualization' as const,
-    emoji: '🧠',
-    label: 'Visualize',
-    defaultWeight: 1,
-  },
-  { type: 'linear' as const, emoji: '📝', label: 'Linear', defaultWeight: 0 },
-] as const
+/** Today's three arithmetic presentations: the ones today's per-mode estimate knows */
+const ARITHMETIC_TYPES = ['abacus', 'visualization', 'linear'] as const
+type ArithmeticType = (typeof ARITHMETIC_TYPES)[number]
+const isArithmeticType = (id: string): id is ArithmeticType =>
+  (ARITHMETIC_TYPES as readonly string[]).includes(id)
 
 // Purpose types configuration
 export const PURPOSE_TYPES = [
@@ -76,20 +73,6 @@ export const PURPOSE_TYPES = [
 
 export type PurposeWeightType = 'focus' | 'reinforce' | 'review' | 'challenge'
 export type PurposeWeights = Record<PurposeWeightType, number>
-
-export type EnabledParts = {
-  abacus: boolean
-  visualization: boolean
-  linear: boolean
-}
-
-export type PartType = 'abacus' | 'visualization' | 'linear'
-
-export type PartWeights = {
-  abacus: number
-  visualization: number
-  linear: number
-}
 
 // Game info interface for the context (used for both real games and mock overrides)
 export interface GameInfo {
@@ -117,23 +100,20 @@ interface StartPracticeModalContextValue {
   // Session config (state + setters)
   durationMinutes: number
   setDurationMinutes: (min: number) => void
-  enabledParts: EnabledParts
-  /** Effective weights: the saved weights with locked parts forced to 0 */
-  partWeights: PartWeights
-  /**
-   * Number sentences are gated by derived readiness (L3) and nothing is ready.
-   * The linear segment renders locked and never reaches the planner.
-   */
-  linearLocked: boolean
-  /**
-   * Close the modal (flushing pending preferences). Used by in-modal links that
-   * navigate within the page the modal is mounted on, e.g. "See what's needed".
-   */
+  /** What `/offers` answered (practice-kinds A28.5); built from the registry when it could not be read */
+  offers: OffersResponse
+  /** The plan on screen and its edits (A28.11); Start sends `draft` */
+  plan: PlanDraft
+  /** Each part of the draft with its minutes or why it sits out */
+  planView: PlanView
+  /** The one offer card to show, if any (A28.11 `OfferCard`) */
+  offer: { offer: Offer; kind: KindOffer } | null
+  /** Close the modal (flushing pending preferences) */
   closeModal: () => void
-  /** Tap on segment: 0→1, 1→2, 2→1 (never disables; no-op on a locked part) */
-  cyclePartWeight: (partType: keyof PartWeights) => void
-  /** Explicit disable via × button (blocked if last active) */
-  disablePart: (partType: keyof PartWeights) => void
+  /** The strip's card open at first (Storybook) */
+  initialPlanOpen?: string
+  /** The arithmetic presentations in the plan that run (what the problem-length readout lists) */
+  arithmeticRunning: Record<ArithmeticType, boolean>
   problemLengthPreference: ProblemLengthPreference
   setProblemLengthPreference: (pref: ProblemLengthPreference) => void
   /** Comfort level from the session mode API (0-1) */
@@ -177,8 +157,9 @@ interface StartPracticeModalContextValue {
   // Derived values
   secondsPerTerm: number
   avgTermsPerProblem: number
-  problemsPerType: { abacus: number; visualization: number; linear: number }
   estimatedProblems: number
+  /** The estimate at another length (the duration buttons' `~N`) */
+  estimateProblemsAt: (durationMinutes: number) => number
   /**
    * What the estimated problem count would become if every flagged timing were
    * repaired (from `paceAssessment.secondsPerProblemExcludingFlagged`). Null when
@@ -190,7 +171,7 @@ interface StartPracticeModalContextValue {
    * provided (e.g. Storybook). Powers the timing-data notice at this decision point.
    */
   paceAssessment: PaceAssessment | null
-  enabledPartCount: number
+  /** Games can follow a part: two or more parts run */
   showGameBreakSettings: boolean
   practiceApprovedGames: GameInfo[]
   /** Games enabled for this player (filtered from practiceApprovedGames by per-player allowlist) */
@@ -199,7 +180,6 @@ interface StartPracticeModalContextValue {
   hasSingleGame: boolean
   /** The single game info when hasSingleGame is true, null otherwise */
   singleGame: GameInfo | null
-  modesSummary: { text: string; emojis: string }
 
   // Tutorial/remediation derived values
   tutorialConfig: SkillTutorialConfig | null
@@ -275,29 +255,18 @@ interface StartPracticeModalProviderProps {
   onStarted?: () => void
   /** Initial expanded state for settings panel (for Storybook) */
   initialExpanded?: boolean
+  /** The strip's card open at first: a part's key or `add` (for Storybook) */
+  initialPlanOpen?: string
   /** Override practice-approved games list (for Storybook/testing) */
   practiceApprovedGamesOverride?: GameInfo[]
   /** Previously saved session preferences for this student */
   savedPreferences?: PlayerSessionPreferencesConfig | null
   /** Callback fired when settings change (caller should debounce) */
   onSavePreferences?: (prefs: PlayerSessionPreferencesConfig) => void
-  /** See `StartPracticeModalContextValue.linearLocked` */
-  linearLocked?: boolean
+  /** `/offers` (A28.5); absent or null: built from the registry and `savedPreferences` */
+  offers?: OffersResponse | null
   /** See `StartPracticeModalContextValue.closeModal` */
   onClose?: () => void
-}
-
-const DEFAULT_PART_WEIGHTS: PartWeights = { abacus: 2, visualization: 1, linear: 0 }
-
-/**
- * Effective weights: the saved weights with a locked linear part forced to 0. If that
- * leaves nothing active (the student had only Linear on before it locked), fall back
- * to the defaults rather than hand the planner a zero-part request.
- */
-export function applyLinearLock(raw: PartWeights, linearLocked: boolean): PartWeights {
-  if (!linearLocked) return raw
-  const effective = { ...raw, linear: 0 }
-  return effective.abacus + effective.visualization > 0 ? effective : DEFAULT_PART_WEIGHTS
 }
 
 export function StartPracticeModalProvider({
@@ -315,10 +284,11 @@ export function StartPracticeModalProvider({
   startFresh = false,
   onStarted,
   initialExpanded = false,
+  initialPlanOpen,
   practiceApprovedGamesOverride,
   savedPreferences,
   onSavePreferences,
-  linearLocked = false,
+  offers: offersProp,
   onClose,
 }: StartPracticeModalProviderProps) {
   const router = useRouter()
@@ -334,23 +304,43 @@ export function StartPracticeModalProvider({
   const [includeTutorial, setIncludeTutorial] = useState(
     sessionMode.type === 'progression' && sessionMode.tutorialRequired
   )
-  // Raw weights are what the user chose (and what we persist); the effective weights
-  // force a locked part to 0 so nothing downstream (time split, problem counts, the
-  // plan request) ever allocates to it. The saved intent survives the lock.
-  const [rawPartWeights, setPartWeights] = useState<PartWeights>(
-    savedPreferences?.partWeights ?? { abacus: 2, visualization: 1, linear: 0 }
+  // The plan on screen (practice-kinds A28.11): drawn from `/offers`, edited
+  // only by a grown-up's tap, saved with the preferences, sent at Start
+  const [offers] = useState<OffersResponse>(() => offersProp ?? fallbackOffers(savedPreferences))
+  const plan = usePlanDraft({
+    initialPlan: offers.plan,
+    initialPutAway: savedPreferences?.offersPutAway,
+    durationMinutes,
+  })
+  const planView = useMemo(
+    () => planViewOf(plan.draft, offers.kinds, durationMinutes),
+    [plan.draft, offers.kinds, durationMinutes]
   )
-  const partWeights = useMemo<PartWeights>(
-    () => applyLinearLock(rawPartWeights, linearLocked),
-    [rawPartWeights, linearLocked]
-  )
-  const enabledParts = useMemo<EnabledParts>(
+  const offer = useMemo(() => {
+    const initial = savedPreferences?.offersPutAway ?? {}
+    const putAwayHere = new Set(
+      Object.keys(plan.offersPutAway).filter((k) => plan.offersPutAway[k] !== initial[k])
+    )
+    const shown = visibleOffer(offers.offer, plan.draft, putAwayHere)
+    const kind = shown ? offers.kinds.find((k) => k.key === shown.key) : undefined
+    return shown && kind ? { offer: shown, kind } : null
+  }, [offers, plan.draft, plan.offersPutAway, savedPreferences?.offersPutAway])
+  // The arithmetic parts that run, with their unrounded minutes (today's per-mode estimate)
+  const arithmeticMinutes = useMemo(() => {
+    const minutes: Partial<Record<ArithmeticType, number>> = {}
+    for (const view of planView.parts) {
+      if (view.part.kind !== 'arithmetic' || view.sitsOut) continue
+      if (isArithmeticType(view.part.presentation)) minutes[view.part.presentation] = view.minutes
+    }
+    return minutes
+  }, [planView])
+  const arithmeticRunning = useMemo(
     () => ({
-      abacus: partWeights.abacus > 0,
-      visualization: partWeights.visualization > 0,
-      linear: partWeights.linear > 0,
+      abacus: arithmeticMinutes.abacus !== undefined,
+      visualization: arithmeticMinutes.visualization !== undefined,
+      linear: arithmeticMinutes.linear !== undefined,
     }),
-    [partWeights]
+    [arithmeticMinutes]
   )
   const [problemLengthPreference, setProblemLengthPreference] = useState<ProblemLengthPreference>(
     savedPreferences?.problemLengthPreference ?? 'recommended'
@@ -380,40 +370,6 @@ export function StartPracticeModalProvider({
   )
   const [gameBreakShowCustomize, setGameBreakShowCustomize] = useState(
     savedPreferences?.gameBreakShowCustomize ?? false
-  )
-
-  // Tap on segment: 0→1, 1→2, 2→1 (never disables; no-op if sole active mode)
-  const cyclePartWeight = useCallback(
-    (partType: keyof PartWeights) => {
-      if (partType === 'linear' && linearLocked) return
-      setPartWeights((prev) => {
-        const current = prev[partType]
-        if (current === 0) return { ...prev, [partType]: 1 }
-        // If this is the only active mode, weight is meaningless — don't toggle
-        const effective = applyLinearLock(prev, linearLocked)
-        const activeCount = Object.values(effective).filter((w) => w > 0).length
-        if (activeCount === 1) return prev
-        if (current === 1) return { ...prev, [partType]: 2 }
-        // current === 2 → back to 1
-        return { ...prev, [partType]: 1 }
-      })
-    },
-    [linearLocked]
-  )
-
-  // Explicit disable via × button (blocked if last active)
-  const disablePart = useCallback(
-    (partType: keyof PartWeights) => {
-      setPartWeights((prev) => {
-        const effective = applyLinearLock(prev, linearLocked)
-        const othersTotal = Object.entries(effective)
-          .filter(([k]) => k !== partType)
-          .reduce((sum, [, v]) => sum + v, 0)
-        if (othersTotal === 0) return prev // can't disable the last active part
-        return { ...prev, [partType]: 0 }
-      })
-    },
-    [linearLocked]
   )
 
   // Purpose weight state
@@ -469,21 +425,23 @@ export function StartPracticeModalProvider({
     return TIME_ESTIMATION_DEFAULTS.secondsPerTerm
   }, [secondsPerTermProp, avgSecondsPerProblem])
 
+  // Weighted by each running arithmetic part's minutes (today: by its weight, the same proportion)
   const avgTermsPerProblem = useMemo(() => {
     const adjustment = COMFORT_ADJUSTMENTS[problemLengthPreference]
-    const totalWeight = partWeights.abacus + partWeights.visualization + partWeights.linear
-    if (totalWeight === 0) return 3 // fallback
-
+    let totalWeight = 0
     let weightedSum = 0
-    for (const { type } of PART_TYPES) {
-      if (partWeights[type] <= 0) continue
+    for (const type of ARITHMETIC_TYPES) {
+      const minutes = arithmeticMinutes[type]
+      if (minutes === undefined) continue
       const modeComfort = comfortByModeProp[type] ?? comfortLevelProp
       const adjustedComfort = Math.max(0, Math.min(1, modeComfort + adjustment))
       const range = computeTermCountRange(type, adjustedComfort)
-      weightedSum += ((range.min + range.max) / 2) * partWeights[type]
+      weightedSum += ((range.min + range.max) / 2) * minutes
+      totalWeight += minutes
     }
+    if (totalWeight === 0) return 3 // fallback
     return weightedSum / totalWeight
-  }, [problemLengthPreference, comfortLevelProp, comfortByModeProp, partWeights])
+  }, [problemLengthPreference, comfortLevelProp, comfortByModeProp, arithmeticMinutes])
 
   const practiceApprovedGames = useMemo(
     () => practiceApprovedGamesOverride ?? getPracticeApprovedGames(),
@@ -584,7 +542,7 @@ export function StartPracticeModalProvider({
     const config = {
       durationMinutes,
       problemLengthPreference,
-      partWeights: rawPartWeights,
+      ...plan.savedFields,
       purposeWeights,
       shufflePurposes,
       gameBreakEnabled,
@@ -612,7 +570,7 @@ export function StartPracticeModalProvider({
   }, [
     durationMinutes,
     problemLengthPreference,
-    rawPartWeights,
+    plan.savedFields,
     purposeWeights,
     shufflePurposes,
     gameBreakEnabled,
@@ -626,57 +584,37 @@ export function StartPracticeModalProvider({
     savedPreferences?.kidLanguageStyle,
   ])
 
-  // Derive partTimeWeights from partWeights for the API call
-  const partTimeWeights = useMemo(() => {
-    const total = partWeights.abacus + partWeights.visualization + partWeights.linear
-    if (total === 0) return { abacus: 1, visualization: 0, linear: 0 }
-    return {
-      abacus: partWeights.abacus / total,
-      visualization: partWeights.visualization / total,
-      linear: partWeights.linear / total,
-    }
-  }, [partWeights])
+  // The problems a plan holds at a length: today's per-mode estimate for the
+  // arithmetic parts, the kind's seconds per item for the others (A28.11 C1)
+  const estimateAt = useCallback(
+    (minutesTotal: number, spt: number) => {
+      const view =
+        minutesTotal === durationMinutes
+          ? planView
+          : planViewOf(plan.draft, offers.kinds, minutesTotal)
+      let total = 0
+      for (const part of view.parts) {
+        if (part.sitsOut) continue
+        const presentation = part.part.presentation
+        if (part.part.kind === 'arithmetic' && isArithmeticType(presentation)) {
+          total += estimateSessionProblemCount(part.minutes, avgTermsPerProblem, spt, presentation)
+        } else if (part.offer?.secondsPerItem) {
+          total += Math.floor((part.minutes * 60) / part.offer.secondsPerItem)
+        }
+      }
+      return total
+    },
+    [durationMinutes, planView, plan.draft, offers.kinds, avgTermsPerProblem]
+  )
 
-  const problemsPerType = useMemo(() => {
-    const totalWeight = partWeights.abacus + partWeights.visualization + partWeights.linear
-    if (totalWeight === 0) {
-      return { abacus: 0, visualization: 0, linear: 0 }
-    }
-
-    return {
-      abacus:
-        partWeights.abacus > 0
-          ? estimateSessionProblemCount(
-              durationMinutes * (partWeights.abacus / totalWeight),
-              avgTermsPerProblem,
-              secondsPerTerm,
-              'abacus'
-            )
-          : 0,
-      visualization:
-        partWeights.visualization > 0
-          ? estimateSessionProblemCount(
-              durationMinutes * (partWeights.visualization / totalWeight),
-              avgTermsPerProblem,
-              secondsPerTerm,
-              'visualization'
-            )
-          : 0,
-      linear:
-        partWeights.linear > 0
-          ? estimateSessionProblemCount(
-              durationMinutes * (partWeights.linear / totalWeight),
-              avgTermsPerProblem,
-              secondsPerTerm,
-              'linear'
-            )
-          : 0,
-    }
-  }, [durationMinutes, partWeights, avgTermsPerProblem, secondsPerTerm])
-
-  const estimatedProblems = useMemo(() => {
-    return problemsPerType.abacus + problemsPerType.visualization + problemsPerType.linear
-  }, [problemsPerType])
+  const estimatedProblems = useMemo(
+    () => estimateAt(durationMinutes, secondsPerTerm),
+    [estimateAt, durationMinutes, secondsPerTerm]
+  )
+  const estimateProblemsAt = useCallback(
+    (minutesTotal: number) => estimateAt(minutesTotal, secondsPerTerm),
+    [estimateAt, secondsPerTerm]
+  )
 
   // "If repaired" seconds-per-term: the estimate the modal would show once every
   // flagged timing is resolved. Derived from the same per-problem quantity the
@@ -690,40 +628,11 @@ export function StartPracticeModalProvider({
 
   const estimatedProblemsIfRepaired = useMemo(() => {
     if (secondsPerTermIfRepaired == null) return null
-    const totalWeight = partWeights.abacus + partWeights.visualization + partWeights.linear
-    if (totalWeight === 0) return 0
-    let total = 0
-    for (const { type } of PART_TYPES) {
-      if (partWeights[type] <= 0) continue
-      total += estimateSessionProblemCount(
-        durationMinutes * (partWeights[type] / totalWeight),
-        avgTermsPerProblem,
-        secondsPerTermIfRepaired,
-        type
-      )
-    }
-    return total
-  }, [secondsPerTermIfRepaired, durationMinutes, partWeights, avgTermsPerProblem])
+    return estimateAt(durationMinutes, secondsPerTermIfRepaired)
+  }, [secondsPerTermIfRepaired, estimateAt, durationMinutes])
 
-  const modesSummary = useMemo(() => {
-    const enabled = PART_TYPES.filter((p) => partWeights[p.type] > 0)
-    if (enabled.length === PART_TYPES.length)
-      return {
-        text: 'all modes',
-        emojis: enabled.map((p) => p.emoji).join(''),
-      }
-    if (enabled.length === 0) return { text: 'none', emojis: '—' }
-    return {
-      text: `${enabled.length} mode${enabled.length > 1 ? 's' : ''}`,
-      emojis: enabled.map((p) => p.emoji).join(''),
-    }
-  }, [partWeights])
-
-  const enabledPartCount = useMemo(() => {
-    return PART_TYPES.filter((p) => partWeights[p.type] > 0).length
-  }, [partWeights])
-
-  const showGameBreakSettings = enabledPartCount >= 2
+  // Games can follow a part once two or more run
+  const showGameBreakSettings = planView.runningCount >= 2
 
   // Tutorial/remediation derived values
   const tutorialConfig = useMemo(() => {
@@ -847,8 +756,7 @@ export function StartPracticeModalProvider({
       playerId: studentId,
       durationMinutes,
       comfortAdjustment: comfortAdj !== 0 ? comfortAdj : undefined,
-      enabledParts,
-      partTimeWeights,
+      plan: plan.draft,
       purposeTimeWeights,
       shufflePurposes,
       problemGenerationMode: 'adaptive-bkt' as const,
@@ -875,8 +783,7 @@ export function StartPracticeModalProvider({
     studentId,
     durationMinutes,
     problemLengthPreference,
-    enabledParts,
-    partTimeWeights,
+    plan.draft,
     purposeTimeWeights,
     shufflePurposes,
     sessionMode,
@@ -969,12 +876,13 @@ export function StartPracticeModalProvider({
     // Session config
     durationMinutes,
     setDurationMinutes,
-    enabledParts,
-    partWeights,
-    linearLocked,
+    offers,
+    plan,
+    planView,
+    offer,
     closeModal,
-    cyclePartWeight,
-    disablePart,
+    initialPlanOpen,
+    arithmeticRunning,
     problemLengthPreference,
     setProblemLengthPreference,
     comfortLevel: comfortLevelProp,
@@ -1010,17 +918,15 @@ export function StartPracticeModalProvider({
     // Derived values
     secondsPerTerm,
     avgTermsPerProblem,
-    problemsPerType,
     estimatedProblems,
+    estimateProblemsAt,
     estimatedProblemsIfRepaired,
     paceAssessment,
-    enabledPartCount,
     showGameBreakSettings,
     practiceApprovedGames,
     playerEnabledGames,
     hasSingleGame,
     singleGame,
-    modesSummary,
 
     // Tutorial/remediation
     tutorialConfig,

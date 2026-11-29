@@ -1,12 +1,37 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import type { LinearReadinessSkillState } from '@/hooks/useLinearReadiness'
+import type { LinearReadinessSkillState, LinearReadinessState } from '@/hooks/useLinearReadiness'
 import { useLinearReadiness, useLinearReadinessVeto } from '@/hooks/useLinearReadiness'
 import { css } from '../../../styled-system/css'
 import { LinearEntryReport } from './LinearEntryReport'
 import { ReadinessReport } from './ReadinessReport'
-import { describeLinearLock, joinNames } from './start-practice-modal/LinearLockNote'
+
+function joinNames(names: string[]): string {
+  if (names.length === 0) return ''
+  if (names.length === 1) return names[0]
+  if (names.length === 2) return `${names[0]} and ${names[1]}`
+  return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`
+}
+
+/**
+ * One line on why number sentences are locked (the dashboard panel's own
+ * words; moved here from the start dialog's retired lock note, practice-kinds
+ * K6b). Two cases:
+ * - nothing has graduated yet → name the frontier stage and how close it is
+ * - something graduated but the teacher said "not yet" → say so
+ */
+export function describeLinearLock(state: LinearReadinessState): string {
+  const vetoed = state.categories.filter((c) => c.status === 'vetoed')
+  if (vetoed.length > 0) {
+    return `You said 'not yet' to number sentences for ${joinNames(vetoed.map((c) => c.name))}.`
+  }
+  const { frontier } = state
+  if (frontier) {
+    return `Number sentences unlock when your ${frontier.name} are practiced and mastered. ${frontier.solidCount} of ${frontier.total} there.`
+  }
+  return 'Number sentences are not available yet.'
+}
 
 export const NUMBER_SENTENCES_PANEL_ID = 'number-sentences'
 

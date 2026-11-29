@@ -6,7 +6,7 @@
  * Client-only: the kinds' views come with it.
  */
 
-import { createElement, type ReactElement } from 'react'
+import { type ComponentType, createElement, type ReactElement } from 'react'
 import { AnnotatedProblem } from '@/components/practice/AnnotatedProblem'
 import {
   CompactLinearProblem,
@@ -14,6 +14,7 @@ import {
 } from '@/components/practice/CompactProblemDisplay'
 import type { AnySessionKind } from '@/components/practice/session/sessionKind'
 import type { BroadcastState } from '@/components/practice/session/types'
+import type { PlanPart } from '@/db/schema/player-session-preferences'
 import type { ProblemSlot, SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import type {
   KindBroadcast,
@@ -22,10 +23,12 @@ import type {
   PracticeStateEvent,
 } from '@/lib/classroom/socket-events'
 import type { SkillBktResult } from '@/lib/curriculum/bkt'
+import type { KindOffer } from '@/lib/curriculum/plan/offers'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import { arithmeticSessionKind } from './arithmetic/browser'
 import { LinearProblem } from './arithmetic/browser/LinearProblem'
 import { extractTargetSkillName } from './arithmetic/browser/PurposeBadge'
+import { ArithmeticSettingsPanel } from './arithmetic/browser/settings/ArithmeticSettingsPanel'
 import { VerticalProblem } from './arithmetic/browser/VerticalProblem'
 import {
   type ArithmeticCellsPlan,
@@ -66,6 +69,35 @@ export function cursorDotsIndexOf(plan: SessionPlan): number {
  */
 export function itemNumberOf(plan: SessionPlan, partIndex: number, itemId: string): number | null {
   return arithmeticItemNumber(plan.parts, partIndex, itemId)
+}
+
+// ============================================================================
+// Start screen (K6b)
+// ============================================================================
+
+/** What a part's own panel on the start screen gets (practice-kinds A28.7, A28.11). */
+export interface SettingsPanelProps<S> {
+  part: PlanPart & { settings?: S }
+  setSettings(next: S): void
+  offer: KindOffer
+  /** The dialog is wide (≥ 600 px): sections may sit side by side */
+  wide: boolean
+}
+
+const settingsPanels: ReadonlyMap<string, ComponentType<SettingsPanelProps<unknown>>> = new Map([
+  ['arithmetic', ArithmeticSettingsPanel],
+])
+
+/**
+ * A presentation's own panel on the start screen, under its time (A28.11
+ * `PartPanel`); undefined for a part with none. Arithmetic's serves all three
+ * of its presentations (its shared settings, and Linear's Abacus choice).
+ */
+export function settingsPanelOf(
+  kind: string,
+  _presentation: string
+): ComponentType<SettingsPanelProps<unknown>> | undefined {
+  return settingsPanels.get(kind)
 }
 
 // ============================================================================

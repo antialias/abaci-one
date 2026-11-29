@@ -1,16 +1,16 @@
 'use client'
 
 import { useMemo } from 'react'
+import {
+  COMFORT_ADJUSTMENTS,
+  type ProblemLengthPreference,
+  useStartPracticeModal,
+} from '@/components/practice/StartPracticeModalContext'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { useTheme } from '@/contexts/ThemeContext'
 import { computeTermCountRange } from '@/lib/curriculum/config/term-count-scaling'
 import type { SessionMode } from '@/lib/curriculum/session-mode'
-import { Tooltip } from '@/components/ui/Tooltip'
-import { css } from '../../../../styled-system/css'
-import {
-  useStartPracticeModal,
-  COMFORT_ADJUSTMENTS,
-  type ProblemLengthPreference,
-} from '../StartPracticeModalContext'
+import { css } from '../../../../../../../styled-system/css'
 
 const OPTIONS: { pref: ProblemLengthPreference; label: string }[] = [
   { pref: 'shorter', label: 'Shorter' },
@@ -416,7 +416,7 @@ export function ProblemLengthSelector() {
     comfortLevel,
     comfortByMode,
     sessionMode,
-    enabledParts,
+    arithmeticRunning: enabledParts,
   } = useStartPracticeModal()
 
   // Compute per-mode term count ranges for each preference option

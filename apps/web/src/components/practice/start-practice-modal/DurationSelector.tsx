@@ -3,10 +3,9 @@
 import * as HoverCard from '@radix-ui/react-hover-card'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useEffectiveTier } from '@/hooks/useTier'
-import { estimateSessionProblemCount } from '@/lib/curriculum/time-estimation'
 import { DURATION_OPTIONS } from '@/lib/tier-limits'
 import { css } from '../../../../styled-system/css'
-import { useStartPracticeModal, PART_TYPES } from '../StartPracticeModalContext'
+import { useStartPracticeModal } from '../StartPracticeModalContext'
 
 /** Small inline lock SVG icon. */
 function LockIcon({ color }: { color: string }) {
@@ -28,14 +27,8 @@ function LockIcon({ color }: { color: string }) {
 export function DurationSelector() {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
-  const {
-    studentId,
-    durationMinutes,
-    setDurationMinutes,
-    partWeights,
-    avgTermsPerProblem,
-    secondsPerTerm,
-  } = useStartPracticeModal()
+  const { studentId, durationMinutes, setDurationMinutes, estimateProblemsAt } =
+    useStartPracticeModal()
   const { limits } = useEffectiveTier(studentId)
 
   return (
@@ -69,22 +62,8 @@ export function DurationSelector() {
       >
         {DURATION_OPTIONS.map((min) => {
           const isLocked = min > limits.maxSessionMinutes
-          // Estimate problems for this duration using weight-based time allocation
-          const totalWeight = PART_TYPES.reduce((sum, p) => sum + partWeights[p.type], 0)
-          let problems = 0
-          if (totalWeight > 0) {
-            for (const { type } of PART_TYPES) {
-              if (partWeights[type] > 0) {
-                const minutesForType = min * (partWeights[type] / totalWeight)
-                problems += estimateSessionProblemCount(
-                  minutesForType,
-                  avgTermsPerProblem,
-                  secondsPerTerm,
-                  type
-                )
-              }
-            }
-          }
+          // The plan's problems at this length (its parts' minutes at this length)
+          const problems = estimateProblemsAt(min)
           const isSelected = !isLocked && durationMinutes === min
 
           const button = (
