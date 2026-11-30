@@ -1,0 +1,103 @@
+'use client'
+
+/**
+ * Divide's observer view (multiply-divide §7.4): the division, the boxes as
+ * the kid fills them, and the verdict. The broadcast is the shared
+ * `BroadcastState`: `currentProblem.terms` = [dividend, divisor], `answer`
+ * the quotient, and `presentationState` `{ op: '÷', remainder }`; the boxes
+ * typed ride as `studentAnswer`, `21 r 6`.
+ */
+
+import { PracticeFeedback } from '@/components/practice/session/PracticeFeedback'
+import type { ObserverViewProps } from '@/components/practice/session/sessionKind'
+import type { BroadcastState } from '@/components/practice/session/types'
+import { css } from '../../../../../../styled-system/css'
+import type { DivideProblem } from '../content'
+import { DivideAnswerBoxes, DivideProblemLine } from './Problem'
+
+/** The division a broadcast carries; null when it holds none */
+export function observedProblemOf(
+  state: Pick<BroadcastState, 'currentProblem'>
+): DivideProblem | null {
+  const [dividend, divisor] = state.currentProblem.terms
+  return Number.isInteger(dividend) && Number.isInteger(divisor) && divisor >= 1
+    ? { dividend, divisor }
+    : null
+}
+
+/** The two boxes as the wire's `studentAnswer` (`21 r 6`, `21`, ``) */
+export function boxesOf(studentAnswer: string): { quotient: string; remainder: string } {
+  const [quotient = '', remainder = ''] = studentAnswer.split(' r ')
+  return { quotient, remainder }
+}
+
+export function DivideObserverView({ state, isDark, aside, itemRef, note }: ObserverViewProps) {
+  const problem = observedProblemOf(state)
+  const verdict = state.isCorrect === null ? undefined : state.isCorrect ? 'correct' : 'incorrect'
+  const judged = state.phase === 'feedback' && verdict !== undefined
+  const shows = (state.presentationState as { showRemainder?: unknown } | undefined)?.showRemainder
+  const { quotient, remainder } = boxesOf(state.studentAnswer)
+  return (
+    <div
+      data-component="divide-observer-view"
+      data-phase={state.phase}
+      className={css({
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: { base: '8px', md: '16px' },
+        width: '100%',
+      })}
+    >
+      <div
+        data-element="problem-with-dock"
+        className={css({
+          display: 'flex',
+          flexDirection: { base: 'column', sm: 'row' },
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: { base: '12px', sm: '24px' },
+          width: '100%',
+        })}
+      >
+        <div
+          ref={itemRef}
+          className={css({
+            flexShrink: 0,
+            padding: '12px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '12px',
+          })}
+        >
+          {problem && (
+            <>
+              <DivideProblemLine problem={problem} isDark={isDark} size="watch" />
+              <DivideAnswerBoxes
+                quotient={quotient}
+                remainder={remainder}
+                showRemainder={shows !== false}
+                focus={null}
+                verdict={judged ? verdict : undefined}
+                isDark={isDark}
+                size="watch"
+              />
+            </>
+          )}
+        </div>
+        {aside}
+      </div>
+
+      {judged && problem && (
+        <PracticeFeedback
+          isCorrect={verdict === 'correct'}
+          correctAnswer={state.currentProblem.answer}
+          showCorrectAnswer={false}
+        />
+      )}
+
+      {note}
+    </div>
+  )
+}

@@ -20,7 +20,7 @@ import {
   getCurrentEphemeralDb,
   setCurrentEphemeralDb,
 } from '@/test/journey-simulator/EphemeralDatabase'
-import type { DividePart } from '../content'
+import type { DividePart, DividePayload } from '../content'
 import { slipLineOf } from '../copy'
 import { divideSessionsOf } from '../history'
 import { parseDivideSettings } from '../presentations'
@@ -93,7 +93,7 @@ describe('the kind, pure', () => {
       slip: 'remainder-too-big',
       help: true,
     })
-    expect((snap.payload as { item: { skills: string[] } }).item.skills.length).toBeGreaterThan(0)
+    expect((snap.payload as unknown as DividePayload).item.skills.length).toBeGreaterThan(0)
     expect(snap.fields).toMatchObject({
       slotId: 'a',
       slotIndex: 0,
@@ -292,7 +292,7 @@ describe('through the recorder', () => {
     const planId = await planWith(playerId)
     const verdicts: boolean[] = []
     const record = async (s: TrySubmission) =>
-      verdicts.push((await recordTry(planId, s)).try.isCorrect as boolean)
+      verdicts.push((await recordTry(planId, s)).try?.isCorrect === true)
     await record(submission('a', 0, { quotient: 21, remainder: 2 }))
     await record(submission('b', 0, { quotient: 20, remainder: 4 }))
     await record(submission('c', 0, { quotient: 25, remainder: 0 }))

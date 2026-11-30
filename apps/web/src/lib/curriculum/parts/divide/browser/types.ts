@@ -1,0 +1,37 @@
+/**
+ * Divide's try items on screen (the shell's `I`, `A`, `O`). Pure.
+ */
+
+import type { TryClock, TryResult } from '@/components/practice/session/useTryLifecycle'
+import type { DivideProblem } from '../content'
+
+/** An item the shell shows: the part's item, where it is, and its round */
+export interface DivideTryItem {
+  partIndex: number
+  itemId: string
+  /** The item's index in the part (`slotIndex` on the wire) */
+  itemIndex: number
+  round: number
+  item: DivideProblem
+}
+
+/** The box the keys type into */
+export type DivideBox = 'quotient' | 'remainder'
+
+/**
+ * An attempt at an item: its clock, the digits in each box, the box in
+ * focus, and whether the help was opened on it
+ */
+export interface DivideAttempt extends DivideTryItem, TryClock {
+  quotient: string
+  remainder: string
+  focus: DivideBox
+  helped?: boolean
+}
+
+/** An answered attempt animating out */
+export interface DivideOutgoing {
+  key: string
+  attempt: DivideAttempt
+  result: TryResult
+}

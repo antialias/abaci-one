@@ -24,6 +24,7 @@ import {
 } from '@/lib/curriculum/parts/arithmetic/presentations/listening/levels'
 import { buildListeningPart } from '@/lib/curriculum/parts/arithmetic/presentations/listening/planner'
 import { buildCountingPart, COUNTING_STEPS } from '@/lib/curriculum/parts/counting-by/planner'
+import { debugDividePart, divideDebugOptionsOf } from '@/lib/curriculum/parts/divide/debug'
 import { loadPlanners } from '@/lib/curriculum/parts/planner-registry'
 import { partKinds } from '@/lib/curriculum/parts/registry'
 import { weightsFromPlan } from '@/lib/curriculum/plan/practice-plan'
@@ -395,6 +396,24 @@ const PRESETS = {
       useAdaptiveSelection: false,
     } satisfies GameBreakSettings,
   },
+  /**
+   * Divide alone, 2 minutes, no game break (multiply-divide §12.2), built
+   * directly in the place the abacus part holds. Body options: `level`
+   * (1 … 10), `rods` (1 … 21), `facts` (`{ solid?, practising? }`).
+   */
+  divide: {
+    durationMinutes: 2,
+    parts: [{ kind: 'arithmetic', presentation: 'abacus', gameAfter: false }],
+    overrideProblemsPerPart: 1,
+    gameBreakSettings: {
+      enabled: false,
+      maxDurationMinutes: 0,
+      selectionMode: 'kid-chooses' as const,
+      selectedGame: null,
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
   /** 1 part (abacus only), 1 problem, no game break */
   minimal: {
     durationMinutes: 1,
@@ -589,6 +608,11 @@ export const POST = withAuth(
           { error: `countingAt: Counting by has levels 1 to ${COUNTING_STEPS}` },
           { status: 400 }
         )
+      }
+
+      const divideOptions = preset === 'divide' ? divideDebugOptionsOf(body) : null
+      if (divideOptions && 'error' in divideOptions) {
+        return NextResponse.json({ error: divideOptions.error }, { status: 400 })
       }
 
       if (body.breaks !== undefined && typeof body.breaks !== 'boolean') {
@@ -835,6 +859,30 @@ export const POST = withAuth(
           return {
             parts: current.parts.map((part, i) =>
               i === last ? (counting as unknown as typeof part) : part
+            ),
+          }
+        })
+      }
+
+      // A Divide part built directly in the last part's place (multiply-divide §12.2)
+      if (divideOptions) {
+        const { facts } = await loadPlanners(
+          player.id,
+          new Date(),
+          undefined,
+          (kind) => kind === 'arithmetic'
+        )
+        await setPlanFields(plan.id, (current) => {
+          const last = current.parts.length - 1
+          const held = current.parts[last]
+          const divide = debugDividePart(divideOptions, facts, {
+            minutes: config.durationMinutes / current.parts.length,
+            partNumber: held.partNumber,
+            gameAfter: held.gameAfter,
+          })
+          return {
+            parts: current.parts.map((part, i) =>
+              i === last ? (divide as unknown as typeof part) : part
             ),
           }
         })
