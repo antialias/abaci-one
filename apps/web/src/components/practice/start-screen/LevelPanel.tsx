@@ -139,7 +139,7 @@ const rodsWord = (count: number) => (count === 1 ? '1 rod' : `${count} rods`)
  * come back from the refetch. A failed save says so and changes nothing.
  */
 function RodsLine({ rods, kid }: { rods: AbacusRods; kid: LevelPanelKid }) {
-  const { isDark, button, buttonStyle } = useButtonLook()
+  const { isDark, buttonStyle } = useButtonLook()
   const access = usePlayerAccess(kid.id)
   const setColumns = useSetPlayerAbacusColumns(kid.id)
   const [editing, setEditing] = useState<number | null>(null)
@@ -246,7 +246,7 @@ function RodsLine({ rods, kid }: { rods: AbacusRods; kid: LevelPanelKid }) {
             data-action="rods-save"
             disabled={setColumns.isPending}
             onClick={save}
-            className={button}
+            className={small}
             style={buttonStyle}
           >
             {setColumns.isPending ? 'Saving…' : 'Save'}
@@ -259,7 +259,7 @@ function RodsLine({ rods, kid }: { rods: AbacusRods; kid: LevelPanelKid }) {
               setEditing(null)
               setFailed(false)
             }}
-            className={button}
+            className={small}
             style={buttonStyle}
           >
             Cancel
