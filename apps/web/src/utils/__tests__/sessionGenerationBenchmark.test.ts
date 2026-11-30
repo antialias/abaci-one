@@ -1,10 +1,14 @@
 import { describe, it, beforeEach } from 'vitest'
+import { yieldToRunner } from '@/test/golden-plan-sample'
 import {
   generateSingleProblemWithDiagnostics,
   clearStepSkillsCache,
+  getCandidateStepStats,
   getStepSkillsCacheStats,
+  resetCandidateStepStats,
 } from '../problemGenerator'
 import { createBasicSkillSet, type SkillSet } from '../../types/tutorial'
+import { wideTermSkillSets } from './wideTermSkillSets'
 
 /**
  * Realistic Session Generation Benchmark
@@ -185,4 +189,60 @@ describe('Session Generation Benchmark', () => {
     }
     console.log(``)
   })
+
+  /**
+   * Wide terms (number-size N4, N9.1): 3 and 4 digits, the first term wide
+   * (digitRange.min = max), enumerating every candidate versus sampling K per
+   * sign, for the three skill sets. Prints ms per problem, simulations (step
+   * analyses that missed the cache, which is cleared per row), and the share
+   * of term choices with no valid candidate. Numbers only, no timing
+   * assertion: CI runs this under coverage on a shared machine. Enumeration
+   * at 4 digits costs about a second a problem, so it runs few problems.
+   */
+  it('benchmarks wide terms: enumerated versus sampled', async () => {
+    const rows = [
+      { digits: 3, sampleCandidates: undefined, problems: 10 },
+      { digits: 3, sampleCandidates: 120, problems: 40 },
+      { digits: 4, sampleCandidates: undefined, problems: 3 },
+      { digits: 4, sampleCandidates: 200, problems: 40 },
+    ]
+    console.log(`\n📊 WIDE TERMS (first term wide, 3–5 terms, 100 attempts)`)
+    console.log(
+      `digits | mode          | skills      | ms/problem | simulations/problem | no-candidate steps | failed`
+    )
+    for (const row of rows) {
+      const max = 10 ** row.digits - 1
+      for (const { name, skills } of wideTermSkillSets()) {
+        await yieldToRunner()
+        clearStepSkillsCache()
+        resetCandidateStepStats()
+        let failed = 0
+        const start = performance.now()
+        for (let i = 0; i < row.problems; i++) {
+          const { problem } = generateSingleProblemWithDiagnostics({
+            constraints: {
+              numberRange: { min: 1, max },
+              firstTermRange: { min: 10 ** (row.digits - 1), max },
+              sampleCandidates: row.sampleCandidates,
+              minTerms: 3,
+              maxTerms: 5,
+              problemCount: 1,
+            },
+            allowedSkills: skills,
+            attempts: 100,
+          })
+          if (problem === null) failed++
+        }
+        const perProblem = (performance.now() - start) / row.problems
+        const simulations = getStepSkillsCacheStats().misses / row.problems
+        const steps = getCandidateStepStats()
+        const emptyShare = steps.steps === 0 ? 0 : (steps.empty / steps.steps) * 100
+        const mode = row.sampleCandidates ? `sampled K=${row.sampleCandidates}` : 'enumerated'
+        console.log(
+          `${row.digits}      | ${mode.padEnd(13)} | ${name.padEnd(11)} | ${perProblem.toFixed(1).padStart(10)} | ${simulations.toFixed(0).padStart(19)} | ${`${emptyShare.toFixed(1)} %`.padStart(18)} | ${failed}/${row.problems}`
+        )
+      }
+    }
+    console.log(``)
+  }, 300_000)
 })
