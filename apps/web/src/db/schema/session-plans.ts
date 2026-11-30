@@ -104,9 +104,19 @@ export interface ProblemConstraints {
   allowedSkills?: Partial<SkillSet>
   targetSkills?: Partial<SkillSet>
   forbiddenSkills?: Partial<SkillSet>
+  /**
+   * Term size in digits. `max` bounds every term; `min` is the FIRST term's
+   * minimum digits (later terms run from 1). min 1 puts no floor on the first
+   * term beyond the other terms' range.
+   */
   digitRange?: { min: number; max: number }
   termCount?: { min: number; max: number }
   operator?: 'addition' | 'subtraction' | 'mixed'
+  /**
+   * Draw this many candidate terms per sign at random instead of enumerating
+   * the whole range (for wide, 3- and 4-digit terms). Absent = enumerate.
+   */
+  sampleCandidates?: number
 
   /**
    * Maximum complexity budget per term.
