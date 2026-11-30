@@ -106,7 +106,8 @@ export interface ProblemConstraints {
   forbiddenSkills?: Partial<SkillSet>
   /**
    * Term size in digits. `max` bounds every term; `min` is the FIRST term's
-   * minimum digits (later terms run from 1). Today's plans use min 1.
+   * minimum digits (later terms run from 1). min 1 puts no floor on the first
+   * term beyond the other terms' range.
    */
   digitRange?: { min: number; max: number }
   termCount?: { min: number; max: number }

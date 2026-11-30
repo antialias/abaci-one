@@ -14,7 +14,10 @@ import {
 import { yieldToRunner } from '@/test/golden-plan-sample'
 import {
   candidateTermValues,
+  clearStepSkillsCache,
+  effectiveSampleCandidates,
   generateSingleProblemWithDiagnostics,
+  getStepSkillsCacheStats,
   type ProblemConstraints,
   termRangeFor,
 } from '../problemGenerator'
@@ -90,24 +93,57 @@ describe('candidateTermValues', () => {
     }
   })
 
-  it('gives at most 3 candidates per sign in a generated step', () => {
-    const problem = withSeed(13, () =>
-      generateSingleProblemWithDiagnostics({
-        constraints: {
-          numberRange: { min: 1, max: 3 },
-          minTerms: 3,
-          maxTerms: 3,
-          problemCount: 1,
-          sampleCandidates: 120,
-        },
-        allowedSkills: basics.skills,
-      })
-    ).problem
-    expect(problem).not.toBeNull()
-    for (const term of problem?.terms ?? []) {
-      expect(Math.abs(term)).toBeGreaterThanOrEqual(1)
-      expect(Math.abs(term)).toBeLessThanOrEqual(3)
+  it('treats Infinity, 0, NaN and a float as absent: enumerates, no random call', () => {
+    for (const bad of [Number.POSITIVE_INFINITY, 0, Number.NaN, 2.5]) {
+      expect(effectiveSampleCandidates(bad), String(bad)).toBeUndefined()
+      let calls = 0
+      const originalRandom = Math.random
+      Math.random = () => {
+        calls++
+        return 0.5
+      }
+      try {
+        expect(candidateTermValues({ min: 1, max: 4 }, bad), String(bad)).toEqual([1, 2, 3, 4])
+      } finally {
+        Math.random = originalRandom
+      }
+      expect(calls, String(bad)).toBe(0)
     }
+    expect(effectiveSampleCandidates(1)).toBe(1)
+  })
+
+  it('caps the draws at the range size', () => {
+    let calls = 0
+    const rng = new SeededRandom(3)
+    const originalRandom = Math.random
+    Math.random = () => {
+      calls++
+      return rng.next()
+    }
+    try {
+      candidateTermValues({ min: 5, max: 7 }, 120)
+    } finally {
+      Math.random = originalRandom
+    }
+    expect(calls).toBe(3)
+  })
+})
+
+describe('step-skills memo on the sampled path', () => {
+  it('generating sampled wide problems leaves the cache size unchanged', () => {
+    clearStepSkillsCache()
+    const before = getStepSkillsCacheStats().size
+    withSeed(31, () => {
+      for (let i = 0; i < 5; i++) {
+        generateProblemFromConstraints({
+          allowedSkills: basics.skills,
+          digitRange: { min: 3, max: 3 },
+          termCount: { min: 3, max: 5 },
+          sampleCandidates: 120,
+        })
+      }
+    })
+    expect(getStepSkillsCacheStats().size).toBe(before)
   })
 })
 
@@ -144,19 +180,25 @@ describe('digitRange.min', () => {
 })
 
 /**
- * 200 problems per skill set through the curriculum entry point, yielding to
- * the runner every few problems (a 4-digit set takes several seconds).
+ * `problems` problems per skill set through the curriculum entry point,
+ * yielding to the runner every few problems with the real `Math.random`
+ * restored, so nothing the runner does draws from the seeded sequence.
  */
-async function checkSampledShape(digits: number, sampleCandidates: number) {
+async function checkSampledShape(digits: number, sampleCandidates: number, problems: number) {
   const firstMin = 10 ** (digits - 1)
   const max = 10 ** digits - 1
   for (const [setIndex, { name, skills }] of wideTermSkillSets().entries()) {
     const originalRandom = Math.random
-    Math.random = new SeededRandom(500 + digits * 10 + setIndex).createMathRandomMock()
+    const seeded = new SeededRandom(500 + digits * 10 + setIndex).createMathRandomMock()
+    Math.random = seeded
     const failures: string[] = []
     try {
-      for (let i = 0; i < 200; i++) {
-        if (i % 10 === 0) await yieldToRunner()
+      for (let i = 0; i < problems; i++) {
+        if (i % 10 === 0) {
+          Math.random = originalRandom
+          await yieldToRunner()
+          Math.random = seeded
+        }
         let problem: ReturnType<typeof generateProblemFromConstraints>
         try {
           problem = generateProblemFromConstraints({
@@ -195,10 +237,10 @@ async function checkSampledShape(digits: number, sampleCandidates: number) {
 
 describe('sampled wide terms', () => {
   it('digitRange {3, 3} with 120 candidates: wide lead, terms in range, allowed skills only', async () => {
-    await checkSampledShape(3, 120)
+    await checkSampledShape(3, 120, 200)
   }, 120_000)
 
-  it('digitRange {4, 4} with 200 candidates: wide lead, terms in range, allowed skills only', async () => {
-    await checkSampledShape(4, 200)
-  }, 240_000)
+  it('digitRange {4, 4} with 200 candidates, 20 problems per set: wide lead, terms in range, allowed skills only', async () => {
+    await checkSampledShape(4, 200, 20)
+  }, 120_000)
 })

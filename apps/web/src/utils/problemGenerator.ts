@@ -71,17 +71,23 @@ export function getStepSkillsCacheStats(): CacheStats {
 
 // Step counters for the generation benchmark: how many term choices were
 // attempted, and how many found no valid candidate at all.
+// Also counts the sampled path's step analyses, which bypass the memo.
 let candidateSteps = 0
 let emptyCandidateSteps = 0
+let sampledAnalyses = 0
 
-/** Term choices attempted, and those with no valid candidate, since the last reset */
-export function getCandidateStepStats(): { steps: number; empty: number } {
-  return { steps: candidateSteps, empty: emptyCandidateSteps }
+/**
+ * Term choices attempted, those with no valid candidate, and step analyses
+ * made on the sampled path (outside the memo), since the last reset
+ */
+export function getCandidateStepStats(): { steps: number; empty: number; sampledAnalyses: number } {
+  return { steps: candidateSteps, empty: emptyCandidateSteps, sampledAnalyses }
 }
 
 export function resetCandidateStepStats(): void {
   candidateSteps = 0
   emptyCandidateSteps = 0
+  sampledAnalyses = 0
 }
 
 /**
@@ -156,8 +162,10 @@ export interface ProblemConstraints {
   firstTermRange?: { min: number; max: number }
   /**
    * Draw this many candidate terms per sign at random (uniform, with
-   * replacement, then deduplicated) instead of enumerating the whole range.
-   * Absent means enumerate, which makes no random call of its own.
+   * replacement, then deduplicated) instead of enumerating the whole range,
+   * capped at the range's size. Absent, or not a finite integer >= 1, means
+   * enumerate, which makes no random call of its own. Sampled steps are
+   * analyzed without the step-skills memo, so wide ranges don't grow it.
    */
   sampleCandidates?: number
 }
@@ -182,17 +190,29 @@ export function termRangeFor(
 }
 
 /**
+ * `sampleCandidates` as the generator uses it: a finite integer >= 1, or
+ * undefined (enumerate) for anything else.
+ */
+export function effectiveSampleCandidates(
+  sampleCandidates: number | undefined
+): number | undefined {
+  if (sampleCandidates === undefined) return undefined
+  return Number.isInteger(sampleCandidates) && sampleCandidates >= 1 ? sampleCandidates : undefined
+}
+
+/**
  * The candidate term values for one sign: every value of `range` in order, or,
- * with `sampleCandidates` set, that many uniform draws (with replacement),
- * deduplicated and in ascending order. Only the sampled form calls
- * `Math.random`.
+ * with a valid `sampleCandidates`, that many uniform draws (with replacement,
+ * at most the range's size), deduplicated and in ascending order. Only the
+ * sampled form calls `Math.random`.
  */
 export function candidateTermValues(
   range: { min: number; max: number },
   sampleCandidates: number | undefined
 ): number[] {
   const { min, max } = range
-  if (sampleCandidates === undefined) {
+  const draws = effectiveSampleCandidates(sampleCandidates)
+  if (draws === undefined) {
     const values: number[] = []
     for (let term = min; term <= max; term++) values.push(term)
     return values
@@ -200,7 +220,7 @@ export function candidateTermValues(
   const span = max - min + 1
   if (span <= 0) return []
   const drawn = new Set<number>()
-  for (let i = 0; i < sampleCandidates; i++) {
+  for (let i = 0, n = Math.min(draws, span); i < n; i++) {
     drawn.add(min + Math.floor(Math.random() * span))
   }
   return [...drawn].sort((a, b) => a - b)
@@ -908,6 +928,9 @@ function collectValidTerms(
 ): { meetsMinBudget: TermWithSkills[]; belowMinBudget: TermWithSkills[] } {
   const range = termRangeFor(constraints, termIndex)
   const { sampleCandidates } = constraints
+  // The memo suits today's enumerated ranges; a sampled wide range has an
+  // effectively unbounded key space, so its steps are analyzed fresh.
+  const sampled = effectiveSampleCandidates(sampleCandidates) !== undefined
   const maxBudget = constraints.maxComplexityBudgetPerTerm
   const minBudget = constraints.minComplexityBudgetPerTerm
 
@@ -921,9 +944,12 @@ function collectValidTerms(
     // Skip if result would be negative (for subtraction)
     if (isSubtraction && newValue < 0) return
 
-    // Get skills for this operation (memoized for performance)
+    // Get skills for this operation (memoized when enumerating)
     const signedTerm = isSubtraction ? -term : term
-    const stepSkills = analyzeStepSkillsMemoized(currentValue, signedTerm, newValue)
+    if (sampled) sampledAnalyses++
+    const stepSkills = sampled
+      ? analyzeStepSkills(currentValue, signedTerm, newValue)
+      : analyzeStepSkillsMemoized(currentValue, signedTerm, newValue)
 
     // Check if the step uses only allowed skills (and no forbidden skills)
     const usesValidSkills = stepSkills.every((skillPath) => {

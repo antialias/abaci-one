@@ -194,16 +194,17 @@ describe('Session Generation Benchmark', () => {
    * Wide terms (number-size N4, N9.1): 3 and 4 digits, the first term wide
    * (digitRange.min = max), enumerating every candidate versus sampling K per
    * sign, for the three skill sets. Prints ms per problem, simulations (step
-   * analyses that missed the cache, which is cleared per row), and the share
+   * analyses: cache misses when enumerating, with the cache cleared per row;
+   * every analysis when sampling, which bypasses the cache), and the share
    * of term choices with no valid candidate. Numbers only, no timing
    * assertion: CI runs this under coverage on a shared machine. Enumeration
-   * at 4 digits costs about a second a problem, so it runs few problems.
+   * at 4 digits costs about a second a problem, so it runs one per skill set.
    */
   it('benchmarks wide terms: enumerated versus sampled', async () => {
     const rows = [
       { digits: 3, sampleCandidates: undefined, problems: 10 },
       { digits: 3, sampleCandidates: 120, problems: 40 },
-      { digits: 4, sampleCandidates: undefined, problems: 3 },
+      { digits: 4, sampleCandidates: undefined, problems: 1 },
       { digits: 4, sampleCandidates: 200, problems: 40 },
     ]
     console.log(`\n📊 WIDE TERMS (first term wide, 3–5 terms, 100 attempts)`)
@@ -234,8 +235,9 @@ describe('Session Generation Benchmark', () => {
           if (problem === null) failed++
         }
         const perProblem = (performance.now() - start) / row.problems
-        const simulations = getStepSkillsCacheStats().misses / row.problems
         const steps = getCandidateStepStats()
+        const simulations =
+          (getStepSkillsCacheStats().misses + steps.sampledAnalyses) / row.problems
         const emptyShare = steps.steps === 0 ? 0 : (steps.empty / steps.steps) * 100
         const mode = row.sampleCandidates ? `sampled K=${row.sampleCandidates}` : 'enumerated'
         console.log(
