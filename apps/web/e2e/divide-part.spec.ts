@@ -169,12 +169,18 @@ for (const width of [390, 1180] as const) {
 
     test('the remainder box, a named slip, Show me in the retry round, the summary', async ({
       page,
+      context,
       request,
     }) => {
       const { ids, redirectUrl, items } = await startDivide(request, 5)
       try {
         await page.goto(redirectUrl)
         await page.waitForLoadState('networkidle')
+        // The watcher, on another tab (§7.4)
+        const watcher = await context.newPage()
+        await watcher.goto(`/practice/${ids.playerId}/observe`)
+        const watched = watcher.locator('[data-component="divide-observer-view"]').first()
+        await expect(watched).toBeVisible({ timeout: 20_000 })
         await expect(session(page)).toHaveAttribute('data-level', '5')
         if (input === 'keypad') {
           await expect(page.locator('[data-component="numeric-keypad"]').first()).toBeVisible()
@@ -213,6 +219,12 @@ for (const width of [390, 1180] as const) {
         )
         await expect(feedback.locator('button')).toHaveCount(0)
         await page.screenshot({ path: `${SHOTS}/3-wrong-answer-names-the-slip-${width}.png` })
+        // The watcher's slip line: the one the server stored
+        await expect(watched.locator('[data-element="divide-watch-slip"]')).toHaveText(slipLine, {
+          timeout: 10_000,
+        })
+        await watcher.screenshot({ path: `${SHOTS}/watcher-slip-${width}.png` })
+        await watcher.close()
 
         // 2: right
         const two = await nextItem(page, items)
@@ -266,7 +278,13 @@ for (const width of [390, 1180] as const) {
         for (const r of server.results) expect(r.evidence ?? null).toBeNull()
 
         await expect(summary).toContainText('Divide')
-        await expect(summary.locator('[data-component="problems-to-review-panel"]')).toBeVisible()
+        const review = summary.locator('[data-component="problems-to-review-panel"]')
+        await expect(review).toBeVisible()
+        // The miss's card: the stored slip line under it (§11)
+        await expect(review.locator('[data-element="divide-try-slip"]').first()).toHaveText(
+          slipLine
+        )
+        await review.screenshot({ path: `${SHOTS}/summary-try-card-slip-${width}.png` })
         await summary.getByText(/All Session Problems/).click()
         const section = summary.locator('[data-section="part-1"]')
         await expect(section.locator('[data-component="divide-item-card"]')).toHaveCount(2)

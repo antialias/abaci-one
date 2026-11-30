@@ -16,6 +16,7 @@ import { startTryClock, type TryResult } from '@/components/practice/session/use
 import { partStateOf } from '@/db/schema/session-plan-normalize'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import type { BrowserKind } from '../browser-kind'
+import type { DivideSlip } from '../soroban/slips'
 import type { RetryRoundItem, RetryRoundsState } from '../cursor/retry-rounds'
 import { DivideItemCard } from './browser/ItemCard'
 import { DivideItemView } from './browser/ItemView'
@@ -29,6 +30,7 @@ import {
   type DivideProblem,
   divideAnswerOf,
   divideContentOf,
+  dividePayloadSlip,
   isDivideAnswer,
   sameAnswer,
 } from './content'
@@ -61,8 +63,22 @@ function showsRemainder(parts: SessionPlan['parts'], partIndex: number): boolean
   return part ? divideContentOf(part).showRemainder : true
 }
 
-function presentationStateOf(item: DivideProblem, showRemainder: boolean) {
-  return { op: '÷' as const, remainder: divideAnswerOf(item).remainder, showRemainder }
+/**
+ * The broadcast's presentation state: the operator, the right remainder,
+ * whether the box shows, and once the server stored the try, the slip it
+ * named (`stored`: null = none). An older watcher ignores what it does not read.
+ */
+function presentationStateOf(
+  item: DivideProblem,
+  showRemainder: boolean,
+  stored?: { slip: DivideSlip | null }
+) {
+  return {
+    op: '÷' as const,
+    remainder: divideAnswerOf(item).remainder,
+    showRemainder,
+    ...(stored ? { stored: { slip: stored.slip } } : {}),
+  }
 }
 
 /** The broadcast body as an observer received it; null when no division can be drawn from it. */
@@ -79,7 +95,13 @@ export function divideObservedStateOf(display: unknown): BroadcastState | null {
   })
   if (!division) return null
   const item = d.item as BroadcastState['item'] | undefined
-  const shown = (d.presentationState as { showRemainder?: unknown } | undefined)?.showRemainder
+  const ps = d.presentationState as { showRemainder?: unknown; stored?: unknown } | undefined
+  const shown = ps?.showRemainder
+  const storedSlip = (ps?.stored as { slip?: unknown } | null | undefined)?.slip
+  const stored =
+    ps?.stored && typeof ps.stored === 'object'
+      ? { slip: dividePayloadSlip({ slip: storedSlip }) }
+      : undefined
   return {
     currentProblem: {
       terms: [division.dividend, division.divisor],
@@ -92,7 +114,7 @@ export function divideObservedStateOf(display: unknown): BroadcastState | null {
     startedAt: typeof d.startedAt === 'number' ? d.startedAt : 0,
     purpose: 'focus',
     item: item ?? { partIndex: 0, itemId: '', doOver: false, round: 0 },
-    presentationState: presentationStateOf(division, shown !== false),
+    presentationState: presentationStateOf(division, shown !== false, stored),
   }
 }
 
@@ -200,7 +222,7 @@ export const divideSessionKind: SessionKind<
       startedAt,
       purpose: 'focus',
       item,
-      presentationState: presentationStateOf(attempt.item, shows),
+      presentationState: presentationStateOf(attempt.item, shows, attempt.stored),
     }
   },
 
@@ -223,7 +245,7 @@ export const divideSessionKind: SessionKind<
       startedAt,
       purpose: 'focus',
       item: same ?? { partIndex: at.partIndex, itemId: at.itemId, doOver, round: at.round },
-      presentationState: presentationStateOf(at.item, shows),
+      presentationState: presentationStateOf(at.item, shows, at.stored),
     }
   },
 

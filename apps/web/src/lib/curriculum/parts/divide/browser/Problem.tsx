@@ -15,6 +15,9 @@ import type { DivideBox } from './types'
 
 type Size = 'item' | 'watch'
 
+/** The boxes' names for a screen reader, in the help's words (DV-R3: the answer, the remainder) */
+export const BOX_NAMES: Record<DivideBox, string> = { quotient: 'Answer', remainder: 'Remainder' }
+
 function Box({
   box,
   text,
@@ -70,8 +73,11 @@ function Box({
       data-element={`divide-${box}-box`}
       data-focused={focused}
       data-verdict={verdict ?? 'none'}
+      aria-label={`${BOX_NAMES[box]}: ${text || 'empty'}`}
       onClick={onTap}
-      tabIndex={-1}
+      // Reachable by Tab when it takes typing; focusing it puts the keys there
+      tabIndex={onTap ? 0 : -1}
+      onFocus={onTap}
       className={css({
         // Picture 2: the quotient box is the wide one, the remainder's narrower
         minWidth:

@@ -3,6 +3,7 @@
  */
 
 import type { TryClock, TryResult } from '@/components/practice/session/useTryLifecycle'
+import type { DivideSlip } from '../../soroban/slips'
 import type { DivideProblem } from '../content'
 
 /** An item the shell shows: the part's item, where it is, and its round */
@@ -27,6 +28,11 @@ export interface DivideAttempt extends DivideTryItem, TryClock {
   remainder: string
   focus: DivideBox
   helped?: boolean
+  /**
+   * Once the server has stored this try: the slip it named (null = none).
+   * The watcher's slip line reads it, never a recomputation (§7.4)
+   */
+  stored?: { slip: DivideSlip | null }
 }
 
 /** An answered attempt animating out */

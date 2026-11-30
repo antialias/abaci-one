@@ -12,7 +12,9 @@ import { PracticeFeedback } from '@/components/practice/session/PracticeFeedback
 import type { ObserverViewProps } from '@/components/practice/session/sessionKind'
 import type { BroadcastState } from '@/components/practice/session/types'
 import { css } from '../../../../../../styled-system/css'
-import type { DivideProblem } from '../content'
+import type { DivideSlip } from '../../soroban/slips'
+import { type DivideProblem, dividePayloadSlip } from '../content'
+import { slipLineOf } from '../copy'
 import { DivideAnswerBoxes, DivideProblemLine } from './Problem'
 
 /** The division a broadcast carries; null when it holds none */
@@ -23,6 +25,12 @@ export function observedProblemOf(
   return Number.isInteger(dividend) && Number.isInteger(divisor) && divisor >= 1
     ? { dividend, divisor }
     : null
+}
+
+/** The slip the server named on the watched try, once stored; null before, or when none */
+export function storedSlipOf(state: Pick<BroadcastState, 'presentationState'>): DivideSlip | null {
+  const stored = (state.presentationState as { stored?: { slip?: unknown } } | undefined)?.stored
+  return stored ? dividePayloadSlip(stored) : null
 }
 
 /** The two boxes as the wire's `studentAnswer` (`21 r 6`, `21`, ``) */
@@ -37,6 +45,12 @@ export function DivideObserverView({ state, isDark, aside, itemRef, note }: Obse
   const judged = state.phase === 'feedback' && verdict !== undefined
   const shows = (state.presentationState as { showRemainder?: unknown } | undefined)?.showRemainder
   const { quotient, remainder } = boxesOf(state.studentAnswer)
+  const slip = storedSlipOf(state)
+  const typed =
+    quotient !== '' && /^\d+$/.test(quotient) && /^\d*$/.test(remainder)
+      ? { quotient: Number(quotient), remainder: remainder === '' ? 0 : Number(remainder) }
+      : null
+  const slipLine = problem && slip && typed ? slipLineOf(slip, problem, typed) : null
   return (
     <div
       data-component="divide-observer-view"
@@ -95,6 +109,23 @@ export function DivideObserverView({ state, isDark, aside, itemRef, note }: Obse
           correctAnswer={state.currentProblem.answer}
           showCorrectAnswer={false}
         />
+      )}
+
+      {/* The slip the server named, once it stored the try (§7.4); nothing before */}
+      {judged && verdict === 'incorrect' && problem && slipLine && (
+        <div
+          data-element="divide-watch-slip"
+          data-slip={slip ?? undefined}
+          className={css({
+            maxWidth: '24rem',
+            textAlign: 'center',
+            fontSize: '1rem',
+            fontWeight: 'bold',
+            color: isDark ? 'gray.100' : 'gray.900',
+          })}
+        >
+          {slipLine}
+        </div>
       )}
 
       {note}

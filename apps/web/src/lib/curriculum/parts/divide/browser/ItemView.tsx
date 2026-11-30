@@ -22,7 +22,6 @@
 import { animated, useSpring } from '@react-spring/web'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
 import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
 import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
@@ -46,7 +45,7 @@ import {
 } from '../content'
 import { lastTimeLine, REMAINDER_NOTE, SHOW_ME, slipLineOf } from '../copy'
 import { divideIdleMs } from '../levels'
-import { DivideFeedback } from './Feedback'
+import { DivideFeedback, divideFeedbackOf } from './Feedback'
 import { DivideAnswerBoxes, DivideProblemLine } from './Problem'
 import type { DivideAttempt, DivideBox, DivideOutgoing, DivideTryItem } from './types'
 
@@ -83,8 +82,18 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
 }
 
-/** The answer the boxes hold; an empty remainder is 0 (§7.3) */
-export function answerOfBoxes(at: Pick<DivideAttempt, 'quotient' | 'remainder'>): DivideAnswer {
+const QUOTIENT_TEXT = new RegExp(`^\\d{1,${MAX_ANSWER_DIGITS}}$`)
+const REMAINDER_TEXT = new RegExp(`^\\d{0,${MAX_ANSWER_DIGITS}}$`)
+
+/**
+ * The answer the boxes hold (§7.3): an empty remainder is 0, a leading zero
+ * reads as the number; null when there is none to send (an empty quotient,
+ * anything but digits, or more digits than a box takes)
+ */
+export function answerOfBoxes(
+  at: Pick<DivideAttempt, 'quotient' | 'remainder'>
+): DivideAnswer | null {
+  if (!QUOTIENT_TEXT.test(at.quotient) || !REMAINDER_TEXT.test(at.remainder)) return null
   return {
     quotient: Number(at.quotient),
     remainder: at.remainder === '' ? 0 : Number(at.remainder),
@@ -113,7 +122,6 @@ export function lastTimeOf(
 
 export function DivideItemView({
   plan,
-  historicalResults,
   state,
   lifecycle,
   channel,
@@ -149,8 +157,9 @@ export function DivideItemView({
   const level = content?.level ?? 1
   const showRemainder = content?.showRemainder ?? false
 
-  // The shell's timing guard caps by the kid's auto-pause threshold
-  const capMs = calculateAutoPauseInfo(historicalResults ?? []).threshold
+  // The shell's timing guard caps a try at the kind's own idle pause (§10):
+  // a long division is meant to take a minute, past arithmetic's threshold
+  const capMs = divideIdleMs(level)
 
   const visible = useDocumentVisible()
   const listening =
@@ -209,8 +218,8 @@ export function DivideItemView({
 
   const submitAttempt = useCallback(
     (at: DivideAttempt) => {
-      if (at.quotient.length === 0) return
       const answer = answerOfBoxes(at)
+      if (!answer) return
       void channel.submit(at, {
         answer,
         capMs,
@@ -241,6 +250,8 @@ export function DivideItemView({
     touch()
     edit((at) => {
       const box = showRemainder ? at.focus : 'quotient'
+      // An empty remainder box steps back to the quotient
+      if (box === 'remainder' && at.remainder === '') return { ...at, focus: 'quotient' }
       return { ...at, [box]: at[box].slice(0, -1) }
     })
   }, [listening, helpOpen, touch, edit, showRemainder])
@@ -250,6 +261,11 @@ export function DivideItemView({
     if (!listening || helpOpen || phase.phase !== 'inputting') return
     touch()
     const at = phase.attempt
+    // Nothing in the quotient: stay there, nothing else
+    if (at.quotient === '') {
+      if (at.focus !== 'quotient') edit((a) => ({ ...a, focus: 'quotient' }))
+      return
+    }
     if (showRemainder && at.focus === 'quotient') {
       edit((a) => ({ ...a, focus: 'remainder' }))
       return
@@ -257,13 +273,37 @@ export function DivideItemView({
     submitAttempt(at)
   }, [listening, helpOpen, phase, touch, showRemainder, edit, submitAttempt])
 
+  // Tab and Shift+Tab move between the two boxes; past them, the page's own order
+  const handleTab = useCallback(
+    (back: boolean): boolean => {
+      if (!listening || helpOpen || !showRemainder || phase.phase !== 'inputting') return false
+      const from = phase.attempt.focus
+      const to: DivideBox | null =
+        !back && from === 'quotient'
+          ? 'remainder'
+          : back && from === 'remainder'
+            ? 'quotient'
+            : null
+      if (!to) return false
+      touch()
+      edit((a) => ({ ...a, focus: to }))
+      return true
+    },
+    [listening, helpOpen, showRemainder, phase, touch, edit]
+  )
+
   // The Submit button (a physical keyboard's screen) submits from either
   // box; the keypad's ✓ is Enter, as the keypad has no other
   const handleCheck = useCallback(() => {
     if (!listening || helpOpen || phase.phase !== 'inputting') return
     touch()
+    // Nothing in the quotient: stay there, nothing else (as Enter)
+    if (phase.attempt.quotient === '') {
+      if (phase.attempt.focus !== 'quotient') edit((a) => ({ ...a, focus: 'quotient' }))
+      return
+    }
     submitAttempt(phase.attempt)
-  }, [listening, helpOpen, phase, touch, submitAttempt])
+  }, [listening, helpOpen, phase, touch, edit, submitAttempt])
 
   const focusBox = useCallback(
     (box: DivideBox) => {
@@ -302,13 +342,41 @@ export function DivideItemView({
       } else if (e.key === 'Enter') {
         e.preventDefault()
         handleEnter()
+      } else if (e.key === 'Tab') {
+        if (handleTab(e.shiftKey)) e.preventDefault()
       } else if (/^[0-9]$/.test(e.key)) {
         handleDigit(e.key)
       }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [hasPhysicalKeyboard, listening, helpOpen, handleBackspace, handleEnter, handleDigit])
+  }, [
+    hasPhysicalKeyboard,
+    listening,
+    helpOpen,
+    handleBackspace,
+    handleEnter,
+    handleTab,
+    handleDigit,
+  ])
+
+  // The slip the server stored on this try, once its row is in the plan: on
+  // the attempt, so the watcher's broadcast carries the server's, not ours
+  const storedRow = useMemo(() => {
+    if (!tryId) return null
+    const row = plan.results.find((r) => (r as { tryId?: string }).tryId === tryId)
+    return row ? { slip: dividePayloadSlip(row.payload) } : null
+  }, [plan.results, tryId])
+  useEffect(() => {
+    if (!storedRow) return
+    setPhase((prev) =>
+      prev.phase === 'showingFeedback' &&
+      prev.attempt.tryId === tryId &&
+      prev.attempt.stored === undefined
+        ? { ...prev, attempt: { ...prev.attempt, stored: storedRow } }
+        : prev
+    )
+  }, [storedRow, tryId, setPhase])
 
   // The idle pause (§10): while the item shows and the tab is visible, no
   // key, tap or help step for `divideIdleMs(level)` pauses the session; a
@@ -381,6 +449,17 @@ export function DivideItemView({
   const inRetry = attempt.round > 0 && !redo?.isActive
   const right = divideAnswerOf(attempt.item)
   const lastTime = inRetry ? lastTimeOf(plan, part.partNumber, attempt.itemId, attempt.item) : null
+  // What a screen reader hears when the verdict shows (a polite live region)
+  const said = answerOfBoxes(attempt)
+  const announced =
+    settled === 'correct'
+      ? 'Correct!'
+      : settled === 'incorrect' && showFeedback
+        ? (() => {
+            const { head, line } = divideFeedbackOf(attempt.item, said, showAnswer, showRemainder)
+            return line ? `${head} ${line}` : head
+          })()
+        : ''
   // DV5: once a part, at level 2, on its first item
   const remainderNote =
     level === 2 && attempt.itemIndex === 0 && attempt.round === 0 && !redo?.isActive
@@ -559,11 +638,26 @@ export function DivideItemView({
             </animated.div>
           </div>
 
+          <output
+            data-element="divide-announce"
+            aria-live="polite"
+            className={css({
+              position: 'absolute',
+              width: '1px',
+              height: '1px',
+              overflow: 'hidden',
+              clip: 'rect(0 0 0 0)',
+              whiteSpace: 'nowrap',
+            })}
+          >
+            {announced}
+          </output>
+
           {/* A wrong answer names its slip; no button on the card */}
           {showFeedback && settled === 'incorrect' && (
             <DivideFeedback
               problem={attempt.item}
-              said={attempt.quotient ? answerOfBoxes(attempt) : null}
+              said={said}
               showAnswer={showAnswer}
               showRemainder={showRemainder}
               isDark={isDark}

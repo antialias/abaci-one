@@ -12,7 +12,9 @@ import { act, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
-import type { SessionPlan } from '@/db/schema/session-plans'
+import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
+import type { BroadcastState } from '@/components/practice/session/types'
+import type { SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
 import { answerOfBoxes, lastTimeOf } from '../browser/ItemView'
 import type { DividePart } from '../content'
@@ -88,22 +90,40 @@ function dividePlan(level: number, showRemainder = level > 1): SessionPlan {
   } as unknown as SessionPlan
 }
 
-type Sent = { studentAnswer: unknown; slotId: string; payload?: unknown }
+type Sent = {
+  studentAnswer: unknown
+  slotId: string
+  payload?: unknown
+  tryId: string
+  responseTimeMs: number
+  wasIdleCapped?: boolean
+  capThresholdMs?: number
+}
 
-function renderView(level = 5) {
+function renderView(
+  level = 5,
+  opts: {
+    plan?: SessionPlan
+    historicalResults?: SlotResult[]
+    onBroadcastStateChange?: (s: BroadcastState | null) => void
+  } = {}
+) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const client = new QueryClient()
-  render(
+  const view = (plan: SessionPlan) => (
     <QueryClientProvider client={client}>
       <SessionShell
-        plan={dividePlan(level)}
+        plan={plan}
         student={student}
         onAnswer={onAnswer}
         onEndEarly={vi.fn()}
+        historicalResults={opts.historicalResults}
+        onBroadcastStateChange={opts.onBroadcastStateChange}
       />
     </QueryClientProvider>
   )
-  return { onAnswer }
+  const { rerender } = render(view(opts.plan ?? dividePlan(level)))
+  return { onAnswer, rerender: (plan: SessionPlan) => rerender(view(plan)) }
 }
 
 const q = (selector: string) => document.querySelector(selector)
@@ -156,6 +176,29 @@ describe('DivideItemView — the two boxes (§7.3)', () => {
     expect(q('[data-component="divide-feedback"] button')).toBeNull()
   })
 
+  it('answerOfBoxes reads empty, non-digit, leading-zero and too-long input', () => {
+    // Nothing to send without a quotient
+    expect(answerOfBoxes({ quotient: '', remainder: '' })).toBeNull()
+    expect(answerOfBoxes({ quotient: '', remainder: '3' })).toBeNull()
+    // A leading zero reads as the number
+    expect(answerOfBoxes({ quotient: '021', remainder: '06' })).toEqual({
+      quotient: 21,
+      remainder: 6,
+    })
+    // Anything but digits
+    for (const quotient of ['x', '2 1', '-3', '1.5', '1e3']) {
+      expect(answerOfBoxes({ quotient, remainder: '' })).toBeNull()
+    }
+    expect(answerOfBoxes({ quotient: '21', remainder: 'r' })).toBeNull()
+    // Four digits a box (MAX_ANSWER_DIGITS); five is too long
+    expect(answerOfBoxes({ quotient: '9999', remainder: '9999' })).toEqual({
+      quotient: 9999,
+      remainder: 9999,
+    })
+    expect(answerOfBoxes({ quotient: '12345', remainder: '' })).toBeNull()
+    expect(answerOfBoxes({ quotient: '1', remainder: '12345' })).toBeNull()
+  })
+
   it('a tap focuses a box; an empty remainder is 0', () => {
     const { onAnswer } = renderView()
     act(() => {
@@ -178,6 +221,193 @@ describe('DivideItemView — the two boxes (§7.3)', () => {
     type('21')
     press('Enter')
     expect(onAnswer.mock.calls[0][0].studentAnswer).toEqual({ quotient: 21, remainder: 0 })
+  })
+})
+
+describe('DivideItemView — keys and a screen reader (review 2026-11-30)', () => {
+  const focused = () =>
+    box('remainder')?.getAttribute('data-focused') === 'true' ? 'remainder' : 'quotient'
+
+  it('Backspace in an empty remainder box goes back to the quotient box', () => {
+    renderView()
+    type('21')
+    press('Enter')
+    type('3')
+    press('Backspace')
+    expect(focused()).toBe('remainder')
+    expect(box('remainder')?.getAttribute('aria-label')).toBe('Remainder: empty')
+    press('Backspace')
+    expect(focused()).toBe('quotient')
+    expect(box('quotient')?.textContent).toBe('21')
+    press('Backspace')
+    expect(box('quotient')?.textContent).toBe('2')
+  })
+
+  it('Tab and Shift+Tab move between the boxes', () => {
+    renderView()
+    const tab = (shiftKey: boolean) =>
+      act(() => {
+        fireEvent.keyDown(document, { key: 'Tab', shiftKey })
+      })
+    tab(false)
+    expect(focused()).toBe('remainder')
+    tab(false)
+    expect(focused()).toBe('remainder')
+    tab(true)
+    expect(focused()).toBe('quotient')
+    tab(true)
+    expect(focused()).toBe('quotient')
+  })
+
+  it('Enter or ✓ with an empty quotient stays in the quotient box and does nothing else', () => {
+    const { onAnswer } = renderView()
+    press('Enter')
+    expect(focused()).toBe('quotient')
+    act(() => {
+      fireEvent.click(box('remainder')!)
+    })
+    type('2')
+    press('Enter')
+    expect(focused()).toBe('quotient')
+    expect(box('remainder')?.textContent).toBe('2')
+    const check = q('[data-action="divide-check"]') as HTMLButtonElement | null
+    if (check) {
+      act(() => {
+        fireEvent.click(check)
+      })
+    }
+    expect(onAnswer).not.toHaveBeenCalled()
+  })
+
+  it('Enter in the quotient moves on; Enter in the remainder submits, an empty one as 0', () => {
+    const { onAnswer } = renderView()
+    type('21')
+    press('Enter')
+    expect(focused()).toBe('remainder')
+    expect(onAnswer).not.toHaveBeenCalled()
+    press('Enter')
+    expect(onAnswer.mock.calls[0][0].studentAnswer).toEqual({ quotient: 21, remainder: 0 })
+  })
+
+  it('the boxes have names in kid words and are reachable by Tab', () => {
+    renderView()
+    type('21')
+    expect(box('quotient')?.getAttribute('aria-label')).toBe('Answer: 21')
+    expect(box('remainder')?.getAttribute('aria-label')).toBe('Remainder: empty')
+    expect(box('quotient')?.getAttribute('tabindex')).toBe('0')
+    expect(box('remainder')?.getAttribute('tabindex')).toBe('0')
+    // Focus by Tab lands the keys in the box
+    act(() => {
+      fireEvent.focus(box('remainder')!)
+    })
+    expect(focused()).toBe('remainder')
+  })
+
+  it('a polite live region says the verdict and the slip line', () => {
+    renderView()
+    const region = () => q('[data-element="divide-announce"]')
+    // An <output>: role status by default
+    expect(region()?.tagName).toBe('OUTPUT')
+    expect(region()?.getAttribute('aria-live')).toBe('polite')
+    expect(region()?.textContent).toBe('')
+    type('20')
+    press('Enter')
+    type('6')
+    press('Enter')
+    expect(region()?.textContent).toBe('Not quite. 6 is not smaller than 4: 4 fits one more time.')
+  })
+
+  it('a right answer is announced as Correct!', () => {
+    renderView()
+    type('21')
+    press('Enter')
+    type('2')
+    press('Enter')
+    expect(q('[data-element="divide-announce"]')?.textContent).toBe('Correct!')
+  })
+})
+
+describe('DivideItemView — the answer-time cap (§10)', () => {
+  it("caps a try at the kind's idle pause, not arithmetic's threshold", () => {
+    // Six quick tries: arithmetic's threshold is its 30 s floor
+    const quick = Array.from({ length: 6 }, (_, i) => ({
+      ...tenProblemSession().plan.results[0],
+      slotIndex: i,
+      responseTimeMs: 2000,
+    })) as SlotResult[]
+    expect(calculateAutoPauseInfo(quick).threshold).toBe(30_000)
+    const { onAnswer } = renderView(5, { historicalResults: quick })
+    tick(60_000)
+    type('21')
+    press('Enter')
+    type('2')
+    press('Enter')
+    // Arithmetic's cap would have cut this to 30 s and flagged it
+    expect(onAnswer.mock.calls[0][0].responseTimeMs).toBe(60_000)
+    expect(onAnswer.mock.calls[0][0].wasIdleCapped).not.toBe(true)
+  })
+})
+
+describe('DivideItemView — Show me (DV-H1)', () => {
+  it('is absent on a first try and present in a retry round', () => {
+    renderView()
+    expect(q('[data-action="divide-show-me"]')).toBeNull()
+  })
+
+  it('shows in a retry round', () => {
+    const plan = {
+      ...dividePlan(5),
+      partStates: {
+        '0': {
+          slotIndex: 2,
+          retry: {
+            currentEpoch: 1,
+            pendingRetries: [],
+            currentEpochItems: [{ slotId: 'd0', originalSlotIndex: 0, epochNumber: 1 }],
+            currentRetryIndex: 0,
+          },
+        },
+      },
+    } as unknown as SessionPlan
+    renderView(5, { plan })
+    expect(q('[data-element="retry-indicator"]')?.getAttribute('data-round')).toBe('1')
+    expect(q('[data-action="divide-show-me"]')).not.toBeNull()
+  })
+})
+
+describe("DivideItemView — the watcher's slip is the server's (§7.4)", () => {
+  it('the broadcast carries no slip until the try is stored, then the stored one', () => {
+    const states: Array<BroadcastState | null> = []
+    const { onAnswer, rerender } = renderView(5, { onBroadcastStateChange: (s) => states.push(s) })
+    type('20')
+    press('Enter')
+    type('6')
+    press('Enter')
+    const stored = () =>
+      (states.at(-1)?.presentationState as { stored?: { slip: string | null } } | undefined)?.stored
+    expect(states.at(-1)?.phase).toBe('feedback')
+    expect(stored()).toBeUndefined()
+    const sent = onAnswer.mock.calls[0][0]
+    const plan = dividePlan(5)
+    // The server named a different slip than the screen would: the server's is what rides
+    rerender({
+      ...plan,
+      results: [
+        {
+          ...tenProblemSession().plan.results[0],
+          partNumber: 1,
+          slotId: 'd0',
+          tryId: sent.tryId,
+          isCorrect: false,
+          payload: {
+            kind: 'divide',
+            said: { quotient: 20, remainder: 6 },
+            slip: 'quotient-rod-off',
+          },
+        },
+      ],
+    } as unknown as SessionPlan)
+    expect(stored()).toEqual({ slip: 'quotient-rod-off' })
   })
 })
 
