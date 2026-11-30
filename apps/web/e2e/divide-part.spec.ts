@@ -280,15 +280,49 @@ for (const width of [390, 1180] as const) {
         await expect(summary).toContainText('Divide')
         const review = summary.locator('[data-component="problems-to-review-panel"]')
         await expect(review).toBeVisible()
-        // The miss's card: the stored slip line under it (§11)
-        await expect(review.locator('[data-element="divide-try-slip"]').first()).toHaveText(
-          slipLine
-        )
-        await review.screenshot({ path: `${SHOTS}/summary-try-card-slip-${width}.png` })
+        // The item's card shows its last try, right after help: no slip line
+        await expect(review.locator('[data-element="divide-try-slip"]')).toHaveCount(0)
         await summary.getByText(/All Session Problems/).click()
         const section = summary.locator('[data-section="part-1"]')
         await expect(section.locator('[data-component="divide-item-card"]')).toHaveCount(2)
         await page.screenshot({ path: `${SHOTS}/summary-${width}.png`, fullPage: true })
+      } finally {
+        await request.delete(`/api/players/${ids.playerId}`).catch(() => {})
+      }
+    })
+
+    test("a miss to the end: the summary's card carries the stored slip line (§11)", async ({
+      page,
+      request,
+    }) => {
+      const { ids, redirectUrl, items } = await startDivide(request, 5)
+      try {
+        await page.goto(redirectUrl)
+        await page.waitForLoadState('networkidle')
+        const summary = page.locator('[data-component="practice-summary-page"]')
+        const listening = page.locator(
+          '[data-component="active-session"][data-kind="divide"][data-listening="true"]'
+        )
+        const lines = new Set<string>()
+        // Every try one fewer with the divisor left over, through every retry round
+        for (let n = 0; n < 12; n++) {
+          await expect(summary.or(listening)).toBeVisible({ timeout: 30_000 })
+          if (await summary.isVisible()) break
+          const it = await nextItem(page, items)
+          const said = { quotient: it.quotient - 1, remainder: it.remainder + it.divisor }
+          lines.add(
+            `${said.remainder} is not smaller than ${it.divisor}: ${it.divisor} fits one more time.`
+          )
+          await answer(page, request, ids, input, said)
+        }
+        await expect(summary).toBeVisible({ timeout: 30_000 })
+        const review = summary.locator('[data-component="problems-to-review-panel"]')
+        await expect(review).toBeVisible()
+        const shown = review.locator('[data-element="divide-try-slip"]')
+        await expect(shown.first()).toBeVisible()
+        for (const text of await shown.allTextContents()) expect(lines).toContain(text)
+        await expect(shown.first()).toHaveAttribute('data-slip', 'remainder-too-big')
+        await review.screenshot({ path: `${SHOTS}/summary-try-card-slip-${width}.png` })
       } finally {
         await request.delete(`/api/players/${ids.playerId}`).catch(() => {})
       }
