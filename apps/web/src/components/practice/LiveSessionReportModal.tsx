@@ -171,6 +171,7 @@ function ReportResultItem({ result, isDark }: { result: ObservedResult; isDark: 
           answer={result.answer}
           operator={result.operator}
           remainder={result.remainder}
+          rightAnswerText={result.rightAnswerText}
           studentAnswer={said}
           isCorrect={result.isCorrect}
           isDark={isDark}

@@ -20,6 +20,8 @@ export interface CompactProblemProps {
   operator?: '×' | '÷'
   /** A division's remainder; absent or 0 writes none */
   remainder?: number
+  /** The right answer as the kid's screen prints it, when the kind gives one; absent = `answer` */
+  rightAnswerText?: string
   /** Student's submitted answer (if available) */
   studentAnswer?: number | string
   /** Whether the student got it correct (if available) */
@@ -167,6 +169,7 @@ export function CompactLinearProblem({
   answer,
   operator,
   remainder,
+  rightAnswerText,
   studentAnswer,
   isCorrect,
   isDark,
@@ -199,7 +202,7 @@ export function CompactLinearProblem({
           fontWeight: 'bold',
         })}
       >
-        {answerText(answer, remainder)}
+        {rightAnswerText ?? answerText(answer, remainder)}
       </span>
       {/* Show wrong answer if incorrect */}
       {isCorrect === false && studentAnswer !== undefined && (

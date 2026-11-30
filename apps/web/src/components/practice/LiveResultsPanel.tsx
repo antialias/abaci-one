@@ -164,6 +164,7 @@ function ObservedResultItem({ result, isDark }: { result: ObservedResult; isDark
               answer={result.answer}
               operator={result.operator}
               remainder={result.remainder}
+              rightAnswerText={result.rightAnswerText}
               studentAnswer={said}
               isCorrect={result.isCorrect}
               isDark={isDark}
@@ -268,7 +269,7 @@ function ObservedResultItem({ result, isDark }: { result: ObservedResult; isDark
                       : 'red.700',
                 })}
               >
-                {answerText(result.answer, result.remainder)}
+                {result.rightAnswerText ?? answerText(result.answer, result.remainder)}
               </span>
             </div>
 

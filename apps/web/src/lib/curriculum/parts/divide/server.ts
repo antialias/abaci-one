@@ -106,6 +106,13 @@ export const divideKind: PartKind<DivideContent, State, ShownItem, DividePart> =
     return answerText(said, (t.payload as { level?: number }).level !== 1)
   },
 
+  // The right answer as the kid's screen writes it: `19 r 0` where the remainder box shows
+  rightAnswerTextOf(t) {
+    const item = dividePayloadItem(t.payload)
+    if (!item) return null
+    return answerText(divideAnswerOf(item), (t.payload as { level?: number }).level !== 1)
+  },
+
   // The snapshot lives in the payload (§10); the stored row is the payload
   payloadOf: (row) => row.payload ?? { kind: DIVIDE_KIND },
 

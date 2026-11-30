@@ -139,9 +139,40 @@ describe("the kid's answer as typed (TryRow.answerText)", () => {
     expect(textOf(inline.container)).toContain('said 21 r 6')
   })
 
+  it('the right answer prints as the kind writes it (19 r 0); a row without prints the number', () => {
+    const report = tenProblemSessionReport()
+    const plain = observedResultsFromReport(report, fixtureParts())
+    for (const r of plain) expect(r).not.toHaveProperty('rightAnswerText')
+    const wrong = plain.findIndex((r) => !r.isCorrect)
+    const typed = plain.map((r, i) =>
+      i === wrong
+        ? {
+            ...r,
+            terms: [38, 2],
+            answer: 19,
+            operator: '÷' as const,
+            remainder: 0,
+            rightAnswerText: '19 r 0',
+            studentAnswer: '18 r 2',
+          }
+        : r
+    )
+    const live = render(<LiveResultsPanel report={report} results={typed} isDark={false} />)
+    expect(textOf(live.container)).toContain('38 ÷ 2 = 19 r 0said 18 r 2')
+    const inline = render(
+      <LiveSessionReportInline report={report} results={typed} isDark={false} onBack={vi.fn()} />
+    )
+    expect(textOf(inline.container)).toContain('38 ÷ 2 = 19 r 0')
+    // Without the text: the number, as before
+    const bare = typed.map((r, i) => (i === wrong ? { ...r, rightAnswerText: undefined } : r))
+    const before = render(<LiveResultsPanel report={report} results={bare} isDark={false} />)
+    expect(textOf(before.container)).toContain('38 ÷ 2 = 19said 18 r 2')
+  })
+
   it('the report row carries the text only where a kind supplies it', () => {
     const report = tenProblemSessionReport()
     for (const row of report.tries) expect(row).not.toHaveProperty('answerText')
+    for (const row of report.tries) expect(row).not.toHaveProperty('rightAnswerText')
     const rows = observedResultsFromReport(
       {
         ...report,

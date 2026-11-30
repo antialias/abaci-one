@@ -370,7 +370,12 @@ describe('through the recorder', () => {
       operator: '÷',
       studentAnswer: '20 r 4',
       isCorrect: false,
+      // The right answer as the kid's screen writes it, remainder 0 included
+      rightAnswerText: '21 r 0',
     })
+    expect(report.tries.map((r) => r.rightAnswerText)).toEqual(
+      watched.map((w) => `${w.answer} r ${w.remainder ?? 0}`)
+    )
 
     // The ladder reads the first tries
     const sessions = divideSessionsOf([

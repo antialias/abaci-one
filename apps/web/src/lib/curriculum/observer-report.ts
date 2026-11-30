@@ -63,6 +63,8 @@ export interface ObservedResult {
   answer: number
   /** A division's remainder (`ItemFacts.remainder`); absent = none */
   remainder?: number
+  /** The right answer as the kid's screen prints it (`TryRow.rightAnswerText`); absent = `answer` */
+  rightAnswerText?: string
   /** The kid's submitted answer, as a screen prints it (`TryRow.answerText`, else the number) */
   studentAnswer: string
   isCorrect: boolean
@@ -116,6 +118,7 @@ export function observedResultsFromReport(
       recordedAt: t.recordedAt,
       ...(facts.operator ? { operator: facts.operator } : {}),
       ...(facts.remainder !== undefined ? { remainder: facts.remainder } : {}),
+      ...(t.rightAnswerText ? { rightAnswerText: t.rightAnswerText } : {}),
     })
   }
   return out
