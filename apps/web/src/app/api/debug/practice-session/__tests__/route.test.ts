@@ -13,6 +13,8 @@ import * as schema from '@/db/schema'
 import { playerSessionPreferences } from '@/db/schema/player-session-preferences'
 import type { CountingPart } from '@/lib/curriculum/parts/counting-by/content'
 import { countingKind } from '@/lib/curriculum/parts/counting-by/server'
+import type { MultiplyPart } from '@/lib/curriculum/parts/multiply/content'
+import { multiplyKind } from '@/lib/curriculum/parts/multiply/server'
 import {
   createEphemeralDatabase,
   createTestStudent,
@@ -260,6 +262,43 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
       const { status, json } = await post({ preset: 'counting-by', countingAt })
       expect(status).toBe(400)
       expect(json.error).toBe('countingAt: Counting by has levels 1 to 10')
+    }
+  })
+
+  it('preset multiply: Multiply alone at level 5 on 4 rods, four problems, built directly (§12.2)', async () => {
+    const { status, json } = await post({ preset: 'multiply' })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.parts.map((p) => [p.kind, (p as { presentation?: string }).presentation])).toEqual([
+      ['multiply', 'abacus'],
+    ])
+    const part = plan.parts[0] as unknown as MultiplyPart
+    expect(part.content).toMatchObject({ level: 5, rods: 4 })
+    expect(part.content.items).toHaveLength(4)
+    expect(multiplyKind.isPlayable(part.content)).toBe(true)
+    for (const { a, b } of part.content.items) {
+      expect(a).toBeGreaterThanOrEqual(10)
+      expect(b).toBeLessThan(10)
+    }
+
+    // A level past what 4 rods fit is held at the top they fit (6); 5 rods reach 8
+    const held = await post({ preset: 'multiply', multiplyAt: 8 })
+    const six = (await planOf(held.json.sessionId as string)).parts[0] as unknown as MultiplyPart
+    expect(six.content.level).toBe(6)
+    const wide = await post({ preset: 'multiply', multiplyAt: 8, multiplyRods: 5 })
+    const eight = (await planOf(wide.json.sessionId as string)).parts[0] as unknown as MultiplyPart
+    expect(eight.content).toMatchObject({ level: 8, rods: 5 })
+  })
+
+  it('multiplyAt outside 1 to 8, or multiplyRods outside 3 to 30, is a 400', async () => {
+    for (const multiplyAt of [0, 9, 2.5, '3']) {
+      const { status, json } = await post({ preset: 'multiply', multiplyAt })
+      expect(status).toBe(400)
+      expect(json.error).toBe('multiplyAt: Multiply has levels 1 to 8')
+    }
+    for (const multiplyRods of [2, 31, 4.5]) {
+      const { status } = await post({ preset: 'multiply', multiplyRods })
+      expect(status).toBe(400)
     }
   })
 

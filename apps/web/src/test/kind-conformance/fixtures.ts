@@ -19,6 +19,7 @@ import {
   type FriendsPart,
   friendsAnswerOf,
 } from '@/lib/curriculum/parts/friends/content'
+import type { MultiplyItem, MultiplyPart } from '@/lib/curriculum/parts/multiply/content'
 import type {
   ReadAbacusItem as RealReadAbacusItem,
   ReadAbacusPart as RealReadAbacusPart,
@@ -298,6 +299,42 @@ export const countingFixtures: KindFixtures = {
   payload: () => ({ kind: 'counting_by', presentation: 'chain' }),
   skillsOf: () => [],
   retryRounds: 0,
+  doOverAfterDivulged: 'refused',
+  legacyRow: null,
+}
+
+/**
+ * Multiply (multiply-divide PR 3): two-digit-by-one products on 4 rods
+ * (`p<part>i<item>`). Two retry rounds, recorded and not counted, no legacy
+ * rows. A wrong answer is still a whole number (the product plus one), as
+ * the server refuses anything else.
+ */
+export const multiplyFixtures: KindFixtures = {
+  part(items, partNumber) {
+    const part: MultiplyPart = {
+      kind: 'multiply',
+      presentation: 'abacus',
+      partNumber,
+      content: {
+        level: 5,
+        rods: 4,
+        items: Array.from({ length: items }, (_, i) => ({
+          itemId: `p${partNumber}i${i}`,
+          a: 12 + (i % 80),
+          b: 2 + (i % 8),
+        })),
+      },
+    }
+    return part
+  },
+  answer(item, correct) {
+    const { a, b } = item as MultiplyItem
+    return correct ? a * b : a * b + 1
+  },
+  // The server builds the payload from its content (`snapshotOf`)
+  payload: () => ({ kind: 'multiply', presentation: 'abacus' }),
+  skillsOf: () => [],
+  retryRounds: 2,
   doOverAfterDivulged: 'refused',
   legacyRow: null,
 }

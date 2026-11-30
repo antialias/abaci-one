@@ -14,6 +14,7 @@ import { arithmeticKind } from '@/lib/curriculum/parts/arithmetic/server'
 import { countingKind } from '@/lib/curriculum/parts/counting-by/server'
 import { friendsKind } from '@/lib/curriculum/parts/friends/server'
 import type { AnyPartKind } from '@/lib/curriculum/parts/kind'
+import { multiplyKind } from '@/lib/curriculum/parts/multiply/server'
 import { readAbacusKind as realReadAbacusKind } from '@/lib/curriculum/parts/read-abacus/server'
 import { getCurrentEphemeralDb } from '../journey-simulator/EphemeralDatabase'
 import {
@@ -22,6 +23,7 @@ import {
   flashFixtures,
   friendsFixtures,
   listeningFixtures,
+  multiplyFixtures,
   readAbacusFixtures,
   realReadAbacusFixtures,
 } from './fixtures'
@@ -78,6 +80,12 @@ conformanceSuite(
 conformanceSuite(
   countingKind as unknown as AnyPartKind,
   countingFixtures,
+  recordSkillAttemptsWithHelp
+)
+// Multiply (multiply-divide PR 3), legacy rows declared `none`
+conformanceSuite(
+  multiplyKind as unknown as AnyPartKind,
+  multiplyFixtures,
   recordSkillAttemptsWithHelp
 )
 

@@ -26,6 +26,7 @@ import { arithmeticPlanner } from './arithmetic/planner'
 import { countingPlanner } from './counting-by/planner'
 import { friendsPlanner } from './friends/planner'
 import type { KidFacts, LevelInfo, Standing, StoredPart } from './kind'
+import { multiplyPlanner } from './multiply/planner'
 import { readAbacusPlanner } from './read-abacus/planner'
 
 /** One plan part, as the host hands it to its kind's planner. */
@@ -157,6 +158,7 @@ export const partPlanners: ReadonlyMap<string, AnyPartPlanner> = new Map<string,
   [readAbacusPlanner.kind, readAbacusPlanner as AnyPartPlanner],
   [friendsPlanner.kind, friendsPlanner as AnyPartPlanner],
   [countingPlanner.kind, countingPlanner as AnyPartPlanner],
+  [multiplyPlanner.kind, multiplyPlanner as AnyPartPlanner],
 ])
 
 /**

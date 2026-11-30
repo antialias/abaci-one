@@ -24,6 +24,7 @@ import {
 } from '@/lib/curriculum/parts/arithmetic/presentations/listening/levels'
 import { buildListeningPart } from '@/lib/curriculum/parts/arithmetic/presentations/listening/planner'
 import { buildCountingPart, COUNTING_STEPS } from '@/lib/curriculum/parts/counting-by/planner'
+import { buildMultiplyPart, MULTIPLY_STEPS } from '@/lib/curriculum/parts/multiply/planner'
 import { loadPlanners } from '@/lib/curriculum/parts/planner-registry'
 import { partKinds } from '@/lib/curriculum/parts/registry'
 import { weightsFromPlan } from '@/lib/curriculum/plan/practice-plan'
@@ -76,7 +77,29 @@ interface Preset {
    */
   countingAt?: number
   countingItems?: number
+  /**
+   * The last part is replaced by a Multiply part at this level on
+   * `multiplyRods` rods (default the kid's), `multiplyItems` problems, built
+   * directly from the kid's skills (multiply-divide §12.2): no standing, no
+   * flag. The dev route only; the body's `multiplyAt` and `multiplyRods`
+   * override them.
+   */
+  multiplyAt?: number
+  multiplyRods?: number
+  multiplyItems?: number
 }
+
+/**
+ * The skills a debug kid needs for Multiply through level 8: the three
+ * addition skills it opens on, and a ten-complement for the carries past
+ * level 4 (amendment 11)
+ */
+const MULTIPLY_SKILLS = [
+  'basic.directAddition',
+  'basic.heavenBead',
+  'basic.simpleCombinations',
+  'tenComplements.9=10-1',
+] as const
 
 /**
  * The moves a level-1 Counting by chain reaches (by 1s past 10, by 10s past
@@ -353,6 +376,28 @@ const PRESETS = {
     extraSkills: COUNTING_SKILLS,
   },
   /**
+   * Multiply alone at level 5 on 4 rods, four problems, no game
+   * (multiply-divide §12.2): built directly in the place the abacus part
+   * holds, whatever the flag and the kid's standing.
+   */
+  multiply: {
+    durationMinutes: 4,
+    parts: [{ kind: 'arithmetic', presentation: 'abacus', gameAfter: false }],
+    overrideProblemsPerPart: 1,
+    multiplyAt: 5,
+    multiplyRods: 4,
+    multiplyItems: 4,
+    gameBreakSettings: {
+      enabled: false,
+      maxDurationMinutes: 2,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+    extraSkills: MULTIPLY_SKILLS,
+  },
+  /**
    * Counting by alone at level 1, eight stretches, ten minutes (CB9): a
    * long part, built directly in the place the abacus part holds.
    */
@@ -560,6 +605,11 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
  * `countingAt: n` (1 to 10) replaces the last part with a Counting by part
  * at level n, built directly as the `counting-by` presets build theirs (no
  * flag, no standing); any other value is a 400.
+ *
+ * `multiplyAt: n` (1 to 8) replaces the last part with a Multiply part at
+ * level n, and `multiplyRods: r` (3 to 30) builds it for r rods, as the
+ * `multiply` preset builds its own (no flag, no standing; a level past what
+ * the rods fit is held at the top they fit); any other value is a 400.
  */
 export const POST = withAuth(
   async (req: NextRequest) => {
@@ -587,6 +637,33 @@ export const POST = withAuth(
       ) {
         return NextResponse.json(
           { error: `countingAt: Counting by has levels 1 to ${COUNTING_STEPS}` },
+          { status: 400 }
+        )
+      }
+
+      const multiplyAtBody = body.multiplyAt as unknown
+      if (
+        multiplyAtBody !== undefined &&
+        (typeof multiplyAtBody !== 'number' ||
+          !Number.isInteger(multiplyAtBody) ||
+          multiplyAtBody < 1 ||
+          multiplyAtBody > MULTIPLY_STEPS)
+      ) {
+        return NextResponse.json(
+          { error: `multiplyAt: Multiply has levels 1 to ${MULTIPLY_STEPS}` },
+          { status: 400 }
+        )
+      }
+      const multiplyRodsBody = body.multiplyRods as unknown
+      if (
+        multiplyRodsBody !== undefined &&
+        (typeof multiplyRodsBody !== 'number' ||
+          !Number.isInteger(multiplyRodsBody) ||
+          multiplyRodsBody < 3 ||
+          multiplyRodsBody > 30)
+      ) {
+        return NextResponse.json(
+          { error: 'multiplyRods: a whole number of rods, 3 to 30' },
           { status: 400 }
         )
       }
@@ -840,7 +917,41 @@ export const POST = withAuth(
         })
       }
 
-      // 5c. Override the first problem if custom terms were provided
+      // 5c. A Multiply part built directly in the last part's place (§12.2)
+      const multiplyAt =
+        (multiplyAtBody as number | undefined) ??
+        ('multiplyAt' in config ? config.multiplyAt : undefined)
+      if (multiplyAt !== undefined) {
+        const { facts } = await loadPlanners(
+          player.id,
+          new Date(),
+          undefined,
+          (kind) => kind === 'arithmetic'
+        )
+        const rods =
+          (multiplyRodsBody as number | undefined) ??
+          ('multiplyRods' in config ? config.multiplyRods : undefined) ??
+          facts.abacusRods
+        await setPlanFields(plan.id, (current) => {
+          const last = current.parts.length - 1
+          const held = current.parts[last]
+          const multiply = buildMultiplyPart({
+            level: multiplyAt,
+            minutes: config.durationMinutes / current.parts.length,
+            partNumber: held.partNumber,
+            gameAfter: held.gameAfter,
+            facts: { ...facts, abacusRods: rods },
+            itemCount: 'multiplyItems' in config ? config.multiplyItems : undefined,
+          })
+          return {
+            parts: current.parts.map((part, i) =>
+              i === last ? (multiply as unknown as typeof part) : part
+            ),
+          }
+        })
+      }
+
+      // 5d. Override the first problem if custom terms were provided
       if (overrideProblemTerms && overrideProblemTerms.length > 0) {
         const customProblem: GeneratedProblem = {
           terms: overrideProblemTerms,
