@@ -104,7 +104,6 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
   // The picture takes the height the rest of the card leaves in its container (a phone)
   const cardRef = useRef<HTMLDivElement>(null)
   const pictureRef = useRef<HTMLDivElement>(null)
-  const sayRef = useRef<HTMLDivElement>(null)
   const [roomPx, setRoomPx] = useState<number | null>(null)
   // The picture's height less the abacus's own, as drawn (its padding,
   // border and the line the drawing sits on)
@@ -128,11 +127,8 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
         (Number.parseFloat(style.paddingTop) || 0) -
         (Number.parseFloat(style.paddingBottom) || 0) -
         siblings.reduce((sum, c) => sum + (c as HTMLElement).offsetHeight + gap, 0)
-      // The rest of the card at its full height: the words as tall as they
-      // want to be, not as squeezed (they scroll only as the last resort)
-      const say = sayRef.current
-      const squeezed = say ? say.scrollHeight - say.clientHeight : 0
-      const rest = card.offsetHeight - picture.offsetHeight + squeezed
+      // Everything on the card but the picture
+      const rest = card.offsetHeight - picture.offsetHeight
       const drawing = picture.querySelector('svg')?.getBoundingClientRect().height
       if (drawing) setFramePx(picture.offsetHeight - drawing)
       // Nothing laid out (a test's DOM): the width's scale
@@ -169,9 +165,13 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
   const nextRef = useRef<HTMLButtonElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
 
-  // Focus moves into the view when it opens: onto Next, else Close
+  // Focus moves into the view when it opens: onto Next, else Close. The
+  // card opens at its top: focusing does not scroll a container that is
+  // shorter than the card
   useEffect(() => {
-    ;(nextRef.current?.disabled ? closeRef.current : nextRef.current)?.focus()
+    ;(nextRef.current?.disabled ? closeRef.current : nextRef.current)?.focus({
+      preventScroll: true,
+    })
   }, [])
 
   const go = (next: number) => {
@@ -183,9 +183,9 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
     // A button about to disable itself hands focus to the other one
     const focused = typeof document === 'undefined' ? null : document.activeElement
     if (clamped === last && focused === nextRef.current) {
-      ;(clamped > 0 ? backRef : closeRef).current?.focus()
+      ;(clamped > 0 ? backRef : closeRef).current?.focus({ preventScroll: true })
     } else if (clamped === 0 && focused === backRef.current) {
-      ;(last > 0 ? nextRef : closeRef).current?.focus()
+      ;(last > 0 ? nextRef : closeRef).current?.focus({ preventScroll: true })
     }
   }
 
@@ -253,12 +253,10 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
         gap: { base: '0.5rem', md: '1rem' },
         width: '100%',
         maxWidth: '32rem',
-        // Inside its container whatever the screen: the picture shrinks
-        // first; only the words scroll, on a very short screen
-        maxHeight: '100%',
-        minHeight: 0,
-        flexShrink: 1,
-        overflow: 'hidden',
+        // Never clipped: the picture shrinks to the room its container
+        // leaves (down to SMALLEST_SCALE); past that the card keeps its
+        // height and the container scrolls (the host makes it scrollable)
+        flexShrink: 0,
         margin: '0 auto',
         padding: { base: '0.75rem 0.75rem', md: '1.5rem 1rem' },
         borderRadius: '20px',
@@ -369,9 +367,8 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
       </div>
 
       <div
-        ref={sayRef}
         data-element="step-help-say"
-        className={css({ textAlign: 'center', maxWidth: '26rem', minHeight: 0, overflowY: 'auto' })}
+        className={css({ textAlign: 'center', maxWidth: '26rem' })}
         aria-live="polite"
       >
         <div
@@ -398,10 +395,17 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '1rem',
+          gap: { base: '0.5rem', md: '1rem' },
           width: '100%',
           flexShrink: 0,
           marginTop: { base: 0, md: '0.5rem' },
+          // A phone held upright has the floating abacus button at its
+          // bottom right, beside this row when the card reaches the bottom:
+          // Next ends left of it. Turned (a short landscape screen) the
+          // button sits right of the practice area, and a wider screen has
+          // room: nothing is reserved
+          paddingRight: { base: '4rem', md: 0 },
+          '@media (orientation: landscape) and (max-height: 500px)': { paddingRight: 0 },
         })}
       >
         <button
