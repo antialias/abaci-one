@@ -38,6 +38,32 @@ requests **PR**. A builder or a reviewer cites these.
    matched every rod-off answer, so neither would ever have been named.
 7. The score no longer reads the kind's own misses (a missed 23 × 47 does not say which table line slipped).
 
+**Amended from PR 1's review, 2026-11-30** (the code is the record; the sections below are not rewritten):
+8. **The estimate as built.** In `first-digit` mode a quotient digit is
+   `min(9, floor((10·rod[p+1] + rod[p+2]) / f₀))`, read off the two rods right of the quotient rod. It never
+   under-shoots (tested over every 2-digit ÷ 2-digit). When the window is smaller than the divisor the digit
+   is 0 and the step says DV-Q3 ("this answer rod stays 0"): no guess, no revise, so no digit is ever
+   revised to 0 (164 ÷ 15 is tested board by board).
+9. **Revisions belong to the generator, and T3 is corrected.** The engine revises as often as the estimate
+   needs: up to 5 times for a divisor in the teens (90 ÷ 19), up to 2 for a first digit 2–9, up to 9 for
+   3 ÷ 2 problems (850 ÷ 19). The generator keeps each level's rule: level 6 none, level 7 exactly one,
+   level 10 at most one. Level 6 is a `first-digit` level too, so "estimate exact" can be filtered.
+10. **Divide's allowed skills** include Multiply's three addition skills: a give-back is an addition.
+11. **Multiply 5 means carries.** Level 5 is the 2 × 1 problems with at least one carrying `add` step (a
+    `tenComplements.*` or `advanced.cascadingCarry` skill), level 4 those without; the two are disjoint (the
+    draft's 16 × 4 does not carry and is level 4's). `multiplySkillFit(allowed)` (`parts/soroban/levels.ts`) is
+    4 when the allowed set holds no `tenComplements.` addition skill, else 8; the Multiply kind caps its
+    ladder at `min(fit(rods), multiplySkillFit(allowed))` and says so in the panel's note. When no carrying
+    problem passes the kid's skills, any carrying one is taken and marked `relaxed`.
+12. **The generator fits and never throws.** The level is clamped into 1 … the levels that fit (for Multiply
+    also `multiplySkillFit`); a level that is not a number is 1; every item has `rodsOf(problem) <= rods`;
+    when not even level 1 fits, the part has no items. An item a fallback took is marked `relaxed`.
+13. **The slip tie.** An answer that is both one rod off and a one-digit product put down without its 0
+    (2 × 3 typed 60; 20 × 3 typed 600) names `leading-zero`, the likelier story at those levels.
+14. **"Lean to the easier half" (§5) is not built**: the score defines no easiness.
+15. **The help's picture** is the board's rightmost `max(rodsOf(problem), 4)` rods, at most 9, the left edge
+    faded when the board is wider; it takes no `abacusRods`.
+
 ---
 
 ## 0. In one paragraph
