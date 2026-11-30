@@ -972,17 +972,21 @@ export class VisionRecorder {
    * bulk. A row whose files could not be removed is kept for the next run.
    *
    * Disk pass: session folders whose rows are already gone (deleting a
-   * practice session cascades its rows away and leaves its files). Each
-   * uploadDir/<player>/<session> folder is removed whole once the folder and
-   * every entry directly in it were last modified more than retentionDays
-   * ago, rows or not, then player folders left empty. This is safe for rows:
-   * a problem's row is inserted just after its frames folder is created in
-   * the session folder, and expires retentionDays later; recording frames,
-   * writing its metadata or removing its empty frames folder all touch the
-   * session folder or an entry in it, so a folder untouched for retentionDays
-   * can only hold expired rows. The folder itself is stat'ed before its
-   * entries are read (the folder may be on NFS). A folder that cannot be
-   * read is kept for the next run.
+   * practice session cascades its rows away and leaves its files). After the
+   * rows pass, an uploadDir/<player>/<session> folder is removed whole only
+   * when no row in vision_problem_videos has that session id AND the folder
+   * and every entry directly in it were last modified more than
+   * retentionDays ago; a folder that still has rows is left to the rows
+   * pass. The age rule covers a session whose first row is being inserted
+   * while we look: a problem's frames folder is created in the session
+   * folder just before its row, so that folder is recent. The folder itself
+   * is stat'ed before its entries are read (it may be on NFS), and whether
+   * this process is recording the session is checked again just before the
+   * removal. Then player folders left empty go, and so does an empty player
+   * folder that is itself older than retentionDays (a recent empty one may
+   * be about to get its session folder). A folder that cannot be read is
+   * kept for the next run; one that vanished mid-pass (another replica
+   * removed it) is simply skipped.
    *
    * Both passes skip sessions this process is recording. Several replicas
    * running this at once is harmless: removing a missing file or deleting a
@@ -1109,17 +1113,29 @@ export class VisionRecorder {
       deletedCount += result.rowsAffected
     }
 
-    // Disk pass: session folders untouched for retentionDays, rows or not
+    // Disk pass: folders of sessions with no rows left, untouched for retentionDays
+    const withRows = new Set(
+      (
+        await db
+          .selectDistinct({ sessionId: visionProblemVideos.sessionId })
+          .from(visionProblemVideos)
+      ).map((r) => r.sessionId)
+    )
     const cutoffMs = now.getTime() - this.config.retentionDays * 24 * 60 * 60 * 1000
     const isOld = async (p: string) => (await lstat(p)).mtimeMs < cutoffMs
     let foldersRemoved = 0
     let foldersUnreadable = 0
+    // A folder another replica removed mid-pass is not an error
+    const unreadable = (error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+      foldersUnreadable++
+      firstError ??= error
+    }
     let players: Dirent[] = []
     try {
       players = await readdir(uploadDir, { withFileTypes: true })
     } catch (error) {
-      foldersUnreadable++
-      firstError ??= error
+      unreadable(error)
     }
     for (const player of players) {
       if (!player.isDirectory() || !isPlainSegment(player.name)) continue
@@ -1128,14 +1144,13 @@ export class VisionRecorder {
       try {
         sessions = await readdir(playerDir, { withFileTypes: true })
       } catch (error) {
-        foldersUnreadable++
-        firstError ??= error
+        unreadable(error)
         continue
       }
       let removedHere = false
       for (const session of sessions) {
         if (!session.isDirectory() || !isPlainSegment(session.name)) continue
-        if (this.activeSessions.has(session.name)) continue
+        if (withRows.has(session.name) || this.activeSessions.has(session.name)) continue
         const sessionDir = path.join(playerDir, session.name)
         try {
           if (!(await isOld(sessionDir))) continue
@@ -1146,16 +1161,25 @@ export class VisionRecorder {
               break
             }
           }
-          if (!allOld) continue
+          // Recording may have started while we were looking
+          if (!allOld || this.activeSessions.has(session.name)) continue
           await rm(sessionDir, { recursive: true, force: true })
           foldersRemoved++
           removedHere = true
         } catch (error) {
-          foldersUnreadable++
-          firstError ??= error
+          unreadable(error)
         }
       }
-      if (removedHere) await rmdir(playerDir).catch(() => {})
+      if (removedHere) {
+        await rmdir(playerDir).catch(() => {})
+      } else if (sessions.length === 0) {
+        // Empty and old; a recent one may be about to get its session folder
+        try {
+          if (await isOld(playerDir)) await rmdir(playerDir).catch(() => {})
+        } catch (error) {
+          unreadable(error)
+        }
+      }
     }
 
     const keptCount = kept.filesNotRemoved + kept.folderUnreadable + foldersUnreadable

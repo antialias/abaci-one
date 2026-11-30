@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  lutimesSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -29,10 +30,10 @@ vi.mock('@/db', async () => {
   return { db: drizzle(createClient({ url: ':memory:' }), { schema }), schema }
 })
 
-// rm stays real unless a test makes it fail for one path
+// rm and lstat stay real unless a test changes them for one path
 vi.mock('fs/promises', async () => {
   const actual = await vi.importActual<typeof import('fs/promises')>('fs/promises')
-  return { ...actual, rm: vi.fn(actual.rm) }
+  return { ...actual, rm: vi.fn(actual.rm), lstat: vi.fn(actual.lstat) }
 })
 
 const DAY_S = 24 * 60 * 60
@@ -100,6 +101,7 @@ beforeEach(async () => {
   // Every test starts with the real rm (restoreAllMocks does not bring it back)
   const actual = await vi.importActual<typeof import('fs/promises')>('fs/promises')
   vi.mocked(fsPromises.rm).mockImplementation(actual.rm)
+  vi.mocked(fsPromises.lstat).mockImplementation(actual.lstat)
   await db.run(sql.raw('DELETE FROM vision_problem_videos'))
   uploadDir = mkdtempSync(join(tmpdir(), 'vision-recordings-'))
   VisionRecorder.resetInstance()
@@ -316,6 +318,7 @@ describe('VisionRecorder.cleanupExpiredRecordings: folders whose rows are gone',
     writeFileSync(meta, '{}')
     age(meta, s)
     age(dir, s)
+    age(join(uploadDir, player), s)
     return dir
   }
 
@@ -368,9 +371,13 @@ describe('VisionRecorder.cleanupExpiredRecordings: folders whose rows are gone',
       age(target, OLD_S)
 
       // A player-level link to a folder of old sessions, and a session-level link
+      age(join(outside, 'p'), OLD_S)
       symlinkSync(join(outside, 'p'), join(uploadDir, 'linked-player'))
+      lutimesSync(join(uploadDir, 'linked-player'), OLD_S, OLD_S)
       mkdirSync(join(uploadDir, 'player-2'))
       symlinkSync(target, join(uploadDir, 'player-2', 'linked-session'))
+      lutimesSync(join(uploadDir, 'player-2', 'linked-session'), OLD_S, OLD_S)
+      age(join(uploadDir, 'player-2'), OLD_S)
 
       await recorder.cleanupExpiredRecordings(NOW)
       expect(existsSync(join(target, 'keep.json'))).toBe(true)
@@ -385,9 +392,72 @@ describe('VisionRecorder.cleanupExpiredRecordings: folders whose rows are gone',
     const dir = join(uploadDir, 'player-1', 'empty-session')
     mkdirSync(dir, { recursive: true })
     age(dir, OLD_S)
+    age(join(uploadDir, 'player-1'), RECENT_S) // goes because this run emptied it
 
     await recorder.cleanupExpiredRecordings(NOW)
     expect(existsSync(dir)).toBe(false)
     expect(existsSync(join(uploadDir, 'player-1'))).toBe(false)
+  })
+
+  it('keeps a recent, empty session folder', async () => {
+    const dir = join(uploadDir, 'player-1', 'new-session')
+    mkdirSync(dir, { recursive: true })
+    age(dir, RECENT_S)
+    age(join(uploadDir, 'player-1'), OLD_S)
+
+    await recorder.cleanupExpiredRecordings(NOW)
+    expect(existsSync(dir)).toBe(true)
+  })
+
+  it('leaves a folder that still has a row to the rows pass, however old', async () => {
+    // A row that has not expired, in a folder that looks old: only the row decides
+    await row('live-row', { session: 'has-row', expiresS: NOW_S + DAY_S })
+    const kept = orphan('player-1', 'has-row', OLD_S)
+    const gone = orphan('player-1', 'no-row', OLD_S)
+
+    expect(await recorder.cleanupExpiredRecordings(NOW)).toBe(0)
+    expect(existsSync(join(kept, 'problem_001_e0_a1.meta.json'))).toBe(true)
+    expect(existsSync(gone)).toBe(false)
+    expect(await ids()).toEqual(['live-row'])
+  })
+
+  it('keeps a session that starts recording while its folder is being checked', async () => {
+    const dir = orphan('player-1', 'starting', OLD_S)
+    const meta = join(dir, 'problem_001_e0_a1.meta.json')
+    const { lstat: realLstat } = await vi.importActual<typeof import('fs/promises')>('fs/promises')
+    vi.mocked(fsPromises.lstat).mockImplementation(async (p, opts) => {
+      if (String(p) === meta) recorder.startSession('starting', 'player-1')
+      return realLstat(p, opts)
+    })
+
+    await recorder.cleanupExpiredRecordings(NOW)
+    expect(existsSync(meta)).toBe(true)
+  })
+
+  it('a folder removed by someone else mid-pass is not a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const dir = orphan('player-1', 'raced', OLD_S)
+    const { lstat: realLstat } = await vi.importActual<typeof import('fs/promises')>('fs/promises')
+    vi.mocked(fsPromises.lstat).mockImplementation(async (p, opts) => {
+      if (String(p) === dir) rmSync(dir, { recursive: true, force: true }) // another replica
+      return realLstat(p, opts)
+    })
+
+    await recorder.cleanupExpiredRecordings(NOW)
+    expect(existsSync(dir)).toBe(false)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('removes an old empty player folder and keeps a recent one', async () => {
+    const oldPlayer = join(uploadDir, 'player-old')
+    const newPlayer = join(uploadDir, 'player-new')
+    mkdirSync(oldPlayer)
+    mkdirSync(newPlayer)
+    age(oldPlayer, OLD_S)
+    age(newPlayer, RECENT_S)
+
+    await recorder.cleanupExpiredRecordings(NOW)
+    expect(existsSync(oldPlayer)).toBe(false)
+    expect(existsSync(newPlayer)).toBe(true)
   })
 })
