@@ -1,0 +1,297 @@
+/**
+ * Multiply (multiply-divide T19) in a real session: the `multiply` preset,
+ * level 5 on 4 rods, four problems. One right; one typed × 10 (`Not quite.`
+ * and the rod slip, no button on the feedback); the rest right. In the
+ * retry round the missed problem comes back with `Last time: …` and
+ * `Show me`; the help steps through to its read, closes, and the product is
+ * typed right. The server judges every try and names the slip; the summary
+ * names the part and draws its cards. A second test opens the help on the
+ * widest problem the top level draws (level 8 on 5 rods).
+ *
+ * Turns `practice_kinds.multiply` on for the run and puts it back after.
+ * Screenshots (at 390 and 1180 wide) go to `MU_SHOTS_DIR` when it is set.
+ *
+ *   PORT=3037 ~/.local/bin/agent-ops run -- npx playwright test e2e/multiply-part.spec.ts
+ */
+import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
+
+const FLAG = 'practice_kinds.multiply'
+const SHOTS = process.env.MU_SHOTS_DIR
+
+interface MultiplyItem {
+  itemId: string
+  a: number
+  b: number
+}
+interface Part {
+  kind?: string
+  presentation?: string
+  content?: { level: number; rods: number; items: MultiplyItem[] }
+}
+interface Result {
+  partNumber: number
+  itemId?: string
+  slotId: string
+  isCorrect: boolean
+  studentAnswer: number
+  kind?: 'first' | 'retry' | 'do_over'
+  hadHelp?: boolean
+  evidence?: unknown
+  payload?: {
+    kind?: string
+    level?: number
+    rods?: number
+    slip?: string
+    help?: boolean
+    item?: { a: number; b: number }
+  }
+}
+interface Plan {
+  id: string
+  status: string
+  parts: Part[]
+  results: Result[]
+}
+
+let flagBefore = { exists: false, enabled: false }
+
+async function setFlag(request: APIRequestContext, enabled: boolean) {
+  const list = await request.get('/api/admin/feature-flags')
+  expect(list.ok(), await list.text()).toBeTruthy()
+  const { flags } = (await list.json()) as { flags: { key: string; enabled: boolean }[] }
+  const existing = flags.find((f) => f.key === FLAG)
+  if (existing) {
+    const r = await request.patch(`/api/admin/feature-flags/${FLAG}`, { data: { enabled } })
+    expect(r.ok(), await r.text()).toBeTruthy()
+  } else {
+    const r = await request.post('/api/admin/feature-flags', { data: { key: FLAG, enabled } })
+    expect(r.ok(), await r.text()).toBeTruthy()
+  }
+  return existing ? { exists: true, enabled: existing.enabled } : { exists: false, enabled: false }
+}
+
+async function restoreFlag(request: APIRequestContext) {
+  const r = await request.patch(`/api/admin/feature-flags/${FLAG}`, {
+    data: { enabled: flagBefore.enabled },
+  })
+  expect(r.ok(), await r.text()).toBeTruthy()
+}
+
+async function getPlan(request: APIRequestContext, playerId: string, planId: string) {
+  const r = await request.get(`/api/curriculum/${playerId}/sessions/plans/${planId}`)
+  expect(r.ok()).toBeTruthy()
+  return (await r.json()).plan as Plan
+}
+
+/** The state on screen at the phone's width and the tablet's, then back */
+async function shots(page: Page, name: string) {
+  if (!SHOTS) return
+  // The round's interlude gone, and the help's picture faded in
+  await expect(page.locator('[data-component="retry-transition-screen"]')).toHaveCount(0, {
+    timeout: 10000,
+  })
+  const picture = page.locator('[data-component="help-abacus"]')
+  if ((await picture.count()) > 0) await expect(picture).toHaveCSS('opacity', '1')
+  const size = page.viewportSize()
+  for (const width of [390, 1180]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 820 })
+    await page.screenshot({ path: `${SHOTS}/${name}-${width}.png` })
+  }
+  if (size) await page.setViewportSize(size)
+}
+
+const session = (page: Page) =>
+  page.locator('[data-component="active-session"][data-kind="multiply"]')
+
+/** Past the abacus notice to the first problem */
+async function toFirstProblem(page: Page, redirectUrl: string) {
+  await page.goto(redirectUrl)
+  await page.waitForLoadState('networkidle')
+  const notice = page.locator('[data-component="abacus-notice-screen"]')
+  await expect(notice.or(session(page)).first()).toBeVisible({ timeout: 20000 })
+  if (await notice.isVisible()) await page.locator('[data-action="continue-abacus-notice"]').click()
+}
+
+/** Waits for the next problem to take keys, then returns its item id and product */
+async function nextProblem(page: Page) {
+  const s = session(page)
+  await expect(s).toHaveAttribute('data-phase', 'inputting', { timeout: 20000 })
+  await expect(s.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
+  const item = s.locator('[data-element="problem-container"]')
+  return {
+    itemId: (await item.getAttribute('data-item-id')) ?? '',
+    answer: Number(await item.getAttribute('data-correct-answer')),
+  }
+}
+
+/** Types a number and Enter, then waits for its try to be stored */
+async function typeAnswer(
+  page: Page,
+  request: APIRequestContext,
+  ids: { playerId: string; planId: string },
+  value: number
+) {
+  const before = (await getPlan(request, ids.playerId, ids.planId)).results.length
+  const box = session(page).locator('[data-element="multiply-answer"]')
+  const digits = String(value)
+  // The view listens for keys once it knows the device has a keyboard: the
+  // first digit is pressed until it shows
+  await expect(async () => {
+    if (((await box.textContent()) ?? '').trim() === '') await page.keyboard.press(digits[0])
+    await expect(box).toHaveText(digits[0], { timeout: 1000 })
+  }).toPass({ timeout: 10000 })
+  for (const d of digits.slice(1)) await page.keyboard.press(d)
+  await page.keyboard.press('Enter')
+  await expect
+    .poll(async () => (await getPlan(request, ids.playerId, ids.planId)).results.length, {
+      timeout: 15000,
+    })
+    .toBe(before + 1)
+}
+
+/** Opens Show me and steps through to the read, the last step */
+async function stepThrough(page: Page) {
+  const s = session(page)
+  await s.locator('[data-action="show-me"]').click()
+  const help = s.locator('[data-component="step-help"]')
+  await expect(help).toBeVisible()
+  // The keypad is hidden while the help is up
+  await expect(s.locator('[data-section="input-area"]')).toHaveCount(0)
+  const next = help.locator('[data-action="step-help-next"]')
+  while (await next.isEnabled()) await next.click()
+  await expect(help).toHaveAttribute('data-step-kind', 'read')
+  return help
+}
+
+test.describe('Multiply in a session (T19)', () => {
+  test.setTimeout(180_000)
+  test.beforeAll(async ({ request }) => {
+    flagBefore = await setFlag(request, true)
+  })
+  test.afterAll(async ({ request }) => {
+    await restoreFlag(request)
+  })
+
+  test('level 5 on 4 rods: right, a rod slip, Show me in the retry, summary', async ({
+    page,
+    request,
+  }) => {
+    const created = await request.post('/api/debug/practice-session', {
+      data: { preset: 'multiply' },
+    })
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const { playerId, sessionId, redirectUrl } = await created.json()
+    const ids = { playerId, planId: sessionId as string }
+
+    const plan = await getPlan(request, playerId, sessionId)
+    expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['multiply', 'abacus']])
+    expect(plan.parts[0].content).toMatchObject({ level: 5, rods: 4 })
+    const items = plan.parts[0].content?.items ?? []
+    expect(items).toHaveLength(4)
+
+    await toFirstProblem(page, redirectUrl)
+    await expect(session(page)).toHaveAttribute('data-level', '5')
+
+    // 1: right (concept 1, before typing)
+    const one = await nextProblem(page)
+    await shots(page, '1-problem')
+    await typeAnswer(page, request, ids, one.answer)
+
+    // 2: typed × 10, one rod off (concept 3)
+    const two = await nextProblem(page)
+    await typeAnswer(page, request, ids, two.answer * 10)
+    const feedback = session(page).locator('[data-element="practice-feedback"]')
+    await expect(feedback).toContainText('Not quite.')
+    await expect(feedback.locator('[data-element="multiply-slip"]')).toContainText(
+      'Right digits, wrong rod:'
+    )
+    await expect(feedback).toContainText('The answer ends on the very last rod.')
+    // No button sits on the feedback card
+    await expect(feedback.locator('button')).toHaveCount(0)
+    await shots(page, '3-slip')
+
+    // 3 and 4: right
+    for (let i = 0; i < 2; i++) {
+      const next = await nextProblem(page)
+      await typeAnswer(page, request, ids, next.answer)
+    }
+
+    // The retry round: the missed one comes back (concept 4)
+    await expect(session(page).locator('[data-element="retry-indicator"]')).toBeVisible({
+      timeout: 20000,
+    })
+    const again = await nextProblem(page)
+    expect(again.itemId).toBe(two.itemId)
+    await expect(session(page).locator('[data-element="multiply-last-time"]')).toHaveText(
+      'Last time: right digits, wrong rod: the answer ends on the very last rod.'
+    )
+    await expect(session(page).locator('[data-action="show-me"]')).toHaveText('Show me')
+    await shots(page, '4-came-back')
+
+    // Show me (concept 5): the first step, then through to the read; close
+    await session(page).locator('[data-action="show-me"]').click()
+    const help = session(page).locator('[data-component="step-help"]')
+    await expect(help.locator('[data-element="step-help-count"]')).toHaveText(/^1 of \d+$/)
+    await help.locator('[data-action="step-help-next"]').click()
+    await shots(page, '5-show-me')
+    await help.locator('[data-action="step-help-close"]').click()
+    await expect(help).toHaveCount(0)
+    await stepThrough(page)
+    await session(page).locator('[data-action="step-help-close"]').click()
+    await expect(session(page).locator('[data-element="multiply-answer"]')).toBeVisible()
+    await typeAnswer(page, request, ids, again.answer)
+
+    // The summary
+    const summary = page.locator('[data-component="practice-summary-page"]')
+    await expect(summary).toBeVisible({ timeout: 30_000 })
+    const server = await getPlan(request, playerId, sessionId)
+    expect(server.status).toBe('completed')
+    expect(server.results).toHaveLength(5)
+    for (const t of server.results) {
+      expect(t.payload?.kind).toBe('multiply')
+      expect(t.payload).toMatchObject({ level: 5, rods: 4 })
+      expect(t.evidence ?? null).toBeNull()
+    }
+    const missed = server.results.filter((r) => r.slotId === two.itemId)
+    expect(missed.map((r) => [r.kind, r.isCorrect, r.payload?.slip ?? null])).toEqual([
+      ['first', false, 'rod-off'],
+      ['retry', true, null],
+    ])
+    expect(missed[1]).toMatchObject({ hadHelp: true, payload: { help: true } })
+    await expect(summary).toContainText('Multiply on the abacus')
+    await expect(summary.locator('[data-component="problems-to-review-panel"]')).toBeVisible()
+    await shots(page, 'summary')
+  })
+
+  test('the help on the widest problem level 8 draws (5 rods)', async ({ page, request }) => {
+    const created = await request.post('/api/debug/practice-session', {
+      data: { preset: 'multiply', multiplyAt: 8, multiplyRods: 5 },
+    })
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const { playerId, sessionId, redirectUrl } = await created.json()
+    const ids = { playerId, planId: sessionId as string }
+    const plan = await getPlan(request, playerId, sessionId)
+    expect(plan.parts[0].content).toMatchObject({ level: 8, rods: 5 })
+
+    await toFirstProblem(page, redirectUrl)
+    // The first wrong, the rest right; the first comes back
+    const first = await nextProblem(page)
+    await typeAnswer(page, request, ids, first.answer + 1)
+    for (let i = 0; i < 3; i++) {
+      const next = await nextProblem(page)
+      await typeAnswer(page, request, ids, next.answer)
+    }
+    const again = await nextProblem(page)
+    expect(again.itemId).toBe(first.itemId)
+    await session(page).locator('[data-action="show-me"]').click()
+    const help = session(page).locator('[data-component="step-help"]')
+    await help.locator('[data-action="step-help-next"]').click()
+    await shots(page, '5-show-me-level8')
+    // The picture fits the phone's width
+    await page.setViewportSize({ width: 390, height: 844 })
+    const box = await help.locator('[data-element="step-help-picture"]').boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.x).toBeGreaterThanOrEqual(0)
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+  })
+})

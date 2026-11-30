@@ -137,8 +137,8 @@ export function MultiplyProblem({
     <div
       data-element="multiply-problem"
       className={css({
-        fontFamily: 'monospace',
         fontWeight: 'bold',
+        fontVariantNumeric: 'tabular-nums',
         whiteSpace: 'nowrap',
         color: isDark ? 'gray.100' : 'gray.900',
         fontSize:
@@ -453,7 +453,15 @@ export function MultiplyItemView({
           borderRadius: '16px',
           boxShadow: 'md',
           overflow: 'hidden',
+          // The help is taller than the item: it starts at the top and
+          // scrolls, and on a phone ends above the floating abacus button
+          '&[data-help="open"]': {
+            justifyContent: 'flex-start',
+            overflowY: 'auto',
+            paddingBottom: { base: '6rem', md: '1.5rem' },
+          },
         })}
+        data-help={helpOpen ? 'open' : 'closed'}
       >
         {/* The shell's do-over banner */}
         {banner}
@@ -561,6 +569,7 @@ export function MultiplyItemView({
                 <animated.div
                   data-element="problem-container"
                   data-correct-answer={answer}
+                  data-item-id={attempt.itemId}
                   style={{ opacity: track.activeOpacity }}
                   className={css({
                     display: 'flex',
