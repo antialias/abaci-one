@@ -1,5 +1,5 @@
 import type { SkippedPart } from '@/db/schema/session-plans'
-import { presentationLabelOf } from './parts/presentations'
+import { kindPresentationLabelOf, presentationLabelOf } from './parts/presentations'
 
 /**
  * Student-facing copy for a part of the plan that sat out: its readiness gate
@@ -13,6 +13,17 @@ export function partNameOf(type: string): string {
   return presentationLabelOf(type).label
 }
 
+/**
+ * A sat-out part's name through its own kind, read from its key
+ * (`${kind}:${presentation}`), as two kinds may share a presentation id; a
+ * part without a key is named by its type.
+ */
+function skippedNameOf(part: SkippedPart): string {
+  const at = part.key?.indexOf(':') ?? -1
+  if (!part.key || at < 0) return partNameOf(part.type)
+  return kindPresentationLabelOf(part.key.slice(0, at), part.key.slice(at + 1)).label
+}
+
 export const SKIP_REASONS: Record<SkippedPart['reason'], string> = {
   'not-ready': 'not ready yet',
   vetoed: "you said 'not yet'",
@@ -24,7 +35,7 @@ export const SKIP_REASONS: Record<SkippedPart['reason'], string> = {
 
 /** e.g. "Linear skipped — not ready yet", "Visualize skipped — too short at 5 min" */
 export function describeSkippedPart(part: SkippedPart): string {
-  return `${partNameOf(part.type)} skipped — ${part.detail ?? SKIP_REASONS[part.reason] ?? part.reason}`
+  return `${skippedNameOf(part)} skipped — ${part.detail ?? SKIP_REASONS[part.reason] ?? part.reason}`
 }
 
 /** The reasons the bundle before K6a-1 has words for. */

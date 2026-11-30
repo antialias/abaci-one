@@ -3,12 +3,15 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import type { SessionPart } from '@/db/schema/session-plans'
+import type { SessionPart, SkippedPart } from '@/db/schema/session-plans'
+import { describeSkippedPart } from '../../skipped-parts'
 import { arithmeticPresentations } from '../arithmetic/presentations'
 import {
   findPresentation,
   isSelfPacedTry,
+  kindPresentationLabelOf,
   masteryModeOf,
+  presentationLabelOf,
   registeredPresentations,
 } from '../presentations'
 
@@ -53,5 +56,30 @@ describe('Times tables (multiply-divide T17)', () => {
     ).toBe(true)
     const own = registeredPresentations().filter((p) => p.label === 'Times tables')
     expect(own.map((p) => [p.id, p.autoPause, p.masteryMode])).toEqual([['quickfire', false, null]])
+  })
+})
+
+describe('a presentation named through its kind (two kinds share `quickfire`)', () => {
+  it('each kind names its own; an unknown kind or id falls back to the id lookup', () => {
+    expect(kindPresentationLabelOf('times_tables', 'quickfire').label).toBe('Times tables')
+    expect(kindPresentationLabelOf('friends', 'quickfire').label).toBe('Friends of 5 and 10')
+    expect(kindPresentationLabelOf(undefined, 'abacus')).toEqual(presentationLabelOf('abacus'))
+    expect(kindPresentationLabelOf('arithmetic', 'abacus', 'pause')).toEqual(
+      presentationLabelOf('abacus', 'pause')
+    )
+    expect(kindPresentationLabelOf('nope', 'abacus')).toEqual(presentationLabelOf('abacus'))
+  })
+
+  it('a sat-out part is named by its key', () => {
+    expect(
+      describeSkippedPart({
+        type: 'quickfire' as SkippedPart['type'],
+        key: 'times_tables:quickfire',
+        reason: 'off',
+      })
+    ).toBe('Times tables skipped — turned off')
+    expect(describeSkippedPart({ type: 'abacus', reason: 'too-short' })).toBe(
+      `${presentationLabelOf('abacus').label} skipped — too short`
+    )
   })
 })
