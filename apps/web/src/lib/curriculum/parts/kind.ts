@@ -163,8 +163,24 @@ export type Standing =
       /** Why, as a stable code the planner's trace and `skippedParts` carry */
       code: string
       progress?: { done: number; of: number }
+      /**
+       * The kid's rods, when they are what holds the part back (Multiply's
+       * and Divide's too-few-rods): the start screen draws them with a
+       * grown-up's control under the locked sentence. Additive, optional.
+       */
+      rods?: AbacusRods
     }
   | { state: 'looks-mastered'; detail: string }
+
+/**
+ * The rods of a kid's abacus as the server read them: how many, and whether
+ * they are saved for this kid (`player_abacus_identity.columns`) or assumed
+ * from the account's setting or the default 4 (`abacusRodsOf`).
+ */
+export interface AbacusRods {
+  count: number
+  saved: boolean
+}
 
 /** A kind's place on its ladder (A28.8); kinds without one have none. */
 export interface LevelInfo {
@@ -191,6 +207,13 @@ export interface LevelInfo {
    * number size N6); absent means `of`. `LevelPanel` disables Harder there.
    */
   max?: number
+  /**
+   * The rods this ladder was worked out on, when the ladder depends on them
+   * (Multiply, Divide, number size's Abacus). The start screen draws a line
+   * for them with a grown-up's control to set the kid's rods, and names no
+   * kind; absent draws none. Additive: an older bundle ignores it.
+   */
+  rods?: AbacusRods
 }
 
 /**
@@ -217,6 +240,12 @@ export interface KidFacts {
    * arithmetic from both of its loads.
    */
   abacusRods?: number
+  /**
+   * Whether `abacusRods` is saved for this kid (the kid's own "my abacus"
+   * row) rather than assumed from the account's setting or the default.
+   * Published by arithmetic beside `abacusRods`; absent reads as not saved.
+   */
+  abacusRodsSaved?: boolean
   /**
    * The skill ids arithmetic counts as weak (counting by CB6.1), so a kind
    * aims at the same skills the arithmetic part does. The session load

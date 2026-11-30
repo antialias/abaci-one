@@ -13,14 +13,17 @@ import type { PracticePlan } from '@/db/schema/player-session-preferences'
 import type { KindOffer } from '@/lib/curriculum/plan/offers'
 import { planKey } from '@/lib/curriculum/plan/practice-plan'
 import { css } from '../../../../styled-system/css'
+import { RodsLine, type RodsLineKid } from './RodsLine'
 
 export interface AddListProps {
   kinds: readonly KindOffer[]
   draft: PracticePlan
   onAdd: (offer: KindOffer) => void
+  /** The kid, for a locked part's rods line (a `not-yet` standing with `rods`); absent draws none */
+  kid?: RodsLineKid
 }
 
-export function AddList({ kinds, draft, onAdd }: AddListProps) {
+export function AddList({ kinds, draft, onAdd, kid }: AddListProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
   const inPlan = new Set(draft.parts.map(planKey))
@@ -96,6 +99,12 @@ export function AddList({ kinds, draft, onAdd }: AddListProps) {
                     ? `Not yet: ${kind.standing.reason}`
                     : kind.sentence}
                 </div>
+                {/* Locked by the kid's rods: the rods and their control, right here */}
+                {kind.standing.state === 'not-yet' && kind.standing.rods && kid && (
+                  <div className={css({ marginTop: '0.5rem' })}>
+                    <RodsLine rods={kind.standing.rods} kid={kid} />
+                  </div>
+                )}
               </div>
               {!locked && (
                 <button

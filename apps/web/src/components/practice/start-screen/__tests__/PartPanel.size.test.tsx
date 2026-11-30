@@ -183,9 +183,7 @@ describe('number size on the start screen (N6)', () => {
 
   it('rods (C90): held at level 1, Harder closed at the cap', () => {
     const panel = draw(viewOf('abacus', infoOf('abacus', { rods: 3 })))
-    expect(panel.note).toMatch(
-      /^Numbers wider than 2 digits need an abacus with more than 3 rods\. The abacus is set to 3 rods/
-    )
+    expect(panel.note).toBe('Numbers wider than 2 digits need an abacus with more than 3 rods.')
     expect(panel.heading).toBe('Level 1 of 2')
     expect(panel.harder!.disabled).toBe(true)
   })

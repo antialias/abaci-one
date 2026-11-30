@@ -34,9 +34,11 @@ export const REMAINDER_NOTE = 'Some of these leave a remainder.'
 /** DV6 */
 export const SHOW_ME = 'Show me'
 
-/** SH1: the ladder past this abacus's rods */
-export const capNote = (fit: number, name: string, rods: number) =>
-  `Levels past ${fit} need a wider abacus. ${name}'s abacus is set to ${rods} rods — if it has more, change it in Abacus Studio.`
+/**
+ * SH1: the ladder past this abacus's rods. The rods and the control to set
+ * them are the level panel's own line (`LevelInfo.rods`), right under it
+ */
+export const capNote = (fit: number) => `Levels past ${fit} need a wider abacus.`
 
 /** SH2 = C15 */
 export const HELD_TOP_DETAIL = 'At the top level for three sessions in a row.'

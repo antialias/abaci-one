@@ -54,6 +54,16 @@ export function usePlayerAccess(playerId: string | null) {
 }
 
 /**
+ * Whether the viewer may do what 'start-session' allows (a parent, or a
+ * teacher while the player is present): start a session, save the player's
+ * "my abacus". Mirrors the server's policy; the server still decides.
+ */
+export function canStartSessionFor(access: PlayerAccessData | undefined): boolean {
+  if (!access) return false
+  return access.isParent || access.isPresent
+}
+
+/**
  * Helper to check if the viewer can upload photos for a player
  *
  * Upload requires either:

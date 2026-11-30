@@ -163,6 +163,8 @@ export interface ArithmeticContext {
    * the kid's "my abacus" columns, else the account's setting, else 4
    */
   abacusRods?: number
+  /** Whether `abacusRods` is saved for this kid (`KidFacts.abacusRodsSaved`) */
+  abacusRodsSaved?: boolean
   /**
    * Its fact for other kinds (`KidFacts`, counting by CB6.1): the session
    * load's are the weak skills the session targets; the standing load's are
@@ -208,6 +210,8 @@ async function loadPaced(
     size?: {
       config: unknown
       rods: number
+      /** Whether the rods are saved for this kid */
+      rodsSaved: boolean
       history: readonly SizeHistoryTry[] | null
       /** The plan's Abacus part's settings, when the plan has one */
       abacusSettings: unknown
@@ -247,6 +251,7 @@ async function loadPaced(
       ? sizeContextOf({
           config: parseSizeConfig(params.size.config),
           rods: params.size.rods,
+          rodsSaved: params.size.rodsSaved,
           rows,
           explanation,
           skillMastery: params.skillMastery,
@@ -287,7 +292,7 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
     linearFlag,
     flashFlag,
     listeningFlag,
-    abacusRods,
+    rodsRead,
     sizeFlag,
   ] = await Promise.all([
     getAllSkillMastery(playerId),
@@ -299,6 +304,7 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
     abacusRodsOf(playerId),
     getFlag(SIZE_FLAG),
   ])
+  const { count: abacusRods, saved: abacusRodsSaved } = rodsRead
   const linearReadinessEnabled = linearFlag?.enabled ?? false
   const bktResults =
     problemHistory.length > 0
@@ -327,6 +333,7 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
           size: {
             config: sizeFlag.config,
             rods: abacusRods,
+            rodsSaved: abacusRodsSaved,
             history: problemHistory,
             abacusSettings: abacusSettingsOf(
               planOfPreferences(await loadPreferences(playerId)).plan
@@ -347,6 +354,7 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
     practisingSkillIds: practisingSkillIdsOf(skillMastery),
     abacusRods,
+    abacusRodsSaved,
     weakSkillIds: identifyWeakSkills(bktResults),
     flash,
     listening,
@@ -378,7 +386,7 @@ async function loadSessionContext(
     linearReadinessFlag,
     flashFlag,
     listeningFlag,
-    abacusRods,
+    rodsRead,
     sizeFlag,
   ] = await Promise.all([
     getPlayerCurriculum(playerId),
@@ -398,6 +406,7 @@ async function loadSessionContext(
     abacusRodsOf(playerId),
     getFlag(SIZE_FLAG),
   ])
+  const { count: abacusRods, saved: abacusRodsSaved } = rodsRead
 
   const loadDataMs = performance.now() - loadDataStart
 
@@ -548,6 +557,7 @@ async function loadSessionContext(
       noSkills: true,
       session: null,
       abacusRods,
+      abacusRodsSaved,
       flash: null,
       listening: null,
       size: null,
@@ -650,6 +660,7 @@ async function loadSessionContext(
           size: {
             config: sizeFlag.config,
             rods: abacusRods,
+            rodsSaved: abacusRodsSaved,
             history: usesBktTargeting ? problemHistory : null,
             abacusSettings: request.plan ? abacusSettingsOf(request.plan) : undefined,
           },
@@ -667,6 +678,7 @@ async function loadSessionContext(
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
     practisingSkillIds: practisingSkillIdsOf(skillMastery),
     abacusRods,
+    abacusRodsSaved,
     // The weak skills this session targets, so a kind aims where it does
     weakSkillIds: weakSkills,
     session: {
@@ -1025,6 +1037,7 @@ export async function buildSizedParts(
         minTerms: 0,
       },
       rods: loaded.abacusRods ?? 4,
+      rodsSaved: loaded.abacusRodsSaved,
       rows: [],
       explanation: { readyBeforeVetoSkillIds: new Set(practising), frontier: null },
       skillMastery,

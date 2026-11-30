@@ -15,7 +15,7 @@ import { slimPartsSql } from '../../session-report-batch'
 import type { KidFacts, LevelInfo, Standing } from '../kind'
 import { heldTop, nextLevel } from '../ladder'
 import type { PartOutline, PartPlanner, PlannedPart } from '../planner-registry'
-import { MULTIPLY_NEEDS } from '../soroban/levels'
+import { abacusRodsOfFacts, MULTIPLY_NEEDS } from '../soroban/levels'
 import { MULTIPLY_KIND, MULTIPLY_PRESENTATION, type MultiplyPart } from './content'
 import { type HistoryRow, multiplySessionsOf } from './history'
 import { MULTIPLY_LEVELS, MULTIPLY_STEPS, multiplyLevel } from './levels'
@@ -55,9 +55,11 @@ const HISTORY_PLANS = 30
 /** The kid's name in a note, when the row has none */
 const NO_NAME = 'This child'
 
-/** SH1: the rods hold the ladder (§3.4) */
-export const rodsCapNote = (top: number, name: string, rods: number) =>
-  `Levels past ${top} need a wider abacus. ${name}'s abacus is set to ${rods} rods — if it has more, change it in Abacus Studio.`
+/**
+ * SH1: the rods hold the ladder (§3.4). The rods and the control to set
+ * them are the level panel's own line (`LevelInfo.rods`), right under it
+ */
+export const rodsCapNote = (top: number) => `Levels past ${top} need a wider abacus.`
 
 /** MU6 (amendment 11, a new copy row): the kid's bead skills hold the ladder */
 export const skillsCapNote = (top: number, name: string) =>
@@ -116,9 +118,7 @@ export function capNoteOf(facts: MultiplyFacts, name: string): string | undefine
   if (tooFewRods(facts)) return undefined
   const top = multiplyTopOf(facts)
   if (top >= MULTIPLY_STEPS) return undefined
-  return rodsTopOf(facts) <= skillsTopOf(facts)
-    ? rodsCapNote(top, name, rodsOf(facts))
-    : skillsCapNote(top, name)
+  return rodsTopOf(facts) <= skillsTopOf(facts) ? rodsCapNote(top) : skillsCapNote(top, name)
 }
 
 export interface MultiplyBuild {
@@ -181,6 +181,8 @@ export const multiplyPlanner: PartPlanner<MultiplyContext, MultiplyPart> = {
         state: 'not-yet',
         reason: tooFewRodsReason(ctx.name, rodsOf(facts)),
         code: 'not-ready',
+        // What holds it back is the rods: the start screen sets them right there
+        rods: abacusRodsOfFacts(facts, rodsOf(facts)),
       }
     }
     const done = solidNeeds(facts)
@@ -209,6 +211,7 @@ export const multiplyPlanner: PartPlanner<MultiplyContext, MultiplyPart> = {
       label: multiplyLevel(level).label,
       labels: MULTIPLY_LEVELS.map((l) => l.label),
       ...(note !== undefined ? { max: top, note } : {}),
+      rods: abacusRodsOfFacts(facts, rodsOf(facts)),
     }
   },
 
