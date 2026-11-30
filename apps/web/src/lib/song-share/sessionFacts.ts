@@ -39,6 +39,10 @@ export interface SessionStats {
 export interface SessionProblem {
   terms: number[]
   answer: number
+  /** How the terms combine (`ItemFacts.operator`); absent = `+` */
+  operator?: '×' | '÷'
+  /** A division's remainder; absent = none */
+  remainder?: number
 }
 
 /** Format a skill key like "basic.directAddition" into "Direct Addition". */
@@ -57,13 +61,24 @@ export function extractProblems(parts: unknown): SessionProblem[] {
   const problems: SessionProblem[] = []
   for (const part of parts) {
     for (const { facts } of partItemFactsOf(part)) {
-      if (facts) problems.push({ terms: facts.operands, answer: facts.answer })
+      if (facts) {
+        problems.push({
+          terms: facts.operands,
+          answer: facts.answer,
+          ...(facts.operator ? { operator: facts.operator } : {}),
+          ...(facts.remainder !== undefined ? { remainder: facts.remainder } : {}),
+        })
+      }
     }
   }
   return problems
 }
 
-/** Format a problem as a string like "13 + 11 + 10 = 34". */
+/**
+ * Format a problem as a string like "13 + 11 + 10 = 34", "23 × 4 = 92" or
+ * "86 ÷ 4 = 21 r 2" (a remainder of 0 is not written).
+ */
 export function formatProblem(p: SessionProblem): string {
-  return `${p.terms.join(' + ')} = ${p.answer}`
+  const remainder = p.remainder ? ` r ${p.remainder}` : ''
+  return `${p.terms.join(` ${p.operator ?? '+'} `)} = ${p.answer}${remainder}`
 }

@@ -665,7 +665,12 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
   loadContext: (playerId, _now, request) =>
     request ? loadSessionContext(playerId, request) : loadStandingContext(playerId),
 
-  facts: (ctx) => arithmeticFacts(ctx),
+  // Multiply's and Divide's solid skills: the explanation Flash or Listening already read
+  facts: (ctx) =>
+    arithmeticFacts({
+      ...ctx,
+      solidSkillIds: (ctx.flash ?? ctx.listening)?.readySkillIds,
+    }),
 
   standing: (ctx, presentation) =>
     ctx.noSkills
