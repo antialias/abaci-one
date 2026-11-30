@@ -897,6 +897,11 @@ export function ArithmeticItemView({
         height: '100%',
         overflow: 'hidden',
         transition: 'max-width 0.3s ease',
+        // A phone held sideways (Gitea #54): the box is short, the gaps small
+        '@media (orientation: landscape) and (max-height: 500px)': {
+          gap: '0.25rem',
+          padding: '0.25rem',
+        },
       })}
     >
       {/* Problem + Dock row container */}
@@ -931,6 +936,21 @@ export function ArithmeticItemView({
             borderRadius: '16px',
             boxShadow: 'md',
             overflow: 'hidden',
+            // A phone held sideways (Gitea #54): smaller gaps, and a problem
+            // taller than the box (five numbers) scrolls from its top rather
+            // than being centred out of reach at both ends (the auto margins
+            // centre it when it fits)
+            '@media (orientation: landscape) and (max-height: 500px)': {
+              justifyContent: 'flex-start',
+              gap: '0.25rem',
+              paddingTop: '0.375rem',
+              paddingRight: '0.5rem',
+              paddingBottom: '0.375rem',
+              paddingLeft: '0.5rem',
+              overflowY: 'auto',
+              '& > :first-child': { marginTop: 'auto' },
+              '& > :last-child': { marginBottom: 'auto' },
+            },
           })}
         >
           {/* The shell's do-over banner */}

@@ -564,6 +564,7 @@ export function PracticeSubNav({
     >
       {/* Main row */}
       <div
+        data-element="sub-nav-main-row"
         className={css({
           display: 'flex',
           alignItems: 'center',

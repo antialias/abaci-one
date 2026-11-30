@@ -1292,6 +1292,8 @@ function MinimalNav({
 }) {
   return (
     <header
+      data-component="app-nav-bar"
+      data-variant="minimal"
       style={{
         position: 'fixed',
         top: '16px',
@@ -1425,6 +1427,8 @@ export function AppNavBar({ variant = 'full', navSlot }: AppNavBarProps) {
   return (
     <Tooltip.Provider delayDuration={200}>
       <header
+        data-component="app-nav-bar"
+        data-variant="full"
         style={{
           // Set active nav height for content to use
           ['--app-nav-height' as any]: 'var(--app-nav-height-full)',

@@ -37,6 +37,7 @@ import {
   triesOf,
   useSessionOutbox,
 } from '@/components/practice/session/useOutboxState'
+import { LANDSCAPE_KEYPAD_WIDTH } from '@/components/practice/input/numericKeypadConfig'
 import { useMyAbacus } from '@/contexts/MyAbacusContext'
 import type { Player } from '@/db/schema/players'
 import { gameFollowsPart } from '@/db/schema/session-plan-helpers'
@@ -141,6 +142,45 @@ interface PracticeClientProps {
   /** Whether session song generation is available (feature flag + family tier) */
   songEnabled?: boolean
 }
+
+/**
+ * A phone held sideways (Gitea #54), while a session is on screen: the
+ * session has the whole screen. The site's top bar steps aside and the shell
+ * starts at the top (the session bar keeps "Back to dashboard"); the keypad
+ * keeps the right-hand column from top to bottom, and the shell (bar and
+ * box) ends at its left edge while it is on screen and uses the full width
+ * when it is not; the bar's rows lose some vertical padding (its tap targets
+ * keep their size). Pure CSS keyed on what is mounted, nothing measured:
+ * every other page and every other screen size are untouched.
+ */
+const SHORT_LANDSCAPE_SESSION_CSS = `
+@media (orientation: landscape) and (max-height: 500px) {
+  :root:has([data-component="practice-shell"]) {
+    --app-nav-height: 0px;
+  }
+  body:has([data-component="practice-shell"]) [data-component="app-nav-bar"] {
+    display: none;
+  }
+  [data-component="practice-shell"]:has([data-component="numeric-keypad"][data-layout="landscape"]) {
+    right: ${LANDSCAPE_KEYPAD_WIDTH}px;
+  }
+  [data-component="practice-page"] {
+    margin-bottom: 0;
+  }
+  [data-component="practice-shell"] [data-element="sub-nav-main-row"] {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  [data-component="practice-shell"] [data-element="session-mood-indicator"] {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  [data-component="practice-shell"] [data-element="focus-skill-banner"] {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+}
+`
 
 /**
  * Practice Client Component
@@ -1067,6 +1107,7 @@ export function PracticeClient({
 
   return (
     <PageWithNav>
+      <style dangerouslySetInnerHTML={{ __html: SHORT_LANDSCAPE_SESSION_CSS }} />
       {/* One fixed column from the app nav's bottom to the viewport's: the
           session bar at its own height, then the session's box in the rest,
           so the box starts exactly where the bar ends whatever the bar holds
@@ -1104,24 +1145,12 @@ export function PracticeClient({
             // Its own layer, as when it was fixed: what is inside (the keypad, overlays) stays under the bar
             isolation: 'isolate',
             // The keypad's room: along the bottom on a phone held upright
-            // (48px), none from md up; a short landscape screen below
+            // (48px), none from md up; on a phone held sideways the keypad
+            // is beside the shell (SHORT_LANDSCAPE_SESSION_CSS)
             marginBottom: { base: '48px', md: 0 },
             overflow: 'hidden', // Prevent scrolling during practice
           })} no-text-select`}
         >
-          {/* Landscape mobile: keypad is on right (100px) instead of bottom */}
-          <style
-            dangerouslySetInnerHTML={{
-              __html: `
-              @media (orientation: landscape) and (max-height: 500px) {
-                [data-component="practice-page"] {
-                  margin-bottom: 0 !important;
-                  margin-right: 100px !important;
-                }
-              }
-            `,
-            }}
-          />
           <PracticeErrorBoundary studentName={player.name}>
             {showGameBreakResults && gameBreakResults ? (
               <GameBreakResultsScreen

@@ -115,8 +115,10 @@ export function VerticalProblem({
     isCompleted && (verdict !== undefined || correctAnswer !== undefined) && !answeredRight
 
   const fontSize = size === 'large' ? '2rem' : '1.5rem'
-  const cellWidth = size === 'large' ? '1.8rem' : '1.4rem'
-  const cellHeight = size === 'large' ? '2.4rem' : '1.8rem'
+  // The cells' size, set once on the problem (below) so a phone held sideways
+  // can take the normal size
+  const cellWidth = 'var(--vp-cell-width)'
+  const cellHeight = 'var(--vp-cell-height)'
 
   return (
     <div
@@ -129,6 +131,15 @@ export function VerticalProblem({
         alignItems: 'flex-end',
         fontFamily: 'var(--font-mono, monospace)',
         fontSize,
+        '--vp-cell-width': size === 'large' ? '1.8rem' : '1.4rem',
+        '--vp-cell-height': size === 'large' ? '2.4rem' : '1.8rem',
+        // A phone held sideways (Gitea #54): the normal size, so a problem of
+        // four numbers fits the short box
+        '@media (orientation: landscape) and (max-height: 500px)': {
+          fontSize: '1.5rem',
+          '--vp-cell-width': '1.4rem',
+          '--vp-cell-height': '1.8rem',
+        },
         fontWeight: 'bold',
         gap: '2px',
         padding: '0.5rem',
