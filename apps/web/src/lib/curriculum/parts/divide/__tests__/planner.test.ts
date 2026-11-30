@@ -127,35 +127,37 @@ describe('the standing, pure (T6)', () => {
     })
   })
 
-  it('an abacus too narrow for level 1 is not ready, with a true sentence, whatever else stands', () => {
+  it("an abacus too narrow for level 1 is not ready, in MU7's form, whatever else stands", () => {
     for (const abacusRods of [1, 2]) {
-      expect(divideStanding([], { ...ready, abacusRods })).toEqual({
+      expect(divideStanding([], { ...ready, abacusRods }, 'Fern')).toEqual({
         state: 'not-yet',
         code: 'not-ready',
-        reason: 'Divide needs an abacus with at least 3 rods.',
+        reason: `Divide needs an abacus with at least 3 rods; Fern's has ${abacusRods}.`,
       })
     }
     expect(divideStanding([], { abacusRods: 2 })).toMatchObject({
-      reason: 'Divide needs an abacus with at least 3 rods.',
+      reason: "Divide needs an abacus with at least 3 rods; This child's has 2.",
     })
     expect(divideStanding([], { ...ready, abacusRods: 3 })).toEqual({ state: 'ready' })
   })
 
-  it("the context's rods decide the level, its note, the pace, and never an empty part", async () => {
-    const at10 = [session(10)]
-    const ctx = { history: at10, name: 'Fern', rods: 4 }
-    // The facts say 17 rods; the context read 4: the context's answer everywhere
-    const facts = { ...ready, abacusRods: 17 }
+  it("the facts' rods decide the level, its note, the pace, and never an empty part", async () => {
+    const ctx = { history: [session(10)], name: 'Fern' }
+    const facts = { ...ready, abacusRods: 4 }
     expect(dividePlanner.level!(ctx, 'divide', undefined, facts)).toMatchObject({
       level: 8,
       max: 8,
     })
     expect(dividePlanner.level!(ctx, 'divide', undefined, facts)?.note).toContain('4 rods')
     expect(dividePlanner.standing(ctx, 'divide', facts)).toEqual({ state: 'ready' })
-    expect(dividePlanner.secondsPerItem!(ctx, 'divide', undefined)).toBe(
+    // The pace is the capped level's, as the panel's
+    expect(dividePlanner.secondsPerItem!(ctx, 'divide', undefined, facts)).toBe(
       DIVIDE_LEVELS[7].secondsPerItem
     )
-    const narrow = { ...ctx, rods: 2 }
+    expect(
+      dividePlanner.secondsPerItem!(ctx, 'divide', undefined, { ...ready, abacusRods: 5 })
+    ).toBe(DIVIDE_LEVELS[9].secondsPerItem)
+    const narrow = { ...ready, abacusRods: 2 }
     const spec = {
       part: { kind: 'divide', presentation: 'divide', share: 1, gameAfter: false },
       firstPartNumber: 1,
@@ -163,10 +165,10 @@ describe('the standing, pure (T6)', () => {
       fraction: 1,
       level: null,
     }
-    const request = { facts } as Parameters<typeof dividePlanner.plan>[2]
-    expect(dividePlanner.standing(narrow, 'divide', facts)).toMatchObject({ state: 'not-yet' })
-    expect(dividePlanner.outline(spec, narrow, request)).toEqual([])
-    expect(await dividePlanner.plan(spec, narrow, request)).toEqual([])
+    const request = { facts: narrow } as Parameters<typeof dividePlanner.plan>[2]
+    expect(dividePlanner.standing(ctx, 'divide', narrow)).toMatchObject({ state: 'not-yet' })
+    expect(dividePlanner.outline(spec, ctx, request)).toEqual([])
+    expect(await dividePlanner.plan(spec, ctx, request)).toEqual([])
   })
 
   it("a part is built for the kid's rods, the level clamped to what fits (§3.4)", () => {
@@ -254,7 +256,7 @@ describe("Divide's planner through the host", () => {
     expect(two?.standing).toEqual({
       state: 'not-yet',
       code: 'not-ready',
-      reason: 'Divide needs an abacus with at least 3 rods.',
+      reason: expect.stringMatching(/^Divide needs an abacus with at least 3 rods; .+'s has 2\.$/),
     })
     const plan = await generateSessionPlan({
       playerId,

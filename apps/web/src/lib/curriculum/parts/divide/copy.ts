@@ -8,6 +8,7 @@
 import type { DivideSlip } from '../soroban/slips'
 import { tableLine } from '../soroban/steps'
 import type { DivideAnswer, DivideProblem } from './content'
+import { DIVIDE_MIN_RODS } from './levels'
 
 /** DV1 */
 export const DIVIDE_SENTENCE = 'Divide on the abacus, with remainders.'
@@ -21,8 +22,12 @@ export const notYetBySkills = (done: number) =>
   `opens when taking away on the abacus is solid: ${done} of 3 skills.`
 
 /** DV5, once per part at level 2 */
-/** The standing when not even level 1 fits the kid's abacus (review 2026-11-30; the spec has no row) */
-export const notYetByRods = (rods: number) => `Divide needs an abacus with at least ${rods} rods.`
+/** The kid's name in a sentence, when the row has none */
+export const NO_NAME = 'This child'
+
+/** DV8 (2026-11-30), in Multiply's MU7 form: not even level 1 fits the kid's abacus */
+export const tooFewRodsReason = (name: string, rods: number) =>
+  `Divide needs an abacus with at least ${DIVIDE_MIN_RODS} rods; ${name}'s has ${rods}.`
 
 export const REMAINDER_NOTE = 'Some of these leave a remainder.'
 

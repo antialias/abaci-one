@@ -10,6 +10,9 @@ export { DIVIDE_LEVELS }
 
 export const DIVIDE_STEPS = DIVIDE_LEVELS.length
 
+/** The rods level 1 needs: fewer fit no level */
+export const DIVIDE_MIN_RODS = DIVIDE_LEVELS[0].rodsFor
+
 /** A level's row, clamped into the ladder (a level that is not a number is 1) */
 export function divideLevel(level: number): DivideLevel {
   const n = Number.isFinite(level) ? Math.round(level) : 1

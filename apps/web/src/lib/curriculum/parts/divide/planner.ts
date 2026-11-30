@@ -10,14 +10,20 @@
 
 import { and, desc, eq } from 'drizzle-orm'
 import { db, schema } from '@/db'
-import { abacusRodsOf } from '../../abacus-rods'
 import { slimPartsSql } from '../../session-report-batch'
 import type { KidFacts, LevelInfo, Standing } from '../kind'
 import { heldTop, type LevelSession, nextLevel } from '../ladder'
 import type { PartOutline, PartPlanner, PlannedPart } from '../planner-registry'
 import { DIVIDE_NEEDS } from '../soroban/levels'
 import { DIVIDE_KIND, DIVIDE_PRESENTATION, type DividePart } from './content'
-import { capNote, HELD_TOP_DETAIL, notYetByMultiply, notYetByRods, notYetBySkills } from './copy'
+import {
+  capNote,
+  HELD_TOP_DETAIL,
+  NO_NAME,
+  notYetByMultiply,
+  notYetBySkills,
+  tooFewRodsReason,
+} from './copy'
 import { divideSessionsOf, type HistoryRow } from './history'
 import { DIVIDE_LEVELS, DIVIDE_STEPS, divideLevel } from './levels'
 import { divideContent, divideFit, rodsOfFacts } from './plan'
@@ -36,15 +42,7 @@ export interface DivideContext {
   history: LevelSession[]
   /** The kid's name, for the cap note (SH1) */
   name: string
-  /** The rods of the kid's abacus (`abacusRodsOf`), which every answer below is for */
-  rods: number
 }
-
-/** The facts with the rods the context read: the level offered, its note, pace and part agree */
-const withRods = (ctx: DivideContext, facts: KidFacts): KidFacts => ({
-  ...facts,
-  abacusRods: ctx.rods,
-})
 
 async function loadHistory(playerId: string): Promise<LevelSession[]> {
   const rows = await db
@@ -69,7 +67,7 @@ async function loadName(playerId: string): Promise<string> {
     .from(schema.players)
     .where(eq(schema.players.id, playerId))
     .limit(1)
-  return row?.name ?? 'This'
+  return row?.name ?? NO_NAME
 }
 
 /**
@@ -77,11 +75,19 @@ async function loadName(playerId: string): Promise<string> {
  * subtraction skills; looks mastered only on holding the full top (a capped
  * top stays ready, and the panel's note says why, §3.4)
  */
-export function divideStanding(history: readonly LevelSession[], facts: KidFacts): Standing {
+export function divideStanding(
+  history: readonly LevelSession[],
+  facts: KidFacts,
+  name = NO_NAME
+): Standing {
   // An abacus too narrow for level 1: nothing to run, whatever else stands
   const fit = divideFit(rodsOfFacts(facts))
   if (fit === 0) {
-    return { state: 'not-yet', code: 'not-ready', reason: notYetByRods(DIVIDE_LEVELS[0].rodsFor) }
+    return {
+      state: 'not-yet',
+      code: 'not-ready',
+      reason: tooFewRodsReason(name, rodsOfFacts(facts)),
+    }
   }
   const multiplyLevel = facts.multiplyLevel ?? 1
   if (multiplyLevel < DIVIDE_NEEDS_MULTIPLY_LEVEL) {
@@ -188,26 +194,24 @@ export const dividePlanner: PartPlanner<DivideContext, DividePart> = {
   needs: ['multiply'],
 
   async loadContext(playerId) {
-    const [history, name, rods] = await Promise.all([
-      loadHistory(playerId),
-      loadName(playerId),
-      abacusRodsOf(playerId),
-    ])
-    return { history, name, rods }
+    const [history, name] = await Promise.all([loadHistory(playerId), loadName(playerId)])
+    return { history, name }
   },
 
-  standing: (ctx, _presentation, facts) => divideStanding(ctx.history, withRods(ctx, facts)),
+  standing: (ctx, _presentation, facts) => divideStanding(ctx.history, facts, ctx.name),
 
   level: (ctx, _presentation, settings, facts) =>
-    divideLevelInfo(ctx.history, settings, withRods(ctx, facts), ctx.name),
+    divideLevelInfo(ctx.history, settings, facts, ctx.name),
 
   // The level the part will run: the ladder's, held at what the rods fit
-  secondsPerItem: (ctx, _presentation, settings) =>
-    divideLevel(levelNow(ctx.history, settings, divideFit(ctx.rods))).secondsPerItem,
+  secondsPerItem: (ctx, _presentation, settings, facts) =>
+    divideLevel(
+      levelNow(ctx.history, settings, facts ? divideFit(rodsOfFacts(facts)) : DIVIDE_STEPS)
+    ).secondsPerItem,
 
-  outline(spec, ctx, request): PartOutline[] {
+  outline(spec, _ctx, request): PartOutline[] {
     // Never an empty part: an abacus too narrow for level 1 has none
-    if (divideFit(ctx.rods) === 0) return []
+    if (divideFit(rodsOfFacts(request.facts)) === 0) return []
     const level = spec.level?.level ?? 1
     return [
       {
@@ -217,15 +221,15 @@ export const dividePlanner: PartPlanner<DivideContext, DividePart> = {
     ]
   },
 
-  async plan(spec, ctx, request): Promise<PlannedPart<DividePart>[]> {
-    if (divideFit(ctx.rods) === 0) return []
+  async plan(spec, _ctx, request): Promise<PlannedPart<DividePart>[]> {
+    if (divideFit(rodsOfFacts(request.facts)) === 0) return []
     const start = performance.now()
     const part = buildDividePart({
       level: spec.level?.level ?? 1,
       minutes: spec.minutes,
       partNumber: spec.firstPartNumber,
       gameAfter: spec.part.gameAfter,
-      facts: withRods(ctx, request.facts),
+      facts: request.facts,
       itemCount: request.overrideProblemsPerPart,
     })
     request.onProgress?.({

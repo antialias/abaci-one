@@ -910,6 +910,7 @@ the tier that built it; one review per PR, then ship.
 | DV4 levels | as L3 |
 | DV5 note | `Some of these leave a remainder.` |
 | DV6 button | `Show me` |
+| DV8 not yet, too few rods | `Divide needs an abacus with at least {min} rods; {name}'s has {rods}.` (Added 2026-11-30, MU7's form: when the kid's rods fit no level, `fit(rods) = 0`; `{min}` is level 1's `rodsFor`. It stands before DV2 and DV3; no `Levels past…` note goes with it, and the planner builds no part.) |
 | DV-S1, DV-Q1 … DV-R3 | as §8.5 |
 | DV-E1 … DV-E4 | as §9 |
 | SH1 cap note | `Levels past {fit} need a wider abacus. {Name}'s abacus is set to {rods} rods — if it has more, change it in Abacus Studio.` |
