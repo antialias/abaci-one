@@ -17,7 +17,7 @@
  * `'use client'` module's runtime imports to keep it out of the browser.
  */
 
-import type { PlanPart } from '@/db/schema/player-session-preferences'
+import type { PlanPart, PracticePlan } from '@/db/schema/player-session-preferences'
 import type { PlanGenerationConfig } from '@/db/schema/session-plans'
 import { getFlag } from '@/lib/feature-flags'
 import type { ProblemGenerationMode } from '../config'
@@ -70,6 +70,12 @@ export interface PlanRequest {
   comfortAdjustment: number
   overrideProblemsPerPart?: number
   onProgress?: (event: PlannerProgressEvent) => void
+  /**
+   * The practice plan this session builds (canonicalized), for a kind whose
+   * part reads another part's settings (number size: Visualize and Linear
+   * are never wider than the plan's Abacus)
+   */
+  plan?: PracticePlan
 }
 
 /** What a session load takes: the request, before the facts exist. */

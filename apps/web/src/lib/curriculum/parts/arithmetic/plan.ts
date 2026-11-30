@@ -17,12 +17,19 @@ import type { SkillBktResult } from '../../bkt'
 import { applyTermCountOverride } from '../../comfort-level'
 import { WEAK_SKILL_THRESHOLDS } from '../../config'
 import type { CurriculumPhase, getPhaseSkillConstraints } from '../../definitions'
-import { generateProblemFromConstraints } from '../../problem-generator'
 import {
   computeTermCountRange,
   type TermCountExplanation,
   type TermCountScalingConfig,
 } from './config/term-count-scaling'
+import {
+  type PartSizeRequest,
+  placeStretchSlots,
+  slotWithProblem,
+  stretchCountOf,
+  stretchSlotOf,
+} from './size/build'
+import { sampleCandidatesFor } from './size/levels'
 
 /**
  * Build a single session part with the appropriate slots, yielding the event
@@ -31,6 +38,9 @@ import {
  *
  * @param weakSkills - Skills identified by BKT as weak (low P(known)).
  *   These are used for both focus and reinforce slots to prioritize practice.
+ * @param size - The part's number size (number size N2): its ordinary width
+ *   and, when it stretches, its stretch slots, appended to the purposes of
+ *   the other `n − nStretch` problems. Absent = today's part, 2-digit terms.
  */
 export async function buildSessionPartAsync(
   partNumber: number,
@@ -52,13 +62,19 @@ export async function buildSessionPartAsync(
   comfortAdjustment?: number,
   rawComfortLevel?: number,
   termCountScalingConfig?: TermCountScalingConfig,
-  onProblemGenerated?: (current: number, total: number) => void
+  onProblemGenerated?: (current: number, total: number) => void,
+  size?: PartSizeRequest
 ): Promise<SessionPart> {
   // Get time allocation for this part (use normalized weight if provided)
   const partWeight = normalizedWeight ?? config.partTimeWeights[type]
   const partDurationMinutes = totalDurationMinutes * partWeight
-  const partProblemCount =
+  const totalProblemCount =
     overrideProblemsPerPart ?? Math.max(2, Math.floor((partDurationMinutes * 60) / avgTimeSeconds))
+  const stretch = size?.stretch
+  const stretchCount = stretch ? stretchCountOf(totalProblemCount, stretch.share) : 0
+  // Today's purpose arithmetic runs over the problems that do not stretch
+  const partProblemCount = totalProblemCount - stretchCount
+  const digits = size?.digits ?? 2
 
   const challengeMinBudget = config.purposeComplexityBounds.challenge[type].min ?? 0
   const canDoChallenge =
@@ -102,7 +118,8 @@ export async function buildSessionPartAsync(
         comfortFactors,
         comfortAdjustment,
         rawComfortLevel,
-        termCountScalingConfig
+        termCountScalingConfig,
+        digits
       )
     )
   }
@@ -120,7 +137,8 @@ export async function buildSessionPartAsync(
         comfortFactors,
         comfortAdjustment,
         rawComfortLevel,
-        termCountScalingConfig
+        termCountScalingConfig,
+        digits
       )
     )
   }
@@ -139,7 +157,8 @@ export async function buildSessionPartAsync(
         comfortFactors,
         comfortAdjustment,
         rawComfortLevel,
-        termCountScalingConfig
+        termCountScalingConfig,
+        digits
       )
     )
   }
@@ -157,21 +176,70 @@ export async function buildSessionPartAsync(
         comfortFactors,
         comfortAdjustment,
         rawComfortLevel,
-        termCountScalingConfig
+        termCountScalingConfig,
+        digits
       )
     )
   }
 
-  const shuffledSlots = shufflePurposes ? intelligentShuffle(slots) : slots
+  // The stretch slots (number size N2): challenge slots one digit wider, on
+  // the solid skills, in the slot's own comfort range
+  const stretchSlots: ProblemSlot[] = []
+  if (stretch) {
+    const { range, explanation } = getTermCountForPartType(
+      type,
+      config,
+      comfortLevel,
+      comfortFactors,
+      comfortAdjustment,
+      rawComfortLevel,
+      termCountScalingConfig
+    )
+    for (let i = 0; i < stretchCount; i++) {
+      stretchSlots.push(
+        stretchSlotOf({
+          index: slots.length + i,
+          stretch,
+          forbiddenSkills: phaseConstraints.forbiddenSkills,
+          termCount: range,
+          termCountExplanation: explanation,
+          maxComplexityBudgetPerTerm: config.purposeComplexityBounds.focus[type]?.max,
+        })
+      )
+    }
+  }
+
+  // Shuffled, a stretch slot is spread as a challenge slot is; unshuffled, it
+  // takes every round(1 / share)-th place
+  const shuffledSlots = shufflePurposes
+    ? intelligentShuffle(stretchSlots.length > 0 ? [...slots, ...stretchSlots] : slots)
+    : stretch && stretchSlots.length > 0
+      ? placeStretchSlots(slots, stretchSlots, stretch.share)
+      : slots
+
+  // A stretch slot that cannot be built becomes an ordinary focus slot
+  const focusSlotAt = (index: number) =>
+    createSlot(
+      index,
+      'focus',
+      focusConstraints,
+      type,
+      config,
+      costCalculator,
+      studentMaxSkillCost,
+      comfortLevel,
+      comfortFactors,
+      comfortAdjustment,
+      rawComfortLevel,
+      termCountScalingConfig,
+      digits
+    )
 
   // Generate problems with async yielding for Socket.IO broadcast flushing
   const slotsWithProblems: ProblemSlot[] = []
   for (let i = 0; i < shuffledSlots.length; i++) {
     const slot = shuffledSlots[i]
-    slotsWithProblems.push({
-      ...slot,
-      problem: generateProblemFromConstraints(slot.constraints, costCalculator),
-    })
+    slotsWithProblems.push(slotWithProblem(slot, costCalculator, () => focusSlotAt(slot.index)))
     onProblemGenerated?.(i + 1, shuffledSlots.length)
 
     // Yield event loop every 3 problems to allow Socket.IO broadcasts to flush
@@ -334,7 +402,8 @@ function createSlot(
   comfortFactors?: TermCountExplanation['factors'],
   comfortAdjustment?: number,
   rawComfortLevel?: number,
-  termCountScalingConfig?: TermCountScalingConfig
+  termCountScalingConfig?: TermCountScalingConfig,
+  digits = 2
 ): ProblemSlot {
   // Get complexity bounds for this purpose + part type combination
   // Pass studentMaxSkillCost for dynamic visualization budget
@@ -356,12 +425,16 @@ function createSlot(
     termCountScalingConfig
   )
 
+  // Wider than today's 2 digits only at a size level above 1 (number size N1),
+  // and then sampled, not enumerated (N4)
+  const sampleCandidates = sampleCandidatesFor(digits)
   const constraints = {
     allowedSkills: baseConstraints.allowedSkills,
     targetSkills: baseConstraints.targetSkills,
     forbiddenSkills: baseConstraints.forbiddenSkills,
     termCount,
-    digitRange: { min: 1, max: 2 },
+    digitRange: { min: 1, max: digits },
+    ...(sampleCandidates !== undefined && { sampleCandidates }),
     // Add complexity budget constraints based on purpose
     ...(complexityBounds.min !== undefined && {
       minComplexityBudgetPerTerm: complexityBounds.min,

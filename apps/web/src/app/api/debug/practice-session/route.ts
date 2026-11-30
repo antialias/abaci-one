@@ -592,6 +592,12 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
  * at level n, built directly as the `counting-by` presets build theirs (no
  * flag, no standing); any other value is a 400.
  *
+ * `paceOverride: s` (a number of seconds, over 0 and at most 60) is the
+ * Counting by part's pace, its seconds per addition, in place of the level's
+ * default: a small one forces the check-in timer to fire soon (counting by
+ * T12). A session without a Counting by part ignores it; any value but
+ * such a number is a 400.
+ *
  * `preset: 'times-tables'` takes `level` (1 to 7) and `items` (1 to 64) for
  * its Times tables part; any other value is a 400.
  */
@@ -621,6 +627,20 @@ export const POST = withAuth(
       ) {
         return NextResponse.json(
           { error: `countingAt: Counting by has levels 1 to ${COUNTING_STEPS}` },
+          { status: 400 }
+        )
+      }
+
+      const paceOverride = body.paceOverride as unknown
+      if (
+        paceOverride !== undefined &&
+        (typeof paceOverride !== 'number' ||
+          !Number.isFinite(paceOverride) ||
+          paceOverride <= 0 ||
+          paceOverride > 60)
+      ) {
+        return NextResponse.json(
+          { error: 'paceOverride: seconds per addition, over 0 and at most 60' },
           { status: 400 }
         )
       }
@@ -881,6 +901,7 @@ export const POST = withAuth(
             gameAfter: held.gameAfter,
             facts,
             itemCount: 'countingItems' in config ? config.countingItems : undefined,
+            ...(paceOverride !== undefined ? { secondsPerAddition: paceOverride as number } : {}),
           })
           return {
             parts: current.parts.map((part, i) =>

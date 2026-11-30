@@ -30,11 +30,14 @@ import type { SessionPart } from '@/db/schema/session-plans'
 import type { Presentation } from '../kind'
 import { flashAnzan } from './presentations/flash-anzan/presentation'
 import { listening } from './presentations/listening/presentation'
+import { parseSizeSettings, type SizeSettings } from './size/settings'
 
 /** Linear's Abacus choice (A28.7): `automatic` is the ramp; `half` is two parts, with then without. */
 export type LinearAbacusChoice = 'automatic' | 'with' | 'without' | 'half'
 export interface LinearSettings {
   abacus: LinearAbacusChoice
+  /** A grown-up's nudge of the size level (number size N6), beside the abacus choice */
+  level?: SizeSettings['level']
 }
 const LINEAR_ABACUS_CHOICES: readonly LinearAbacusChoice[] = [
   'automatic',
@@ -43,22 +46,31 @@ const LINEAR_ABACUS_CHOICES: readonly LinearAbacusChoice[] = [
   'half',
 ]
 
-/** A stored value as linear's settings, or null when it is not one (the server then keeps the defaults). */
+/**
+ * A stored value as linear's settings, or null when it is not one (the server
+ * then keeps the defaults). The abacus choice is required, as before; a
+ * well-formed size nudge is kept beside it, a malformed one dropped.
+ */
 export function parseLinearSettings(value: unknown): LinearSettings | null {
   if (typeof value !== 'object' || value === null) return null
   const abacus = (value as { abacus?: unknown }).abacus
   if (typeof abacus !== 'string') return null
   if (!(LINEAR_ABACUS_CHOICES as readonly string[]).includes(abacus)) return null
-  return { abacus: abacus as LinearAbacusChoice }
+  const level = parseSizeSettings(value)?.level
+  return { abacus: abacus as LinearAbacusChoice, ...(level ? { level } : {}) }
 }
 
-const abacus: Presentation<SessionPart> = {
+/** Abacus's and Visualize's settings: a grown-up's nudge of the size level, none by default (N6) */
+const SIZE_SETTINGS = { defaults: {}, parse: parseSizeSettings }
+
+const abacus: Presentation<SessionPart, Partial<SizeSettings>> = {
   id: 'abacus',
   label: 'Abacus',
   emoji: '🧮',
   family: 'abacus',
   sentence: 'Problems on the abacus, column by column.',
   startingMinutes: 5,
+  settings: SIZE_SETTINGS,
   masteryMode: 'abacus',
   axes: { layer: 'abacus', modality: 'visual', abacusAvailable: true, input: 'keypad' },
   needsPhysicalAbacus: () => true,
@@ -69,13 +81,14 @@ const abacus: Presentation<SessionPart> = {
   },
 }
 
-const visualization: Presentation<SessionPart> = {
+const visualization: Presentation<SessionPart, Partial<SizeSettings>> = {
   id: 'visualization',
   label: 'Visualize',
   emoji: '🧠',
   family: 'head',
   sentence: 'The same problems, picturing the beads in your head.',
   startingMinutes: 5,
+  settings: SIZE_SETTINGS,
   masteryMode: 'visualization',
   axes: { layer: 'visualization', modality: 'visual', abacusAvailable: false, input: 'keypad' },
   needsPhysicalAbacus: () => false,
@@ -113,8 +126,8 @@ const linear: Presentation<SessionPart, LinearSettings> = {
  */
 export const arithmeticPresentations: ReadonlyMap<string, Presentation<SessionPart>> = new Map(
   [
-    abacus,
-    visualization,
+    abacus as Presentation<SessionPart>,
+    visualization as Presentation<SessionPart>,
     linear as Presentation<SessionPart>,
     flashAnzan as Presentation<SessionPart>,
     listening as Presentation<SessionPart>,

@@ -246,6 +246,7 @@ export async function generateSessionPlan(
     avgProblemMs: number
   }> = []
   const loadRequest: LoadRequest = {
+    plan: practicePlan,
     durationMinutes,
     config,
     confidenceThreshold: options.confidenceThreshold,

@@ -197,8 +197,8 @@ describe('the planner contract (K6a-2, §8 A31)', () => {
     }
     // The only kind flags read are the kinds' that name one, Read the
     // abacus (K7), Friends (K9), Counting by (CB9) and Times tables
-    // (multiply-divide T14), and the two
-    // presentations' that do, Flash (K8) and Listening (K10)
+    // (multiply-divide T14), the two presentations' that do, Flash (K8)
+    // and Listening (K10), and arithmetic's number size (N8)
     expect(new Set(flagReads.filter((k) => k !== 'linear_readiness.enabled'))).toEqual(
       new Set([
         'practice_kinds.read_abacus',
@@ -207,6 +207,7 @@ describe('the planner contract (K6a-2, §8 A31)', () => {
         'practice_kinds.times_tables',
         'practice_kinds.flash_anzan',
         'practice_kinds.listening',
+        'practice_kinds.number_size',
       ])
     )
   })
