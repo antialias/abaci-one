@@ -45,8 +45,8 @@ requests **PR**. A builder or a reviewer cites these.
    is 0 and the step says DV-Q3 ("this answer rod stays 0"): no guess, no revise, so no digit is ever
    revised to 0 (164 ÷ 15 is tested board by board).
 9. **Revisions belong to the generator, and T3 is corrected.** The engine revises as often as the estimate
-   needs: up to 5 times for a divisor in the teens (90 ÷ 19), up to 2 for a first digit 2–9, up to 9 for
-   3 ÷ 2 problems (850 ÷ 19). The generator keeps each level's rule: level 6 none, level 7 exactly one,
+   needs: up to 5 times on one digit for a divisor in the teens (90 ÷ 19), up to 2 for a first digit 2–9;
+   a 3 ÷ 2 problem revises up to 9 times over its two digits (850 ÷ 19). The generator keeps each level's rule: level 6 none, level 7 exactly one,
    level 10 at most one. Level 6 is a `first-digit` level too, so "estimate exact" can be filtered.
 10. **Divide's allowed skills** include Multiply's three addition skills: a give-back is an addition.
 11. **Multiply 5 means carries.** Level 5 is the 2 × 1 problems with at least one carrying `add` step (a
