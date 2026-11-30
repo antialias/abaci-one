@@ -129,7 +129,7 @@ how many rods the kid's abacus has, in the setting that already holds it.
 | kind / presentation | `times_tables` / `quickfire` | `multiply` / `abacus` | `divide` / `abacus` |
 | plan key | `times_tables:quickfire` | `multiply:abacus` | `divide:abacus` |
 | label (owner to confirm) | Times tables | Multiply | Divide |
-| emoji | ✖️ | 🔢 | ➗ |
+| emoji (owner to confirm) | 🔢 | ✖️ | ➗ |
 | family | abacus | abacus | abacus |
 | startingMinutes | 2 | 4 | 4 |
 | needsPhysicalAbacus | false | true | true |
@@ -437,10 +437,18 @@ TT4 shown). The clock hook moves from `parts/friends/browser/useItemClock.ts` to
 - Under it the answer box and keypad; Enter or ✓ submits the product. The kid works on the physical abacus
   (`needsPhysicalAbacus` true: the host's abacus notice before the part and the put-away after it work as
   for arithmetic's Abacus presentation).
-- Right: the shared feedback. Wrong with rounds left: `Not quite.`, the slip line when one is named (§9),
-  and a button MU4 `Show me` that opens the help (§8). Wrong in the last round: `The answer was 92`, and the
-  help button stays until the slide. Three tries in all (first pass + two retry rounds, the shared cursor),
-  as Friends and arithmetic.
+- Right: the shared feedback. Wrong with rounds left: `Not quite.` and the slip line when one is named
+  (§9), for the shell's ordinary feedback time; then the shell slides on, as for every kind. A kind's view
+  cannot hold the shell's advance (`slidePending` is the shell's flag to the view, `SessionShell.tsx:822`;
+  the same finding as counting-by.md CB3), so **no button sits on the feedback card**. Wrong in the last
+  round: `The answer was 92`. Three tries in all (first pass + two retry rounds, the shared cursor), as
+  Friends and arithmetic.
+- **`Show me` is on the item when it comes back** (a retry round, `round ≥ 1`): a small grey line over the
+  problem repeats last time's slip when one was named (MU5 `Last time: {slip line}`, read from the item's
+  previous try in the plan's results, so a reload shows it again), and the button MU4 `Show me` sits under
+  the answer box. It opens the help (§8) in the item's place; Close returns to the answer box with the
+  problem still up. Nothing offers help on the first pass (least help first, D14; help after an idle waits,
+  §8.6).
 - Opening the help marks the try `hadHelp: true, helpTrigger: 'manual'`, as arithmetic's help does; a
   helped item's later right answer is recorded as the cursor records any retry.
 
@@ -618,7 +626,8 @@ after it (`2 threes are 6 — that's 06`).
 
 ### 8.6 The help on screen; what ships first and what waits
 
-- **First (this build):** MU4/DV6 `Show me` after a wrong try opens the help in the item's place: the picture
+- **First (this build):** MU4/DV6 `Show me`, on an item that has come back after a wrong try (§7.2), opens
+  the help in the item's place: the picture
   (§8.4) is the shared `HelpAbacus` with `currentValue = before`, `targetValue = after`, `columns` = the
   rods drawn, not interactive (so the bead arrows are the existing ones), the `say` line under it,
   and Back / Next. The kid steps through at their own pace; the last step is `read`. Close returns to the
@@ -790,7 +799,7 @@ the full unit suite and the browser set after the review's fixes; builders run w
 | T16 | Golden plan and replay untouched (no arithmetic change) | existing |
 | T17 | `isSelfPacedTry` is true for a try of each of the three kinds (through `autoPause: false`, no new rule); the idle pause fires at `max(90 s, 3 × secondsPerItem)` and restarts on a key press (fake timers) | `parts/presentations` tests; each kind's `ItemView` test |
 | T18 | `formatProblem` and the observer report honour `operator`; absent = `+` | `lib/song-share/__tests__`, `observer-report` tests |
-| T19 | e2e, one per kind, flag on by PATCH and restored: `times-tables-part.spec.ts` (preset, one right, one wrong, one timeout at level 6, summary); `multiply-part.spec.ts` (preset level 5 at 4 rods: `Not quite.`, a named slip for `× 10`, `Show me`, step through to `read`, close, answer right, summary card); `divide-part.spec.ts` (level 5: remainder box, Enter moves focus, a `remainder-too-big` slip, the help's revise path at level 7, summary) | `e2e/` |
+| T19 | e2e, one per kind, flag on by PATCH and restored: `times-tables-part.spec.ts` (preset, one right, one wrong, one timeout at level 6, summary); `multiply-part.spec.ts` (preset level 5 at 4 rods: `Not quite.` and a named slip for `× 10` with no button on the feedback; the item comes back with `Last time: …` and `Show me`; step through to `read`, close, answer right, summary card); `divide-part.spec.ts` (level 5: remainder box, Enter moves focus, a `remainder-too-big` slip, the help's revise path at level 7, summary) | `e2e/` |
 | T20 | The real-kid readout script runs on a prod snapshot and prints every kid's three standings | `scripts/practice-kinds/standing-readout.ts` |
 
 ---
@@ -849,7 +858,8 @@ the tier that built it; one review per PR, then ship.
 | MU1 sentence | `Multiply on the abacus, the way soroban schools teach it.` |
 | MU2 not yet | `opens when adding on the abacus is solid: {done} of 3 skills.` |
 | MU3 levels | as L2 |
-| MU4 button | `Show me` |
+| MU4 button | `Show me` (on an item that has come back) |
+| MU5 / DV7 last time | `Last time: {slip line}` |
 | MU-S1, MU-A1 … MU-R1 | as §8.5 |
 | MU-E1 … MU-E3 | as §9 |
 | DV1 sentence | `Divide on the abacus, with remainders.` |
