@@ -15,6 +15,7 @@ import { countingKind } from '@/lib/curriculum/parts/counting-by/server'
 import { friendsKind } from '@/lib/curriculum/parts/friends/server'
 import type { AnyPartKind } from '@/lib/curriculum/parts/kind'
 import { readAbacusKind as realReadAbacusKind } from '@/lib/curriculum/parts/read-abacus/server'
+import { timesTablesKind } from '@/lib/curriculum/parts/times-tables/server'
 import { getCurrentEphemeralDb } from '../journey-simulator/EphemeralDatabase'
 import {
   arithmeticFixtures,
@@ -24,6 +25,7 @@ import {
   listeningFixtures,
   readAbacusFixtures,
   realReadAbacusFixtures,
+  timesTablesFixtures,
 } from './fixtures'
 import { conformanceSuite, failingChecks } from './suite'
 
@@ -78,6 +80,12 @@ conformanceSuite(
 conformanceSuite(
   countingKind as unknown as AnyPartKind,
   countingFixtures,
+  recordSkillAttemptsWithHelp
+)
+// Times tables (multiply-divide T13), legacy rows declared `none`
+conformanceSuite(
+  timesTablesKind as unknown as AnyPartKind,
+  timesTablesFixtures,
   recordSkillAttemptsWithHelp
 )
 

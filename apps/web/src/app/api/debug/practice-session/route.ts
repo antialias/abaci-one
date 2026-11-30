@@ -36,6 +36,10 @@ import { sizeContextOf } from '@/lib/curriculum/parts/arithmetic/size/planner'
 import { buildCountingPart, COUNTING_STEPS } from '@/lib/curriculum/parts/counting-by/planner'
 import { type LoadRequest, loadPlanners } from '@/lib/curriculum/parts/planner-registry'
 import { partKinds } from '@/lib/curriculum/parts/registry'
+import {
+  buildTimesTablesPart,
+  TIMES_TABLES_STEPS,
+} from '@/lib/curriculum/parts/times-tables/planner'
 import { weightsFromPlan } from '@/lib/curriculum/plan/practice-plan'
 import { setPracticingSkills } from '@/lib/curriculum/progress-manager'
 import { setPlanFields } from '@/lib/curriculum/row-cas'
@@ -86,6 +90,12 @@ interface Preset {
    */
   countingAt?: number
   countingItems?: number
+  /**
+   * The last part is replaced by a Times tables part at this level, built
+   * directly (multiply-divide §12.2): no standing, no flag. The body's
+   * `level` (1 to 7) and `items` (1 to 64) override it for this preset.
+   */
+  timesTablesAt?: number
   /**
    * The preset's Abacus, Visualize and Linear parts are built again at this
    * number size level (N9.3), through arithmetic's own build, with the kid
@@ -416,6 +426,27 @@ const PRESETS = {
     } satisfies GameBreakSettings,
   },
   /**
+   * Times tables alone at level 1, two minutes, no game break
+   * (multiply-divide §12.2): built directly in the place the abacus part
+   * holds, whatever the flag and the standing. Its lines come from the kid's
+   * own history (shaky lines three times a pass); the body's `level` and
+   * `items` set the level and the count.
+   */
+  'times-tables': {
+    durationMinutes: 2,
+    parts: [{ kind: 'arithmetic', presentation: 'abacus', gameAfter: false }],
+    overrideProblemsPerPart: 1,
+    timesTablesAt: 1,
+    gameBreakSettings: {
+      enabled: false,
+      maxDurationMinutes: 0,
+      selectionMode: 'kid-chooses' as const,
+      selectedGame: null,
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
+  /**
    * Abacus alone at number size level 1, four problems, two of them stretch
    * problems into 3-digit numbers (N9.3; the 2nd and the 4th, purposes
    * unshuffled), the part's `size` written; no game break. Built through
@@ -717,6 +748,9 @@ async function sizedPartsOf(
  * T12). A session without a Counting by part ignores it; any value but
  * such a number is a 400.
  *
+ * `preset: 'times-tables'` takes `level` (1 to 7) and `items` (1 to 64) for
+ * its Times tables part; any other value is a 400.
+ *
  * `sizeLevel: n` (1 to the size ladder's steps) builds the preset's Abacus,
  * Visualize and Linear parts at number size level n, as the `number-size`
  * preset builds its part (`sizedPartsOf`; level 2: 3-digit numbers, no
@@ -768,6 +802,22 @@ export const POST = withAuth(
           { error: 'paceOverride: seconds per addition, over 0 and at most 60' },
           { status: 400 }
         )
+      }
+
+      // The times-tables preset's level and item count (multiply-divide §12.2)
+      const timesTablesBody = { level: body.level as unknown, items: body.items as unknown }
+      if (preset === 'times-tables') {
+        const whole = (v: unknown, top: number) =>
+          v === undefined || (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= top)
+        if (!whole(timesTablesBody.level, TIMES_TABLES_STEPS)) {
+          return NextResponse.json(
+            { error: `level: Times tables has levels 1 to ${TIMES_TABLES_STEPS}` },
+            { status: 400 }
+          )
+        }
+        if (!whole(timesTablesBody.items, 64)) {
+          return NextResponse.json({ error: 'items: 1 to 64' }, { status: 400 })
+        }
       }
 
       const sizeLevelBody = body.sizeLevel as unknown
@@ -1034,7 +1084,39 @@ export const POST = withAuth(
         })
       }
 
-      // 5c. The Abacus, Visualize and Linear parts at a number size level (N9.3)
+      // 5c. A Times tables part built directly in the last part's place (multiply-divide §12.2)
+      const timesTablesAt =
+        'timesTablesAt' in config
+          ? ((timesTablesBody.level as number | undefined) ?? config.timesTablesAt)
+          : undefined
+      if (timesTablesAt !== undefined) {
+        // The kid's own table facts, as Times tables' planner publishes them
+        const { facts } = await loadPlanners(
+          player.id,
+          new Date(),
+          undefined,
+          (kind) => kind === 'times_tables'
+        )
+        await setPlanFields(plan.id, (current) => {
+          const last = current.parts.length - 1
+          const held = current.parts[last]
+          const timesTables = buildTimesTablesPart({
+            level: timesTablesAt,
+            minutes: config.durationMinutes / current.parts.length,
+            partNumber: held.partNumber,
+            gameAfter: held.gameAfter ?? false,
+            shaky: facts.tableFacts?.shaky,
+            itemCount: timesTablesBody.items as number | undefined,
+          })
+          return {
+            parts: current.parts.map((part, i) =>
+              i === last ? (timesTables as unknown as typeof part) : part
+            ),
+          }
+        })
+      }
+
+      // 5d. The Abacus, Visualize and Linear parts at a number size level (N9.3)
       const sizeAt =
         (sizeLevelBody as number | undefined) ?? ('sizeAt' in config ? config.sizeAt : undefined)
       if (sizeAt !== undefined) {
@@ -1050,7 +1132,7 @@ export const POST = withAuth(
         }))
       }
 
-      // 5d. Override the first problem if custom terms were provided
+      // 5e. Override the first problem if custom terms were provided
       if (overrideProblemTerms && overrideProblemTerms.length > 0) {
         const customProblem: GeneratedProblem = {
           terms: overrideProblemTerms,

@@ -166,8 +166,8 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string; typeOnly?:
  */
 const FOLDER_EXEMPT_ALSO: Record<string, { modules: string[]; why: string }> = {
   'app/api/debug/practice-session/route.ts': {
-    modules: [`${PARTS}/counting-by/planner`],
-    why: "the debug route builds a Counting by part at a chosen level, past the standing gate and the flag, for e2e and photos, through the planner's own build (counting by CB9)",
+    modules: [`${PARTS}/counting-by/planner`, `${PARTS}/times-tables/planner`],
+    why: "the debug route builds a Counting by part and a Times tables part at a chosen level, past the standing gate and the flag, for e2e and photos, through each planner's own build (counting by CB9, multiply-divide §12.2)",
   },
 }
 
@@ -524,7 +524,8 @@ describe('kind-folder gate: a kind folder is imported only by the registries and
     // them, R7; K6b moved the max-terms selector into arithmetic's folder);
     // K6a-1's two standing readers now go through the planner registry
     expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(21)
-  })
+    // A walk of the whole tree: over a second on a laptop, several under CI's coverage run
+  }, 60_000)
 })
 
 describe('server-half gate: parts/<kind>/server.ts reaches no .tsx and nothing in @/db at runtime', () => {
@@ -615,7 +616,7 @@ describe('planner-registry gate (K6a): imported by three modules', () => {
     const sources: Record<string, string> = {}
     for (const full of sourceFiles(SRC)) sources[rel(full)] = fs.readFileSync(full, 'utf8')
     expect(plannerRegistryProblems(sources)).toEqual([])
-  })
+  }, 60_000)
 
   it("fails on a 'use client' module that reaches the planner side through any chain", () => {
     const planted = (extra: Record<string, string>) => {
@@ -665,7 +666,7 @@ describe('planner-registry gate (K6a): imported by three modules', () => {
       files.filter((f) => !isTestFile(f) && directiveOf(read(f)) === 'use client').length
     ).toBeGreaterThan(500)
     expect(clientPlannerReach(files, read)).toEqual([])
-  })
+  }, 60_000)
 
   it('the registry reaches neither the host (no cycle) nor a module the seed script cannot load', () => {
     const reached = new Set<string>()

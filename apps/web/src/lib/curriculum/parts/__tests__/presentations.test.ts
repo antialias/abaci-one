@@ -3,15 +3,23 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import type { SessionPart } from '@/db/schema/session-plans'
+import type { SessionPart, SkippedPart } from '@/db/schema/session-plans'
+import { describeSkippedPart } from '../../skipped-parts'
 import { arithmeticPresentations } from '../arithmetic/presentations'
-import { findPresentation, masteryModeOf, registeredPresentations } from '../presentations'
+import {
+  findPresentation,
+  isSelfPacedTry,
+  masteryModeOf,
+  presentationLabelOf,
+  registeredPresentations,
+} from '../presentations'
+import { partKinds } from '../registry'
 
 const part = (type: SessionPart['type'], useAbacus: boolean) =>
   ({ partNumber: 1, type, useAbacus }) as SessionPart
 
 describe('arithmetic presentations', () => {
-  it('registers abacus, visualization, linear, each its own mastery mode, and Flash, Listening, Friends and Counting by, none (K8, K10, K9, CB9)', () => {
+  it('registers abacus, visualization, linear, each its own mastery mode, and Flash, Listening, Friends, Counting by and Times tables, none (K8, K10, K9, CB9, multiply-divide T14)', () => {
     expect(registeredPresentations().map((p) => [p.id, p.masteryMode])).toEqual([
       ['abacus', 'abacus'],
       ['visualization', 'visualization'],
@@ -21,6 +29,7 @@ describe('arithmetic presentations', () => {
       ['static', 'read_abacus'],
       ['quickfire', null],
       ['chain', null],
+      ['tables', null],
     ])
   })
 
@@ -37,5 +46,44 @@ describe('arithmetic presentations', () => {
     expect(findPresentation('read_abacus.flash')).toBeUndefined()
     expect(masteryModeOf('read_abacus.flash')).toBe('read_abacus.flash')
     expect(masteryModeOf('linear')).toBe('linear')
+  })
+})
+
+describe('presentation ids are unique across kinds (multiply-divide D1, amended 2026-11-30)', () => {
+  it('no presentation id is registered by two kinds: readers look a presentation up by id alone', () => {
+    const owner = new Map<string, string>()
+    const clashes: string[] = []
+    for (const kind of partKinds.values()) {
+      for (const id of kind.presentations.keys()) {
+        const first = owner.get(id)
+        if (first !== undefined)
+          clashes.push(`"${id}" is registered by both ${first} and ${kind.id}`)
+        else owner.set(id, kind.id)
+      }
+    }
+    expect(clashes, clashes.join('; ')).toEqual([])
+    const ids = registeredPresentations().map((p) => p.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+describe('Times tables (multiply-divide T17)', () => {
+  it('its tries pace themselves (autoPause false, no host rule): out of every pace reader', () => {
+    expect(
+      isSelfPacedTry({ payload: { kind: 'times_tables', presentation: 'tables', level: 6 } })
+    ).toBe(true)
+    const own = registeredPresentations().filter((p) => p.label === 'Times tables')
+    expect(own.map((p) => [p.id, p.autoPause, p.masteryMode])).toEqual([['tables', false, null]])
+  })
+
+  it('the ordinary id lookup names it: the label, and a sat-out part', () => {
+    expect(presentationLabelOf('tables').label).toBe('Times tables')
+    expect(
+      describeSkippedPart({
+        type: 'tables' as SkippedPart['type'],
+        key: 'times_tables:tables',
+        reason: 'off',
+      })
+    ).toBe('Times tables skipped — turned off')
   })
 })

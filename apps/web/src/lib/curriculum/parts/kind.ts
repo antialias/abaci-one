@@ -239,8 +239,10 @@ export interface KidFacts {
   /**
    * The kuku facts by standing from the Times tables history, by line id
    * (`'3x4'`: 3 fours; both orders are lines): `known` = the last three
-   * first tries of the line all right, `shaky` = seen and not known
-   * (multiply-divide §4.1). Absent without a history. Published by the
+   * first tries of the line all right, `shaky` = at least one miss among
+   * the line's newest three counted first tries; a line seen once or twice
+   * and never missed is in neither (multiply-divide §4.1, amended
+   * 2026-11-30). Absent without a history. Published by the
    * Times tables planner.
    */
   tableFacts?: { known: readonly string[]; shaky: readonly string[] }
