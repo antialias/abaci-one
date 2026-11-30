@@ -12,7 +12,7 @@ import { db, schema } from '@/db'
 import { slimPartsSql } from '../../session-report-batch'
 import type { KidFacts, LevelInfo, Standing } from '../kind'
 import { heldTop, nextLevel } from '../ladder'
-import type { PartOutline, PartPlanner, PlanSpec } from '../planner-registry'
+import type { PartOutline, PartPlanner, PlannedPart } from '../planner-registry'
 import { TIMES_TABLES_KIND, TIMES_TABLES_PRESENTATION, type TimesTablesPart } from './content'
 import {
   type HistoryRow,
