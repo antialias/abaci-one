@@ -95,6 +95,14 @@ import {
 } from './presentations/listening/planner'
 import { LISTENING } from './presentations/listening/presentation'
 import { loadPacedHistoryRows } from './presentations/paced/history-query'
+import { isSizePresentation, parseSizeConfig, SIZE_FLAG, type SizeHistoryTry } from './size/entry'
+import {
+  partSizeOf,
+  partSizeRequestOf,
+  type SizeContext,
+  sizeContextOf,
+  sizePlanOf,
+} from './size/planner'
 import {
   type ArithmeticStandingInput,
   arithmeticStanding,
@@ -155,6 +163,8 @@ export interface ArithmeticContext {
   flash: FlashContext | null
   /** Listening's (K10); null when its flag is off or no skill is turned on */
   listening: ListeningContext | null
+  /** Number size's (N2); null when its flag is off or no skill is turned on */
+  size: SizeContext | null
 }
 
 /**
@@ -163,7 +173,8 @@ export interface ArithmeticContext {
  * read whatever `linear_readiness.enabled` says (`explanation` when the
  * caller already computed one, else computed here over the same inputs
  * `/offers` reads), and on the one history query (each reads its own
- * sessions out of it; Listening reads Flash's too).
+ * sessions out of it; Listening reads Flash's too). Number size (N2) reads
+ * the same explanation and rows when its flag is on (`size`).
  */
 async function loadPaced(
   playerId: string,
@@ -176,9 +187,17 @@ async function loadPaced(
     vetoes: ReadonlySet<string>
     policyConfig: unknown
     explanation: ReturnType<typeof explainLinearReadiness> | null
+    /** Number size's inputs when its flag is on; its history is null when the load read none */
+    size?: { config: unknown; rods: number; history: readonly SizeHistoryTry[] | null }
   }
-): Promise<{ flash: FlashContext | null; listening: ListeningContext | null }> {
-  if (!params.flashOn && !params.listeningOn) return { flash: null, listening: null }
+): Promise<{
+  flash: FlashContext | null
+  listening: ListeningContext | null
+  size: SizeContext | null
+}> {
+  if (!params.flashOn && !params.listeningOn && !params.size) {
+    return { flash: null, listening: null, size: null }
+  }
   const [rows, problemHistory] = await Promise.all([
     loadPacedHistoryRows(playerId),
     params.explanation || params.problemHistory
@@ -200,6 +219,16 @@ async function loadPaced(
     })
   const flashHistory = flashLevelSessionsOf(rows)
   return {
+    size: params.size
+      ? sizeContextOf({
+          config: parseSizeConfig(params.size.config),
+          rods: params.size.rods,
+          rows,
+          explanation,
+          activeSkills: params.skillMastery.filter((s) => isActive(s.practiceLevel)),
+          history: params.size.history,
+        })
+      : null,
     flash: params.flashOn ? flashContextOf(flashHistory, explanation, params.skillMastery) : null,
     listening: params.listeningOn
       ? listeningContextOf(
@@ -218,16 +247,25 @@ async function loadPaced(
  * mode; never throws for want of skills.
  */
 async function loadStandingContext(playerId: string): Promise<ArithmeticContext> {
-  const [skillMastery, problemHistory, vetoes, linearFlag, flashFlag, listeningFlag, abacusRods] =
-    await Promise.all([
-      getAllSkillMastery(playerId),
-      getRecentSessionResults(playerId, BKT_INTEGRATION_CONFIG.sessionHistoryDepth),
-      getLinearReadinessVetoes(playerId),
-      getFlag('linear_readiness.enabled'),
-      getFlag(FLASH_FLAG),
-      getFlag(LISTENING_FLAG),
-      abacusRodsOf(playerId),
-    ])
+  const [
+    skillMastery,
+    problemHistory,
+    vetoes,
+    linearFlag,
+    flashFlag,
+    listeningFlag,
+    abacusRods,
+    sizeFlag,
+  ] = await Promise.all([
+    getAllSkillMastery(playerId),
+    getRecentSessionResults(playerId, BKT_INTEGRATION_CONFIG.sessionHistoryDepth),
+    getLinearReadinessVetoes(playerId),
+    getFlag('linear_readiness.enabled'),
+    getFlag(FLASH_FLAG),
+    getFlag(LISTENING_FLAG),
+    abacusRodsOf(playerId),
+    getFlag(SIZE_FLAG),
+  ])
   const linearReadinessEnabled = linearFlag?.enabled ?? false
   const bktResults =
     problemHistory.length > 0
@@ -242,7 +280,7 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
         policy: resolveLinearEntryPolicy(linearFlag?.config),
       })
     : null
-  const { flash, listening } = await loadPaced(playerId, {
+  const { flash, listening, size } = await loadPaced(playerId, {
     flashOn: flashFlag?.enabled ?? false,
     listeningOn: listeningFlag?.enabled ?? false,
     skillMastery,
@@ -251,6 +289,9 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
     vetoes,
     policyConfig: linearFlag?.config,
     explanation,
+    ...(sizeFlag?.enabled
+      ? { size: { config: sizeFlag.config, rods: abacusRods, history: problemHistory } }
+      : {}),
   })
   return {
     standing: arithmeticStandingInputOf({
@@ -267,6 +308,7 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
     weakSkillIds: identifyWeakSkills(bktResults),
     flash,
     listening,
+    size,
   }
 }
 
@@ -294,6 +336,7 @@ async function loadSessionContext(
     flashFlag,
     listeningFlag,
     abacusRods,
+    sizeFlag,
   ] = await Promise.all([
     getPlayerCurriculum(playerId),
     getAllSkillMastery(playerId),
@@ -310,6 +353,7 @@ async function loadSessionContext(
     getFlag(FLASH_FLAG),
     getFlag(LISTENING_FLAG),
     abacusRodsOf(playerId),
+    getFlag(SIZE_FLAG),
   ])
 
   const loadDataMs = performance.now() - loadDataStart
@@ -463,6 +507,7 @@ async function loadSessionContext(
       abacusRods,
       flash: null,
       listening: null,
+      size: null,
     }
   }
 
@@ -547,7 +592,7 @@ async function loadSessionContext(
   // Flash (K8) and Listening (K10) read the same explanation, computed for
   // them when the flag above is off; the history it is computed over is the
   // one loaded here when the mode loaded one
-  const { flash, listening } = await loadPaced(playerId, {
+  const { flash, listening, size } = await loadPaced(playerId, {
     flashOn: flashFlag?.enabled ?? false,
     listeningOn: listeningFlag?.enabled ?? false,
     skillMastery,
@@ -556,11 +601,22 @@ async function loadSessionContext(
     vetoes: linearVetoes,
     policyConfig: linearReadinessFlag?.config,
     explanation: linearExplanation,
+    // Number size (N3): the classic modes read no history, so no entry is ready
+    ...(sizeFlag?.enabled
+      ? {
+          size: {
+            config: sizeFlag.config,
+            rods: abacusRods,
+            history: usesBktTargeting ? problemHistory : null,
+          },
+        }
+      : {}),
   })
 
   return {
     flash,
     listening,
+    size,
     standing,
     noSkills: false,
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
@@ -676,13 +732,16 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
           ? listeningStanding(ctx.listening)
           : arithmeticStanding(ctx.standing, presentation),
 
-  // Flash's ladder (K8) and Listening's (K10); the other presentations have none
+  // Flash's ladder (K8), Listening's (K10), and the size ladder of the other
+  // three when its flag is on (number size N3)
   level: (ctx, presentation, settings) =>
     presentation === FLASH_ANZAN
       ? flashLevelInfo(ctx.flash, settings)
       : presentation === LISTENING
         ? listeningLevelInfo(ctx.listening, settings)
-        : null,
+        : ctx.size && isSizePresentation(presentation)
+          ? sizePlanOf(ctx.size, presentation, settings).info
+          : null,
 
   secondsPerItem: (ctx, presentation, settings) =>
     presentation === FLASH_ANZAN
@@ -775,6 +834,16 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
             ? session.visualConstraints
             : (session.linearConstraints ?? session.visualConstraints)
 
+      // Number size (N2): the part's width and its stretch slots, when the flag is on
+      const sizePlan =
+        ctx.size && isSizePresentation(partType)
+          ? sizePlanOf(ctx.size, partType, settingsOf(spec.part))
+          : null
+      const sizeRequest =
+        sizePlan && ctx.size
+          ? partSizeRequestOf(sizePlan, ctx.size, partConstraints.allowedSkills)
+          : undefined
+
       const rawPart = await buildSessionPartAsync(
         partNumber,
         partType,
@@ -805,8 +874,10 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
                 total,
               })
             }
-          : undefined
+          : undefined,
+        sizeRequest
       )
+      const size = sizePlan ? partSizeOf(sizePlan, sizeRequest, rawPart.slots) : undefined
 
       // Linear's abacus is its setting's (the ramp for Automatic); non-linear
       // parts keep the useAbacus the builder set. Every part names its
@@ -815,6 +886,7 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
         ...(useAbacus === undefined ? rawPart : { ...rawPart, useAbacus }),
         presentation: partType,
         gameAfter,
+        ...(size ? { size } : {}),
       }
       parts.push(part)
 

@@ -262,7 +262,9 @@ export const MCP_TOOLS = [
       "when none is stored), every practice part with the student's standing on it (ready, not yet with the reason, " +
       'looks mastered), at most one offer, and the trace of the last sessions (how each plan became its parts: ' +
       'minutes, what sat out and why: too-short (under the 2-minute floor), not-ready, vetoed, no-visual-skills, ' +
-      'off, unknown).',
+      'off, unknown). A part with a ladder carries its level: Flash, Listening and Read the abacus always; ' +
+      'Abacus, Visualize and Linear their number size (2- or 3-digit numbers) when that is turned on, with a ' +
+      'note saying whether the part reaches one digit wider and, if not, why.',
     inputSchema: {
       type: 'object',
       properties: {
