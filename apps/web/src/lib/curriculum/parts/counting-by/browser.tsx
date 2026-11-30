@@ -1,0 +1,256 @@
+'use client'
+
+/**
+ * Counting by's browser half (counting by CB3, CB5, CB7, CB8): the
+ * optimistic check (display only; the server judges), the try items, the
+ * views, and the wire it writes (the record body with its timed check-ins,
+ * the do-over write, the observer broadcast). The broadcast is the shared
+ * `BroadcastState`: the stretch's start and terms as
+ * `currentProblem.terms`, the expected value as its `answer`, and the live
+ * phase in `presentationState`.
+ */
+
+import { RetryTransitionScreen } from '@/components/practice/session/RetryTransitionScreen'
+import type { InterludeProps, SessionKind } from '@/components/practice/session/sessionKind'
+import type { BroadcastState } from '@/components/practice/session/types'
+import { startTryClock, type TryResult } from '@/components/practice/session/useTryLifecycle'
+import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
+import type { BrowserKind } from '../browser-kind'
+import type { RetryRoundItem } from '../cursor/retry-rounds'
+import { expectedOf, termsOf, valueAt } from './chain'
+import { COUNTING_KIND, type CountingItem, countingContentOf, runOf } from './content'
+import { CountingItemCard } from './browser/ItemCard'
+import { CountingItemView } from './browser/ItemView'
+import { CountingObserverView, countingLiveOf } from './browser/ObserverView'
+import { CountingTryCard } from './browser/TryCard'
+import type {
+  CountingAttempt,
+  CountingLiveState,
+  CountingOutgoing,
+  CountingTryItem,
+} from './browser/types'
+import { timedMarkWords } from './browser/words'
+import { isCleanStretch } from './history'
+import { countingPayloadTimed } from './content'
+
+/** No retry rounds: one first try per stretch (CB1) */
+const MAX_ROUNDS = 0
+
+/** What the check reads: an attempt, with the value its check-in asks for (the view sets it) */
+type Checked = { expected?: number }
+
+const check = (at: Checked, answer: number) => at.expected !== undefined && answer === at.expected
+
+export const countingBrowserKind: BrowserKind<Checked, number> = {
+  id: COUNTING_KIND,
+  check,
+}
+
+const PHASES = new Set(['problem', 'feedback', 'tutorial'])
+
+/** The stretch on screen as the watcher reads it: its operands, expected value and live phase */
+function wireOf(
+  parts: readonly SessionPart[],
+  attempt: CountingAttempt
+): { terms: number[]; answer: number; live: CountingLiveState } | null {
+  const part = parts[attempt.partIndex]
+  if (!part) return null
+  const content = countingContentOf(part)
+  const run = runOf(content, attempt.item)
+  if (!run) return null
+  const startValue = valueAt(run, attempt.item.from)
+  return {
+    terms: [startValue, ...termsOf(run, attempt.item)],
+    answer: expectedOf(run, attempt.item),
+    live: {
+      cue: attempt.item.cue,
+      startValue,
+      timed: attempt.timed.length,
+      ...(attempt.lastTimed
+        ? { lastTimed: { value: attempt.lastTimed.value, on: attempt.lastTimed.on } }
+        : {}),
+      ...(attempt.stage ? { stage: attempt.stage } : {}),
+    },
+  }
+}
+
+/** The broadcast body as an observer received it; null when no stretch can be drawn from it. */
+export function countingObservedStateOf(display: unknown): BroadcastState | null {
+  if (!display || typeof display !== 'object') return null
+  const d = display as Record<string, unknown>
+  const problem = d.currentProblem as { terms?: unknown; answer?: unknown } | undefined
+  const terms = Array.isArray(problem?.terms) ? problem.terms : []
+  if (terms.length < 2 || !terms.every((t) => typeof t === 'number')) return null
+  if (typeof problem?.answer !== 'number') return null
+  const live = countingLiveOf(d.presentationState)
+  if (!live) return null
+  const item = d.item as BroadcastState['item'] | undefined
+  return {
+    currentProblem: { terms: terms as number[], answer: problem.answer },
+    slotId: typeof d.slotId === 'string' ? d.slotId : '',
+    phase: PHASES.has(d.phase as string) ? (d.phase as BroadcastState['phase']) : 'problem',
+    studentAnswer: typeof d.studentAnswer === 'string' ? d.studentAnswer : '',
+    isCorrect: typeof d.isCorrect === 'boolean' ? d.isCorrect : null,
+    startedAt: typeof d.startedAt === 'number' ? d.startedAt : 0,
+    purpose: 'focus',
+    item: item ?? { partIndex: 0, itemId: '', doOver: false, round: 0 },
+    presentationState: live,
+  }
+}
+
+/**
+ * A right check-in whose stretch had a timed check-in off the way (CB4,
+ * CB8): the summary lists it greyed, not as a miss, in C82's words; null
+ * for a clean stretch or a wrong one (a miss already)
+ */
+export function countingSlipOnTheWayOf(result: SlotResult): string | null {
+  if (!result.isCorrect || isCleanStretch({ isCorrect: true, payload: result.payload })) return null
+  const timed = countingPayloadTimed(result.payload)
+  return timedMarkWords(timed.length, timed.filter((t) => !t.placement.on).length)
+}
+
+function CountingInterlude({ isVisible, round, itemCount, student, onComplete }: InterludeProps) {
+  return (
+    <RetryTransitionScreen
+      isVisible={isVisible}
+      epochNumber={round}
+      problemCount={itemCount}
+      student={student}
+      onComplete={onComplete}
+    />
+  )
+}
+
+export const countingSessionKind: SessionKind<
+  CountingTryItem,
+  CountingAttempt,
+  CountingOutgoing,
+  never,
+  number,
+  Checked
+> = {
+  id: COUNTING_KIND,
+  check,
+  maxRounds: MAX_ROUNDS,
+  tryItems: {
+    attemptOf: (item) => ({
+      ...item,
+      ...startTryClock(),
+      userAnswer: '',
+      timed: [],
+      lastIndex: item.item.from,
+    }),
+    outgoingOf: (attempt: CountingAttempt, result: TryResult) => ({
+      key: `${attempt.partIndex}-${attempt.itemId}-${attempt.round}`,
+      attempt,
+      result,
+    }),
+    settleOutgoing: (outgoing, result) => ({ ...outgoing, result }),
+  },
+
+  tryItemOf({ partIndex, itemId, round, item }, { doOver }) {
+    const shown = item as RetryRoundItem<CountingItem> | null
+    if (
+      !shown ||
+      typeof shown.from !== 'number' ||
+      typeof shown.count !== 'number' ||
+      typeof shown.run !== 'number' ||
+      typeof shown.cue !== 'object' ||
+      shown.cue === null
+    ) {
+      return null
+    }
+    return {
+      partIndex,
+      itemId,
+      itemIndex: shown.itemIndex,
+      // A do-over is shown with no round (the record sends 0)
+      round: doOver ? 0 : round,
+      item: { itemId, run: shown.run, from: shown.from, count: shown.count, cue: shown.cue },
+    }
+  },
+
+  positionOf: (_parts, attempt) => ({
+    partIndex: attempt.partIndex,
+    itemId: attempt.itemId,
+    round: attempt.round,
+  }),
+
+  doOverWriteOf({ playerId, planId, plan, redo, result, originalWasCorrect }) {
+    const part = plan.parts[redo.partIndex]
+    if (!part) return null
+    const slotIndex = countingContentOf(part).items.findIndex((i) => i.itemId === redo.itemId)
+    if (slotIndex < 0) return null
+    return {
+      playerId,
+      planId,
+      result: { ...result, slotId: redo.itemId, slotIndex, originalSlotIndex: slotIndex },
+      redoContext: {
+        itemId: redo.itemId,
+        originalPartIndex: redo.partIndex,
+        originalSlotIndex: slotIndex,
+        originalWasCorrect,
+      },
+    }
+  },
+
+  // No retry rounds: never an interlude
+  roundSizeOf: () => 0,
+
+  broadcastPhaseOf: () => null,
+
+  broadcastOf: (parts, attempt, { phase, isCorrect, startedAt, item }) => {
+    const wire = wireOf(parts as SessionPart[], attempt)
+    return {
+      currentProblem: { terms: wire?.terms ?? [], answer: wire?.answer ?? 0 },
+      slotId: attempt.itemId,
+      phase,
+      studentAnswer: attempt.userAnswer,
+      isCorrect,
+      startedAt,
+      purpose: 'focus',
+      item,
+      ...(wire ? { presentationState: wire.live } : {}),
+    }
+  },
+
+  outgoingBroadcastOf(parts, outgoing, last, { doOver, startedAt }) {
+    const at = outgoing.attempt
+    const wire = wireOf(parts as SessionPart[], at)
+    const same =
+      last && last.item.partIndex === at.partIndex && last.item.itemId === at.itemId
+        ? last.item
+        : null
+    return {
+      currentProblem: { terms: wire?.terms ?? [], answer: wire?.answer ?? 0 },
+      slotId: at.itemId,
+      phase: 'feedback',
+      studentAnswer: at.userAnswer,
+      isCorrect: outgoing.result === 'correct',
+      startedAt,
+      purpose: 'focus',
+      item: same ?? { partIndex: at.partIndex, itemId: at.itemId, doOver, round: at.round },
+      ...(wire ? { presentationState: wire.live } : {}),
+    }
+  },
+
+  observedStateOf: countingObservedStateOf,
+
+  // The watcher's mirror: as many rods as the stretch's widest value
+  mirrorColumnsOf: (state) => {
+    const widest = Math.max(
+      1,
+      ...state.currentProblem.terms.slice(0, 1),
+      state.currentProblem.answer
+    )
+    return String(Math.abs(Math.round(widest))).length
+  },
+
+  slipOnTheWayOf: countingSlipOnTheWayOf,
+
+  ItemView: CountingItemView,
+  ObserverView: CountingObserverView,
+  TryCard: CountingTryCard,
+  ItemCard: CountingItemCard,
+  Interlude: CountingInterlude,
+}

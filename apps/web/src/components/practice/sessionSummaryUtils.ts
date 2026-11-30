@@ -6,7 +6,11 @@
 
 import { countedTries, isExcludedTry } from '@/db/schema/session-plan-helpers'
 import type { ProblemSlot, SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
-import { itemDotsIndexOf, summarySlotsOf } from '@/lib/curriculum/parts/browser-registry'
+import {
+  itemDotsIndexOf,
+  summarySlotsOf,
+  trySlipOnTheWayOf,
+} from '@/lib/curriculum/parts/browser-registry'
 import { isSelfPacedTry } from '@/lib/curriculum/parts/presentations'
 import { partItemsOf } from '@/lib/curriculum/parts/registry'
 
@@ -33,7 +37,7 @@ export interface ProblemWithContext {
 /**
  * Reason why a problem needs attention
  */
-export type AttentionReason = 'incorrect' | 'slow' | 'help-used'
+export type AttentionReason = 'incorrect' | 'slow' | 'help-used' | 'slip-on-the-way'
 
 /**
  * A problem that needs the student's attention
@@ -41,6 +45,8 @@ export type AttentionReason = 'incorrect' | 'slow' | 'help-used'
 export interface ProblemNeedingAttention extends ProblemWithContext {
   /** Why this problem needs attention */
   reasons: AttentionReason[]
+  /** The kind's words for a slip on the way (`slip-on-the-way`): listed greyed, not a miss */
+  slipOnTheWay?: string
 }
 
 // ============================================================================
@@ -167,11 +173,20 @@ export function filterProblemsNeedingAttention(
       reasons.push('help-used')
     }
 
+    // A right try its kind saw a slip in on the way (listed greyed, not a miss)
+    const slipOnTheWay = problem.result.isCorrect
+      ? trySlipOnTheWayOf(problem.part, problem.result)
+      : null
+    if (slipOnTheWay) {
+      reasons.push('slip-on-the-way')
+    }
+
     // Only include if there's at least one reason
     if (reasons.length > 0) {
       needsAttention.push({
         ...problem,
         reasons,
+        ...(slipOnTheWay ? { slipOnTheWay } : {}),
       })
     }
   }
