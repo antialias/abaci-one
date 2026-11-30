@@ -26,11 +26,18 @@ const part: MultiplyPart = {
   },
 }
 const content = multiplyKind.contentOf(part)
-const snap = (itemId: string, answer: unknown, payload?: unknown, outcome = 'answered') =>
+const snap = (
+  itemId: string,
+  answer: unknown,
+  payload?: unknown,
+  outcome = 'answered',
+  tryKind: 'first' | 'retry' | 'do_over' = 'retry'
+) =>
   (multiplyKind.snapshotOf as NonNullable<typeof multiplyKind.snapshotOf>)(content, itemId, {
     outcome: outcome as 'answered',
     answer: answer as number,
     payload: payload as never,
+    tryKind,
   })
 
 describe('Multiply: the server kind (T12)', () => {
@@ -68,6 +75,15 @@ describe('Multiply: the server kind (T12)', () => {
       fields: { hadHelp: true, helpTrigger: 'manual' },
     })
     expect(snap('a', 92, { kind: 'multiply', help: 'yes' })?.payload).not.toHaveProperty('help')
+  })
+
+  it('drops help on a first try: Show me opens only on an item that came back', () => {
+    const first = snap('a', 92, { kind: 'multiply', help: true }, 'answered', 'first')
+    expect(first?.payload).not.toHaveProperty('help')
+    expect(first?.fields).not.toHaveProperty('hadHelp')
+    expect(
+      snap('a', 92, { kind: 'multiply', help: true }, 'answered', 'do_over')?.payload
+    ).toMatchObject({ help: true })
   })
 
   it('refuses a non-whole answer as malformed', () => {

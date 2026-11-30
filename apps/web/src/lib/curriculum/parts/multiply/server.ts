@@ -109,7 +109,8 @@ export const multiplyKind: PartKind<MultiplyContent, State, ShownItem, MultiplyP
     if (answered && !isWholeAnswer(t.answer)) throw new MalformedTrySubmissionError('answer')
     const typed = answered ? (t.answer as number) : null
     const slip = typed !== null && typed !== a * b ? multiplySlipOf(a, b, typed) : null
-    const help = helpOf(t.payload)
+    // Show me opens only on an item that came back: a first try had no help
+    const help = t.tryKind !== 'first' && helpOf(t.payload)
     const payload: MultiplyPayload = {
       kind: MULTIPLY_KIND,
       presentation: MULTIPLY_PRESENTATION,
