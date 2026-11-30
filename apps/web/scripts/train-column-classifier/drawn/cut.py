@@ -31,6 +31,10 @@ import numpy as np
 
 import common
 
+# render.py's default cut-quad inset (mm from the frame's outer edges), for drawings
+# that do not record their own (the original drawings did not).
+DEFAULT_QUAD_INSET_MM = (10.7, 8.5)
+
 
 def parse_args():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -39,6 +43,7 @@ def parse_args():
     ap.add_argument("--cuts", type=int, default=2, help="cuts per drawing (default 2)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--blur", type=float, default=1.3, help="largest Gaussian blur sigma, px (default 1.3)")
+    ap.add_argument("--threads", type=int, default=3, help="OpenCV threads (default 3)")
     return ap.parse_args()
 
 
@@ -61,6 +66,7 @@ def main():
     import cv2
 
     args = parse_args()
+    common.cap_opencv(args.threads)
     rng = np.random.default_rng(args.seed)
     files = sorted(Path(args.renders).rglob("*.jpg"), key=str)
     # skip a drawing whose .json is missing or was cut short (a render stopped mid-write)
@@ -83,8 +89,9 @@ def main():
             sloppy = k > 0 and rng.random() < 0.35
             if sloppy:
                 qx, qy, wobble = rng.uniform(7, 13), rng.uniform(5.5, 11), 3.0
-            else:
-                qx, qy, wobble = 10.7, 8.5, 1.2  # where the phone marks the cut corners (render.py's quad)
+            else:  # where the phone marks the cut corners: the drawing's own quad inset
+                qx, qy = j.get("quad_inset_mm", DEFAULT_QUAD_INSET_MM)
+                wobble = 1.2
             quad = np.float32([[qx, fd - qy], [fw - qx, fd - qy], [fw - qx, qy], [qx, qy]])
             quad = quad + rng.uniform(-wobble, wobble, (4, 2)).astype(np.float32)
             src = cv2.perspectiveTransform(quad[None], to_picture)[0]

@@ -58,9 +58,22 @@ def read_heads(heaven, earth):
     return digit, confidence
 
 
+def cap_opencv(threads):
+    """OpenCV uses every core by default; the laptop is shared."""
+    import cv2
+
+    cv2.setNumThreads(threads)
+
+
 def setup_tensorflow(threads):
-    """Import TensorFlow quietly with a capped thread count (the laptop is shared)."""
+    """Import TensorFlow quietly with capped op threads (the laptop is shared).
+
+    This caps TensorFlow's own op pools. The trainer's tf.data input pipeline
+    (train_model.py maps with AUTOTUNE) keeps its own pool, which is not capped
+    here; run trainings under nice."""
     import warnings
+
+    cap_opencv(threads)
 
     warnings.filterwarnings("ignore")
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
@@ -99,3 +112,10 @@ def split_by_picture(pic, rng, fraction=8):
     held = set(pics[: len(pics) // fraction].tolist())
     val = np.array([p in held for p in pic])
     return ~val, val
+
+
+def refuse_existing(folder, force):
+    """Training is not repeatable, so never replace a trained reader silently."""
+    folder = Path(folder)
+    if folder.exists() and any(folder.iterdir()) and not force:
+        raise SystemExit(f"{folder} already exists; choose another --out (or --force to replace it)")

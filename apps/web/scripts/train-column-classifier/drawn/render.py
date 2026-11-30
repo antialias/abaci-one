@@ -22,6 +22,7 @@ Writes NNNNN.jpg (640x1138, JPEG 92) and NNNNN.json:
   outer     the frame's four outer corners in the picture (0-1, y down)
   frame_mm  the frame's outer width and depth
   tilt_deg, dist_mm, sun_el_deg  scene settings
+  quad_inset_mm  the cut quad's inset (--quad-inset-x/-y), which cut.py uses for its careful cut
 
 The same seed draws the same scenes (Python's random.Random(SEED), drawn in a fixed order).
 """
@@ -293,6 +294,7 @@ def main():
                 "tilt_deg": math.degrees(tilt),
                 "dist_mm": dist,
                 "sun_el_deg": math.degrees(elevation),
+                "quad_inset_mm": [QX, QY],
             }, f)
     print("rendered", ARGS.count)
 

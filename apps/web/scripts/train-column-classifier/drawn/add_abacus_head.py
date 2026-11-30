@@ -49,6 +49,7 @@ def parse_args():
     ap.add_argument("abacus", help="drawn abacus column pictures (.npz from cut.py); all are used")
     ap.add_argument("not_abacus", help="not-abacus column pictures (.npz from make_negatives.py)")
     ap.add_argument("--out", default=None, help="model folder (default: data/vision-training/drawn/models/gated-s<seed>)")
+    ap.add_argument("--force", action="store_true", help="replace an existing output folder")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--threads", type=int, default=3, help="TensorFlow intra-op threads (default 3)")
@@ -78,6 +79,7 @@ def fold_into_outputs(base, g, keras, layers):
 def main():
     args = parse_args()
     out = Path(args.out) if args.out else common.WORK_DIR / "models" / f"gated-s{args.seed}"
+    common.refuse_existing(out, args.force)
     tf = common.setup_tensorflow(args.threads)
     from tensorflow import keras
     from tensorflow.keras import layers
@@ -114,6 +116,9 @@ def main():
                 .map(lambda x, t, w: (augment(x, training=True), t, w), num_parallel_calls=2)
                 .prefetch(2))
     val_ds = tf.data.Dataset.from_tensor_slices((X_val, g_val)).batch(128).prefetch(2)
+    pool = tf.data.Options()
+    pool.threading.private_threadpool_size = args.threads  # this script builds its own pipeline, so cap it too
+    train_ds, val_ds = train_ds.with_options(pool), val_ds.with_options(pool)
 
     t0 = time.time()
     history = head.fit(train_ds, validation_data=val_ds, epochs=args.epochs, verbose=0, callbacks=[

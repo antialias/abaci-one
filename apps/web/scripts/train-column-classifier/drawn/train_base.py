@@ -6,8 +6,11 @@ Uses the repo trainer's own model, augmentation and settings
 validation loss). No real picture is read: validation is one drawing in eight,
 held out whole (all its columns and cuts).
 
-8,000 drawn column pictures (1,000 drawings, two cuts each) were enough; all
-16,800 did not read real pictures better.
+The default, about 8,000 drawn column pictures (1,000 drawings, two cuts
+each), is not the published base reader's 5,808-picture slice. Single runs
+with 8,000 and with all 16,800 read real pictures about equally (98.0 and
+98.5 %, different seeds), inside the training noise. Training is not
+repeatable even with the same seed: score what you get (score.py).
 
 Writes OUT/column-classifier.keras and OUT/recipe.json.
 
@@ -30,6 +33,7 @@ def parse_args():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("columns", help="drawn column pictures, the .npz cut.py wrote")
     ap.add_argument("--out", default=None, help="model folder (default: data/vision-training/drawn/models/base-s<seed>)")
+    ap.add_argument("--force", action="store_true", help="replace an existing output folder")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max", type=int, default=8000,
                     help="use about this many column pictures, whole drawings at a time (0 = all; default 8000)")
@@ -41,6 +45,7 @@ def parse_args():
 def main():
     args = parse_args()
     out = Path(args.out) if args.out else common.WORK_DIR / "models" / f"base-s{args.seed}"
+    common.refuse_existing(out, args.force)
     tf = common.setup_tensorflow(args.threads)
     T = common.trainer()
 
@@ -56,6 +61,9 @@ def main():
     train_pics = set(pics[len(pics) // 8:].tolist())
     train = np.array([p in train_pics for p in pic])
     val = np.array([p in val_pics for p in pic])
+    if not val.any() or not train.any():
+        raise SystemExit(f"--max {args.max} leaves {len(pics)} drawings: too few for a validation set "
+                         "(one drawing in eight). Raise --max or use 0 for all.")
 
     def part(mask):
         return (data["X"][mask].astype(np.float32) / 255.0)[..., None], data["y"][mask].astype(np.int64)

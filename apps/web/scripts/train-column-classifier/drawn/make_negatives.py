@@ -52,6 +52,7 @@ def parse_args():
     ap.add_argument("desk", help="folder of whole-desk drawings (render.py --scene desk: NNNNN.jpg + NNNNN.json)")
     ap.add_argument("out", help="output .npz")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--threads", type=int, default=3, help="OpenCV threads (default 3)")
     return ap.parse_args()
 
 
@@ -125,6 +126,7 @@ def main():
     import cv2
 
     args = parse_args()
+    common.cap_opencv(args.threads)
     rng = np.random.default_rng(args.seed)
     X, pic, kind = [], [], []
 
@@ -135,6 +137,10 @@ def main():
             kind.append(k)
 
     files = sorted(Path(args.desk).glob("*.jpg"), key=str)
+    # skip a drawing whose .json is missing or was cut short (a render stopped mid-write)
+    files = [f for f in files if f.with_suffix(".json").exists() and f.with_suffix(".json").stat().st_size > 50]
+    if not files:
+        raise SystemExit(f"no desk drawings (NNNNN.jpg with its .json) in {args.desk}")
     for pi, f in enumerate(files):
         im = cv2.imread(str(f))
         H, W = im.shape[:2]

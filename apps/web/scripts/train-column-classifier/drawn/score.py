@@ -14,7 +14,8 @@ reading the app would throw away as unsure the same as one it would show.
 
 --badly-cut takes a local JSON list of real picture file names that are not a
 properly cut abacus (for example sittings cut from the wrong part of the
-frame); those are scored as their own group and left out of "ordinary". The
+frame); those are scored as their own group and left out of "ordinary"
+(without it, every picture is in one group, "all pictures"). The
 list holds player and session ids, so keep it out of the repo.
 
 --frames DIR scores whole pictures (not an abacus cut): each picture's middle
@@ -57,19 +58,19 @@ def parse_args():
     return ap.parse_args()
 
 
-def acceptance_rows(digit, conf, y, mask):
-    rows = []
+def acceptance_lines(name, digit, conf, y, mask):
+    n = int(mask.sum())
+    wrong = digit != y
+    lines = []
     for floor in FLOORS:
         accepted = mask & (conf >= floor)
-        n = int(mask.sum())
-        wrong = digit != y
-        rows.append((
-            floor,
-            100 * accepted.sum() / n,
-            100 * wrong[accepted].mean() if accepted.any() else float("nan"),
-            100 * (wrong & accepted).sum() / n,
-        ))
-    return rows
+        if not accepted.any():
+            lines.append(f"  {name:18s} floor {floor}: accepted   0.0 %   (none accepted)")
+            continue
+        lines.append(f"  {name:18s} floor {floor}: accepted {100 * accepted.sum() / n:5.1f} %"
+                     f"   wrong among accepted {100 * wrong[accepted].mean():5.2f} %"
+                     f"   wrong and accepted, of all {100 * (wrong & accepted).sum() / n:5.2f} %")
+    return lines
 
 
 def frame_columns(path):
@@ -91,14 +92,17 @@ def frame_columns(path):
 
 
 def load_frames(folder, every):
-    files = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png"))[::every]
+    every_file = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
+    files = every_file[::every]
     cols = []
     for p in files:
         c = frame_columns(p)
         if c is not None:
             cols.extend(c)
+    if not cols:
+        raise SystemExit(f"--frames {folder}: no readable .jpg/.png pictures there")
     X = np.array(cols, np.float32).reshape(-1, common.COLUMN_H, common.COLUMN_W, 1) / 255.0
-    return X
+    return X, len(every_file)
 
 
 def main():
@@ -107,18 +111,25 @@ def main():
     X, y, names = common.load_real_columns(args.data_dir)
     labels = [f"{int(d)}/{n}" for d, n in zip(y, names)]
 
-    groups = [("ordinary pictures", np.ones(len(y), bool))]
+    groups = [("all pictures", np.ones(len(y), bool))]
     if args.badly_cut:
         listed = set(json.loads(Path(args.badly_cut).read_text()))
         bad = np.array([n in listed or k in listed for n, k in zip(names, labels)])
+        found = set(names) | set(labels)
+        unmatched = len([n for n in listed if n not in found])
+        if not bad.any():
+            raise SystemExit(f"--badly-cut {args.badly_cut}: none of its {len(listed)} names is a picture in "
+                             f"{args.data_dir}")
         groups = [("ordinary pictures", ~bad), ("badly cut list", bad)]
-        print(f"real column pictures: {len(y)} ({int((~bad).sum())} ordinary, {int(bad.sum())} on the badly cut list)")
+        print(f"real column pictures: {len(y)} ({int((~bad).sum())} ordinary, {int(bad.sum())} on the badly cut list"
+              f"; {unmatched} listed names not found)")
     else:
         print(f"real column pictures: {len(y)}")
 
-    frames_X = load_frames(args.frames, args.frames_every) if args.frames else None
-    if frames_X is not None:
-        print(f"whole pictures handed over as if cut: {len(frames_X) // 4}")
+    frames_X = None
+    if args.frames:
+        frames_X, total = load_frames(args.frames, args.frames_every)
+        print(f"whole pictures handed over as if cut: {len(frames_X) // 4} (every {args.frames_every} of {total})")
 
     for path in args.models:
         model = tf.keras.models.load_model(path, compile=False)
@@ -130,9 +141,8 @@ def main():
             if len(groups) > 1:
                 print(f"  {name:18s} raw digit accuracy {100 * (digit == y)[mask].mean():.2f} % of {int(mask.sum())}")
         for name, mask in groups:
-            for floor, acc, wrong_acc, wrong_all in acceptance_rows(digit, conf, y, mask):
-                print(f"  {name:18s} floor {floor}: accepted {acc:5.1f} %   wrong among accepted {wrong_acc:5.2f} %"
-                      f"   wrong and accepted, of all {wrong_all:5.2f} %")
+            if mask.any():
+                print("\n".join(acceptance_lines(name, digit, conf, y, mask)))
         if frames_X is not None:
             fh, fe = model.predict(frames_X, batch_size=512, verbose=0)
             _, fconf = common.read_heads(fh, fe)
