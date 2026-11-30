@@ -27,7 +27,7 @@ const part: MultiplyPart = {
 }
 const content = multiplyKind.contentOf(part)
 const snap = (itemId: string, answer: unknown, payload?: unknown, outcome = 'answered') =>
-  multiplyKind.snapshotOf(content, itemId, {
+  (multiplyKind.snapshotOf as NonNullable<typeof multiplyKind.snapshotOf>)(content, itemId, {
     outcome: outcome as 'answered',
     answer: answer as number,
     payload: payload as never,
@@ -49,7 +49,9 @@ describe('Multiply: the server kind (T12)', () => {
       rods: 4,
       item: { a: 23, b: 4 },
     })
-    expect((s?.payload as { item: { skills: string[] } }).item.skills.length).toBeGreaterThan(0)
+    expect(
+      (s?.payload as unknown as { item: { skills: string[] } }).item.skills.length
+    ).toBeGreaterThan(0)
     expect(s?.payload).not.toHaveProperty('slip')
     expect(s?.payload).not.toHaveProperty('help')
     expect(s?.fields).toMatchObject({ slotId: 'a', slotIndex: 0, studentAnswer: 92 })

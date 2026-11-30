@@ -15,13 +15,12 @@ import { MalformedTrySubmissionError } from '../../malformed-try-error'
 import { retryRoundsCursor } from '../cursor/retry-rounds'
 import type { ItemFacts, PartKind, TryStory } from '../kind'
 import { multiplySlipOf } from '../soroban/slips'
-import { multiplySteps, rodsOf, type Worked } from '../soroban/steps'
+import type { Worked } from '../soroban/steps'
 import {
   isWholeAnswer,
   MULTIPLY_KIND,
   MULTIPLY_PRESENTATION,
   type MultiplyContent,
-  type MultiplyFact,
   type MultiplyItem,
   type MultiplyPart,
   type MultiplyPayload,
@@ -29,6 +28,7 @@ import {
   multiplyContentOf,
   multiplyLine,
   multiplyPayloadItem,
+  workedOf,
 } from './content'
 import { multiplyAbacus } from './presentations'
 
@@ -39,19 +39,6 @@ type ShownItem = NonNullable<ReturnType<typeof cursor.expectedItem>>
 
 function itemIn(content: MultiplyContent, itemId: string): MultiplyItem | undefined {
   return content.items.find((i) => i.itemId === itemId)
-}
-
-/**
- * The item worked on its own rods (the help's steps and their skills); null
- * for numbers the engine does not take (a malformed stored item)
- */
-export function workedOf(fact: MultiplyFact, rods?: number): Worked | null {
-  try {
-    const needed = rodsOf({ op: 'multiply', multiplicand: fact.a, multiplier: fact.b })
-    return multiplySteps(fact.a, fact.b, Math.max(needed, rods ?? needed))
-  } catch {
-    return null
-  }
 }
 
 /** The bead skills of the item's steps, once each, in step order (I6, as K7 keeps tags) */

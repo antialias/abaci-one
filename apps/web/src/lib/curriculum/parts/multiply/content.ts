@@ -10,6 +10,7 @@ import type { TryPayload } from '@/db/schema/session-plans'
 import type { StoredPart } from '../kind'
 import type { MultiplyItem } from '../soroban/generate'
 import { type MultiplySlip, type MultiplySlipDetail, multiplySlipDetailOf } from '../soroban/slips'
+import { multiplySteps, rodsOf, type Worked } from '../soroban/steps'
 
 export type { MultiplyItem }
 
@@ -68,6 +69,19 @@ export const multiplyAnswerOf = (fact: MultiplyFact): number => fact.a * fact.b
 export const isWholeAnswer = (v: unknown): v is number =>
   Number.isSafeInteger(v) && (v as number) >= 0
 
+/**
+ * The item worked on its own rods (the help's steps and their skills); null
+ * for numbers the engine does not take (a malformed stored item)
+ */
+export function workedOf(fact: MultiplyFact, rods?: number): Worked | null {
+  try {
+    const needed = rodsOf({ op: 'multiply', multiplicand: fact.a, multiplier: fact.b })
+    return multiplySteps(fact.a, fact.b, Math.max(needed, rods ?? needed))
+  } catch {
+    return null
+  }
+}
+
 /** A stored try's item, when its payload holds one */
 export function multiplyPayloadItem(payload: unknown): MultiplyFact | null {
   const item = (payload as { item?: unknown } | null | undefined)?.item as
@@ -89,26 +103,6 @@ export function multiplyLine(fact: MultiplyFact, answer: number | null = null): 
   return answer === null ? `${fact.a} × ${fact.b}` : `${fact.a} × ${fact.b} = ${answer}`
 }
 
-const PLURALS = [
-  'zeros',
-  'ones',
-  'twos',
-  'threes',
-  'fours',
-  'fives',
-  'sixes',
-  'sevens',
-  'eights',
-  'nines',
-]
-const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
-
-/** The table line the help says: "2 threes are 6", "1 four is 4" */
-function tableLine(d: number, e: number): string {
-  const times = d === 1 ? `1 ${ONES[e]}` : `${d} ${PLURALS[e]}`
-  return `${times} ${d === 1 ? 'is' : 'are'} ${d * e}`
-}
-
 /**
  * The line a named slip says (§9): MU-E1 one rod off; MU-E2 a one-digit
  * product put down without its 0; MU-E3 a digit of the multiplicand never
@@ -123,7 +117,7 @@ export function slipLineOf(detail: MultiplySlipDetail, multiplicand: number): st
       const { d, e, product } = detail
       if (d === undefined || e === undefined || product === undefined) return null
       // MU-E2
-      return `${tableLine(d, e)} — that's 0${product}: nothing on the first rod, ${product} on the next.`
+      return `${d} ${e}s are ${product} — that's 0${product}: nothing on the first rod, ${product} on the next.`
     }
     case 'digit-skipped':
       if (detail.d === undefined) return null
@@ -156,6 +150,22 @@ export function slipLineOfTry(
  */
 export function lastTimeLine(slipLine: string): string {
   return `Last time: ${slipLine.charAt(0).toLowerCase()}${slipLine.slice(1)}`
+}
+
+/**
+ * A slip line as the feedback card draws it (concept 3): the part before
+ * its colon, or its first sentence, said strongly, then the rest on a line
+ * of its own
+ */
+export function splitSlipLine(line: string): [string, string] {
+  const colon = line.indexOf(': ')
+  if (colon >= 0) {
+    // The rest goes on its own line, so it starts as a sentence does
+    const rest = line.slice(colon + 2)
+    return [line.slice(0, colon + 1), rest.charAt(0).toUpperCase() + rest.slice(1)]
+  }
+  const match = /^(.+?[.!?])\s+(.+)$/s.exec(line)
+  return match ? [match[1], match[2]] : [line, '']
 }
 
 /** MU4 */
