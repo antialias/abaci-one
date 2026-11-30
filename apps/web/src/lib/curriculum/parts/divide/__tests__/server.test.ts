@@ -185,6 +185,22 @@ describe('the kind, pure', () => {
     )
   })
 
+  it('drops help on a first try: Show me opens only on an item that came back', () => {
+    const snap = (tryKind: 'first' | 'retry' | 'do_over') =>
+      divideKind.snapshotOf!(content, 'a', {
+        outcome: 'answered',
+        answer: { quotient: 21, remainder: 2 },
+        payload: { kind: 'divide', help: true },
+        tryKind,
+      })!
+    expect(snap('first').payload).not.toHaveProperty('help')
+    expect(snap('first').fields).not.toHaveProperty('hadHelp')
+    for (const later of ['retry', 'do_over'] as const) {
+      expect(snap(later).payload).toMatchObject({ help: true })
+      expect(snap(later).fields).toMatchObject({ hadHelp: true, helpTrigger: 'manual' })
+    }
+  })
+
   it('tells the song the worked steps and the help, and the share card the facts (§11)', () => {
     const payload = divideKind.snapshotOf!(content, 'a', {
       outcome: 'answered',

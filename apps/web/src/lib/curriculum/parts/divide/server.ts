@@ -122,7 +122,9 @@ export const divideKind: PartKind<DivideContent, State, ShownItem, DividePart> =
     const said = answered ? (t.answer as { quotient: number; remainder: number }) : null
     const slip = said ? divideSlipOf(dividend, divisor, said) : null
     const right = divideAnswerOf({ dividend, divisor })
-    const help = (t.payload as { help?: unknown } | null | undefined)?.help === true
+    // Show me opens only on an item that came back: a first try had no help
+    const help =
+      t.tryKind !== 'first' && (t.payload as { help?: unknown } | null | undefined)?.help === true
     const payload: DividePayload = {
       kind: DIVIDE_KIND,
       presentation: DIVIDE_PRESENTATION,
@@ -145,7 +147,9 @@ export const divideKind: PartKind<DivideContent, State, ShownItem, DividePart> =
         studentAnswer: said ? said.quotient : t.outcome === 'skipped' ? right.quotient : 0,
         skillsExercised: [],
         usedOnScreenAbacus: false,
-        ...(t.outcome === 'skipped' ? { hadHelp: true, helpTrigger: 'manual' as const } : {}),
+        ...(help || t.outcome === 'skipped'
+          ? { hadHelp: true, helpTrigger: 'manual' as const }
+          : {}),
       },
       payload,
     }
