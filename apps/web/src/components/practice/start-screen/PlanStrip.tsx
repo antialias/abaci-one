@@ -42,6 +42,8 @@ export function PlanStrip({ dialogWidth }: { dialogWidth: number | null }) {
     gameBreakEnabled,
     showGameBreakSettings,
     initialPlanOpen,
+    studentId,
+    studentName,
   } = useStartPracticeModal()
   const [open, setOpen] = useState<Open>(() =>
     initialPlanOpen === 'add'
@@ -196,6 +198,7 @@ export function PlanStrip({ dialogWidth }: { dialogWidth: number | null }) {
                   initialPlan={offers.plan}
                   durationMinutes={durationMinutes}
                   wide={wide}
+                  kid={{ id: studentId, name: studentName }}
                 />
               )
             )}

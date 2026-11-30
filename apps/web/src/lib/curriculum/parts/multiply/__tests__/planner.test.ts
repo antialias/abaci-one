@@ -106,7 +106,8 @@ describe("Multiply's standing (T6)", () => {
       level: 6,
       of: 8,
       max: 6,
-      note: "Levels past 6 need a wider abacus. Fern's abacus is set to 4 rods — if it has more, change it in Abacus Studio.",
+      note: 'Levels past 6 need a wider abacus.',
+      rods: { count: 4, saved: false },
     })
     const atEight = ctx([session(8, 10, 0), session(8, 10, 1), session(8, 10, 2)])
     expect(standing(atEight, 'multiply', facts())).toEqual({
@@ -124,8 +125,21 @@ describe("Multiply's level (amendment 11)", () => {
       of: 8,
       label: 'One digit times one digit',
       labels: expect.any(Array),
+      rods: { count: 5, saved: false },
     })
     expect(info.labels).toHaveLength(8)
+  })
+
+  it('carries the rods it was worked out on, and whether they are saved for the kid', () => {
+    expect(level(ctx(), 'multiply', undefined, facts({ abacusRodsSaved: true })).rods).toEqual({
+      count: 5,
+      saved: true,
+    })
+    // No rods published: the leaf's default, not saved
+    expect(level(ctx(), 'multiply', undefined, facts({ abacusRods: undefined })).rods).toEqual({
+      count: 4,
+      saved: false,
+    })
   })
 
   it('the skills cap at 4 without a ten-complement, with its own note (MU6)', () => {
@@ -143,9 +157,9 @@ describe("Multiply's level (amendment 11)", () => {
     expect(capNoteOf(facts({ abacusRods: 4, practisingSkillIds: [] }), 'Fern')).toBe(
       skillsCapNote(4, 'Fern')
     )
-    expect(capNoteOf(facts({ abacusRods: 4 }), 'Fern')).toBe(rodsCapNote(6, 'Fern', 4))
+    expect(capNoteOf(facts({ abacusRods: 4 }), 'Fern')).toBe(rodsCapNote(6))
     // No rods published: the default 4
-    expect(capNoteOf(facts({ abacusRods: undefined }), 'Fern')).toBe(rodsCapNote(6, 'Fern', 4))
+    expect(capNoteOf(facts({ abacusRods: undefined }), 'Fern')).toBe(rodsCapNote(6))
   })
 
   it("a nudge past the cap is held at it; a nudge is the grown-up's", () => {

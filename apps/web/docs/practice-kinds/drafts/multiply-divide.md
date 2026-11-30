@@ -262,6 +262,9 @@ of the soroban; the help's picture draws the rightmost 9 rods of their 17 with t
   in Abacus Studio.` with "Abacus Studio" a link to `/create/abacus` with the kid picked (where the kid's
   "my abacus" record is saved). Offer, never
   change: the app neither guesses nor alters the setting.
+  **Amended 2026-11-30:** SH1 is now `Levels past {fit} need a wider abacus.`; `level()` also returns
+  `rods: { count, saved }` (`LevelInfo.rods`, kind-blind), and `LevelPanel` draws the rods line with a
+  grown-up's control to set the kid's `columns` right there (§16 SH1).
 - **Looks-mastered is only at the full top.** `heldTop` at a capped top does not make a `looks-mastered`
   offer (the right next step is a wider abacus, not removal): standing stays `ready`, and the note says why.
 - When the rods grow, `fit` grows and the ladder continues from the level the kid is at; nothing is reset.
@@ -931,7 +934,7 @@ the tier that built it; one review per PR, then ship.
 | DV8 not yet, too few rods | `Divide needs an abacus with at least {min} rods; {name}'s has {rods}.` (Added 2026-11-30, MU7's form: when the kid's rods fit no level, `fit(rods) = 0`; `{min}` is level 1's `rodsFor`. It stands before DV2 and DV3; no `Levels past…` note goes with it, and the planner builds no part.) |
 | DV-S1, DV-Q1 … DV-R3 | as §8.5 |
 | DV-E1 … DV-E4 | as §9 |
-| SH1 cap note | `Levels past {fit} need a wider abacus. {Name}'s abacus is set to {rods} rods — if it has more, change it in Abacus Studio.` |
+| SH1 cap note | `Levels past {fit} need a wider abacus.` (Amended 2026-11-30: the level panel draws the rods as their own line under it, `{Name}'s abacus: {rods} rods`, with `(not set yet)` when they are not saved for the kid, and a grown-up's Change/Set that saves the kid's `columns` in place (`LevelInfo.rods`); the note no longer sends anyone to Abacus Studio. Was: `… {Name}'s abacus is set to {rods} rods — if it has more, change it in Abacus Studio.`) |
 | SH2 looks mastered | = C15 `At the top level for three sessions in a row.` |
 
 ---

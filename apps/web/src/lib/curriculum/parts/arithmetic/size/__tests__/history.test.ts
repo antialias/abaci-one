@@ -127,6 +127,7 @@ describe('levels, caps and notes (N1, N3, N5)', () => {
       label: '2-digit numbers',
       labels: ['2-digit numbers', '3-digit numbers'],
       note: 'Every fifth problem or so reaches into 3-digit numbers. Nine right out of ten makes that the usual size.',
+      rods: { count: 4, saved: false },
     })
   })
   it('9 of 10 stretch right: level 2, the top, no stretch (C89)', () => {
@@ -148,7 +149,16 @@ describe('levels, caps and notes (N1, N3, N5)', () => {
     const plan = sizePlanOf(ctx([], { rods: 3 }), 'abacus', { level: { level: 2, at: AT } })
     expect(plan).toMatchObject({ level: 1, cap: 1, stretchDigits: null })
     expect(plan.info.max).toBe(1)
-    expect(plan.info.note).toMatch(/^Numbers wider than 2 digits need an abacus with more than 3/)
+    expect(plan.info.note).toBe('Numbers wider than 2 digits need an abacus with more than 3 rods.')
+    expect(plan.info.rods).toEqual({ count: 3, saved: false })
+  })
+  it("Abacus's level carries the rods, saved for the kid; the head's never does", () => {
+    // Not said: not saved
+    expect(ctx([]).rodsSaved).toBe(false)
+    const kid = { ...ctx([], { rods: 13 }), rodsSaved: true }
+    expect(sizePlanOf(kid, 'abacus', undefined).info.rods).toEqual({ count: 13, saved: true })
+    expect(sizePlanOf(kid, 'visualization', undefined).info).not.toHaveProperty('rods')
+    expect(sizePlanOf(kid, 'linear', undefined).info).not.toHaveProperty('rods')
   })
   it('Visualize at 1 with Abacus at 1: max 1, no stretch, C91', () => {
     const plan = sizePlanOf(ctx([]), 'visualization', undefined)

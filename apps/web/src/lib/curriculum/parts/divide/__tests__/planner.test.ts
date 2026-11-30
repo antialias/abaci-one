@@ -119,13 +119,14 @@ describe('the standing, pure (T6)', () => {
     const at8 = [session(8), session(8), session(8)]
     const capped = { ...ready, abacusRods: 4 }
     expect(divideStanding(at8, capped)).toEqual({ state: 'ready' })
-    expect(divideLevelInfo(at8, undefined, capped, 'Fern')).toEqual({
+    expect(divideLevelInfo(at8, undefined, capped)).toEqual({
       level: 8,
       of: 10,
       max: 8,
       label: DIVIDE_LEVELS[7].label,
       labels: DIVIDE_LEVELS.map((l) => l.label),
-      note: "Levels past 8 need a wider abacus. Fern's abacus is set to 4 rods — if it has more, change it in Abacus Studio.",
+      note: 'Levels past 8 need a wider abacus.',
+      rods: { count: 4, saved: false },
     })
     const at10 = [session(10), session(10), session(10)]
     const wide = { ...ready, abacusRods: 5 }
@@ -133,17 +134,24 @@ describe('the standing, pure (T6)', () => {
       state: 'looks-mastered',
       detail: 'At the top level for three sessions in a row.',
     })
-    expect(divideLevelInfo(at10, undefined, wide, 'Fern')).not.toHaveProperty('note')
+    expect(divideLevelInfo(at10, undefined, wide)).not.toHaveProperty('note')
+    // The rods ride every level, capped or not, saved for the kid or assumed
+    expect(divideLevelInfo(at10, undefined, wide).rods).toEqual({ count: 5, saved: false })
+    expect(
+      divideLevelInfo(at10, undefined, { ...wide, abacusRods: 13, abacusRodsSaved: true }).rods
+    ).toEqual({ count: 13, saved: true })
+    // No rods published: the leaf's default, not saved
+    expect(divideLevelInfo([], undefined, ready).rods).toEqual({ count: 4, saved: false })
     // Two at the top is not three
     expect(divideStanding(at10.slice(0, 2), wide)).toEqual({ state: 'ready' })
   })
 
   it('the ladder never climbs past what the rods fit; a nudge past it is held at the cap', () => {
     const nudge = { level: { level: 10, at: '2026-01-01T00:00:00.000Z' } }
-    expect(divideLevelInfo([], nudge, { ...ready, abacusRods: 4 }, 'Fern').level).toBe(8)
-    expect(divideLevelInfo([], nudge, { ...ready, abacusRods: 5 }, 'Fern').level).toBe(10)
+    expect(divideLevelInfo([], nudge, { ...ready, abacusRods: 4 }).level).toBe(8)
+    expect(divideLevelInfo([], nudge, { ...ready, abacusRods: 5 }).level).toBe(10)
     // Too narrow for anything past level 2
-    expect(divideLevelInfo([], undefined, { ...ready, abacusRods: 3 }, 'Fern')).toMatchObject({
+    expect(divideLevelInfo([], undefined, { ...ready, abacusRods: 3 })).toMatchObject({
       level: 1,
       max: 2,
     })
@@ -170,7 +178,10 @@ describe('the standing, pure (T6)', () => {
       level: 8,
       max: 8,
     })
-    expect(dividePlanner.level!(ctx, 'divide', undefined, facts)?.note).toContain('4 rods')
+    expect(dividePlanner.level!(ctx, 'divide', undefined, facts)).toMatchObject({
+      note: 'Levels past 8 need a wider abacus.',
+      rods: { count: 4, saved: false },
+    })
     expect(dividePlanner.standing(ctx, 'divide', facts)).toEqual({ state: 'ready' })
     // The pace is the capped level's, as the panel's
     expect(dividePlanner.secondsPerItem!(ctx, 'divide', undefined, facts)).toBe(
@@ -259,7 +270,9 @@ describe("Divide's planner through the host", () => {
       .values({ playerId, columns: 3, updatedAt: Date.now() })
     const three = (await getOffers(playerId)).kinds.find((k) => k.key === KEY)
     expect(three?.level).toMatchObject({ level: 1, max: 2 })
-    expect(three?.level?.note).toContain('3 rods')
+    expect(three?.level?.note).toBe('Levels past 2 need a wider abacus.')
+    // Saved for this kid: the start screen's line says so
+    expect(three?.level?.rods).toEqual({ count: 3, saved: true })
     expect(three?.secondsPerItem).toBe(DIVIDE_LEVELS[0].secondsPerItem)
     await eph.db
       .update(schema.playerAbacusIdentity)

@@ -40,7 +40,7 @@ const HISTORY_PLANS = 30
 export interface DivideContext {
   /** The sessions of the Divide part, newest first */
   history: LevelSession[]
-  /** The kid's name, for the cap note (SH1) */
+  /** The kid's name, for the too-few-rods reason (DV8) */
   name: string
 }
 
@@ -128,8 +128,7 @@ function levelNow(history: readonly LevelSession[], settings: unknown, steps: nu
 export function divideLevelInfo(
   history: readonly LevelSession[],
   settings: unknown,
-  facts: KidFacts,
-  name: string
+  facts: KidFacts
 ): LevelInfo {
   const rods = rodsOfFacts(facts)
   const fit = divideFit(rods)
@@ -139,7 +138,8 @@ export function divideLevelInfo(
     of: DIVIDE_STEPS,
     label: divideLevel(level).label,
     labels: DIVIDE_LEVELS.map((l) => l.label),
-    ...(fit < DIVIDE_STEPS ? { max: Math.max(1, fit), note: capNote(fit, name, rods) } : {}),
+    ...(fit < DIVIDE_STEPS ? { max: Math.max(1, fit), note: capNote(fit) } : {}),
+    rods: { count: rods, saved: facts.abacusRodsSaved ?? false },
   }
 }
 
@@ -200,8 +200,7 @@ export const dividePlanner: PartPlanner<DivideContext, DividePart> = {
 
   standing: (ctx, _presentation, facts) => divideStanding(ctx.history, facts, ctx.name),
 
-  level: (ctx, _presentation, settings, facts) =>
-    divideLevelInfo(ctx.history, settings, facts, ctx.name),
+  level: (ctx, _presentation, settings, facts) => divideLevelInfo(ctx.history, settings, facts),
 
   // The level the part will run: the ladder's, held at what the rods fit
   secondsPerItem: (ctx, _presentation, settings, facts) =>

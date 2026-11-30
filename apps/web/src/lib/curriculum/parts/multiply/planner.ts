@@ -55,9 +55,11 @@ const HISTORY_PLANS = 30
 /** The kid's name in a note, when the row has none */
 const NO_NAME = 'This child'
 
-/** SH1: the rods hold the ladder (§3.4) */
-export const rodsCapNote = (top: number, name: string, rods: number) =>
-  `Levels past ${top} need a wider abacus. ${name}'s abacus is set to ${rods} rods — if it has more, change it in Abacus Studio.`
+/**
+ * SH1: the rods hold the ladder (§3.4). The rods and the control to set
+ * them are the level panel's own line (`LevelInfo.rods`), right under it
+ */
+export const rodsCapNote = (top: number) => `Levels past ${top} need a wider abacus.`
 
 /** MU6 (amendment 11, a new copy row): the kid's bead skills hold the ladder */
 export const skillsCapNote = (top: number, name: string) =>
@@ -116,9 +118,7 @@ export function capNoteOf(facts: MultiplyFacts, name: string): string | undefine
   if (tooFewRods(facts)) return undefined
   const top = multiplyTopOf(facts)
   if (top >= MULTIPLY_STEPS) return undefined
-  return rodsTopOf(facts) <= skillsTopOf(facts)
-    ? rodsCapNote(top, name, rodsOf(facts))
-    : skillsCapNote(top, name)
+  return rodsTopOf(facts) <= skillsTopOf(facts) ? rodsCapNote(top) : skillsCapNote(top, name)
 }
 
 export interface MultiplyBuild {
@@ -209,6 +209,7 @@ export const multiplyPlanner: PartPlanner<MultiplyContext, MultiplyPart> = {
       label: multiplyLevel(level).label,
       labels: MULTIPLY_LEVELS.map((l) => l.label),
       ...(note !== undefined ? { max: top, note } : {}),
+      rods: { count: rodsOf(facts), saved: facts.abacusRodsSaved ?? false },
     }
   },
 

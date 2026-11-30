@@ -13,7 +13,8 @@ import type { PracticePlan } from '@/db/schema/player-session-preferences'
 import { settingsPanelOf } from '@/lib/curriculum/parts/browser-registry'
 import { canMoveMinute, settingsOf } from '@/lib/curriculum/plan/practice-plan'
 import { css } from '../../../../styled-system/css'
-import { LevelPanel } from './LevelPanel'
+import type { AbacusRods } from '@/lib/curriculum/parts/kind'
+import { LevelPanel, type LevelPanelKid } from './LevelPanel'
 import { PanelLabel } from './PanelCard'
 import { type PartView, tileMinutes } from './plan-view'
 import type { PlanDraft } from './usePlanDraft'
@@ -31,6 +32,8 @@ export interface PartPanelProps {
   initialPlan: PracticePlan
   durationMinutes: number
   wide: boolean
+  /** The kid, for the level's rods line; absent draws none */
+  kid?: LevelPanelKid
   now?: () => Date
 }
 
@@ -38,11 +41,20 @@ export interface PartPanelProps {
 export function shownLevel(
   view: PartView,
   initialPlan: PracticePlan
-): { level: number; of: number; label: string | null; note?: string; max?: number } | null {
+): {
+  level: number
+  of: number
+  label: string | null
+  note?: string
+  max?: number
+  rods?: AbacusRods
+} | null {
   const info = view.offer?.level
   if (!info) return null
   // The ladder's cap and its line, when the kind gives them (absent: as before)
   const max = info.max === undefined ? {} : { max: info.max }
+  // The rods are the kid's, whatever level is shown
+  const rods = info.rods === undefined ? {} : { rods: info.rods }
   const note = info.note === undefined ? {} : { note: info.note }
   const set = levelSettingOf(view.part.settings)
   const before = initialPlan.parts.find(
@@ -63,9 +75,10 @@ export function shownLevel(
       label,
       ...(set.level === info.level ? note : {}),
       ...max,
+      ...rods,
     }
   }
-  return { level: info.level, of: info.of, label: info.label, ...note, ...max }
+  return { level: info.level, of: info.of, label: info.label, ...note, ...max, ...rods }
 }
 
 function levelSettingOf(settings: unknown): LevelSetting | null {
@@ -84,6 +97,7 @@ export function PartPanel({
   initialPlan,
   durationMinutes,
   wide,
+  kid,
   now = currentTime,
 }: PartPanelProps) {
   const { resolvedTheme } = useTheme()
@@ -187,6 +201,8 @@ export function PartPanel({
       label={level.label ?? ''}
       note={level.note}
       max={level.max}
+      rods={level.rods}
+      kid={kid}
       onNudge={nudgeLevel}
     />
   )
