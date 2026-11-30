@@ -13,6 +13,7 @@
  *   BASE_URL=http://localhost:3032 npx playwright test friends-part --workers=1
  */
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
+import { answerArithmetic } from './helpers/answerArithmetic'
 
 const FLAG = 'practice_kinds.friends'
 const SHOTS = process.env.K9_SHOTS_DIR
@@ -86,42 +87,6 @@ async function getPlan(request: APIRequestContext, playerId: string, planId: str
 
 async function shot(page: Page, name: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` })
-}
-
-/** Types the shown arithmetic problem's answer and waits for the server to store the try */
-async function answerArithmetic(
-  page: Page,
-  request: APIRequestContext,
-  playerId: string,
-  planId: string
-) {
-  await expect(page.locator('[data-component="active-session"]')).toHaveAttribute(
-    'data-phase',
-    'inputting',
-    { timeout: 20000 }
-  )
-  const problem = page.locator('[data-component="vertical-problem"][data-status="active"]')
-  await expect(problem).toBeVisible({ timeout: 15000 })
-  const value = await problem.getAttribute('data-correct-answer')
-  if (!value) throw new Error('No data-correct-answer on vertical problem')
-  const before = (await getPlan(request, playerId, planId)).results.length
-  // Keys go to the item once the last one has slid off
-  await expect(page.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
-  // The item listens for keys once it knows the device has a keyboard: the
-  // first key is pressed until its digit shows (as glitch-notes' pressFirstKey)
-  const cells = problem.locator('[data-element="answer-cell"]')
-  await expect(async () => {
-    if ((await cells.count()) === 0) await page.keyboard.press(value[0])
-    await expect(cells).not.toHaveCount(0, { timeout: 1000 })
-  }).toPass({ timeout: 10000 })
-  for (const digit of value.slice(1)) await page.keyboard.press(digit)
-  // Arithmetic submits a right answer by itself; Enter when it waits for one
-  if (await problem.isVisible()) await page.keyboard.press('Enter')
-  await expect
-    .poll(async () => (await getPlan(request, playerId, planId)).results.length, {
-      timeout: 15000,
-    })
-    .toBe(before + 1)
 }
 
 /**
