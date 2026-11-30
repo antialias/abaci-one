@@ -31,6 +31,10 @@ import {
 } from '@/lib/curriculum/parts/multiply/planner'
 import { loadPlanners } from '@/lib/curriculum/parts/planner-registry'
 import { partKinds } from '@/lib/curriculum/parts/registry'
+import {
+  buildTimesTablesPart,
+  TIMES_TABLES_STEPS,
+} from '@/lib/curriculum/parts/times-tables/planner'
 import { weightsFromPlan } from '@/lib/curriculum/plan/practice-plan'
 import { setPracticingSkills } from '@/lib/curriculum/progress-manager'
 import { setPlanFields } from '@/lib/curriculum/row-cas'
@@ -81,6 +85,12 @@ interface Preset {
    */
   countingAt?: number
   countingItems?: number
+  /**
+   * The last part is replaced by a Times tables part at this level, built
+   * directly (multiply-divide §12.2): no standing, no flag. The body's
+   * `level` (1 to 7) and `items` (1 to 64) override it for this preset.
+   */
+  timesTablesAt?: number
   /**
    * The last part is replaced by a Multiply part at this level on
    * `multiplyRods` rods (default the kid's), `multiplyItems` problems, built
@@ -444,6 +454,27 @@ const PRESETS = {
       useAdaptiveSelection: false,
     } satisfies GameBreakSettings,
   },
+  /**
+   * Times tables alone at level 1, two minutes, no game break
+   * (multiply-divide §12.2): built directly in the place the abacus part
+   * holds, whatever the flag and the standing. Its lines come from the kid's
+   * own history (shaky lines three times a pass); the body's `level` and
+   * `items` set the level and the count.
+   */
+  'times-tables': {
+    durationMinutes: 2,
+    parts: [{ kind: 'arithmetic', presentation: 'abacus', gameAfter: false }],
+    overrideProblemsPerPart: 1,
+    timesTablesAt: 1,
+    gameBreakSettings: {
+      enabled: false,
+      maxDurationMinutes: 0,
+      selectionMode: 'kid-chooses' as const,
+      selectedGame: null,
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
   /** 1 part (abacus only), 1 problem, no game break */
   minimal: {
     durationMinutes: 1,
@@ -610,6 +641,15 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
  * at level n, built directly as the `counting-by` presets build theirs (no
  * flag, no standing); any other value is a 400.
  *
+ * `paceOverride: s` (a number of seconds, over 0 and at most 60) is the
+ * Counting by part's pace, its seconds per addition, in place of the level's
+ * default: a small one forces the check-in timer to fire soon (counting by
+ * T12). A session without a Counting by part ignores it; any value but
+ * such a number is a 400.
+ *
+ * `preset: 'times-tables'` takes `level` (1 to 7) and `items` (1 to 64) for
+ * its Times tables part; any other value is a 400.
+ *
  * `multiplyAt: n` (1 to 8) replaces the last part with a Multiply part at
  * level n, and `multiplyRods: r` (1 to 21, §12.2) builds it for r rods, as
  * the `multiply` preset builds its own (no flag, no standing; a level past
@@ -645,6 +685,36 @@ export const POST = withAuth(
           { error: `countingAt: Counting by has levels 1 to ${COUNTING_STEPS}` },
           { status: 400 }
         )
+      }
+
+      const paceOverride = body.paceOverride as unknown
+      if (
+        paceOverride !== undefined &&
+        (typeof paceOverride !== 'number' ||
+          !Number.isFinite(paceOverride) ||
+          paceOverride <= 0 ||
+          paceOverride > 60)
+      ) {
+        return NextResponse.json(
+          { error: 'paceOverride: seconds per addition, over 0 and at most 60' },
+          { status: 400 }
+        )
+      }
+
+      // The times-tables preset's level and item count (multiply-divide §12.2)
+      const timesTablesBody = { level: body.level as unknown, items: body.items as unknown }
+      if (preset === 'times-tables') {
+        const whole = (v: unknown, top: number) =>
+          v === undefined || (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= top)
+        if (!whole(timesTablesBody.level, TIMES_TABLES_STEPS)) {
+          return NextResponse.json(
+            { error: `level: Times tables has levels 1 to ${TIMES_TABLES_STEPS}` },
+            { status: 400 }
+          )
+        }
+        if (!whole(timesTablesBody.items, 64)) {
+          return NextResponse.json({ error: 'items: 1 to 64' }, { status: 400 })
+        }
       }
 
       const multiplyAtBody = body.multiplyAt as unknown
@@ -914,6 +984,7 @@ export const POST = withAuth(
             gameAfter: held.gameAfter,
             facts,
             itemCount: 'countingItems' in config ? config.countingItems : undefined,
+            ...(paceOverride !== undefined ? { secondsPerAddition: paceOverride as number } : {}),
           })
           return {
             parts: current.parts.map((part, i) =>
@@ -923,7 +994,39 @@ export const POST = withAuth(
         })
       }
 
-      // 5c. A Multiply part built directly in the last part's place (§12.2)
+      // 5c. A Times tables part built directly in the last part's place (multiply-divide §12.2)
+      const timesTablesAt =
+        'timesTablesAt' in config
+          ? ((timesTablesBody.level as number | undefined) ?? config.timesTablesAt)
+          : undefined
+      if (timesTablesAt !== undefined) {
+        // The kid's own table facts, as Times tables' planner publishes them
+        const { facts } = await loadPlanners(
+          player.id,
+          new Date(),
+          undefined,
+          (kind) => kind === 'times_tables'
+        )
+        await setPlanFields(plan.id, (current) => {
+          const last = current.parts.length - 1
+          const held = current.parts[last]
+          const timesTables = buildTimesTablesPart({
+            level: timesTablesAt,
+            minutes: config.durationMinutes / current.parts.length,
+            partNumber: held.partNumber,
+            gameAfter: held.gameAfter ?? false,
+            shaky: facts.tableFacts?.shaky,
+            itemCount: timesTablesBody.items as number | undefined,
+          })
+          return {
+            parts: current.parts.map((part, i) =>
+              i === last ? (timesTables as unknown as typeof part) : part
+            ),
+          }
+        })
+      }
+
+      // 5d. A Multiply part built directly in the last part's place (§12.2)
       const multiplyAt =
         (multiplyAtBody as number | undefined) ??
         ('multiplyAt' in config ? config.multiplyAt : undefined)
@@ -961,7 +1064,7 @@ export const POST = withAuth(
           })
       }
 
-      // 5d. Override the first problem if custom terms were provided
+      // 5e. Override the first problem if custom terms were provided
       if (overrideProblemTerms && overrideProblemTerms.length > 0) {
         const customProblem: GeneratedProblem = {
           terms: overrideProblemTerms,

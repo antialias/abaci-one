@@ -15,12 +15,14 @@ import { friendsKind } from './friends/server'
 import type { AnyPartKind, ItemRef, StoredPart } from './kind'
 import { multiplyKind } from './multiply/server'
 import { readAbacusKind } from './read-abacus/server'
+import { timesTablesKind } from './times-tables/server'
 
 export const partKinds: ReadonlyMap<string, AnyPartKind> = new Map([
   [arithmeticKind.id, arithmeticKind as AnyPartKind],
   [readAbacusKind.id, readAbacusKind as unknown as AnyPartKind],
   [friendsKind.id, friendsKind as unknown as AnyPartKind],
   [countingKind.id, countingKind as unknown as AnyPartKind],
+  [timesTablesKind.id, timesTablesKind as unknown as AnyPartKind],
   [multiplyKind.id, multiplyKind as unknown as AnyPartKind],
 ])
 

@@ -59,6 +59,13 @@ export interface SessionPart {
    * true, as every part was before.
    */
   gameAfter?: boolean
+  /**
+   * The part's number size (number size N2): its level on the size ladder,
+   * its ordinary width in digits, and its stretch slots' width and how many
+   * were built (null when none were). Written by the server only when it
+   * differs from today's: level above 1, or stretch slots present.
+   */
+  size?: { level: number; digits: number; stretch: { digits: number; count: number } | null }
 }
 
 /**
@@ -98,6 +105,12 @@ export interface ProblemSlot {
   }
   /** Explanation of how term count range was determined (for tooltip display) */
   termCountExplanation?: TermCountExplanation
+  /**
+   * A stretch problem (number size N2): one digit wider than its part's size,
+   * on the kid's solid skills only. Its purpose stays `challenge`, which a tab
+   * on an older bundle knows how to draw.
+   */
+  stretch?: { digits: number }
 }
 
 export interface ProblemConstraints {
