@@ -8,11 +8,20 @@
  * the bar (the session mode answered as a progression with a math sentence,
  * as no debug preset's kid shows it).
  *
+ * A phone turned, by touch (Gitea #54): the site's bar steps aside and the
+ * shell starts at the top; the keypad runs top to bottom down the right edge
+ * with every key the thing under its own centre (at 667x375 and 568x320),
+ * the bar and box ending at its left edge. The shell keeps that edge through
+ * the practice part whether or not the keypad is mounted (paused: no sideways
+ * jump from item to item) and takes the full width in the game break; held
+ * upright or on a tablet, the site's bar is back and the shell starts under it.
+ *
  * Turns `practice_kinds.divide` on for the run and puts it back after.
  *
  *   PORT=3038 npx @playwright/test test e2e/practice-shell.spec.ts --reporter=line
  */
 import { type APIRequestContext, devices, expect, type Page, test } from '@playwright/test'
+import { answerArithmetic } from './helpers/answerArithmetic'
 
 const FLAG = 'practice_kinds.divide'
 let flagBefore: boolean | null = null
@@ -94,6 +103,41 @@ async function expectBoxUnderBar(page: Page, label: string) {
   }).toPass({ timeout: 5000 })
 }
 
+/** The shell, the bar, the box and the turned keypad's boxes, and each key's hit */
+async function shellLayout(page: Page) {
+  return page.evaluate(() => {
+    const shell = document.querySelector('[data-component="practice-shell"]')!
+    const bar = document.querySelector('[data-component="practice-sub-nav"]')!
+    const box = document.querySelector('[data-component="practice-page"]')!
+    const pad = document.querySelector<HTMLElement>(
+      '[data-component="numeric-keypad"][data-layout="landscape"]'
+    )
+    const p = pad && getComputedStyle(pad).display !== 'none' ? pad.getBoundingClientRect() : null
+    const keys = pad
+      ? Array.from(pad.querySelectorAll<HTMLElement>('.hg-button')).map((key) => {
+          const k = key.getBoundingClientRect()
+          const hit = document.elementFromPoint(k.left + k.width / 2, k.top + k.height / 2)
+          return {
+            name: key.dataset.skbtn ?? '?',
+            height: Math.round(k.height),
+            hitIsKey: !!hit && key.contains(hit),
+          }
+        })
+      : []
+    return {
+      shellTop: Math.round(shell.getBoundingClientRect().top),
+      shellRight: shell.getBoundingClientRect().right,
+      barBottom: bar.getBoundingClientRect().bottom,
+      barRight: bar.getBoundingClientRect().right,
+      boxTop: box.getBoundingClientRect().top,
+      keypadLeft: p?.left ?? Number.NaN,
+      keypadTop: p ? Math.round(p.top) : Number.NaN,
+      keypadBottom: p ? Math.round(p.bottom) : Number.NaN,
+      keys,
+    }
+  })
+}
+
 test.describe('The practice shell (Gitea #51)', () => {
   test.describe.configure({ mode: 'serial' })
   const made: string[] = []
@@ -144,7 +188,7 @@ test.describe('The practice shell (Gitea #51)', () => {
       await expectBoxUnderBar(page, `banner ${size.width}x${size.height}`)
     }
   })
-  test.describe('a phone turned, by touch: the keypad is the right-hand column', () => {
+  test.describe('a phone turned, by touch: the session has the screen (Gitea #54)', () => {
     test.use({
       viewport: { width: 667, height: 375 },
       userAgent: devices['iPhone 13'].userAgent,
@@ -153,7 +197,72 @@ test.describe('The practice shell (Gitea #51)', () => {
       hasTouch: true,
     })
 
-    test('the bar stays over the box: the keypad beside it, the pause screen below it', async ({
+    test('no site bar, the keypad top to bottom and every key under its own centre', async ({
+      page,
+    }) => {
+      test.setTimeout(60_000)
+      made.push(await openSession(page, PARTS[0]))
+      const keypad = page.locator('[data-component="numeric-keypad"][data-layout="landscape"]')
+      await expect(keypad).toBeVisible()
+      // The phone turned (667x375) and the smallest phone turned (568x320)
+      for (const size of [
+        { width: 667, height: 375 },
+        { width: 568, height: 320 },
+      ]) {
+        await page.setViewportSize(size)
+        const label = `${size.width}x${size.height}`
+        await expect(async () => {
+          const m = await shellLayout(page)
+          // Each key is the thing under its centre: nothing (the site's bar,
+          // the session bar) lies over it
+          expect(
+            m.keys.map((k) => k.name).filter((n) => /^[0-9]$/.test(n)),
+            `${label}: the keypad's ten digits`
+          ).toHaveLength(10)
+          expect(
+            m.keys.filter((k) => !k.hitIsKey).map((k) => k.name),
+            `${label}: keys with something else under their centre`
+          ).toEqual([])
+          expect(
+            m.keys.filter((k) => k.height < 40).map((k) => k.name),
+            `${label}: keys under 40 px tall`
+          ).toEqual([])
+          expect(m.shellTop, `${label}: the shell starts at the top`).toBe(0)
+          expect(
+            Math.abs(m.boxTop - m.barBottom),
+            `${label}: the box starts where the bar ends`
+          ).toBeLessThanOrEqual(1)
+          expect(
+            Math.abs(m.barRight - m.keypadLeft),
+            `${label}: the bar ends at the keypad`
+          ).toBeLessThanOrEqual(1)
+          expect(m.keypadTop, `${label}: the keypad starts at the top`).toBe(0)
+          expect(m.keypadBottom, `${label}: the keypad reaches the bottom`).toBe(size.height)
+        }).toPass({ timeout: 5000 })
+        await expect(page.locator('[data-component="app-nav-bar"]')).toBeHidden()
+      }
+
+      // A phone held upright and a tablet keep the site's bar, the shell under it
+      for (const size of [
+        { width: 390, height: 844 },
+        { width: 1180, height: 820 },
+      ]) {
+        await page.setViewportSize(size)
+        const nav = page.locator('[data-component="app-nav-bar"]')
+        await expect(nav).toBeVisible()
+        await expect(async () => {
+          const n = (await nav.boundingBox())!
+          const m = await shellLayout(page)
+          // The bar's own 1 px bottom border may overlap the shell's top
+          expect(
+            Math.abs(m.shellTop - (n.y + n.height)),
+            `${size.width}x${size.height}: the shell starts under the site's bar`
+          ).toBeLessThanOrEqual(1)
+        }).toPass({ timeout: 5000 })
+      }
+    })
+
+    test("the bar stays over the box, and keeps the keypad's column while paused", async ({
       page,
     }) => {
       test.setTimeout(60_000)
@@ -161,7 +270,7 @@ test.describe('The practice shell (Gitea #51)', () => {
       const keypad = page.locator('[data-component="numeric-keypad"][data-layout="landscape"]')
       await expect(keypad).toBeVisible()
 
-      // The mood box sits in the bar's right 100 px, where the keypad's column runs
+      // The mood box, the bar's rightmost, is the bar and not the keypad
       const hit = await page.evaluate(() => {
         const bar = document.querySelector('[data-component="practice-sub-nav"]')!
         const mood = document
@@ -170,23 +279,24 @@ test.describe('The practice shell (Gitea #51)', () => {
         const pad = document.querySelector(
           '[data-component="numeric-keypad"][data-layout="landscape"]'
         )!
-        const x = mood.left + mood.width / 2
-        const y = mood.top + mood.height / 2
-        const el = document.elementFromPoint(x, y)
-        return {
-          inRightColumn: x >= window.innerWidth - 100,
-          inBar: !!el && bar.contains(el),
-          inKeypad: !!el && pad.contains(el),
-        }
+        const el = document.elementFromPoint(mood.left + mood.width / 2, mood.top + mood.height / 2)
+        return { inBar: !!el && bar.contains(el), inKeypad: !!el && pad.contains(el) }
       })
-      expect(hit.inRightColumn, "the mood box is in the keypad's column").toBe(true)
       expect(hit.inKeypad, 'the mood box is not under the keypad').toBe(false)
       expect(hit.inBar, 'the mood box is the bar').toBe(true)
+      const atInput = await shellLayout(page)
+      expect(
+        Math.abs(atInput.shellRight - (667 - 100)),
+        'taking input: the shell ends 100 px in'
+      ).toBeLessThanOrEqual(1)
 
-      // The pause screen fills the box, not the bar
+      // The pause screen fills the box, not the bar; the keypad is unmounted
+      // and the shell keeps its edge (no sideways jump as the keypad comes
+      // and goes)
       await page.locator('[data-element="session-controls"]').click()
       await page.getByRole('menuitem', { name: /Pause/ }).click()
       await expect(page.locator('[data-component="session-paused-modal"]')).toBeVisible()
+      await expect(keypad).toHaveCount(0)
       const centre = await page.evaluate(() => {
         const bar = document.querySelector('[data-component="practice-sub-nav"]')!
         const b = bar.getBoundingClientRect()
@@ -194,6 +304,79 @@ test.describe('The practice shell (Gitea #51)', () => {
         return !!el && bar.contains(el)
       })
       expect(centre, "the bar's centre is the bar with the pause screen up").toBe(true)
+      const paused = await shellLayout(page)
+      expect(
+        Math.abs(paused.shellRight - (667 - 100)),
+        'paused: the shell ends 100 px in'
+      ).toBeLessThanOrEqual(1)
+      expect(
+        Math.abs(paused.barRight - paused.shellRight),
+        'paused: the bar spans the shell'
+      ).toBeLessThanOrEqual(1)
+      expect(
+        Math.abs(paused.boxTop - paused.barBottom),
+        'paused: the box starts where the bar ends'
+      ).toBeLessThanOrEqual(1)
+    })
+
+    test('the game break has the full width', async ({ page, request }) => {
+      test.setTimeout(90_000)
+      const created = await page.request.post('/api/debug/practice-session', {
+        data: { preset: 'game-break' },
+      })
+      expect(created.ok(), await created.text()).toBeTruthy()
+      const { playerId, sessionId, redirectUrl } = await created.json()
+      made.push(String(playerId))
+      await page.goto(redirectUrl)
+      const notice = page.locator('[data-component="abacus-notice-screen"]')
+      const session = page.locator('[data-component="active-session"]')
+      await expect(notice.or(session).first()).toBeVisible({ timeout: 20000 })
+      if (await notice.isVisible())
+        await page.locator('[data-action="continue-abacus-notice"]').click()
+      await expect(
+        page.locator('[data-component="numeric-keypad"][data-layout="landscape"]')
+      ).toBeVisible()
+      // Answered on the keypad, as a phone answers (a key on a keyboard
+      // would tell the page this device has one)
+      await answerArithmetic(page, request, String(playerId), String(sessionId), { touch: true })
+      await expect(page.locator('[data-component="part-transition-screen"]')).toBeVisible({
+        timeout: 15000,
+      })
+      const changing = await shellLayout(page)
+      expect(
+        Math.abs(changing.shellRight - (667 - 100)),
+        'the part change: the shell ends 100 px in'
+      ).toBeLessThanOrEqual(1)
+      await page.locator('[data-action="skip-transition"]').click()
+      await expect(page.locator('[data-component="game-break-screen"]')).toBeVisible({
+        timeout: 15000,
+      })
+      const inBreak = await shellLayout(page)
+      expect(
+        Math.abs(inBreak.shellRight - 667),
+        'the game break: the shell spans the screen'
+      ).toBeLessThanOrEqual(1)
+      // No nav bar, the site's or a game's own, and the game starts at the
+      // session bar's bottom edge with nothing over it
+      const game = page.locator('[data-component="game-break-screen"][data-phase="playing"]')
+      await expect(game).toBeVisible({ timeout: 20000 })
+      await expect(game.locator('*:visible').first()).toBeVisible({ timeout: 20000 })
+      await expect(page.locator('[data-component="app-nav-bar"]:visible')).toHaveCount(0)
+      const edges = await page.evaluate(() => {
+        const bar = document.querySelector('[data-component="practice-sub-nav"]')!
+        const playing = document.querySelector(
+          '[data-component="game-break-screen"][data-phase="playing"]'
+        )!
+        const barBottom = bar.getBoundingClientRect().bottom
+        const r = playing.getBoundingClientRect()
+        const under = document.elementFromPoint(r.left + r.width / 2, barBottom + 2)
+        return { barBottom, gameTop: r.top, gameOnTop: !!under && playing.contains(under) }
+      })
+      expect(
+        Math.abs(edges.gameTop - edges.barBottom),
+        "the game starts at the session bar's bottom edge"
+      ).toBeLessThanOrEqual(1)
+      expect(edges.gameOnTop, 'nothing lies over the top of the game').toBe(true)
     })
   })
 })

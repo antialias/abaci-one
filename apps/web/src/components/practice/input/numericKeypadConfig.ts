@@ -3,6 +3,12 @@
  * Separated to avoid Panda CSS parser warnings for special key patterns
  */
 
+/**
+ * Width of the landscape keypad, the right-hand column of a phone held
+ * sideways; the practice shell ends at its left edge (PracticeClient)
+ */
+export const LANDSCAPE_KEYPAD_WIDTH = 100
+
 // Special key identifiers for react-simple-keyboard
 export const BKSP_KEY = '{bksp}'
 export const ENTER_KEY = '{enter}'

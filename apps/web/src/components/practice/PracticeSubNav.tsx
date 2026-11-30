@@ -564,6 +564,7 @@ export function PracticeSubNav({
     >
       {/* Main row */}
       <div
+        data-element="sub-nav-main-row"
         className={css({
           display: 'flex',
           alignItems: 'center',
@@ -648,6 +649,12 @@ export function PracticeSubNav({
                     padding: 0,
                     cursor: 'pointer',
                     minWidth: 0,
+                    // A phone held sideways (Gitea #54): a long name ends in
+                    // an ellipsis at the width of "Back to dashboard", so the
+                    // progress marks keep their room
+                    '@media (orientation: landscape) and (max-height: 500px)': {
+                      maxWidth: '8.5rem',
+                    },
                   })}
                   aria-label={`Open ${student.name} menu`}
                 >
@@ -663,6 +670,10 @@ export function PracticeSubNav({
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
+                      '@media (orientation: landscape) and (max-height: 500px)': {
+                        display: 'block',
+                        maxWidth: '100%',
+                      },
                     })}
                   >
                     {student.name}
@@ -726,6 +737,12 @@ export function PracticeSubNav({
                     boxShadow: 'lg',
                     zIndex: Z_INDEX.POPOVER,
                     animation: 'fadeIn 0.15s ease',
+                    // A phone held sideways (Gitea #54): taller than the
+                    // screen under the bar, so it scrolls in the room it has
+                    '@media (orientation: landscape) and (max-height: 500px)': {
+                      maxHeight: 'var(--radix-popover-content-available-height)',
+                      overflowY: 'auto',
+                    },
                   })}
                 >
                   <div

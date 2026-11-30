@@ -20,6 +20,7 @@ import { useVisualDebug } from '../contexts/VisualDebugContext'
 import type { Subtitle } from '../data/abaciOneSubtitles'
 import { getRandomSubtitle } from '../data/abaciOneSubtitles'
 import { AbacusDisplayDropdown } from './AbacusDisplayDropdown'
+import { useInheritedNavStepAside } from './nav/navStepAside'
 import { ThemeToggle } from './ThemeToggle'
 
 type HomeHeroContextValue = {
@@ -61,6 +62,8 @@ function useOptionalHomeHero(): HomeHeroContextValue {
 interface AppNavBarProps {
   variant?: 'full' | 'minimal'
   navSlot?: React.ReactNode
+  /** Hidden on a short landscape screen (`PageWithNav`'s prop; globals.css) */
+  stepAsideOnShortLandscape?: boolean
 }
 
 /**
@@ -1281,7 +1284,9 @@ function MinimalNav({
   toggleFullscreen,
   exitFullscreen,
   router,
+  stepAside,
 }: {
+  stepAside?: 'short-landscape'
   isFullscreen: boolean
   isArcadePage: boolean
   pathname: string | null
@@ -1292,6 +1297,9 @@ function MinimalNav({
 }) {
   return (
     <header
+      data-component="app-nav-bar"
+      data-variant="minimal"
+      data-step-aside={stepAside}
       style={{
         position: 'fixed',
         top: '16px',
@@ -1376,7 +1384,16 @@ function MinimalNav({
   )
 }
 
-export function AppNavBar({ variant = 'full', navSlot }: AppNavBarProps) {
+export function AppNavBar({
+  variant = 'full',
+  navSlot,
+  stepAsideOnShortLandscape = false,
+}: AppNavBarProps) {
+  // Asked by its page, or by a page above it (a game's nav in the practice
+  // session's game break)
+  const inheritedStepAside = useInheritedNavStepAside()
+  const stepAside =
+    stepAsideOnShortLandscape || inheritedStepAside ? ('short-landscape' as const) : undefined
   const pathname = usePathname()
   const router = useRouter()
   const isArcadePage = pathname?.startsWith('/arcade')
@@ -1415,6 +1432,7 @@ export function AppNavBar({ variant = 'full', navSlot }: AppNavBarProps) {
         toggleFullscreen={toggleFullscreen}
         exitFullscreen={exitFullscreen}
         router={router}
+        stepAside={stepAside}
       />
     )
   }
@@ -1425,6 +1443,9 @@ export function AppNavBar({ variant = 'full', navSlot }: AppNavBarProps) {
   return (
     <Tooltip.Provider delayDuration={200}>
       <header
+        data-component="app-nav-bar"
+        data-variant="full"
+        data-step-aside={stepAside}
         style={{
           // Set active nav height for content to use
           ['--app-nav-height' as any]: 'var(--app-nav-height-full)',

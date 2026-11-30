@@ -13,12 +13,11 @@ import {
   getLandscapeLayout,
   getPortraitLayout,
   keypadDisplay,
+  LANDSCAPE_KEYPAD_WIDTH,
 } from './numericKeypadConfig'
 
 // Height of the portrait keypad (button height + padding)
 const PORTRAIT_KEYPAD_HEIGHT = 48
-// Width of the landscape keypad (on small screens)
-const LANDSCAPE_KEYPAD_WIDTH = 100
 
 interface NumericKeypadProps {
   /** Called when a digit is pressed */
@@ -152,13 +151,12 @@ export function NumericKeypad({
       <div
         data-component="numeric-keypad"
         data-layout="landscape"
-        style={cssVars}
+        style={{ ...cssVars, width: LANDSCAPE_KEYPAD_WIDTH }}
         className={`keypad-landscape-container ${css({
           position: 'fixed',
           top: 0,
           right: 0,
           bottom: 0,
-          width: '100px',
           zIndex: 1000,
           opacity: disabled ? 0.5 : 1,
           pointerEvents: disabled ? 'none' : 'auto',

@@ -37,6 +37,7 @@ import {
   triesOf,
   useSessionOutbox,
 } from '@/components/practice/session/useOutboxState'
+import { LANDSCAPE_KEYPAD_WIDTH } from '@/components/practice/input/numericKeypadConfig'
 import { useMyAbacus } from '@/contexts/MyAbacusContext'
 import type { Player } from '@/db/schema/players'
 import { gameFollowsPart } from '@/db/schema/session-plan-helpers'
@@ -118,6 +119,7 @@ import {
   type TeacherPauseRequest,
   useSessionBroadcast,
 } from '@/hooks/useSessionBroadcast'
+import { useHasPhysicalKeyboard } from '@/hooks/useDeviceCapabilities'
 import { useSessionMode } from '@/hooks/useSessionMode'
 import {
   isQuietFlowEventFailure,
@@ -141,6 +143,48 @@ interface PracticeClientProps {
   /** Whether session song generation is available (feature flag + family tier) */
   songEnabled?: boolean
 }
+
+/**
+ * A phone held sideways (Gitea #54), while a session is on screen: the
+ * session has the whole screen. The site's top bar steps aside (the page's
+ * `PageWithNav stepAsideOnShortLandscape`) and the shell starts at the top
+ * (the session bar keeps "Back to dashboard"). On a device that types on the
+ * on-screen keypad the shell (bar and box) ends at the keypad's column for
+ * the whole practice part, whether or not the keypad is mounted at the
+ * moment (between items, paused, help open), so nothing moves sideways from
+ * item to item; it takes the full width on a device with a keyboard and in
+ * the game break (`data-keypad-column`). The bar's rows lose some vertical
+ * padding (its tap targets keep their size). Nothing measured, no `:has()`:
+ * every other page and every other screen size are untouched.
+ */
+const SHORT_LANDSCAPE_SESSION_CSS = `
+@media (orientation: landscape) and (max-height: 500px) {
+  [data-component="practice-shell"][data-keypad-column="reserved"] {
+    right: ${LANDSCAPE_KEYPAD_WIDTH}px;
+  }
+  [data-component="practice-page"] {
+    margin-bottom: 0;
+  }
+  /* Browse: the problem and its "practice this problem" are taller than the
+     short box (which never scrolls), so the browse view scrolls in it */
+  [data-component="practice-page"] > [data-component="browse-mode-view"] {
+    height: 100%;
+    overflow-y: auto;
+  }
+  [data-component="practice-shell"] [data-element="sub-nav-main-row"] {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  [data-component="practice-shell"] [data-element="session-mood-indicator"] {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  [data-component="practice-shell"] [data-element="focus-skill-banner"] {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+}
+`
 
 /**
  * Practice Client Component
@@ -259,6 +303,16 @@ export function PracticeClient({
   const flowState = currentPlan.flowState ?? 'practicing'
   const showGameBreak = flowState === 'break_pending' || flowState === 'break_active'
   const showGameBreakResults = flowState === 'break_results'
+
+  // The keypad's column on a sideways phone (Gitea #54): kept for the whole
+  // practice part on a device that types on the on-screen keypad (the kinds'
+  // own test, latched as they latch it), so the shell does not move sideways
+  // as the keypad comes and goes between items; the game break has the width
+  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
+  const onScreenKeypadRef = useRef(false)
+  if (hasPhysicalKeyboard === false) onScreenKeypadRef.current = true
+  const keypadColumn =
+    onScreenKeypadRef.current && !showGameBreak && !showGameBreakResults ? 'reserved' : 'none'
 
   // The break the kid is in, from the plan's break list (its start while
   // pending is when the flow entered the break, §10 P6b-3); the legacy break
@@ -1066,7 +1120,8 @@ export function PracticeClient({
     : undefined
 
   return (
-    <PageWithNav>
+    <PageWithNav stepAsideOnShortLandscape>
+      <style dangerouslySetInnerHTML={{ __html: SHORT_LANDSCAPE_SESSION_CSS }} />
       {/* One fixed column from the app nav's bottom to the viewport's: the
           session bar at its own height, then the session's box in the rest,
           so the box starts exactly where the bar ends whatever the bar holds
@@ -1074,6 +1129,7 @@ export function PracticeClient({
           and keeps its z-index, so its popovers and menus open over the box */}
       <div
         data-component="practice-shell"
+        data-keypad-column={keypadColumn}
         className={css({
           position: 'fixed',
           top: 'var(--app-nav-height)',
@@ -1104,24 +1160,12 @@ export function PracticeClient({
             // Its own layer, as when it was fixed: what is inside (the keypad, overlays) stays under the bar
             isolation: 'isolate',
             // The keypad's room: along the bottom on a phone held upright
-            // (48px), none from md up; a short landscape screen below
+            // (48px), none from md up; on a phone held sideways the keypad
+            // is beside the shell (SHORT_LANDSCAPE_SESSION_CSS)
             marginBottom: { base: '48px', md: 0 },
             overflow: 'hidden', // Prevent scrolling during practice
           })} no-text-select`}
         >
-          {/* Landscape mobile: keypad is on right (100px) instead of bottom */}
-          <style
-            dangerouslySetInnerHTML={{
-              __html: `
-              @media (orientation: landscape) and (max-height: 500px) {
-                [data-component="practice-page"] {
-                  margin-bottom: 0 !important;
-                  margin-right: 100px !important;
-                }
-              }
-            `,
-            }}
-          />
           <PracticeErrorBoundary studentName={player.name}>
             {showGameBreakResults && gameBreakResults ? (
               <GameBreakResultsScreen

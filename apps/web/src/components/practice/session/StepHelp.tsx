@@ -127,8 +127,15 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
         (Number.parseFloat(style.paddingTop) || 0) -
         (Number.parseFloat(style.paddingBottom) || 0) -
         siblings.reduce((sum, c) => sum + (c as HTMLElement).offsetHeight + gap, 0)
-      // Everything on the card but the picture
-      const rest = card.offsetHeight - picture.offsetHeight
+      // Everything on the card but the picture: the rest of its column, or
+      // only the card's padding when the picture has a column of its own
+      // (a phone held sideways)
+      const cardStyle = getComputedStyle(card)
+      const rest =
+        cardStyle.display === 'grid'
+          ? (Number.parseFloat(cardStyle.paddingTop) || 0) +
+            (Number.parseFloat(cardStyle.paddingBottom) || 0)
+          : card.offsetHeight - picture.offsetHeight
       const drawing = picture.querySelector('svg')?.getBoundingClientRect().height
       if (drawing) setFramePx(picture.offsetHeight - drawing)
       // Nothing laid out (a test's DOM): the width's scale
@@ -261,6 +268,19 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
         padding: { base: '0.75rem 0.75rem', md: '1.5rem 1rem' },
         borderRadius: '20px',
         boxShadow: 'md',
+        // A phone held sideways (Gitea #54): the picture beside the problem,
+        // the words and Back/Next, so the card fits the short box
+        '@media (orientation: landscape) and (max-height: 500px)': {
+          display: 'grid',
+          gridTemplateColumns: 'auto minmax(0, 1fr)',
+          gridTemplateRows: 'auto 1fr auto',
+          gridTemplateAreas: '"picture problem" "picture say" "picture nav"',
+          alignItems: 'center',
+          justifyItems: 'center',
+          columnGap: '1rem',
+          rowGap: '0.5rem',
+          maxWidth: '40rem',
+        },
       })}
       style={{ backgroundColor: isDark ? '#1f2937' : '#ffffff' }}
     >
@@ -293,6 +313,7 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
         data-element="step-help-problem"
         className={css({
           flexShrink: 0,
+          '@media (orientation: landscape) and (max-height: 500px)': { gridArea: 'problem' },
           // Level with the close button, which sits in the same top row
           lineHeight: '2.5rem',
           paddingX: '3rem',
@@ -312,7 +333,18 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
         data-after={step.after}
         data-columns={columns}
         data-faded={faded || undefined}
-        className={css({ position: 'relative', maxWidth: '100%', flexShrink: 0 })}
+        className={css({
+          position: 'relative',
+          maxWidth: '100%',
+          flexShrink: 0,
+          '@media (orientation: landscape) and (max-height: 500px)': {
+            gridArea: 'picture',
+            // Beside Back and Next, the rods' tint's box (abacus-react draws
+            // every overlay in a 300x200 box that takes taps) reaches past
+            // the picture onto them: the picture takes no taps
+            '& foreignObject, & foreignObject *': { pointerEvents: 'none !important' },
+          },
+        })}
         style={
           faded
             ? {
@@ -368,7 +400,11 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
 
       <div
         data-element="step-help-say"
-        className={css({ textAlign: 'center', maxWidth: '26rem' })}
+        className={css({
+          textAlign: 'center',
+          maxWidth: '26rem',
+          '@media (orientation: landscape) and (max-height: 500px)': { gridArea: 'say' },
+        })}
         aria-live="polite"
       >
         <div
@@ -401,11 +437,14 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
           marginTop: { base: 0, md: '0.5rem' },
           // A phone held upright has the floating abacus button at its
           // bottom right, beside this row when the card reaches the bottom:
-          // Next ends left of it. Turned (a short landscape screen) the
-          // button sits right of the practice area, and a wider screen has
-          // room: nothing is reserved
+          // Next ends left of it. A wider screen has room: nothing is
+          // reserved. Turned (a short landscape screen, Gitea #54) this row
+          // is the card's bottom right, beside the button again
           paddingRight: { base: '4rem', md: 0 },
-          '@media (orientation: landscape) and (max-height: 500px)': { paddingRight: 0 },
+          '@media (orientation: landscape) and (max-height: 500px)': {
+            paddingRight: '4rem',
+            gridArea: 'nav',
+          },
         })}
       >
         <button

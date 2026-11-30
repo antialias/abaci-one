@@ -73,7 +73,8 @@ async function storedTries(
 
 async function onKeypad(page: Page, key: string) {
   await page
-    .locator(`[data-component="numeric-keypad"][data-layout="portrait"] [data-skbtn="${key}"]`)
+    // The keypad the screen shows: below the item upright, down the right edge turned
+    .locator(`[data-component="numeric-keypad"]:visible [data-skbtn="${key}"]`)
     .click()
 }
 
