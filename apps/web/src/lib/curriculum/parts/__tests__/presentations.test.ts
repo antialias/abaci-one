@@ -9,6 +9,7 @@ import {
   findPresentation,
   isSelfPacedTry,
   masteryModeOf,
+  presentationLabelOf,
   registeredPresentations,
 } from '../presentations'
 
@@ -26,7 +27,7 @@ describe('arithmetic presentations', () => {
       ['static', 'read_abacus'],
       ['quickfire', null],
       ['chain', null],
-      ['abacus', null],
+      ['multiply', null],
     ])
   })
 
@@ -45,11 +46,10 @@ describe('arithmetic presentations', () => {
     expect(masteryModeOf('linear')).toBe('linear')
   })
 
-  it("a try's presentation is its own kind's first: Multiply's `abacus` is self-paced, arithmetic's is not (T17)", () => {
-    expect(isSelfPacedTry({ payload: { kind: 'multiply', presentation: 'abacus' } })).toBe(true)
+  it("Multiply's own id: self-paced, its own label, no mastery mode (T17)", () => {
+    expect(isSelfPacedTry({ payload: { kind: 'multiply', presentation: 'multiply' } })).toBe(true)
     expect(isSelfPacedTry({ payload: { kind: 'arithmetic', presentation: 'abacus' } })).toBe(false)
-    // No kind named (an older payload): the first registered `abacus`, arithmetic's
-    expect(isSelfPacedTry({ payload: { presentation: 'abacus' } })).toBe(false)
-    expect(isSelfPacedTry({ payload: { kind: 'friends', presentation: 'quickfire' } })).toBe(true)
+    expect(presentationLabelOf('multiply')).toMatchObject({ label: 'Multiply', registered: true })
+    expect(masteryModeOf('multiply')).toBeNull()
   })
 })

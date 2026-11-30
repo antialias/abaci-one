@@ -9,12 +9,12 @@
 
 import { describe, expect, it } from 'vitest'
 import { MalformedTrySubmissionError } from '@/lib/curriculum/malformed-try-error'
-import type { MultiplyPart } from '../content'
+import { type MultiplyPart, slipLineOfTry } from '../content'
 import { multiplyKind } from '../server'
 
 const part: MultiplyPart = {
   kind: 'multiply',
-  presentation: 'abacus',
+  presentation: 'multiply',
   partNumber: 1,
   content: {
     level: 5,
@@ -44,7 +44,7 @@ describe('Multiply: the server kind (T12)', () => {
     const s = snap('a', 92, { kind: 'multiply', item: { a: 1, b: 1 }, level: 99 })
     expect(s?.payload).toMatchObject({
       kind: 'multiply',
-      presentation: 'abacus',
+      presentation: 'multiply',
       level: 5,
       rods: 4,
       item: { a: 23, b: 4 },
@@ -96,6 +96,15 @@ describe('Multiply: the server kind (T12)', () => {
     const story = multiplyKind.storyOf?.(part, t)
     expect(story).toMatchObject({ answer: 92, kidAnswer: 920, helpTags: [] })
     expect(story?.strategySteps?.length).toBeGreaterThan(0)
+  })
+
+  it('MU-E2 words the table line as the help does (amended 2026-11-30)', () => {
+    expect(slipLineOfTry({ a: 23, b: 4 }, 812)).toBe(
+      "2 fours are 8 — that's 08: nothing on the first rod, 8 on the next."
+    )
+    expect(slipLineOfTry({ a: 21, b: 3 }, 90)).toBe(
+      "1 three is 3 — that's 03: nothing on the first rod, 3 on the next."
+    )
   })
 
   it('item facts carry the operator', () => {

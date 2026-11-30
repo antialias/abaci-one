@@ -10,12 +10,12 @@ import type { TryPayload } from '@/db/schema/session-plans'
 import type { StoredPart } from '../kind'
 import type { MultiplyItem } from '../soroban/generate'
 import { type MultiplySlip, type MultiplySlipDetail, multiplySlipDetailOf } from '../soroban/slips'
-import { multiplySteps, rodsOf, type Worked } from '../soroban/steps'
+import { multiplySteps, rodsOf, tableLine, type Worked } from '../soroban/steps'
 
 export type { MultiplyItem }
 
 export const MULTIPLY_KIND = 'multiply'
-export const MULTIPLY_PRESENTATION = 'abacus'
+export const MULTIPLY_PRESENTATION = 'multiply'
 
 /** One problem: the multiplicand `a` (set on the rods) times the multiplier `b` (on the screen) */
 export interface MultiplyFact {
@@ -32,7 +32,7 @@ export interface MultiplyContent {
 
 export interface MultiplyPart extends StoredPart {
   kind: 'multiply'
-  presentation: 'abacus'
+  presentation: 'multiply'
   content: MultiplyContent
 }
 
@@ -43,7 +43,7 @@ export interface MultiplyPart extends StoredPart {
  */
 export interface MultiplyPayload extends TryPayload {
   kind: 'multiply'
-  presentation: 'abacus'
+  presentation: 'multiply'
   level: number
   rods: number
   item: MultiplyFact & { skills: string[] }
@@ -117,7 +117,7 @@ export function slipLineOf(detail: MultiplySlipDetail, multiplicand: number): st
       const { d, e, product } = detail
       if (d === undefined || e === undefined || product === undefined) return null
       // MU-E2
-      return `${d} ${e}s are ${product} — that's 0${product}: nothing on the first rod, ${product} on the next.`
+      return `${tableLine(d, e)} — that's 0${product}: nothing on the first rod, ${product} on the next.`
     }
     case 'digit-skipped':
       if (detail.d === undefined) return null

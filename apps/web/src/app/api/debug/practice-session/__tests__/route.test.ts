@@ -270,7 +270,7 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     expect(status, JSON.stringify(json)).toBe(200)
     const plan = await planOf(json.sessionId as string)
     expect(plan.parts.map((p) => [p.kind, (p as { presentation?: string }).presentation])).toEqual([
-      ['multiply', 'abacus'],
+      ['multiply', 'multiply'],
     ])
     const part = plan.parts[0] as unknown as MultiplyPart
     expect(part.content).toMatchObject({ level: 5, rods: 4 })

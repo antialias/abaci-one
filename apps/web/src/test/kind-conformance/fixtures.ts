@@ -313,7 +313,7 @@ export const multiplyFixtures: KindFixtures = {
   part(items, partNumber) {
     const part: MultiplyPart = {
       kind: 'multiply',
-      presentation: 'abacus',
+      presentation: 'multiply',
       partNumber,
       content: {
         level: 5,
@@ -332,7 +332,7 @@ export const multiplyFixtures: KindFixtures = {
     return correct ? a * b : a * b + 1
   },
   // The server builds the payload from its content (`snapshotOf`)
-  payload: () => ({ kind: 'multiply', presentation: 'abacus' }),
+  payload: () => ({ kind: 'multiply', presentation: 'multiply' }),
   skillsOf: () => [],
   retryRounds: 2,
   doOverAfterDivulged: 'refused',

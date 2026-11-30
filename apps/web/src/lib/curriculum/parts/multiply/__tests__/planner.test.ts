@@ -46,31 +46,31 @@ const facts = (over: Partial<KidFacts> = {}): KidFacts => ({
 
 describe("Multiply's standing (T6)", () => {
   it('not yet at 0 and 2 of 3 (MU2), ready at 3', () => {
-    expect(standing(ctx(), 'abacus', facts({ solidSkillIds: [] }))).toEqual({
+    expect(standing(ctx(), 'multiply', facts({ solidSkillIds: [] }))).toEqual({
       state: 'not-yet',
       reason: 'opens when adding on the abacus is solid: 0 of 3 skills.',
       code: 'not-ready',
       progress: { done: 0, of: 3 },
     })
-    expect(standing(ctx(), 'abacus', facts({ solidSkillIds: NEEDS.slice(0, 2) }))).toMatchObject({
+    expect(standing(ctx(), 'multiply', facts({ solidSkillIds: NEEDS.slice(0, 2) }))).toMatchObject({
       state: 'not-yet',
       progress: { done: 2, of: 3 },
     })
-    expect(standing(ctx(), 'abacus', facts())).toEqual({ state: 'ready' })
+    expect(standing(ctx(), 'multiply', facts())).toEqual({ state: 'ready' })
   })
 
   it('a held capped top stays ready, with SH1 on the level; the full held top looks mastered', () => {
     const capped = facts({ abacusRods: 4 })
     const atSix = ctx([session(6, 10, 0), session(6, 10, 1), session(6, 10, 2)])
-    expect(standing(atSix, 'abacus', capped)).toEqual({ state: 'ready' })
-    expect(level(atSix, 'abacus', undefined, capped)).toMatchObject({
+    expect(standing(atSix, 'multiply', capped)).toEqual({ state: 'ready' })
+    expect(level(atSix, 'multiply', undefined, capped)).toMatchObject({
       level: 6,
       of: 8,
       max: 6,
       note: "Levels past 6 need a wider abacus. Fern's abacus is set to 4 rods — if it has more, change it in Abacus Studio.",
     })
     const atEight = ctx([session(8, 10, 0), session(8, 10, 1), session(8, 10, 2)])
-    expect(standing(atEight, 'abacus', facts())).toEqual({
+    expect(standing(atEight, 'multiply', facts())).toEqual({
       state: 'looks-mastered',
       detail: 'At the top level for three sessions in a row.',
     })
@@ -79,7 +79,7 @@ describe("Multiply's standing (T6)", () => {
 
 describe("Multiply's level (amendment 11)", () => {
   it('starts at 1 of 8 with every label, no note at the full top', () => {
-    const info = level(ctx(), 'abacus', undefined, facts())
+    const info = level(ctx(), 'multiply', undefined, facts())
     expect(info).toEqual({
       level: 1,
       of: 8,
@@ -92,7 +92,7 @@ describe("Multiply's level (amendment 11)", () => {
   it('the skills cap at 4 without a ten-complement, with its own note (MU6)', () => {
     const noTen = facts({ practisingSkillIds: [] })
     const climbed = ctx([session(4, 10, 0)])
-    expect(level(climbed, 'abacus', undefined, noTen)).toMatchObject({
+    expect(level(climbed, 'multiply', undefined, noTen)).toMatchObject({
       level: 4,
       max: 4,
       note: 'Levels past 4 carry into the next rod. They open once Fern is practising a carry on the abacus, like +9 as +10 − 1.',
@@ -112,9 +112,9 @@ describe("Multiply's level (amendment 11)", () => {
   it("a nudge past the cap is held at it; a nudge is the grown-up's", () => {
     const at = new Date(Date.UTC(2026, 10, 1)).toISOString()
     expect(
-      level(ctx(), 'abacus', { level: { level: 8, at } }, facts({ abacusRods: 4 })).level
+      level(ctx(), 'multiply', { level: { level: 8, at } }, facts({ abacusRods: 4 })).level
     ).toBe(6)
-    expect(level(ctx(), 'abacus', { level: { level: 3, at } }, facts()).level).toBe(3)
+    expect(level(ctx(), 'multiply', { level: { level: 3, at } }, facts()).level).toBe(3)
   })
 })
 

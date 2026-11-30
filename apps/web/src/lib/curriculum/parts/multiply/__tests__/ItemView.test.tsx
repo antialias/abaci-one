@@ -64,7 +64,7 @@ const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
 function multiplyPlan(level: number): SessionPlan {
   const part: MultiplyPart = {
     kind: 'multiply',
-    presentation: 'abacus',
+    presentation: 'multiply',
     partNumber: 1,
     content: {
       level,
@@ -157,7 +157,7 @@ describe('MultiplyItemView — its own idle pause (T17)', () => {
       slotId: 'm0',
       studentAnswer: 92,
       hadHelp: false,
-      payload: { kind: 'multiply', presentation: 'abacus' },
+      payload: { kind: 'multiply', presentation: 'multiply' },
     })
   })
 })

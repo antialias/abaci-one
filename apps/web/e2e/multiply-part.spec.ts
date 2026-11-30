@@ -184,7 +184,7 @@ test.describe('Multiply in a session (T19)', () => {
     const ids = { playerId, planId: sessionId as string }
 
     const plan = await getPlan(request, playerId, sessionId)
-    expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['multiply', 'abacus']])
+    expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['multiply', 'multiply']])
     expect(plan.parts[0].content).toMatchObject({ level: 5, rods: 4 })
     const items = plan.parts[0].content?.items ?? []
     expect(items).toHaveLength(4)
