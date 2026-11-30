@@ -5,6 +5,7 @@ import { AbacusReact } from '@soroban/abacus-react'
 import { useMyAbacus } from '@/contexts/MyAbacusContext'
 import { useFrameStability } from '@/hooks/useFrameStability'
 import { useMarkerDetection } from '@/hooks/useMarkerDetection'
+import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
 import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { useColumnClassifier } from '@/hooks/useColumnClassifier'
 import { usePassiveBoundaryCapture } from '@/hooks/usePassiveBoundaryCapture'
@@ -105,6 +106,10 @@ export function DockedVisionFeed({
 
   // Stability tracking for detected values (hook must be called unconditionally)
   const stability = useFrameStability()
+  // `stability` and `classifier` are new objects each render; these are stable
+  const { pushFrame } = stability
+  const { isModelLoaded, classifyColumns } = classifier
+  const claimFrame = useClaimFrame()
 
   // Determine camera source from explicit activeCameraSource field
   const isLocalCamera = visionConfig.activeCameraSource === 'local'
@@ -320,18 +325,14 @@ export function DockedVisionFeed({
     }
   }, [visionConfig.calibration, stability, classifier])
 
-  // Process remote camera frames for detection (only when enabled)
-  useEffect(() => {
+  // Read the phone's crop as a number (only when enabled). Each crop is read
+  // once, and the phone sends at most about 10 a second, so no rate limit here.
+  const readRemoteCrop = useCallback(() => {
     // Skip detection when feature is disabled or model not ready
     if (!ENABLE_AUTO_DETECTION) return
-    if (!classifier.isModelLoaded) return
+    if (!isModelLoaded) return
 
     if (!isRemoteCamera || !remoteIsPhoneConnected || !remoteAbacusFrame) {
-      return
-    }
-
-    const now = performance.now()
-    if (now - lastInferenceTimeRef.current < INFERENCE_INTERVAL_MS) {
       return
     }
 
@@ -342,42 +343,45 @@ export function DockedVisionFeed({
 
     // Prevent concurrent inference
     if (isInferringRef.current) return
-    isInferringRef.current = true
-    lastInferenceTimeRef.current = now
+    if (!claimFrame(remoteAbacusFrame)) return
 
     // Phone sends pre-cropped frames in auto mode, so no calibration needed
     const columnImages = processImageFrame(image, null, columnCount)
-    if (columnImages.length === 0) {
-      isInferringRef.current = false
-      return
-    }
+    if (columnImages.length === 0) return
 
     // Use ML-based digit classification (async)
-    classifier.classifyColumns(columnImages).then((results) => {
-      isInferringRef.current = false
-      if (!results || results.digits.length === 0) return
+    isInferringRef.current = true
+    return classifyColumns(columnImages)
+      .then((results) => {
+        if (!results || results.digits.length === 0) return
 
-      // Extract digits and minimum confidence
-      const { digits, confidences } = results
-      const minConfidence = Math.min(...confidences)
+        // Extract digits and minimum confidence
+        const { digits, confidences } = results
+        const minConfidence = Math.min(...confidences)
 
-      // Store column digits for AbacusMirror display
-      setColumnDigits(digits)
+        // Store column digits for AbacusMirror display
+        setColumnDigits(digits)
 
-      // Convert to number
-      const value = digitsToNumber(digits)
+        // Convert to number
+        const value = digitsToNumber(digits)
 
-      // Push to stability buffer
-      stability.pushFrame(value, minConfidence)
-    })
+        // Push to stability buffer
+        pushFrame(value, minConfidence)
+      })
+      .finally(() => {
+        isInferringRef.current = false
+      })
   }, [
     isRemoteCamera,
     remoteIsPhoneConnected,
     remoteAbacusFrame,
     columnCount,
-    stability,
-    classifier,
+    isModelLoaded,
+    classifyColumns,
+    claimFrame,
+    pushFrame,
   ])
+  const triggerRemoteRead = useCropReadTrigger(readRemoteCrop)
 
   // Passive boundary capture: save raw frames with detected corners for training
   // This runs when the phone is in raw mode and sending marker detection data
@@ -854,6 +858,7 @@ export function DockedVisionFeed({
                   key={remoteAbacusFrame ? 'abacus' : 'desk'}
                   ref={remoteImageRef}
                   src={`data:image/jpeg;base64,${remoteShownFrame.imageData}`}
+                  onLoad={triggerRemoteRead}
                   alt="Phone camera view"
                   className={css({
                     width: '100%',
@@ -888,6 +893,7 @@ export function DockedVisionFeed({
                 key={remoteAbacusFrame ? 'abacus' : 'desk'}
                 ref={remoteImageRef}
                 src={`data:image/jpeg;base64,${remoteShownFrame.imageData}`}
+                onLoad={triggerRemoteRead}
                 alt="Phone camera view"
                 className={css({
                   width: '100%',

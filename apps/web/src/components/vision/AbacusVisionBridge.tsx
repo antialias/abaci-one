@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAbacusVision } from '@/hooks/useAbacusVision'
 import { useFrameStability } from '@/hooks/useFrameStability'
+import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
 import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { analyzeColumns, analysesToDigits } from '@/lib/vision/beadDetector'
 import { processImageFrame } from '@/lib/vision/frameProcessor'
@@ -305,15 +306,13 @@ export function AbacusVisionBridge({
   const columnCountRef = useRef(columnCount)
   columnCountRef.current = columnCount
 
-  // Stability tracking for remote frames
+  // Stability tracking for remote frames (a new object each render; pushFrame is stable)
   const remoteStability = useFrameStability()
+  const { pushFrame: remotePushFrame } = remoteStability
+  const claimFrame = useClaimFrame()
 
   // Track last stable value for remote camera to avoid duplicate callbacks
   const lastRemoteStableValueRef = useRef<number | null>(null)
-
-  // Throttle remote frame processing
-  const lastRemoteInferenceTimeRef = useRef<number>(0)
-  const REMOTE_INFERENCE_INTERVAL_MS = 100 // 10fps
 
   // Track last reported configuration to avoid redundant callbacks
   const lastReportedCameraRef = useRef<string | null>(null)
@@ -628,8 +627,9 @@ export function AbacusVisionBridge({
     }
   }, [cameraSource, remoteCalibration, onConfigurationChange])
 
-  // Process remote camera frames through CV pipeline
-  useEffect(() => {
+  // Read the phone's frame through the CV pipeline. Each frame is read once,
+  // and the phone sends at most about 10 a second, so no rate limit here.
+  const readRemoteFrame = useCallback(() => {
     // Only process when using phone camera and connected
     if (cameraSource !== 'phone' || !remoteIsPhoneConnected || !remoteReadFrame) {
       return
@@ -645,18 +645,13 @@ export function AbacusVisionBridge({
       return
     }
 
-    // Throttle processing
-    const now = performance.now()
-    if (now - lastRemoteInferenceTimeRef.current < REMOTE_INFERENCE_INTERVAL_MS) {
-      return
-    }
-    lastRemoteInferenceTimeRef.current = now
-
     // Get image element
     const image = remoteImageRef.current
     if (!image || !image.complete || image.naturalWidth === 0) {
       return
     }
+
+    if (!claimFrame(remoteReadFrame)) return
 
     // Determine calibration to use
     // In auto mode (cropped frames), no calibration needed - phone already cropped
@@ -686,7 +681,8 @@ export function AbacusVisionBridge({
     )
 
     // Push to stability buffer
-    remoteStability.pushFrame(detectedValue, minConfidence)
+    remotePushFrame(detectedValue, minConfidence)
+    return undefined
   }, [
     cameraSource,
     remoteIsPhoneConnected,
@@ -695,8 +691,10 @@ export function AbacusVisionBridge({
     remoteCalibrationMode,
     remoteCalibration,
     columnCount,
-    remoteStability,
+    claimFrame,
+    remotePushFrame,
   ])
+  const triggerRemoteRead = useCropReadTrigger(readRemoteFrame)
 
   // Notify when remote stable value changes
   useEffect(() => {
@@ -1345,6 +1343,7 @@ export function AbacusVisionBridge({
                         }
                         ref={remoteImageRef}
                         src={`data:image/jpeg;base64,${frameToShow.imageData}`}
+                        onLoad={triggerRemoteRead}
                         alt="Remote camera view"
                         className={css({
                           maxWidth: '100%',

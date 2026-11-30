@@ -6,6 +6,7 @@ import { VisionCameraFeed } from '@/components/vision/VisionCameraFeed'
 import { usePhoneCamera } from '@/hooks/usePhoneCamera'
 import { useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
 import { detectMarkers, initArucoDetector, loadAruco } from '@/lib/vision/arucoDetection'
+import { buildPhoneGrid } from '@/lib/vision/phoneGrid'
 import type { CalibrationGrid } from '@/types/vision'
 import { css } from '../../../../styled-system/css'
 
@@ -70,12 +71,12 @@ export default function RemoteCameraPage() {
     disconnect,
     startSending,
     stopSending,
-    updateCalibration,
     setFrameMode,
     emitTorchState,
     setDetectedCorners,
     captureAndSendRawFrame,
     captureAndSendCroppedPreviewFrame,
+    sendAutoFrame,
   } = useRemoteCameraPhone({
     onTorchRequest: setTorch,
     onDesktopSetMode: handleDesktopSetMode,
@@ -103,6 +104,9 @@ export default function RemoteCameraPage() {
 
   // Video element ref
   const videoRef = useRef<HTMLVideoElement | null>(null)
+
+  // Holds the one still frame that each detection looks at and Auto mode sends
+  const detectionCanvasRef = useRef<HTMLCanvasElement | null>(null)
 
   // Rate limiter for training data capture (separate from regular frame sending)
   // We capture raw frames with corners for boundary detector training at 200ms intervals
@@ -215,25 +219,7 @@ export default function RemoteCameraPage() {
   // Sync desktop calibration to local state
   useEffect(() => {
     if (desktopCalibration) {
-      // Use column count from desktop, fallback to 13 (standard soroban)
-      const cols = desktopColumnCount ?? 13
-      const grid: CalibrationGrid = {
-        roi: {
-          x: Math.min(desktopCalibration.topLeft.x, desktopCalibration.bottomLeft.x),
-          y: Math.min(desktopCalibration.topLeft.y, desktopCalibration.topRight.y),
-          width:
-            Math.max(desktopCalibration.topRight.x, desktopCalibration.bottomRight.x) -
-            Math.min(desktopCalibration.topLeft.x, desktopCalibration.bottomLeft.x),
-          height:
-            Math.max(desktopCalibration.bottomLeft.y, desktopCalibration.bottomRight.y) -
-            Math.min(desktopCalibration.topLeft.y, desktopCalibration.topRight.y),
-        },
-        corners: desktopCalibration,
-        columnCount: cols,
-        columnDividers: Array.from({ length: cols - 1 }, (_, i) => (i + 1) / cols),
-        rotation: 0,
-      }
-      setCalibration(grid)
+      setCalibration(buildPhoneGrid(desktopCalibration, desktopColumnCount))
       // Only mark as "using desktop calibration" when calibration is COMPLETE.
       // Preview calibrations keep the phone in raw mode - we're still calibrating.
       // This allows the detection loop to keep running and send cropped previews.
@@ -242,23 +228,14 @@ export default function RemoteCameraPage() {
         setDesktopIsCalibrating(false)
         desktopIsCalibratingRef.current = false
       }
-      // Update the calibration for the sending loop
-      if (isSending) {
-        updateCalibration(desktopCalibration)
-      }
+      // The sending loop's copy is set and cleared by the hook's socket
+      // handlers. Setting it here too could undo a clear that came in between.
     } else if (usingDesktopCalibration) {
       // Desktop cleared calibration - go back to auto-detection
       setUsingDesktopCalibration(false)
       setCalibration(null)
     }
-  }, [
-    desktopCalibration,
-    desktopColumnCount,
-    frameMode,
-    isSending,
-    updateCalibration,
-    usingDesktopCalibration,
-  ])
+  }, [desktopCalibration, desktopColumnCount, frameMode, usingDesktopCalibration])
 
   // Auto-detect markers (always runs unless using desktop calibration)
   useEffect(() => {
@@ -267,11 +244,13 @@ export default function RemoteCameraPage() {
     if (!videoStream || !arucoReady || !videoRef.current) return
 
     const video = videoRef.current
+    detectionCanvasRef.current ??= document.createElement('canvas')
+    const frame = detectionCanvasRef.current
     let animationId: number
 
     const detectLoop = () => {
       if (video.readyState >= 2) {
-        const result = detectMarkers(video)
+        const result = detectMarkers(video, frame)
         setMarkersDetected(result.markersFound)
 
         if (result.allMarkersFound && result.quadCorners) {
@@ -289,23 +268,7 @@ export default function RemoteCameraPage() {
           console.log('[PHONE] Markers detected! phoneCorners:', JSON.stringify(phoneCorners))
           console.log('[PHONE] desktopIsCalibratingRef.current:', desktopIsCalibratingRef.current)
           console.log('[PHONE] isSending:', isSending, 'frameMode:', frameMode)
-          const grid: CalibrationGrid = {
-            roi: {
-              x: Math.min(phoneCorners.topLeft.x, phoneCorners.bottomLeft.x),
-              y: Math.min(phoneCorners.topLeft.y, phoneCorners.topRight.y),
-              width:
-                Math.max(phoneCorners.topRight.x, phoneCorners.bottomRight.x) -
-                Math.min(phoneCorners.topLeft.x, phoneCorners.bottomLeft.x),
-              height:
-                Math.max(phoneCorners.bottomLeft.y, phoneCorners.bottomRight.y) -
-                Math.min(phoneCorners.topLeft.y, phoneCorners.topRight.y),
-            },
-            corners: phoneCorners,
-            columnCount: 13,
-            columnDividers: Array.from({ length: 12 }, (_, i) => (i + 1) / 13),
-            rotation: 0,
-          }
-          setCalibration(grid)
+          setCalibration(buildPhoneGrid(phoneCorners, desktopColumnCount))
 
           // When desktop is calibrating (raw mode), capture and send frame atomically
           // This ensures the corners and frame are from the exact same video frame
@@ -339,13 +302,13 @@ export default function RemoteCameraPage() {
             }
           }
 
-          // Update the calibration for the sending loop and switch to cropped mode
+          // Switch to cropped mode and send this frame, cut at its own corners
           // BUT: don't switch to cropped if desktop is actively calibrating (they need raw frames)
           // CRITICAL: Use the ref, not state, to avoid race conditions. The ref is updated
           // immediately when desktop requests raw mode, while state updates asynchronously.
           if (isSending && !desktopIsCalibratingRef.current) {
-            updateCalibration(phoneCorners)
             setFrameMode('cropped')
+            sendAutoFrame(frame, phoneCorners)
           }
         } else {
           // No markers found - clear detected corners so desktop knows
@@ -363,12 +326,16 @@ export default function RemoteCameraPage() {
               captureAndSendCroppedPreviewFrame(video, desktopCalibration)
             }
           }
+
+          // Auto mode: corners found in an earlier frame say nothing about this
+          // one (the phone or abacus may have moved), so stop cutting and
+          // drawing at them until all four markers are visible again.
+          // A laptop calibration doesn't depend on markers and stays.
+          if (!desktopIsCalibratingRef.current) {
+            if (!desktopCalibration) setCalibration(null)
+            if (isSending) sendAutoFrame(frame, null)
+          }
         }
-        // Note: We intentionally do NOT clear calibration when markers are lost.
-        // Once calibration is set, it persists until:
-        // 1. New markers are detected (updates calibration)
-        // 2. Desktop sends a new calibration (override)
-        // 3. Desktop requests raw mode (for manual recalibration)
       }
 
       animationId = requestAnimationFrame(detectLoop)
@@ -383,13 +350,14 @@ export default function RemoteCameraPage() {
     videoStream,
     arucoReady,
     isSending,
-    updateCalibration,
     setFrameMode,
     usingDesktopCalibration,
     setDetectedCorners,
     captureAndSendRawFrame,
     captureAndSendCroppedPreviewFrame,
+    sendAutoFrame,
     desktopCalibration,
+    desktopColumnCount,
     // NOTE: desktopIsCalibrating state was removed from deps - we use the ref instead
     // to avoid race conditions. The ref (desktopIsCalibratingRef) is accessed directly
     // in the loop and is updated immediately when desktop requests raw mode.
@@ -620,7 +588,7 @@ export default function RemoteCameraPage() {
             <span className={css({ color: 'gray.400' })}>
               {isConnected
                 ? isSending
-                  ? frameMode === 'raw'
+                  ? frameMode === 'raw' || !calibration
                     ? 'Streaming (Raw)'
                     : 'Streaming (Cropped)'
                   : 'Connected'
