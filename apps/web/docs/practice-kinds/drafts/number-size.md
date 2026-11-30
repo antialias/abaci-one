@@ -139,6 +139,8 @@ export interface ProblemConstraints {
 
 ## N5. Caps: rods, and Visualize and Linear behind Abacus
 
+> **Amended 2026-11-29, the owner's answer:** rods are per kid, not per account (his two kids share an account; one abacus has 4 rods, the other 17). `abacusRodsOf(playerId)` answers the kid's own `players.abacus_rods` when set (a new nullable column, built in the groundwork pull request), else the account's `physical_abacus_columns`, else 4. Where the text below says the cap never bites or points a grown-up at Settings → Abacus, read: the cap is the kid's own, and the line points at the kid's own setting.
+
 ```ts
 // lib/curriculum/abacus-rods.ts (server leaf; the one home for "rods this kid may use"; multiply/divide and counting-by read it too)
 export const DEFAULT_ABACUS_RODS = 4

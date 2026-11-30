@@ -205,7 +205,7 @@ At most **three** timed check-ins per stretch; after the third the timer does no
 3. Score an allowed candidate by the number of additions whose skills meet `weak`, plus `random() × 0.5` to break ties; the highest wins. With none allowed, draw once more with `rods` honoured and the skill filter dropped, mark `relaxed: true`, and the trace's detail says `no chain inside the kid's skills at level n` — this is what the step-down of A33 F1 does for Flash; here the content always exists, so there is no step-down, only the mark. `content.skills` = the union in chain order.
 4. The planner's `outline` gives `{ type: 'chain', problemCount }` before any draw; `plan` reports `plan_part_complete`.
 
-**CB6.4 The column limit.** `rods` is the shared helper `drafts/number-size.md` names (the "rods this kid may use" function; this spec uses its name and defines none). Production fact (2026-11-29): every account's `abacus_settings.physical_abacus_columns` is the default 4 (1,571 of 1,571), so it measures nothing about any kid's abacus. With four rods the ceiling is 9,999; the widest value on this ladder is 5,050 (level 10) and nothing at levels 1–8 passes 999, so the limit never cuts a chain here. It stays as the invariant in CB6.3 step 2 so a wider ladder later, or a helper that answers 3, is already honoured.
+**CB6.4 The column limit.** (Amended 2026-11-29: rods are per kid, `players.abacus_rods` through `abacusRodsOf(playerId)`; the owner's kids have 4 and 17.) `rods` is the shared helper `drafts/number-size.md` names (the "rods this kid may use" function; this spec uses its name and defines none). Production fact (2026-11-29): every account's `abacus_settings.physical_abacus_columns` is the default 4 (1,571 of 1,571), so it measures nothing about any kid's abacus. With four rods the ceiling is 9,999; the widest value on this ladder is 5,050 (level 10) and nothing at levels 1–8 passes 999, so the limit never cuts a chain here. It stays as the invariant in CB6.3 step 2 so a wider ladder later, or a helper that answers 3, is already honoured.
 
 **CB6.5 Item count.** `secondsPerStretch = additions × secondsPerAddition + 8`; `count = clamp(floor(minutes × 60 / secondsPerStretch), 2, 12)`; `overrideProblemsPerPart` wins when set (the dev route). Levels 9–10 hold as many tenth-checkpoints as fit, at least 2.
 
@@ -299,6 +299,6 @@ Every visible string is a row here (the copy lock, A23.9's way). Plain words for
 
 ## CB12. The owner's questions (few)
 
-- **Q1** The tile's name and emoji (C83). "Counting by" is the working name.
+- **Q1** The tile's name and emoji (C83). **Answered 2026-11-29: "All is good"** on the six screen concepts (`design/counting-by/`) and the working name: the tile is `Counting by`.
 - **Q2** Should the first levels always start from 0, or may the app start the kid at, say, 4 so the carry falls where their weak skill is (CB6.3)? Recommendation: allow it; the kid reads "Set your abacus to 4" first (C80).
 - **Q3** The ladder climbs into the schools' running-sum drill at level 7 (`Add 1 to 10` = 55). Keep it in this kind, or hold it for a kind of its own? Recommendation: keep it here; same screen, same check-in, same timer.
