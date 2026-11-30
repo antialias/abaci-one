@@ -51,8 +51,8 @@ export interface ProblemInputs {
   level: number
   /** `facts.abacusRods`: every item fits it */
   rods: number
-  /** `facts.solidSkillIds` */
-  solid: ReadonlySet<string>
+  /** `facts.learnedSkillIds` */
+  learned: ReadonlySet<string>
   /** `facts.practisingSkillIds` */
   practising: ReadonlySet<string>
   /** `facts.tableFacts`, as sets of kuku line ids (`kukuLineId`); null without a history */
@@ -292,7 +292,7 @@ const withShape = (shapeOk: boolean, judged: { passes: boolean; score: number })
 function judging(inputs: ProblemInputs, needs: readonly string[]): Judging {
   return {
     rods: inputs.rods,
-    allowed: new Set([...inputs.solid, ...inputs.practising, ...needs]),
+    allowed: new Set([...inputs.learned, ...inputs.practising, ...needs]),
     practising: inputs.practising,
     shaky: inputs.tableFacts?.shaky ?? new Set(),
   }

@@ -503,7 +503,7 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
       preset: 'divide',
       level: 7,
       rods: 4,
-      facts: { solid: ['basic.directSubtraction'] },
+      facts: { learned: ['basic.directSubtraction'] },
     })
     expect(status, JSON.stringify(json)).toBe(200)
     const plan = await planOf(json.sessionId as string)
@@ -516,6 +516,9 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     const capped = await post({ preset: 'divide', level: 10, rods: 4 })
     const top = (await planOf(capped.json.sessionId as string)).parts[0] as unknown as DividePart
     expect(top.content.level).toBe(8)
+    // `solid`, the old name of `learned`, is still read
+    const old = await post({ preset: 'divide', facts: { solid: ['basic.directSubtraction'] } })
+    expect(old.status, JSON.stringify(old.json)).toBe(200)
   })
 
   it('preset divide: a level, rods or facts out of range is a 400', async () => {
@@ -525,6 +528,7 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
       { rods: 22 },
       { rods: 2.5 },
       { facts: ['x'] },
+      { facts: { learned: [1] } },
       { facts: { solid: [1] } },
     ]) {
       const { status } = await post({ preset: 'divide', ...body })

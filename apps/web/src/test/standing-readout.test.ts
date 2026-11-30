@@ -56,6 +56,7 @@ const { partPlanners } = await import('@/lib/curriculum/parts/planner-registry')
 describe('the standing readout (multiply-divide §4.4, T20)', () => {
   let eph: EphemeralDbResult
   let seeded = ''
+  let learnedOnly = ''
   const dir = mkdtempSync(path.join(tmpdir(), 'standing-readout-'))
   let copies = 0
 
@@ -74,13 +75,17 @@ describe('the standing readout (multiply-divide §4.4, T20)', () => {
     await eph.db
       .insert(schema.users)
       .values({ id: 'readout-user', guestId: 'guest-readout', createdAt: new Date() })
-    const profile = TEST_PROFILES.find((p) => p.name === 'Advanced')!
-    const originalRandom = Math.random
-    Math.random = new SeededRandom(910).createMathRandomMock()
-    try {
-      seeded = (await seedStudent(profile, 'readout-user')).playerId
-    } finally {
-      Math.random = originalRandom
+    for (const [i, name] of (['Advanced', 'Intermediate'] as const).entries()) {
+      const profile = TEST_PROFILES.find((p) => p.name === name)!
+      const originalRandom = Math.random
+      Math.random = new SeededRandom(910 + i).createMathRandomMock()
+      try {
+        const { playerId } = await seedStudent(profile, 'readout-user')
+        if (name === 'Advanced') seeded = playerId
+        else learnedOnly = playerId
+      } finally {
+        Math.random = originalRandom
+      }
     }
     for (const [id, name] of [
       ['new-kid', 'New'],
@@ -150,6 +155,19 @@ describe('the standing readout (multiply-divide §4.4, T20)', () => {
     })
   }, 10_000)
 
+  it('addition learned but not Linear-ready (Intermediate): Multiply ready, Linear not yet', async () => {
+    const rows = await standingReadout({
+      players: [learnedOnly],
+      kinds: ['arithmetic', 'multiply'],
+    })
+    expect(rows.find((r) => r.presentation === 'linear')?.standing.state).toBe('not yet')
+    expect(rows.find((r) => r.kind === 'multiply')?.standing).toEqual({
+      state: 'ready',
+      reason: null,
+      progress: null,
+    })
+  }, 10_000)
+
   it('a saved "my abacus" is the rods, shown as saved, and uncaps the ladders', async () => {
     const [multiply, divide] = await standingReadout({
       players: ['saved-rods'],
@@ -163,7 +181,9 @@ describe('the standing readout (multiply-divide §4.4, T20)', () => {
 
   it('every kid not archived by default; --player and the kind filter narrow; plain text', async () => {
     const all = await standingReadout({ kinds: ['times_tables'] })
-    expect(all.map((r) => r.name)).toEqual(['Advanced', 'New', 'Wide'].map(expect.stringContaining))
+    expect(all.map((r) => r.name)).toEqual(
+      ['Advanced', 'Intermediate', 'New', 'Wide'].map(expect.stringContaining)
+    )
     const two = await standingReadout({ players: ['new-kid', 'saved-rods'], kinds: ['divide'] })
     expect(two.map((r) => [r.playerId, r.kind])).toEqual([
       ['new-kid', 'divide'],

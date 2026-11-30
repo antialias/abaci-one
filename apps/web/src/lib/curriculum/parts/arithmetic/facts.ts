@@ -35,8 +35,8 @@ export interface ArithmeticFactInputs {
   practisingSkillIds?: readonly string[]
   abacusRods?: number
   weakSkillIds?: readonly string[]
-  /** The linear-readiness explanation's skills before vetoes, when the load computed one */
-  solidSkillIds?: ReadonlySet<string>
+  /** The linear-readiness explanation's learned skills (`learnedSkillIds`), when the load computed one */
+  learnedSkillIds?: ReadonlySet<string>
 }
 
 /** The facts of a context; a fact it does not hold (or an empty list) is absent */
@@ -45,13 +45,15 @@ export function arithmeticFacts({
   practisingSkillIds,
   abacusRods,
   weakSkillIds,
-  solidSkillIds,
+  learnedSkillIds,
 }: ArithmeticFactInputs): KidFacts {
   return {
     ...(widestAnswerDigits === undefined ? {} : { widestAnswerDigits }),
     ...(practisingSkillIds && practisingSkillIds.length > 0 ? { practisingSkillIds } : {}),
     ...(abacusRods === undefined ? {} : { abacusRods }),
     ...(weakSkillIds && weakSkillIds.length > 0 ? { weakSkillIds } : {}),
-    ...(solidSkillIds && solidSkillIds.size > 0 ? { solidSkillIds: [...solidSkillIds] } : {}),
+    ...(learnedSkillIds && learnedSkillIds.size > 0
+      ? { learnedSkillIds: [...learnedSkillIds] }
+      : {}),
   }
 }

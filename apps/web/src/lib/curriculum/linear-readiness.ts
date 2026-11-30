@@ -255,6 +255,18 @@ export interface LinearReadinessExplanation {
   readySkillIds: Set<string>
   /** Linear-ready skill ids ignoring vetoes — lets callers tell "vetoed" from "not ready". */
   readyBeforeVetoSkillIds: Set<string>
+  /**
+   * Active skills the kid has learned: real evidence (`opportunities > 0`) that
+   * meets the entry policy's FRONTIER requirement (mastery + volume by default),
+   * whatever the skill's stage and wherever the frontier stands. Not the Linear
+   * membership test: that one also asks recent accuracy on the problems holding
+   * the skill, which for a skill every problem holds (`basic.directAddition`)
+   * measures the kid's accuracy on whole, harder problems. "Does the kid know
+   * these bead moves" (Multiply's and Divide's gates) is this set. Contains
+   * `readyBeforeVetoSkillIds` whenever the policy's frontier requirement is no
+   * stricter than its membership one (the default).
+   */
+  learnedSkillIds: Set<string>
   /** Readiness detail for each skill in the frontier stage (empty when `frontier` is null). */
   frontierSkills: LinearReadinessSkillDetail[]
   /**
@@ -332,7 +344,20 @@ export function explainLinearReadinessFromEvidence(params: {
     if (d) pendingSkills.push(d)
   }
   pendingSkills.sort((a, b) => a.stageRank - b.stageRank || a.skillId.localeCompare(b.skillId))
-  return { frontier, readySkillIds, readyBeforeVetoSkillIds, frontierSkills, pendingSkills }
+  const learnedSkillIds = new Set(
+    [...activeSkillIds].filter((id) => {
+      const e = evidenceBySkill.get(id)
+      return e != null && e.opportunities > 0 && advancesFrontier(e)
+    })
+  )
+  return {
+    frontier,
+    readySkillIds,
+    readyBeforeVetoSkillIds,
+    learnedSkillIds,
+    frontierSkills,
+    pendingSkills,
+  }
 }
 
 /**

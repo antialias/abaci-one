@@ -104,15 +104,15 @@ describe("arithmetic's planner publishes it", () => {
     })
   })
 
-  it("and the explanation's skills before vetoes as `facts.solidSkillIds` (multiply-divide §4)", () => {
+  it("and the explanation's learned skills as `facts.learnedSkillIds` (multiply-divide §4)", () => {
     const ready = new Set(['basic.directAddition', 'basic.heavenBead'])
-    const withSolid = (solidSkillIds?: ReadonlySet<string>) =>
-      ({ ...ctx(undefined), solidSkillIds }) as ArithmeticContext
-    expect(arithmeticPlanner.facts?.(withSolid(ready))).toEqual({
-      solidSkillIds: ['basic.directAddition', 'basic.heavenBead'],
+    const withLearned = (learnedSkillIds?: ReadonlySet<string>) =>
+      ({ ...ctx(undefined), learnedSkillIds }) as ArithmeticContext
+    expect(arithmeticPlanner.facts?.(withLearned(ready))).toEqual({
+      learnedSkillIds: ['basic.directAddition', 'basic.heavenBead'],
     })
     // No skills loaded, or none passes: absent
-    expect(arithmeticPlanner.facts?.(withSolid(undefined))).toEqual({})
-    expect(arithmeticPlanner.facts?.(withSolid(new Set()))).toEqual({})
+    expect(arithmeticPlanner.facts?.(withLearned(undefined))).toEqual({})
+    expect(arithmeticPlanner.facts?.(withLearned(new Set()))).toEqual({})
   })
 })

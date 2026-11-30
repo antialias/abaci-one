@@ -24,7 +24,7 @@ export function divideContent(
     level: number
     rods: number
     count: number
-    facts: Pick<KidFacts, 'solidSkillIds' | 'practisingSkillIds' | 'tableFacts'>
+    facts: Pick<KidFacts, 'learnedSkillIds' | 'practisingSkillIds' | 'tableFacts'>
   },
   random: () => number = Math.random,
   newId: () => string = () => crypto.randomUUID()
@@ -35,7 +35,7 @@ export function divideContent(
     {
       level,
       rods: build.rods,
-      solid: new Set(build.facts.solidSkillIds ?? []),
+      learned: new Set(build.facts.learnedSkillIds ?? []),
       practising: new Set(build.facts.practisingSkillIds ?? []),
       tableFacts: table ? { known: new Set(table.known), shaky: new Set(table.shaky) } : null,
       count: build.count,

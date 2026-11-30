@@ -538,7 +538,7 @@ const PRESETS = {
   /**
    * Divide alone, 2 minutes, no game break (multiply-divide §12.2), built
    * directly in the place the abacus part holds. Body options: `level`
-   * (1 … 10), `rods` (1 … 21), `facts` (`{ solid?, practising? }`).
+   * (1 … 10), `rods` (1 … 21), `facts` (`{ learned?, practising? }`).
    */
   divide: {
     durationMinutes: 2,
@@ -694,7 +694,7 @@ const DIVIDE_DEBUG_MAX_RODS = 21
 interface DivideDebugOptions {
   level: number
   rods?: number
-  solid?: string[]
+  learned?: string[]
   practising?: string[]
 }
 
@@ -708,7 +708,8 @@ const isIds = (v: unknown): v is string[] =>
  * The body's options for the `divide` preset (multiply-divide §12.2), or the
  * 400's message: `level` (1 … 10), `rods` (1 … 21, the value the part is
  * built with; the kid's own setting is not touched), `facts`
- * (`{ solid?, practising? }`, skill ids that drive the generator)
+ * (`{ learned?, practising? }`, skill ids that drive the generator; `solid`,
+ * the old name of `learned`, is still read)
  */
 function divideDebugOptionsOf(body: {
   level?: unknown
@@ -722,22 +723,26 @@ function divideDebugOptionsOf(body: {
     return { error: `rods: 1 to ${DIVIDE_DEBUG_MAX_RODS}` }
   }
   const facts = body.facts
-  const shape = 'facts: { solid?: string[], practising?: string[] }'
+  const shape = 'facts: { learned?: string[], practising?: string[] }'
   if (facts !== undefined) {
     if (typeof facts !== 'object' || facts === null || Array.isArray(facts)) return { error: shape }
-    const { solid, practising } = facts as { solid?: unknown; practising?: unknown }
+    const { learned, solid, practising } = facts as Record<string, unknown>
     if (
+      (learned !== undefined && !isIds(learned)) ||
       (solid !== undefined && !isIds(solid)) ||
       (practising !== undefined && !isIds(practising))
     ) {
       return { error: shape }
     }
   }
-  const { solid, practising } = (facts ?? {}) as { solid?: string[]; practising?: string[] }
+  const given = (facts ?? {}) as { learned?: string[]; solid?: string[]; practising?: string[] }
+  // `solid` is `learned`'s old name: a caller written before the rename still works
+  const learned = given.learned ?? given.solid
+  const practising = given.practising
   return {
     level: (body.level as number | undefined) ?? 1,
     ...(body.rods !== undefined ? { rods: body.rods as number } : {}),
-    ...(solid ? { solid } : {}),
+    ...(learned ? { learned } : {}),
     ...(practising ? { practising } : {}),
   }
 }
@@ -747,7 +752,7 @@ function divideDebugFactsOf(facts: KidFacts, options: DivideDebugOptions): KidFa
   return {
     ...facts,
     ...(options.rods !== undefined ? { abacusRods: options.rods } : {}),
-    ...(options.solid ? { solidSkillIds: options.solid } : {}),
+    ...(options.learned ? { learnedSkillIds: options.learned } : {}),
     ...(options.practising ? { practisingSkillIds: options.practising } : {}),
   }
 }

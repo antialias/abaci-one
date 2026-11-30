@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { getCategorySkillIds, getFullSkillId } from '@/constants/skillCategories'
-import type { LinearEntryAssessment } from '@/lib/curriculum/linear-entry-policy'
+import {
+  assessLinearEntry,
+  DEFAULT_LINEAR_ENTRY_POLICY,
+  type LinearEntryAssessment,
+} from '@/lib/curriculum/linear-entry-policy'
+import type { ProblemResultWithContext } from '@/lib/curriculum/session-planner'
 import type { SkillReadinessResult } from '@/lib/curriculum/skill-readiness'
 import {
   ALL_STAGED_SKILL_IDS,
@@ -13,6 +18,7 @@ import {
   type SkillEvidence,
   stageRank,
 } from '../linear-readiness'
+import { historyTryOf } from '@/test/fixtures/history-try'
 
 // Real catalog ids so the tests exercise the true stage model, not a stand-in.
 const CAT = {
@@ -475,5 +481,103 @@ describe('explainLinearReadiness (policy pass-through)', () => {
       expect(d.entry?.speed.rule).toBe('off')
     }
     expect(x.pendingSkills).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Learned skills (multiply-divide §4, the readout of 2026-11-30)
+// ---------------------------------------------------------------------------
+
+describe('learnedSkillIds', () => {
+  it('a skill mastered and well practised but under the recent accuracy is learned, not ready', () => {
+    // The readout's kid: pKnown 0.995 over 800 opportunities, 0.53 on the problems holding it
+    const m = baseEvidence()
+    set(m, CAT.basic, { isSolid: false, advancesFrontier: true, opportunities: 800 })
+    const x = explainLinearReadinessFromEvidence({
+      evidenceBySkill: m,
+      activeSkillIds: new Set(CAT.basic),
+      vetoedCategories: noVeto,
+    })
+    expect(x.readyBeforeVetoSkillIds.size).toBe(0)
+    expect([...x.learnedSkillIds].sort()).toEqual([...CAT.basic].sort())
+  })
+
+  it('whatever the stage or the frontier; never a skill out of practice, unpracticed or unmastered', () => {
+    const m = baseEvidence()
+    // Frontier stuck at basic (one weak), yet a ten-complement is learned
+    set(m, CAT.basic, MASTERED)
+    m.set(CAT.basic[0], WEAK)
+    m.set(CAT.ten[0], SETTLING)
+    m.set(CAT.ten[1], SETTLING)
+    m.set(CAT.five[0], UNPRACTICED)
+    const x = explainLinearReadinessFromEvidence({
+      evidenceBySkill: m,
+      activeSkillIds: new Set([...CAT.basic, CAT.ten[0], CAT.five[0]]),
+      vetoedCategories: noVeto,
+    })
+    expect(computeFrontierRank(m)).toBe(0)
+    expect([...x.learnedSkillIds].sort()).toEqual([...CAT.basic.slice(1), CAT.ten[0]].sort())
+  })
+
+  it('contains the ready set on the default policy, whatever the history', () => {
+    let slot = 0
+    const tryOf = (skillId: string, isCorrect: boolean): ProblemResultWithContext => {
+      slot++
+      const timestamp = new Date(Date.UTC(2026, 8, 1) - slot * 60_000)
+      return historyTryOf(
+        {
+          sessionId: `s${slot}`,
+          partNumber: 1,
+          slotIndex: slot,
+          slotId: `slot-${slot}`,
+          problem: { terms: [1, 2], answer: 3, skillsRequired: [skillId] },
+          studentAnswer: isCorrect ? 3 : 4,
+          isCorrect,
+          responseTimeMs: 6_000,
+          skillsExercised: [skillId],
+          usedOnScreenAbacus: false,
+          timestamp,
+          hadHelp: false,
+          incorrectAttempts: 0,
+          sessionCompletedAt: timestamp,
+        },
+        'abacus'
+      )
+    }
+    const readiness = (skillId: string, mastery: boolean, volume: boolean) =>
+      ({
+        ...readinessFor(skillId),
+        dimensions: {
+          ...readinessFor(skillId).dimensions,
+          mastery: { met: mastery, pKnown: mastery ? 0.97 : 0.5, confidence: 0.8 },
+          volume: { met: volume, opportunities: 40, sessionCount: 6 },
+        },
+      }) as SkillReadinessResult
+    const m = baseEvidence()
+    set(m, [...CAT.basic, ...CAT.five], MASTERED)
+    const skills = [...CAT.ten, ...CAT.fiveSub]
+    skills.forEach((skillId, i) => {
+      const history = Array.from({ length: 15 }, (_, k) => tryOf(skillId, k >= (i % 3) * 4))
+      const entry = assessLinearEntry(
+        skillId,
+        history,
+        readiness(skillId, i % 2 === 0, i % 5 !== 0),
+        DEFAULT_LINEAR_ENTRY_POLICY
+      )
+      m.set(skillId, {
+        isSolid: entry.ready,
+        advancesFrontier: entry.advancesFrontier,
+        opportunities: entry.opportunities,
+      })
+    })
+    const x = explainLinearReadinessFromEvidence({
+      evidenceBySkill: m,
+      activeSkillIds: new Set([...CAT.basic, ...CAT.five, ...skills]),
+      vetoedCategories: noVeto,
+    })
+    expect(x.readyBeforeVetoSkillIds.size).toBeGreaterThan(0)
+    for (const id of x.readyBeforeVetoSkillIds) expect(x.learnedSkillIds.has(id), id).toBe(true)
+    // And some learned skill is not ready: the sets differ
+    expect(x.learnedSkillIds.size).toBeGreaterThan(x.readyBeforeVetoSkillIds.size)
   })
 })

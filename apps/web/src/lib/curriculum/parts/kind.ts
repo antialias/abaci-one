@@ -228,14 +228,19 @@ export interface KidFacts {
    */
   weakSkillIds?: readonly string[]
   /**
-   * The skill ids that pass the per-skill test Linear and Flash use (the
-   * linear-readiness explanation's `readyBeforeVetoSkillIds`, the set before
-   * the teacher's vetoes), so Multiply and Divide open on named skills
-   * (multiply-divide §4). Arithmetic publishes it from the explanation its
-   * load already computed for Flash or Listening; absent when the load
-   * computed none (both their flags off) or no skill passes.
+   * The skill ids the kid has learned: every skill in practice with real
+   * evidence that meets the entry policy's frontier requirement (mastery and
+   * volume), whatever its stage (the linear-readiness explanation's
+   * `learnedSkillIds`). Multiply and Divide open on their bead skills being
+   * in it and draw problems from it (multiply-divide §4, §6). It is not
+   * Linear's membership set (`readyBeforeVetoSkillIds`): that one also asks
+   * recent accuracy over the problems holding a skill, which for a skill
+   * every problem holds (`basic.directAddition`) is the kid's accuracy on
+   * whole, harder problems, and answers "may it go into number sentences",
+   * not "does the kid know this bead move". Published by arithmetic, whatever
+   * the flags; absent when no skill is learned.
    */
-  solidSkillIds?: readonly string[]
+  learnedSkillIds?: readonly string[]
   /**
    * The kuku facts by standing from the Times tables history, by line id
    * (`'3x4'`: 3 fours; both orders are lines): `known` = the last three
