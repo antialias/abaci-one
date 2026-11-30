@@ -12,9 +12,12 @@
  * add list's locked rows.
  */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
-import { useSetPlayerAbacusColumns } from '@/hooks/usePlayerAbacusIdentity'
+import {
+  AbacusIdentityRequestError,
+  useSetPlayerAbacusColumns,
+} from '@/hooks/usePlayerAbacusIdentity'
 import { canStartSessionFor, usePlayerAccess } from '@/hooks/usePlayerAccess'
 import type { AbacusRods } from '@/lib/curriculum/parts/kind'
 import { css } from '../../../../styled-system/css'
@@ -38,7 +41,16 @@ export function RodsLine({ rods, kid }: { rods: AbacusRods; kid: RodsLineKid }) 
   const access = usePlayerAccess(kid.id)
   const setColumns = useSetPlayerAbacusColumns(kid.id)
   const [picked, setPicked] = useState<number | null>(null)
-  const [failed, setFailed] = useState(false)
+  // Why the last save failed: not allowed (a 403), or anything else
+  const [failed, setFailed] = useState<'forbidden' | 'other' | null>(null)
+  // Focus goes back to Change/Set when the picker closes (Save or Cancel);
+  // it would otherwise drop to the page with the button that held it
+  const changeRef = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (picked === null && wasOpen.current) changeRef.current?.focus()
+    wasOpen.current = picked !== null
+  }, [picked])
   const canSet = canStartSessionFor(access.data)
   const bordered = {
     backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#ffffff',
@@ -59,16 +71,16 @@ export function RodsLine({ rods, kid }: { rods: AbacusRods; kid: RodsLineKid }) 
 
   const close = () => {
     setPicked(null)
-    setFailed(false)
+    setFailed(null)
   }
   const save = async () => {
     if (picked === null) return
-    setFailed(false)
+    setFailed(null)
     try {
       await setColumns.mutateAsync(picked)
       setPicked(null)
-    } catch {
-      setFailed(true)
+    } catch (e) {
+      setFailed(e instanceof AbacusIdentityRequestError && e.status === 403 ? 'forbidden' : 'other')
     }
   }
 
@@ -91,9 +103,11 @@ export function RodsLine({ rods, kid }: { rods: AbacusRods; kid: RodsLineKid }) 
         {canSet && picked === null && (
           <button
             type="button"
+            ref={changeRef}
             data-action="rods-change"
+            aria-label={`${rods.saved ? 'Change' : 'Set'} ${kid.name}'s abacus rods`}
             onClick={() => {
-              setFailed(false)
+              setFailed(null)
               setPicked(rods.count)
             }}
             className={small}
@@ -166,7 +180,9 @@ export function RodsLine({ rods, kid }: { rods: AbacusRods; kid: RodsLineKid }) 
           // The start screen's own error red (PartTile's)
           style={{ color: isDark ? '#f87171' : '#dc2626' }}
         >
-          {`Couldn't save ${kid.name}'s abacus. Nothing was changed; try again.`}
+          {failed === 'forbidden'
+            ? `You can't change ${kid.name}'s abacus right now.`
+            : `Couldn't save ${kid.name}'s abacus. Nothing was changed; try again.`}
         </div>
       )}
     </div>

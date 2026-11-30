@@ -5,6 +5,7 @@
  */
 import { act, fireEvent, render } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AbacusIdentityRequestError } from '@/hooks/usePlayerAbacusIdentity'
 import { LevelPanel } from '../LevelPanel'
 
 vi.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
@@ -16,7 +17,10 @@ vi.mock('@/hooks/usePlayerAccess', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/usePlayerAccess')>()),
   usePlayerAccess: () => access,
 }))
-vi.mock('@/hooks/usePlayerAbacusIdentity', () => ({ useSetPlayerAbacusColumns: () => save }))
+vi.mock('@/hooks/usePlayerAbacusIdentity', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/usePlayerAbacusIdentity')>()),
+  useSetPlayerAbacusColumns: () => save,
+}))
 
 /** The panel's named elements and buttons, in document order */
 const elements = (container: HTMLElement) =>
@@ -232,5 +236,55 @@ describe("LevelPanel's rods line", () => {
     expect(line(container)).toBe("Fern's abacus: 4 rods")
     // The picker stays open at the count the grown-up chose, to try again
     expect(picker(container).value).toBe('5')
+  })
+
+  it('names Change and Set by what they change, for screen readers', () => {
+    expect(
+      action(panel({ count: 4, saved: true }).container, 'rods-change')!.getAttribute('aria-label')
+    ).toBe("Change Fern's abacus rods")
+    expect(
+      action(panel({ count: 4, saved: false }).container, 'rods-change')!.getAttribute('aria-label')
+    ).toBe("Set Fern's abacus rods")
+  })
+
+  it('gives the keyboard back to Change after Cancel and after a save', async () => {
+    save.mutateAsync.mockResolvedValue({})
+    const { container } = panel({ count: 4, saved: true })
+    fireEvent.click(action(container, 'rods-change')!)
+    action(container, 'rods-cancel')!.focus()
+    fireEvent.click(action(container, 'rods-cancel')!)
+    expect(document.activeElement).toBe(action(container, 'rods-change'))
+    fireEvent.click(action(container, 'rods-change')!)
+    pick(container, 9)
+    action(container, 'rods-save')!.focus()
+    await act(async () => {
+      fireEvent.click(action(container, 'rods-save')!)
+    })
+    expect(document.activeElement).toBe(action(container, 'rods-change'))
+  })
+
+  it("a refused save (403) says the grown-up can't change it now, not to try again", async () => {
+    save.mutateAsync.mockRejectedValue(
+      new AbacusIdentityRequestError('Failed to save abacus identity', 403)
+    )
+    const { container } = panel({ count: 4, saved: true })
+    fireEvent.click(action(container, 'rods-change')!)
+    pick(container, 5)
+    await act(async () => {
+      fireEvent.click(action(container, 'rods-save')!)
+    })
+    expect(container.querySelector('[data-element="rods-error"]')!.textContent).toBe(
+      "You can't change Fern's abacus right now."
+    )
+    // Any other status keeps "try again"
+    save.mutateAsync.mockRejectedValue(
+      new AbacusIdentityRequestError('Failed to save abacus identity', 500)
+    )
+    await act(async () => {
+      fireEvent.click(action(container, 'rods-save')!)
+    })
+    expect(container.querySelector('[data-element="rods-error"]')!.textContent).toBe(
+      "Couldn't save Fern's abacus. Nothing was changed; try again."
+    )
   })
 })

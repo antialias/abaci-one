@@ -15,7 +15,8 @@ vi.mock('@/hooks/usePlayerAccess', async (importOriginal) => ({
     data: { accessLevel: 'parent', isParent: true, isTeacher: false, isPresent: false },
   }),
 }))
-vi.mock('@/hooks/usePlayerAbacusIdentity', () => ({
+vi.mock('@/hooks/usePlayerAbacusIdentity', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/usePlayerAbacusIdentity')>()),
   useSetPlayerAbacusColumns: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 

@@ -333,11 +333,13 @@ export function StartPracticeModalProvider({
     () => planViewOf(plan.draft, offers.kinds, durationMinutes),
     [plan.draft, offers.kinds, durationMinutes]
   )
-  // The server's offer, unless the draft answers it or it was put away in this visit
+  // The server's offer, unless the draft answers it or it was put away in this
+  // visit; hidden while the kind's live standing is not-yet (the grown-up just
+  // lowered the rods, say), so the card never asks to add a locked part
   const offer = useMemo(() => {
     const shown = visibleOffer(offers.offer, plan.draft, new Set(Object.keys(plan.putAwayHere)))
     const kind = shown ? offers.kinds.find((k) => k.key === shown.key) : undefined
-    return shown && kind ? { offer: shown, kind } : null
+    return shown && kind && kind.standing.state !== 'not-yet' ? { offer: shown, kind } : null
   }, [offers, plan.draft, plan.putAwayHere])
   // The arithmetic parts that run, with their unrounded minutes (today's per-mode estimate)
   const arithmeticMinutes = useMemo(() => {
