@@ -17,8 +17,9 @@ const part = (type: SessionPart['type'], useAbacus: boolean) =>
   ({ partNumber: 1, type, useAbacus }) as SessionPart
 
 describe('arithmetic presentations', () => {
-  it('registers abacus, visualization, linear, each its own mastery mode, and Flash, Listening, Friends, Counting by and Multiply, none (K8, K10, K9, CB9)', () => {
+  it('registers every presentation with its mastery mode, in registry order', () => {
     expect(registeredPresentations().map((p) => [p.id, p.masteryMode])).toEqual([
+      // One id a line: each kind adds its own
       ['abacus', 'abacus'],
       ['visualization', 'visualization'],
       ['linear', 'linear'],
