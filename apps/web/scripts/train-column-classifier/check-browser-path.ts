@@ -23,6 +23,14 @@
  *
  * Exits 1 if the two differ by more than one point of accuracy, or if fewer
  * than 99 % of crops get the same digit from both.
+ *
+ * When the compare file also holds keras_confidence (drawn/export_browser.py
+ * writes it), the browser path's confidence must be within 0.01 of Keras's on
+ * every crop. Its optional `extra` block lists more pictures (paths relative
+ * to the compare file, no labels: e.g. not-abacus pictures, which exercise the
+ * abacus-column head that never changes a digit) with their Keras digits and
+ * confidences; they are held to the same digit and confidence rules. Without
+ * keras_confidence only digits are compared, and the output says so.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -35,7 +43,16 @@ interface KerasHeldOut {
   names: string[] // "<digit>/<file>.png"
   labels: number[]
   keras_predictions: number[]
+  keras_confidence?: number[]
+  extra?: {
+    description?: string
+    names: string[] // relative to the compare file's folder
+    keras_predictions: number[]
+    keras_confidence: number[]
+  }
 }
+
+const CONFIDENCE_TOLERANCE = 0.01
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`)
@@ -133,16 +150,22 @@ async function main() {
   }
   const { model, kind } = await loadLikeTheBrowser(source)
 
-  const browser: number[] = []
-  const t0 = performance.now()
-  const batchSize = 64
-  for (let i = 0; i < ref.names.length; i += batchSize) {
-    const images = await Promise.all(
-      ref.names.slice(i, i + batchSize).map((n) => toImageData(path.join(dataDir, n)))
-    )
-    const results = await classifyColumnsWithModel(tf, model, images)
-    browser.push(...results.map((r) => r.digit))
+  const readAll = async (files: string[]) => {
+    const digits: number[] = []
+    const confidences: number[] = []
+    const batchSize = 64
+    for (let i = 0; i < files.length; i += batchSize) {
+      const images = await Promise.all(files.slice(i, i + batchSize).map((f) => toImageData(f)))
+      const results = await classifyColumnsWithModel(tf, model, images)
+      digits.push(...results.map((r) => r.digit))
+      confidences.push(...results.map((r) => r.confidence))
+    }
+    return { digits, confidences }
   }
+
+  const t0 = performance.now()
+  const real = await readAll(ref.names.map((n) => path.join(dataDir, n)))
+  const browser = real.digits
   const ms = performance.now() - t0
 
   // Single-column latency on this backend (the live path reads 4-5 columns a frame)
@@ -168,6 +191,35 @@ async function main() {
     `tfjs cpu backend: ${(ms / n).toFixed(1)} ms/column batched, ${perCall.toFixed(1)} ms for one column`
   )
   let failed = false
+  const largestGap = (a: number[], b: number[]) =>
+    a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i])), 0)
+  if (ref.keras_confidence) {
+    const gap = largestGap(real.confidences, ref.keras_confidence)
+    console.log(`largest confidence difference: ${gap.toFixed(6)} (limit ${CONFIDENCE_TOLERANCE})`)
+    if (gap > CONFIDENCE_TOLERANCE) {
+      console.log('FAIL: browser-path confidence differs from Keras by more than 0.01 on some crop')
+      failed = true
+    }
+  } else {
+    console.log('compare file has no keras_confidence: only digits were compared')
+  }
+  if (ref.extra) {
+    const extra = ref.extra
+    const base = path.dirname(compare as string)
+    const got = await readAll(extra.names.map((n) => path.join(base, n)))
+    const m = extra.names.length
+    const same = got.digits.filter((d, i) => d === extra.keras_predictions[i]).length / m
+    const gap = largestGap(got.confidences, extra.keras_confidence)
+    const accepted = (c: number[]) => c.filter((v) => v >= 0.5).length
+    console.log(
+      `${extra.description ?? 'extra pictures'}: ${m}; same digit as Keras ${pct(same)}; ` +
+        `largest confidence difference ${gap.toFixed(6)}; accepted at 0.5: browser ${accepted(got.confidences)}, Keras ${accepted(extra.keras_confidence)}`
+    )
+    if (same < 0.99 || gap > CONFIDENCE_TOLERANCE) {
+      console.log(`FAIL: browser path and Keras disagree on the ${extra.description ?? 'extra pictures'}`)
+      failed = true
+    }
+  }
   if (Math.abs(kerasAcc - browserAcc) > 0.01) {
     console.log('FAIL: browser path and Keras differ by more than one point of accuracy')
     failed = true
