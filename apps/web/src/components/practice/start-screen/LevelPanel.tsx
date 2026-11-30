@@ -15,11 +15,18 @@ export interface LevelPanelProps {
   level: number
   of: number
   label: string
+  /**
+   * A line under the label from the kind (`LevelInfo.note`): why the ladder
+   * stops where it does (multiply-divide §3.4); absent draws none
+   */
+  note?: string
+  /** The highest level Harder may set, when below `of` (`LevelInfo.max`); absent = `of` */
+  max?: number
   /** Easier (−1) or Harder (+1); the button is disabled at the ends of the ladder */
   onNudge: (direction: 1 | -1) => void
 }
 
-export function LevelPanel({ level, of, label, onNudge }: LevelPanelProps) {
+export function LevelPanel({ level, of, label, note, max, onNudge }: LevelPanelProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
   const button = css({
@@ -56,7 +63,7 @@ export function LevelPanel({ level, of, label, onNudge }: LevelPanelProps) {
         <button
           type="button"
           data-action="level-harder"
-          disabled={level >= of}
+          disabled={level >= (max ?? of)}
           onClick={() => onNudge(1)}
           className={button}
           style={buttonStyle}
@@ -71,6 +78,15 @@ export function LevelPanel({ level, of, label, onNudge }: LevelPanelProps) {
       >
         {label}
       </div>
+      {note && (
+        <div
+          data-element="level-cap-note"
+          className={css({ fontSize: '0.8125rem' })}
+          style={{ color: isDark ? '#9ca3af' : '#6b7280' }}
+        >
+          {note}
+        </div>
+      )}
       <div
         data-element="level-note"
         className={css({ fontSize: '0.8125rem' })}

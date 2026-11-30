@@ -11,7 +11,7 @@ import {
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import { css } from '../../../styled-system/css'
 import { formatMs } from './autoPauseCalculator'
-import { CompactLinearProblem } from './CompactProblemDisplay'
+import { answerText, CompactLinearProblem, equationText } from './CompactProblemDisplay'
 import { getPurposeColors, getPurposeConfig } from './purposeExplanations'
 
 interface LiveResultsPanelProps {
@@ -161,6 +161,8 @@ function ObservedResultItem({ result, isDark }: { result: ObservedResult; isDark
             <CompactLinearProblem
               terms={result.terms}
               answer={result.answer}
+              operator={result.operator}
+              remainder={result.remainder}
               studentAnswer={Number.isNaN(studentAnswerNum) ? undefined : studentAnswerNum}
               isCorrect={result.isCorrect}
               isDark={isDark}
@@ -252,10 +254,7 @@ function ObservedResultItem({ result, isDark }: { result: ObservedResult; isDark
               })}
             >
               <span className={css({ color: isDark ? 'gray.200' : 'gray.800' })}>
-                {result.terms
-                  .map((t, i) => (i === 0 ? String(t) : t < 0 ? ` − ${Math.abs(t)}` : ` + ${t}`))
-                  .join('')}{' '}
-                ={' '}
+                {equationText(result.terms, result.operator)} ={' '}
               </span>
               <span
                 className={css({
@@ -268,7 +267,7 @@ function ObservedResultItem({ result, isDark }: { result: ObservedResult; isDark
                       : 'red.700',
                 })}
               >
-                {result.answer}
+                {answerText(result.answer, result.remainder)}
               </span>
             </div>
 

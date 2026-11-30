@@ -103,4 +103,16 @@ describe("arithmetic's planner publishes it", () => {
       widestAnswerDigits: 2,
     })
   })
+
+  it("and the explanation's skills before vetoes as `facts.solidSkillIds` (multiply-divide §4)", () => {
+    const ready = new Set(['basic.directAddition', 'basic.heavenBead'])
+    const withSolid = (solidSkillIds?: ReadonlySet<string>) =>
+      ({ ...ctx(undefined), solidSkillIds }) as ArithmeticContext
+    expect(arithmeticPlanner.facts?.(withSolid(ready))).toEqual({
+      solidSkillIds: ['basic.directAddition', 'basic.heavenBead'],
+    })
+    // No skills loaded, or none passes: absent
+    expect(arithmeticPlanner.facts?.(withSolid(undefined))).toEqual({})
+    expect(arithmeticPlanner.facts?.(withSolid(new Set()))).toEqual({})
+  })
 })

@@ -155,11 +155,18 @@ export interface ArithmeticContext {
   flash: FlashContext | null
   /** Listening's (K10); null when its flag is off or no skill is turned on */
   listening: ListeningContext | null
+  /**
+   * Its fact for other kinds (`KidFacts`, multiply-divide §4): the
+   * explanation's skills before vetoes, the one copy Flash and Listening
+   * read, computed whatever their flags; absent with no skills
+   */
+  solidSkillIds?: ReadonlySet<string>
 }
 
 /**
  * The paced presentations' contexts, each when its flag is on: Flash's (K8)
- * and Listening's (K10). Both stand on the linear-readiness explanation,
+ * and Listening's (K10), and the explanation's skills before vetoes
+ * (`solidSkillIds`, whatever the flags). All stand on the linear-readiness explanation,
  * read whatever `linear_readiness.enabled` says (`explanation` when the
  * caller already computed one, else computed here over the same inputs
  * `/offers` reads), and on the one history query (each reads its own
@@ -177,10 +184,14 @@ async function loadPaced(
     policyConfig: unknown
     explanation: ReturnType<typeof explainLinearReadiness> | null
   }
-): Promise<{ flash: FlashContext | null; listening: ListeningContext | null }> {
-  if (!params.flashOn && !params.listeningOn) return { flash: null, listening: null }
+): Promise<{
+  flash: FlashContext | null
+  listening: ListeningContext | null
+  solidSkillIds: ReadonlySet<string>
+}> {
+  const pacedOn = params.flashOn || params.listeningOn
   const [rows, problemHistory] = await Promise.all([
-    loadPacedHistoryRows(playerId),
+    pacedOn ? loadPacedHistoryRows(playerId) : Promise.resolve([]),
     params.explanation || params.problemHistory
       ? Promise.resolve(params.problemHistory ?? [])
       : getRecentSessionResults(playerId, BKT_INTEGRATION_CONFIG.sessionHistoryDepth),
@@ -200,6 +211,7 @@ async function loadPaced(
     })
   const flashHistory = flashLevelSessionsOf(rows)
   return {
+    solidSkillIds: explanation.readyBeforeVetoSkillIds,
     flash: params.flashOn ? flashContextOf(flashHistory, explanation, params.skillMastery) : null,
     listening: params.listeningOn
       ? listeningContextOf(
@@ -242,7 +254,7 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
         policy: resolveLinearEntryPolicy(linearFlag?.config),
       })
     : null
-  const { flash, listening } = await loadPaced(playerId, {
+  const { flash, listening, solidSkillIds } = await loadPaced(playerId, {
     flashOn: flashFlag?.enabled ?? false,
     listeningOn: listeningFlag?.enabled ?? false,
     skillMastery,
@@ -267,6 +279,7 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
     weakSkillIds: identifyWeakSkills(bktResults),
     flash,
     listening,
+    solidSkillIds,
   }
 }
 
@@ -547,7 +560,7 @@ async function loadSessionContext(
   // Flash (K8) and Listening (K10) read the same explanation, computed for
   // them when the flag above is off; the history it is computed over is the
   // one loaded here when the mode loaded one
-  const { flash, listening } = await loadPaced(playerId, {
+  const { flash, listening, solidSkillIds } = await loadPaced(playerId, {
     flashOn: flashFlag?.enabled ?? false,
     listeningOn: listeningFlag?.enabled ?? false,
     skillMastery,
@@ -561,6 +574,7 @@ async function loadSessionContext(
   return {
     flash,
     listening,
+    solidSkillIds,
     standing,
     noSkills: false,
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
