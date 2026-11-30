@@ -316,6 +316,8 @@ divideStanding(ctx, facts): Standing
 //   heldTop at the full top → looks-mastered; else ready
 ```
 
+> **Amended 2026-11-30:** Divide's planner declares `needs: ['multiply']` (`PartPlanner.needs`); `availableKinds()` counts Divide on only while Multiply is registered and on as well, so Divide is never offered, and its context never loaded, while Multiply's level can never come.
+
 Curriculum: division one grade after multiplication, "because each step subtracts a kuku product"; the
 ministry's readiness is 1×1 and 2×1 multiplication, which is Multiply level 5 done, so level 6 reached.
 Progress for DV2 is Multiply's level, as above; DV3's is the subtraction skills, `{ done, of: 3 }`.

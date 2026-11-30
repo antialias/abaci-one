@@ -30,10 +30,14 @@ vi.mock('@/db', () => ({
   },
   schema,
 }))
-const flagState = { on: true }
+const flagState = { on: true, multiply: true }
 vi.mock('@/lib/feature-flags', () => ({
   getFlag: async (key: string) =>
-    key === 'practice_kinds.divide' ? { enabled: flagState.on, config: null } : null,
+    key === 'practice_kinds.divide'
+      ? { enabled: flagState.on, config: null }
+      : key === 'practice_kinds.multiply'
+        ? { enabled: flagState.multiply, config: null }
+        : null,
   getFlagConfig: async <T>(_key: string, fallback: T) => fallback,
   getFlagEnabled: async () => false,
 }))
@@ -44,6 +48,7 @@ const { buildDividePart, divideLevelInfo, dividePlanner, divideStanding } = awai
 const { generateSessionPlan } = await import('@/lib/curriculum/session-planner')
 const { getOffers } = await import('../../../plan/offers')
 const { traceOf } = await import('../../../plan/trace')
+const { kindOnWithNeeds } = await import('../../planner-registry')
 
 const KEY = 'divide:divide'
 const ready: KidFacts = { multiplyLevel: 6, solidSkillIds: [...DIVIDE_NEEDS] }
@@ -194,6 +199,7 @@ describe("Divide's planner through the host", () => {
   })
   beforeEach(() => {
     flagState.on = true
+    flagState.multiply = true
     vi.spyOn(console, 'log').mockImplementation(() => {})
   })
 
@@ -256,6 +262,35 @@ describe("Divide's planner through the host", () => {
       plan: { parts: [arithmetic, divide] },
     })
     expect(plan.parts.map((p) => p.kind ?? 'arithmetic')).toEqual(['arithmetic'])
+  })
+
+  it("Divide needs Multiply: Divide's flag on with Multiply's off is not offered, its context never loaded", async () => {
+    flagState.multiply = false
+    const load = vi.spyOn(dividePlanner, 'loadContext')
+    try {
+      const { playerId } = await createTestStudent(eph.db, `divide-${++n}`)
+      expect((await getOffers(playerId)).kinds.map((k) => k.kind)).not.toContain('divide')
+      expect(load).not.toHaveBeenCalled()
+      flagState.multiply = true
+      expect((await getOffers(playerId)).kinds.map((k) => k.kind)).toContain('divide')
+      expect(load).toHaveBeenCalled()
+    } finally {
+      load.mockRestore()
+    }
+  })
+
+  it('a need that names no registered kind, or a cycle, is off', () => {
+    const planners = new Map<string, { needs?: readonly string[] }>([
+      ['a', {}],
+      ['b', { needs: ['a'] }],
+      ['c', { needs: ['nowhere'] }],
+      ['d', { needs: ['e'] }],
+      ['e', { needs: ['d'] }],
+    ])
+    const on = kindOnWithNeeds(planners, new Set())
+    expect(['a', 'b', 'c', 'd', 'e'].map(on)).toEqual([true, true, false, false, false])
+    // A need that is off turns its dependant off
+    expect(kindOnWithNeeds(planners, new Set(['a']))('b')).toBe(false)
   })
 
   it('flag on: offered as not yet while no Multiply level is published (DV1, DV2)', async () => {

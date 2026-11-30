@@ -184,6 +184,8 @@ export { DIVIDE_STEPS }
 export const dividePlanner: PartPlanner<DivideContext, DividePart> = {
   kind: DIVIDE_KIND,
   flag: DIVIDE_FLAG,
+  // Divide opens on Multiply's level (§4.3): without Multiply it never could
+  needs: ['multiply'],
 
   async loadContext(playerId) {
     const [history, name, rods] = await Promise.all([
