@@ -426,6 +426,32 @@ describe('DivideItemView — the idle pause (§10, T17)', () => {
     expect(paused()).toBe(true)
   })
 
+  it('holds while the tab is hidden, and starts over when it shows', () => {
+    const setHidden = (hidden: boolean) =>
+      act(() => {
+        Object.defineProperty(document, 'visibilityState', {
+          configurable: true,
+          get: () => (hidden ? 'hidden' : 'visible'),
+        })
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+    try {
+      const idle = divideIdleMs(5)
+      renderView(5)
+      tick(60_000)
+      setHidden(true)
+      tick(idle * 2)
+      expect(paused()).toBe(false)
+      setHidden(false)
+      tick(idle - 1)
+      expect(paused()).toBe(false)
+      tick(1)
+      expect(paused()).toBe(true)
+    } finally {
+      setHidden(false)
+    }
+  })
+
   it('is never shorter than 90 s', () => {
     expect(divideIdleMs(1)).toBe(90_000)
     expect(divideIdleMs(10)).toBe(210_000)
