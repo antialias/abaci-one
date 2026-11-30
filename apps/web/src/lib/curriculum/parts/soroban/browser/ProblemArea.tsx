@@ -72,23 +72,27 @@ export function SorobanProblemArea({
         className
       )}
     >
-      <div
-        data-element="problem-area-content"
-        className={css({
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 'inherit',
-          marginY: 'auto',
-          width: '100%',
-          minWidth: 0,
-          flexShrink: 0,
-          // The help lays itself out in the area, as it always has
-          '[data-help="open"] > &': { display: 'contents' },
-        })}
-      >
-        {children}
-      </div>
+      {helpOpen ? (
+        // The help lays itself out in the area, as it always has: StepHelp
+        // sizes its picture to the room its parent (this area) leaves
+        children
+      ) : (
+        <div
+          data-element="problem-area-content"
+          className={css({
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 'inherit',
+            marginY: 'auto',
+            width: '100%',
+            minWidth: 0,
+            flexShrink: 0,
+          })}
+        >
+          {children}
+        </div>
+      )}
     </div>
   )
 }
