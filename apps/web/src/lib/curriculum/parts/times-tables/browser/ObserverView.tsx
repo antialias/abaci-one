@@ -4,8 +4,8 @@
  * Times tables' observer view (multiply-divide §7.4): the line the kid is
  * answering, the digits as they are typed, and the verdict; no clock. The
  * broadcast is the shared `BroadcastState`, the line as
- * `currentProblem.terms = [a, b]` and the product as its `answer`, with
- * `presentationState: { op: '×' }`; a wrong try with no digits is time up.
+ * `currentProblem.terms = [a, b]` and the product as its `answer`; a wrong
+ * try with no digits is time up.
  */
 
 import { PracticeFeedback } from '@/components/practice/session/PracticeFeedback'

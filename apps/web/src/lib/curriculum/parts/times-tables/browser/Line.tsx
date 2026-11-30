@@ -10,6 +10,16 @@ import type { TryResult } from '@/components/practice/session/useTryLifecycle'
 import { css } from '../../../../../../styled-system/css'
 import type { TimesTablesFact } from '../content'
 
+/** Read by a screen reader, not drawn */
+const SPOKEN = css({
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+})
+
 export type LineSize = 'item' | 'watch' | 'card' | 'compact'
 
 // Each size a class of its own, written out so Panda extracts it (a value
@@ -52,12 +62,17 @@ export function TimesTablesLine({
             ? 'gray.600'
             : 'gray.300'
   const small = size === 'compact'
+  // Read aloud as words: the item names the line and its box apart (the box
+  // a read-only field holding the digits); a card reads the whole line
+  const live = size === 'item'
+  const name = `${fact.a} times ${fact.b}${!live && answer ? ` equals ${answer}` : ''}`
   return (
     <div
       data-element="times-tables-line"
       data-a={fact.a}
       data-b={fact.b}
       className={`${FONT[size]} ${css({
+        position: 'relative',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -69,12 +84,19 @@ export function TimesTablesLine({
         whiteSpace: 'nowrap',
       })}`}
     >
-      <span>{fact.a}</span>
-      <span>×</span>
-      <span>{fact.b}</span>
-      <span>=</span>
+      {/* What a screen reader reads in place of the glyphs */}
+      <span data-element="times-tables-spoken" className={SPOKEN}>
+        {name}
+      </span>
+      <span aria-hidden="true">{fact.a}</span>
+      <span aria-hidden="true">×</span>
+      <span aria-hidden="true">{fact.b}</span>
+      <span aria-hidden="true">=</span>
       <span
         data-element="times-tables-answer"
+        {...(live
+          ? { role: 'textbox', 'aria-readonly': true, 'aria-label': 'Answer' }
+          : { 'aria-hidden': true })}
         data-verdict={verdict ?? 'none'}
         className={css({
           display: 'inline-flex',

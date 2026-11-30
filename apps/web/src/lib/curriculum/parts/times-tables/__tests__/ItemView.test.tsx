@@ -271,3 +271,48 @@ describe('TimesTablesItemView — a digit typed elsewhere is not an answer', () 
     expect(isTypingTarget(null)).toBe(false)
   })
 })
+
+describe('TimesTablesItemView — what a screen reader hears', () => {
+  const announced = () =>
+    document.querySelector('[data-element="times-tables-announce"]')?.textContent ?? null
+
+  it('names the line in words and the box as the answer field; the clock bar is hidden', () => {
+    renderView()
+    expect(document.querySelector('[data-element="times-tables-spoken"]')?.textContent).toBe(
+      '2 times 3'
+    )
+    const field = document.querySelector('[data-element="times-tables-answer"]')
+    expect(field?.getAttribute('role')).toBe('textbox')
+    expect(field?.getAttribute('aria-label')).toBe('Answer')
+    expect(field?.getAttribute('aria-readonly')).toBe('true')
+    expect(
+      document.querySelector('[data-element="times-tables-clock"]')?.getAttribute('aria-hidden')
+    ).toBe('true')
+  })
+
+  it('a polite live region says nothing until a try settles, then the verdict (the answer only where the screen shows it)', () => {
+    renderView()
+    const region = document.querySelector('[data-element="times-tables-announce"]')
+    // An <output>: the status role
+    expect(region?.tagName).toBe('OUTPUT')
+    expect(region?.getAttribute('aria-live')).toBe('polite')
+    expect(announced()).toBe('')
+    type('7')
+    press('Enter')
+    expect(announced()).toBe('Not quite.')
+  })
+
+  it('says the time-up when the clock runs out', () => {
+    const first = renderView()
+    tick(5000)
+    expect(first.onAnswer).toHaveBeenCalledTimes(1)
+    expect(announced()).toBe("Time's up.")
+  })
+
+  it('says Right. for a right answer', () => {
+    renderView()
+    type('6')
+    press('Enter')
+    expect(announced()).toBe('Right.')
+  })
+})

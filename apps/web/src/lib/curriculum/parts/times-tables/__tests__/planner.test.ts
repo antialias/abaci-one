@@ -11,7 +11,7 @@
  */
 
 import { eq } from 'drizzle-orm'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as schema from '@/db/schema'
 import type { SlotResult } from '@/db/schema/session-plans'
 import {
@@ -45,12 +45,23 @@ vi.mock('@/lib/feature-flags', () => ({
 const { generateSessionPlan } = await import('@/lib/curriculum/session-planner')
 const { getOffers } = await import('../../../plan/offers')
 const { traceOf } = await import('../../../plan/trace')
-const { loadPlanners } = await import('../../planner-registry')
+const { availableKinds, loadPlanners } = await import('../../planner-registry')
 
 const KEY = 'times_tables:tables'
 const HELD_TOP = {
   state: 'looks-mastered',
   detail: 'At the top level for three sessions in a row.',
+}
+
+/** A seeded source (mulberry32) */
+function seeded(seed: number): () => number {
+  let a = seed
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
 }
 
 describe('the standing, pure (T6)', () => {
@@ -196,6 +207,9 @@ describe("Times tables' planner through the host", () => {
     flagState.on = true
     vi.spyOn(console, 'log').mockImplementation(() => {})
   })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
 
   it('flag off: absent from /offers, a stored plan part sits out `off`, no facts loaded', async () => {
     flagState.on = false
@@ -209,6 +223,15 @@ describe("Times tables' planner through the host", () => {
     })
     expect(session.parts.map((p) => p.kind ?? 'arithmetic')).toEqual(['arithmetic'])
     expect(traceOf(session.summary)!.satOut).toEqual([{ key: KEY, reason: 'off' }])
+    // The host loads no context for an off kind, so no facts are published
+    const load = vi.spyOn(timesTablesPlanner, 'loadContext')
+    try {
+      const { facts } = await loadPlanners(playerId, new Date(), undefined, await availableKinds())
+      expect(facts.tableFacts).toBeUndefined()
+      expect(load).not.toHaveBeenCalled()
+    } finally {
+      load.mockRestore()
+    }
   })
 
   it('flag on: in /offers, ready, at level 1 of 7 (TT1, TT3)', async () => {
@@ -283,6 +306,9 @@ describe("Times tables' planner through the host", () => {
   })
 
   it('publishes the table facts; the shaky lines come three times a pass', async () => {
+    // Seeded: a pass that ends on two copies of one shaky line rightly takes
+    // its last card from the next pass, which moves the exact counts below
+    vi.spyOn(Math, 'random').mockImplementation(seeded(11))
     const playerId = await kid()
     expect((await loadPlanners(playerId, new Date())).facts.tableFacts).toBeUndefined()
     // Three sessions at level 1 (7 of 10 right holds the level), the first three of each wrong

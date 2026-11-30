@@ -5,9 +5,7 @@
  * check (display only; the server judges), the try items, the views, and
  * the wire it writes (the record body, the do-over write, the observer
  * broadcast). The broadcast is the shared `BroadcastState`: the line rides
- * as `currentProblem.terms = [a, b]`, the product as its `answer`, and
- * `presentationState: { op: '×' }` (an older watcher draws the two numbers
- * with a plus until it reloads, A29 (28)).
+ * as `currentProblem.terms = [a, b]`, the product as its `answer`.
  */
 
 import { RetryTransitionScreen } from '@/components/practice/session/RetryTransitionScreen'
@@ -32,9 +30,6 @@ import {
 
 /** Rounds a wrong try can be retried in (the server's cursor: two) */
 const MAX_ROUNDS = 2
-
-/** The broadcast's own field: the operator between the two terms */
-const MULTIPLY_STATE = { op: '×' } as const
 
 /** What the check reads: an attempt's item */
 type Checked = { item?: TimesTablesFact }
@@ -72,7 +67,6 @@ export function timesTablesObservedStateOf(display: unknown): BroadcastState | n
     startedAt: typeof d.startedAt === 'number' ? d.startedAt : 0,
     purpose: 'focus',
     item: item ?? { partIndex: 0, itemId: '', doOver: false, round: 0 },
-    presentationState: MULTIPLY_STATE,
   }
 }
 
@@ -172,7 +166,6 @@ export const timesTablesSessionKind: SessionKind<
     startedAt,
     purpose: 'focus',
     item,
-    presentationState: MULTIPLY_STATE,
   }),
 
   outgoingBroadcastOf(_parts, outgoing, last, { doOver, startedAt }) {
@@ -190,7 +183,6 @@ export const timesTablesSessionKind: SessionKind<
       startedAt,
       purpose: 'focus',
       item: same ?? { partIndex: at.partIndex, itemId: at.itemId, doOver, round: at.round },
-      presentationState: MULTIPLY_STATE,
     }
   },
 

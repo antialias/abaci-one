@@ -131,13 +131,18 @@ export const timesTablesKind: PartKind<TimesTablesContent, State, ShownItem, Tim
     // The answer is the number typed; anything else is refused as the
     // recorder refuses any other malformed envelope (as Friends')
     if (answered && !isTyped(t.answer)) throw new MalformedTrySubmissionError('answer')
+    const limitMs = timesTablesLevel(content.level).limitMs ?? null
+    // Only levels with a clock can run out of time
+    if (t.outcome === 'timeout' && limitMs === null) {
+      throw new MalformedTrySubmissionError('outcome')
+    }
     const replays = replaysOf(t.payload)
     const payload: TimesTablesPayload = {
       kind: TIMES_TABLES_KIND,
       presentation: TIMES_TABLES_PRESENTATION,
       item: { a, b },
       level: content.level,
-      limitMs: timesTablesLevel(content.level).limitMs ?? null,
+      limitMs,
       ...(replays !== undefined ? { replays } : {}),
     }
     return {

@@ -125,6 +125,29 @@ describe('the kind, pure (T12)', () => {
     }
   })
 
+  it('refuses a time-up at a level with no clock (1 to 5); takes one at 6 and 7', () => {
+    for (const level of [1, 5]) {
+      const calm = timesTablesKind.contentOf({ ...part, content: { ...part.content, level } })
+      expect(() =>
+        timesTablesKind.snapshotOf?.(calm, 'a', {
+          outcome: 'timeout',
+          answer: null,
+          payload: { kind: 'times_tables' },
+        })
+      ).toThrow(MalformedTrySubmissionError)
+    }
+    for (const level of [6, 7]) {
+      const timed = timesTablesKind.contentOf({ ...part, content: { ...part.content, level } })
+      expect(
+        timesTablesKind.snapshotOf?.(timed, 'a', {
+          outcome: 'timeout',
+          answer: null,
+          payload: { kind: 'times_tables' },
+        })?.payload
+      ).toMatchObject({ level, limitMs: level === 6 ? 5000 : 3000 })
+    }
+  })
+
   it('records and does not count; describes, tells the song and states its items (§11)', () => {
     const payload = timesTablesKind.snapshotOf!(content, 'a', {
       outcome: 'timeout',

@@ -101,6 +101,8 @@ function ClockBar({
   return (
     <div
       data-element="times-tables-clock"
+      // Nothing to read: the time-up is announced when it comes
+      aria-hidden="true"
       data-run={run}
       data-running={running}
       className={css({
@@ -516,6 +518,25 @@ export function TimesTablesItemView({
           </animated.div>
         </div>
 
+        {/* What a screen reader hears when a try settles: the verdict, or the time-up */}
+        <output
+          data-element="times-tables-announce"
+          aria-live="polite"
+          className={css({
+            position: 'absolute',
+            width: '1px',
+            height: '1px',
+            overflow: 'hidden',
+            clip: 'rect(0 0 0 0)',
+            whiteSpace: 'nowrap',
+          })}
+        >
+          {settled === 'correct'
+            ? 'Right.'
+            : settled === 'incorrect'
+              ? `${attempt.timedOut ? TIME_UP : 'Not quite.'}${showAnswer ? ` The answer was ${answer}.` : ''}`
+              : ''}
+        </output>
         {/* The feedback, as the other kinds': only for a wrong answer or time up */}
         {showFeedback && settled === 'incorrect' && (
           <PracticeFeedback
