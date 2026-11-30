@@ -310,7 +310,8 @@ describe('the first-digit estimate (T3)', () => {
       }
       if (dividend % 50 === 0) await yieldToRunner()
     }
-  })
+    // 81,900 problems: room for a loaded machine (not a timing assertion)
+  }, 120_000)
 
   it('agrees with the exact mode for one-digit divisors', () => {
     for (const [dividend, divisor] of [

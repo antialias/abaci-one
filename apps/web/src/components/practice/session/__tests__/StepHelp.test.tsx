@@ -47,17 +47,17 @@ vi.mock('@/components/practice/HelpAbacus', () => ({
 
 const q = <T extends Element>(root: HTMLElement, sel: string) => root.querySelector<T>(sel)!
 
-function walk(worked: Worked, problem: string) {
+function walk(worked: Worked, heading: string) {
   const onClose = vi.fn()
   const onStep = vi.fn()
   const mountsBefore = abacus.mounts
   const view = render(
-    <StepHelp worked={worked} problem={problem} onClose={onClose} onStep={onStep} />
+    <StepHelp worked={worked} heading={heading} onClose={onClose} onStep={onStep} />
   )
   const root = view.container
   const next = q<HTMLButtonElement>(root, '[data-action="step-help-next"]')
   const back = q<HTMLButtonElement>(root, '[data-action="step-help-back"]')
-  expect(q(root, '[data-element="step-help-problem"]').textContent).toBe(problem)
+  expect(q(root, '[data-element="step-help-problem"]').textContent).toBe(heading)
   expect(back.disabled).toBe(true)
   const m = worked.steps.length
   worked.steps.forEach((step, i) => {
@@ -115,7 +115,7 @@ describe('StepHelp', () => {
     for (const [worked, used, columns] of cases) {
       expect(used).toBeLessThanOrEqual(columns)
       expect(pictureColumnsOf(worked)).toBe(columns)
-      const view = render(<StepHelp worked={worked} problem="" onClose={() => {}} />)
+      const view = render(<StepHelp worked={worked} heading="" onClose={() => {}} />)
       fireEvent.click(q(view.container, '[data-action="step-help-next"]'))
       const seen = abacus.props.at(-1)!
       expect(seen.columns).toBe(columns)
@@ -136,7 +136,7 @@ describe('StepHelp', () => {
 
   it('tints the step’s rods (3 fours are 12 on 23 × 4: the two rods right of the 3)', () => {
     const worked = multiplySteps(23, 4, 4)
-    const view = render(<StepHelp worked={worked} problem="23 × 4" onClose={() => {}} />)
+    const view = render(<StepHelp worked={worked} heading="23 × 4" onClose={() => {}} />)
     fireEvent.click(q(view.container, '[data-action="step-help-next"]'))
     expect(worked.steps[1].rods).toEqual([2, 3])
     const seen = abacus.props.at(-1)!
@@ -147,7 +147,7 @@ describe('StepHelp', () => {
   it('is a dialog: focus comes in, Escape closes, ← and → step, focus moves off a disabled end', () => {
     const worked = multiplySteps(23, 4, 4)
     const onClose = vi.fn()
-    const view = render(<StepHelp worked={worked} problem="23 × 4" onClose={onClose} />)
+    const view = render(<StepHelp worked={worked} heading="23 × 4" onClose={onClose} />)
     const root = view.container
     const dialog = q<HTMLElement>(root, '[role="dialog"]')
     expect(dialog.getAttribute('aria-label')).toContain('23 × 4')
@@ -176,11 +176,11 @@ describe('StepHelp', () => {
   it('starts a new worked problem at its first step, even a shorter one', () => {
     const long = multiplySteps(23, 47, 5)
     const short = divideSteps(6, 2, 3, 'exact')
-    const view = render(<StepHelp worked={long} problem="23 × 47" onClose={() => {}} />)
+    const view = render(<StepHelp worked={long} heading="23 × 47" onClose={() => {}} />)
     const next = q<HTMLButtonElement>(view.container, '[data-action="step-help-next"]')
     for (let i = 0; i < long.steps.length - 1; i++) fireEvent.click(next)
     act(() => {
-      view.rerender(<StepHelp worked={short} problem="6 ÷ 2" onClose={() => {}} />)
+      view.rerender(<StepHelp worked={short} heading="6 ÷ 2" onClose={() => {}} />)
     })
     expect(q(view.container, '[data-element="step-help-count"]').textContent).toBe(
       `1 of ${short.steps.length}`
@@ -190,7 +190,7 @@ describe('StepHelp', () => {
 
   it('draws the first sentence of what is said on its own line', () => {
     const worked = multiplySteps(23, 4, 5)
-    const view = render(<StepHelp worked={worked} problem="23 × 4" onClose={() => {}} />)
+    const view = render(<StepHelp worked={worked} heading="23 × 4" onClose={() => {}} />)
     const say = view.container.querySelector('[data-element="step-help-say"]')!
     const [first] = worked.steps[0].say.split(/(?<=[.!?])\s+/)
     expect(say.firstElementChild?.textContent).toBe(first)

@@ -36,8 +36,8 @@ const STEP_TINT = 'rgba(253, 230, 138, 0.35)'
 
 export interface StepHelpProps {
   worked: Worked
-  /** The problem as the item shows it (`23 × 4`) */
-  problem: string
+  /** The problem as the item shows it (`23 × 4`), the view's title */
+  heading: string
   onClose: () => void
   /** Each step shown, by index (a kind's idle timer restarts on it) */
   onStep?: (index: number) => void
@@ -65,7 +65,7 @@ export function pictureColumnsOf(worked: Worked): number {
 export const pictureScaleOf = (columns: number) =>
   Math.min(2.4, PICTURE_WIDTH_PX / (ROD_SPACING * columns))
 
-export function StepHelp({ worked, problem, onClose, onStep }: StepHelpProps) {
+export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
   const { config } = useAbacusDisplay()
@@ -157,7 +157,7 @@ export function StepHelp({ worked, problem, onClose, onStep }: StepHelpProps) {
   return (
     <div
       role="dialog"
-      aria-label={`Show me, step by step: ${problem}`}
+      aria-label={`Show me, step by step: ${heading}`}
       tabIndex={-1}
       onKeyDown={onKeyDown}
       data-component="step-help"
@@ -207,7 +207,7 @@ export function StepHelp({ worked, problem, onClose, onStep }: StepHelpProps) {
         className={css({ fontSize: '1.5rem', fontWeight: '600' })}
         style={{ color: isDark ? '#e5e7eb' : '#374151' }}
       >
-        {problem}
+        {heading}
       </div>
 
       <div
