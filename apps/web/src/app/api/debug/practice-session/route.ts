@@ -436,6 +436,31 @@ const PRESETS = {
       useAdaptiveSelection: false,
     } satisfies GameBreakSettings,
   },
+  /**
+   * Abacus, Visualize and Linear at number size (N9.3), one problem each, no
+   * game break: Visualize and Linear go wider only behind Abacus, as in
+   * production, so `sizeLevel: 2` here builds all three 3-digit. Linear runs
+   * only for a kid it is ready for.
+   */
+  'number-size-trio': {
+    durationMinutes: 3,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus', gameAfter: false },
+      { kind: 'arithmetic', presentation: 'visualization', gameAfter: false },
+      { kind: 'arithmetic', presentation: 'linear', gameAfter: false },
+    ],
+    overrideProblemsPerPart: 1,
+    sizeAt: 1,
+    sizeShare: 0.5,
+    gameBreakSettings: {
+      enabled: false,
+      maxDurationMinutes: 0,
+      selectionMode: 'kid-chooses' as const,
+      selectedGame: null,
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
   /** 1 part (abacus only), 1 problem, no game break */
   minimal: {
     durationMinutes: 1,
@@ -575,8 +600,9 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
  * size level (N9.3) by arithmetic's own planner: its session load, then its
  * `plan` with a size context planted ready (the kid's skills in practice as
  * the solid set, no length rule, no ladder history) and the level as a
- * grown-up's nudge on every one of those parts, the plan's Abacus part's
- * included. So the size rules (`sizePlanOf`: the cap, the stretch count and
+ * grown-up's nudge on every one of those parts. Visualize and Linear's cap
+ * reads the plan's own Abacus part, as in production: without one they stay
+ * at the kid's Abacus level. So the size rules (`sizePlanOf`: the cap, the stretch count and
  * slots, the part's `size`) are arithmetic's, not a copy. Visualize and
  * Linear stay behind Abacus as the planner keeps them: at level 1 they do
  * not stretch.
@@ -629,7 +655,9 @@ async function sizedPartsOf(
       skillMastery,
       linearReadySkillIds: null,
       history: [],
-      abacusSettings: nudge,
+      // Production's rule: the head's cap reads the plan's own Abacus part, so
+      // a plan with none keeps Visualize and Linear behind the kid's Abacus
+      abacusSettings: planParts.find((p) => p.part.presentation === 'abacus')?.part.settings,
     }),
   }
   const facts = arithmeticPlanner.facts?.(ctx) ?? {}
@@ -686,8 +714,11 @@ async function sizedPartsOf(
  * `sizeLevel: n` (1 to the size ladder's steps) builds the preset's Abacus,
  * Visualize and Linear parts at number size level n, as the `number-size`
  * preset builds its part (`sizedPartsOf`; level 2: 3-digit numbers, no
- * stretch). With `playerId` it builds for that kid (a seeded one: Linear
- * runs only for a kid it is ready for); it writes no history of its own.
+ * stretch; Visualize and Linear only beside an Abacus part, as in
+ * production: `number-size-trio`). With `playerId` it builds for that kid (a
+ * seeded one: Linear runs only for a kid it is ready for), and that kid's
+ * own ladder then counts the session: its stretch tries, once played, are
+ * that kid's size history.
  */
 export const POST = withAuth(
   async (req: NextRequest) => {

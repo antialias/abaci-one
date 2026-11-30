@@ -348,18 +348,17 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     }
   }, 60_000)
 
-  it('sizeLevel 2: 3-digit numbers on Abacus and Visualize, no stretch at the top', async () => {
-    // (Linear runs only for a kid it is ready for: a new debug kid's Linear sits out)
-    for (const presentation of ['abacus', 'visualization']) {
-      const { status, json } = await post(
-        { preset: 'number-size', sizeLevel: 2 },
-        `?kind=arithmetic&presentation=${presentation}`
-      )
-      expect(status, JSON.stringify(json)).toBe(200)
-      const plan = await planOf(json.sessionId as string)
-      expect(plan.parts.map((p) => p.presentation)).toEqual([presentation])
-      const [part] = plan.parts
-      expect(part.size).toEqual({ level: 2, digits: 3, stretch: null })
+  it('sizeLevel 2 beside an Abacus part: 3-digit numbers on all three, Linear included, no stretch at the top', async () => {
+    // Linear on the visual coupling (its readiness flag off), so a new kid has it
+    const { updateFlag } = await import('@/lib/feature-flags')
+    expect(await updateFlag('linear_readiness.enabled', { enabled: false })).toBe(true)
+    const { status, json } = await post({ preset: 'number-size-trio', sizeLevel: 2 })
+    await updateFlag('linear_readiness.enabled', { enabled: true })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.parts.map((p) => p.presentation)).toEqual(['abacus', 'visualization', 'linear'])
+    for (const part of plan.parts) {
+      expect(part.size, part.presentation).toEqual({ level: 2, digits: 3, stretch: null })
       expect(part.slots.some((s) => s.stretch)).toBe(false)
       for (const slot of part.slots) {
         expect(slot.constraints.digitRange?.max).toBe(3)
@@ -367,6 +366,21 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
       }
     }
   }, 120_000)
+
+  it("sizeLevel 2 on Visualize alone: held behind the new kid's Abacus at level 1, as in production", async () => {
+    const { status, json } = await post(
+      { preset: 'number-size', sizeLevel: 2 },
+      '?kind=arithmetic&presentation=visualization'
+    )
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.parts.map((p) => p.presentation)).toEqual(['visualization'])
+    const [part] = plan.parts
+    expect(part.size).toBeUndefined()
+    for (const slot of part.slots) {
+      for (const t of slot.problem!.terms) expect(Math.abs(t)).toBeLessThan(100)
+    }
+  }, 60_000)
 
   it('sizeLevel outside the ladder is a 400', async () => {
     for (const sizeLevel of [0, 3, 1.5, '2']) {
