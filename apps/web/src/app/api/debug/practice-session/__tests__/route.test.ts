@@ -263,6 +263,24 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     }
   })
 
+  it('paceOverride sets the pace of the Counting by part (counting by T12); a bad one is a 400', async () => {
+    const fast = await post({ preset: 'counting-by', paceOverride: 1 })
+    expect(fast.status, JSON.stringify(fast.json)).toBe(200)
+    const part = (await planOf(fast.json.sessionId as string)).parts[1] as unknown as CountingPart
+    expect(part.content.secondsPerAddition).toBe(1)
+    expect(part.content.items).toHaveLength(3)
+
+    const plain = await post({ preset: 'counting-by' })
+    const held = (await planOf(plain.json.sessionId as string)).parts[1] as unknown as CountingPart
+    expect(held.content.secondsPerAddition).toBe(6)
+
+    for (const paceOverride of [0, -1, 61, '1', Number.NaN]) {
+      const { status, json } = await post({ preset: 'counting-by', paceOverride })
+      expect(status).toBe(400)
+      expect(json.error).toBe('paceOverride: seconds per addition, over 0 and at most 60')
+    }
+  })
+
   it('seedPacedHistory adds completed sessions the ladders read (K10)', async () => {
     const { status, json } = await post({
       preset: 'listening',
