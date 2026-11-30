@@ -52,7 +52,7 @@ import {
   sessionFieldsOf,
   standingOf,
 } from './parts/planner-registry'
-import { kindPresentationLabelOf } from './parts/presentations'
+import { presentationLabelOf } from './parts/presentations'
 import { isPartPlayable, plannedItemCount } from './parts/registry'
 import { NoEligiblePartsError } from './plan/errors'
 import { allotMinutes, displayMinutes, FLOOR_MINUTES } from './plan/minutes'
@@ -813,10 +813,9 @@ export async function updateSessionPlanRemoteCamera(
 /**
  * Get user-friendly description for a session part type
  */
-function getPartDescription(part: PlannedPart): string {
-  // The pause screen's name (K5b): 'Use Abacus', 'Mental Math (Visualization)', 'Linear Math';
-  // asked of the part's own kind, as two kinds may share a presentation id
-  return kindPresentationLabelOf(part.kind, part.presentation, 'pause').label
+function getPartDescription(type: string): string {
+  // The pause screen's name (K5b): 'Use Abacus', 'Mental Math (Visualization)', 'Linear Math'
+  return presentationLabelOf(type, 'pause').label
 }
 
 /**
@@ -848,7 +847,7 @@ function buildSummary(
   const partSummaries: PartSummary[] = parts.map((part) => ({
     partNumber: part.partNumber,
     type: part.presentation,
-    description: getPartDescription(part),
+    description: getPartDescription(part.presentation),
     problemCount: plannedItemCount(part),
     estimatedMinutes: part.estimatedMinutes,
   }))

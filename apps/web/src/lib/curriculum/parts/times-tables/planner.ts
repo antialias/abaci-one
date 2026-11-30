@@ -34,7 +34,7 @@ const HELD_TOP_DETAIL = 'At the top level for three sessions in a row.'
 const HISTORY_PLANS = 30
 
 export interface TimesTablesContext {
-  /** The ladder's sessions of `quickfire`, newest first (at most 12) */
+  /** The ladder's sessions of `tables`, newest first (at most 12) */
   history: TimesTablesSession[]
   /** The kuku lines by standing over every session read; null with none */
   tableFacts: { known: string[]; shaky: string[] } | null

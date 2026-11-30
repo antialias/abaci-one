@@ -3,8 +3,7 @@
  * preset at level 6 (5 s a line): one line right, one wrong and fixed in
  * the retry round, one left to run out of time. The server judges every try
  * (a timeout wrong, stored `timeout` with no answer) and stores the part's
- * level and clock on each; the summary names the part "Times tables" (not
- * Friends, whose presentation id it shares) and draws its cards.
+ * level and clock on each; the summary names the part "Times tables" and draws its cards.
  *
  * Turns `practice_kinds.times_tables` on for the run and puts it back after.
  * With TT_SHOTS_DIR set, a second test saves the item at 390 and 1180 wide
@@ -132,9 +131,7 @@ test.describe('Times tables in a session (multiply-divide T19)', () => {
     const ids = { playerId, planId: sessionId as string }
     try {
       const plan = await getPlan(request, playerId, sessionId)
-      expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([
-        ['times_tables', 'quickfire'],
-      ])
+      expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['times_tables', 'tables']])
       expect(plan.parts[0].content?.level).toBe(6)
       const items = plan.parts[0].content?.items ?? []
       expect(items).toHaveLength(3)
@@ -210,7 +207,7 @@ test.describe('Times tables in a session (multiply-divide T19)', () => {
       const { parts } = (await report.json()).report as { parts: Record<string, unknown>[] }
       expect(parts[0]).toMatchObject({
         kind: 'times_tables',
-        presentation: 'quickfire',
+        presentation: 'tables',
         problems: 3,
         tries: 5,
         firstTryCorrect: 1,

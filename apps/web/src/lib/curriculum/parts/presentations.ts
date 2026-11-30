@@ -107,22 +107,6 @@ export function presentationLabelOf(
 }
 
 /**
- * A presentation named through its own kind: two kinds may share an id
- * (Friends' and Times tables' are both `quickfire`), so a caller that knows
- * the kind asks it. A kind this image does not know, or a presentation it
- * does not have, is named by id as `presentationLabelOf` names it.
- */
-export function kindPresentationLabelOf(
-  kind: string | undefined,
-  id: string,
-  style: PresentationStyle | 'full' = 'full'
-): PresentationLabel {
-  const presentation = partKinds.get(kindIdOf({ kind }))?.presentations.get(id)
-  if (!presentation) return presentationLabelOf(id, style)
-  return { id, ...nameIn(presentation, style), registered: true }
-}
-
-/**
  * A stored part's presentation, named in a screen's style: its kind's
  * `presentationOf`; a part of a kind this image does not know is named by its
  * own `presentation`, else its `type`, else its kind id (⭐, unregistered).

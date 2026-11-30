@@ -92,6 +92,8 @@ how many rods the kid's abacus has, in the setting that already holds it.
   no game between (readiness §5). Registry order: Times tables, Multiply, Divide. A separate table tile, not
   Multiply's first levels: the drill has no abacus, its own pace (5 s a fact) and its own ladder, and a kid who
   knows the tables from school must not run it inside every Multiply part.
+  Amended 2026-11-30: presentation ids are unique across kinds: `tables`, `multiply`, `divide` (readers
+  look a presentation up by id alone; `parts/__tests__/presentations.test.ts` checks no id has two kinds).
 - **D2 Division facts are not a level of the table drill.** The sources drill the kuku only; in shojoho the
   kid says the *multiplication* line ("4・7 28") after estimating. Divide's levels 1–2 (one-digit quotient,
   6÷2, 28÷7, 7÷2) are the division-fact drill, on the abacus, where the method begins.
@@ -156,8 +158,8 @@ how many rods the kid's abacus has, in the setting that already holds it.
 
 | | Times tables | Multiply | Divide |
 |---|---|---|---|
-| kind / presentation | `times_tables` / `quickfire` | `multiply` / `abacus` | `divide` / `abacus` |
-| plan key | `times_tables:quickfire` | `multiply:abacus` | `divide:abacus` |
+| kind / presentation | `times_tables` / `tables` | `multiply` / `multiply` | `divide` / `divide` |
+| plan key | `times_tables:tables` | `multiply:multiply` | `divide:divide` |
 | label | Times tables | Multiply | Divide |
 | emoji (owner to confirm) | 🔢 | ✖️ | ➗ |
 | family | abacus | abacus | abacus |
@@ -280,6 +282,9 @@ timesTablesStanding(ctx): Standing   // 'looks-mastered' when heldTop(history, 7
 A fact's standing from the kid's history (all Times tables first tries, newest first, the last 3 of that
 fact): `known` = three seen and all right; `shaky` = seen and not known; `unseen` = never asked. A timeout is a
 wrong first try.
+Amended 2026-11-30: `shaky` = at least one wrong (a timeout is wrong) among the fact's newest three counted
+first tries; a fact seen once or twice and never wrong is in neither set (treated as unseen: weight 1 in the
+drill, allowed in Multiply and Divide). `known` is unchanged.
 
 ### 4.2 Multiply
 
@@ -773,21 +778,23 @@ the generator). The e2e specs use them.
 // I5 parts/multiply/content.ts
 export interface MultiplyItem { itemId: string; a: number; b: number }        // a × b, a the multiplicand
 export interface MultiplyContent { level: number; rods: number; items: MultiplyItem[] }
-export interface MultiplyPart extends StoredPart { kind: 'multiply'; presentation: 'abacus'; content: MultiplyContent }
+export interface MultiplyPart extends StoredPart { kind: 'multiply'; presentation: 'multiply'; content: MultiplyContent }
 // I6 the try's payload, built by the server from the part (whatever the client sent)
 export interface MultiplyPayload extends TryPayload {
-  kind: 'multiply'; presentation: 'abacus'; level: number; rods: number
+  kind: 'multiply'; presentation: 'multiply'; level: number; rods: number
   item: { a: number; b: number; skills: string[] }
   slip?: MultiplySlip; help?: boolean
 }
 // I7 parts/divide/content.ts
 export interface DivideItem { itemId: string; dividend: number; divisor: number }
 export interface DivideContent { level: number; rods: number; showRemainder: boolean; items: DivideItem[] }
+export interface DividePart extends StoredPart { kind: 'divide'; presentation: 'divide'; content: DivideContent }
 // I8 its payload adds
 //   item: { dividend, divisor, skills }, said?: { quotient: number; remainder: number }, slip?: DivideSlip
 // I9 the Divide answer on the wire: { quotient: number; remainder: number }, both integers ≥ 0;
 //   anything else is refused as malformed (400, A32 E3's way); studentAnswer stores the quotient
-// Times tables: content { level, items: [{ itemId, a, b }] }, payload { kind, presentation, level, limitMs, item: { a, b }, replays? }
+// Times tables: presentation 'tables'; content { level, items: [{ itemId, a, b }] },
+//   payload { kind, presentation, level, limitMs, item: { a, b }, replays? }
 ```
 
 A 24-item part is well under the 16 KB content limit (§6.6 of the plan; T13 checks).

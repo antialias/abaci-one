@@ -40,7 +40,7 @@ export const timesTablesQuickfire: Presentation<TimesTablesPart, TimesTablesSett
   settings: { defaults: {}, parse: parseTimesTablesSettings },
   masteryMode: null,
   axes: {
-    layer: TIMES_TABLES_PRESENTATION,
+    layer: 'quickfire',
     modality: 'symbolic',
     abacusAvailable: false,
     input: 'keypad',

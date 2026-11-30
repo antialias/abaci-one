@@ -318,7 +318,7 @@ export const timesTablesFixtures: KindFixtures = {
   part(items, partNumber) {
     const part: TimesTablesPart = {
       kind: 'times_tables',
-      presentation: 'quickfire',
+      presentation: 'tables',
       partNumber,
       content: {
         level: 6,
@@ -336,7 +336,7 @@ export const timesTablesFixtures: KindFixtures = {
     return correct ? answer : answer + 1
   },
   // The server builds the payload from its content (`snapshotOf`)
-  payload: () => ({ kind: 'times_tables', presentation: 'quickfire' }),
+  payload: () => ({ kind: 'times_tables', presentation: 'tables' }),
   skillsOf: () => [],
   retryRounds: 2,
   doOverAfterDivulged: 'refused',

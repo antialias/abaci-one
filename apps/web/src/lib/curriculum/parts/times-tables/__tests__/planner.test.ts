@@ -47,7 +47,7 @@ const { getOffers } = await import('../../../plan/offers')
 const { traceOf } = await import('../../../plan/trace')
 const { loadPlanners } = await import('../../planner-registry')
 
-const KEY = 'times_tables:quickfire'
+const KEY = 'times_tables:tables'
 const HELD_TOP = {
   state: 'looks-mastered',
   detail: 'At the top level for three sessions in a row.',
@@ -80,9 +80,9 @@ describe('the standing, pure (T6)', () => {
 
   it('needs nothing from another kind: ready whatever the facts', () => {
     const ctx = { history: [], tableFacts: null }
-    expect(timesTablesPlanner.standing(ctx, 'quickfire', {})).toEqual({ state: 'ready' })
+    expect(timesTablesPlanner.standing(ctx, 'tables', {})).toEqual({ state: 'ready' })
     expect(
-      timesTablesPlanner.standing(ctx, 'quickfire', { practisingSkillIds: [], solidSkillIds: [] })
+      timesTablesPlanner.standing(ctx, 'tables', { practisingSkillIds: [], solidSkillIds: [] })
     ).toEqual({ state: 'ready' })
   })
 })
@@ -95,7 +95,7 @@ const arithmetic = (presentation: string) => ({
 })
 const timesTables = (settings?: unknown) => ({
   kind: 'times_tables',
-  presentation: 'quickfire',
+  presentation: 'tables',
   share: 1,
   gameAfter: true,
   ...(settings !== undefined && { settings }),
@@ -160,7 +160,7 @@ describe("Times tables' planner through the host", () => {
         evidence: null,
         payload: {
           kind: 'times_tables',
-          presentation: 'quickfire',
+          presentation: 'tables',
           item: { a: item.a, b: item.b },
           level: part.content.level,
           limitMs: null,
@@ -248,9 +248,14 @@ describe("Times tables' planner through the host", () => {
     })
     expect(session.parts.map((p) => p.kind ?? 'arithmetic')).toEqual(['arithmetic', 'times_tables'])
     const part = partOf(session.parts)
-    expect(part.presentation).toBe('quickfire')
+    expect(part.presentation).toBe('tables')
     expect(part.content.level).toBe(1)
     expect(part.content.items).toHaveLength(20)
+    // The plan summary's part line, by the ordinary id lookup
+    expect(session.summary.parts.map((p) => p.description)).toEqual([
+      expect.any(String),
+      'Times tables',
+    ])
     for (const { a, b } of part.content.items)
       expect([a, b].some((x) => x === 2 || x === 5)).toBe(true)
   })
@@ -287,12 +292,11 @@ describe("Times tables' planner through the host", () => {
     const { facts } = await loadPlanners(playerId, new Date())
     expect(facts.tableFacts).toBeDefined()
     const { known, shaky } = facts.tableFacts!
-    // Every line asked is in exactly one list
-    const asked = new Set(parts.flatMap((p) => p.content.items.map(lineIdOf)))
-    expect(new Set([...known, ...shaky])).toEqual(asked)
+    // Only lines missed are shaky, and a line missed in the newest session is
+    const missed = new Set(parts.flatMap((p) => p.content.items.slice(0, 3).map(lineIdOf)))
+    for (const line of shaky) expect(missed.has(line)).toBe(true)
+    for (const item of parts[2].content.items.slice(0, 3)) expect(shaky).toContain(lineIdOf(item))
     expect(known.filter((l) => shaky.includes(l))).toEqual([])
-    // A line missed is shaky
-    for (const p of parts) expect(shaky).toContain(lineIdOf(p.content.items[0]))
 
     // A pass of the next part deals each shaky line three times
     const lines = 28

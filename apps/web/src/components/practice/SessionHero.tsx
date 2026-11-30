@@ -3,8 +3,7 @@
 import { useMemo } from 'react'
 import { PRACTICE_TYPES } from '@/constants/practiceTypes'
 import { formatMinutes } from '@/lib/curriculum/observer-report'
-import { kindPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
-import { partKinds } from '@/lib/curriculum/parts/registry'
+import { presentationLabelOf, registeredPresentations } from '@/lib/curriculum/parts/presentations'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import { css } from '../../../styled-system/css'
 import { TrendIndicator } from './TrendIndicator'
@@ -56,29 +55,21 @@ export function SessionHero({
   // `presentation` (a kind without arithmetic's `type`). Arithmetic's keep
   // their practice-type copy; another presentation shows its registry label.
   const practiceTypesInSession = useMemo(() => {
-    // Keyed by kind and presentation: two kinds may share a presentation id
-    // (Friends' and Times tables' are both `quickfire`), each named by its own kind
-    const seen = new Map<string, { kind: string; id: string }>()
+    const ids = new Set<string>()
     for (const part of report.parts) {
       const id = part.type ?? part.presentation
-      if (id && (part.plannedProblems > 0 || part.problems > 0)) {
-        const kind = part.kind ?? 'arithmetic'
-        seen.set(`${kind}:${id}`, { kind, id })
-      }
+      if (id && (part.plannedProblems > 0 || part.problems > 0)) ids.add(id)
     }
-    const order = [...partKinds.values()].flatMap((k) =>
-      [...k.presentations.keys()].map((id) => `${k.id}:${id}`)
-    )
+    const order = registeredPresentations().map((p) => p.id)
     const sorted = [
-      ...order.filter((key) => seen.has(key)),
-      ...[...seen.keys()].filter((key) => !order.includes(key)),
+      ...order.filter((id) => ids.has(id)),
+      ...[...ids].filter((id) => !order.includes(id)),
     ]
-    return sorted.map((key) => {
-      const { kind, id } = seen.get(key)!
+    return sorted.map((id) => {
       const copy = PRACTICE_TYPES.find((t) => t.id === id)
-      if (copy && kind === 'arithmetic') return { id: key, icon: copy.icon, label: copy.label }
-      const name = kindPresentationLabelOf(kind, id)
-      return { id: key, icon: name.emoji, label: name.label }
+      if (copy) return { id, icon: copy.icon, label: copy.label }
+      const name = presentationLabelOf(id)
+      return { id, icon: name.emoji, label: name.label }
     })
   }, [report.parts])
 

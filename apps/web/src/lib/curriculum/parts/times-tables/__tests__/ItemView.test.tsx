@@ -68,7 +68,7 @@ const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
 function timesTablesPlan(level: number): SessionPlan {
   const part: TimesTablesPart = {
     kind: 'times_tables',
-    presentation: 'quickfire',
+    presentation: 'tables',
     partNumber: 1,
     content: {
       level,

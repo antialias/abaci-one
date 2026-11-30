@@ -102,7 +102,13 @@ export function timesTablesSessionsOf(
   return sessions.slice(0, HISTORY_SESSIONS)
 }
 
-/** The kuku lines by standing (§4.1); null when no line was ever asked */
+/**
+ * The kuku lines by standing (§4.1, amended 2026-11-30), from each line's
+ * newest three counted first tries: known = three, all right; shaky = at
+ * least one wrong among them (a timeout is wrong); a line seen once or twice
+ * and never wrong is in neither (treated as unseen: weight 1 in the drill,
+ * allowed in Multiply and Divide). Null when no line was ever asked.
+ */
 export function tableFactsOf(
   sessions: readonly TimesTablesSession[]
 ): { known: string[]; shaky: string[] } | null {
@@ -120,8 +126,8 @@ export function tableFactsOf(
   const known: string[] = []
   const shaky: string[] = []
   for (const [line, seen] of [...newest.entries()].sort(([x], [y]) => x.localeCompare(y))) {
-    if (seen.length >= KNOWN_AFTER && seen.every(Boolean)) known.push(line)
-    else shaky.push(line)
+    if (seen.some((right) => !right)) shaky.push(line)
+    else if (seen.length >= KNOWN_AFTER) known.push(line)
   }
   return { known, shaky }
 }

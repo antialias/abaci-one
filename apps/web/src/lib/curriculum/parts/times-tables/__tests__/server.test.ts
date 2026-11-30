@@ -45,7 +45,7 @@ const { getSessionPlan } = await import('@/lib/curriculum/session-planner')
 
 const part: TimesTablesPart = {
   kind: 'times_tables',
-  presentation: 'quickfire',
+  presentation: 'tables',
   partNumber: 1,
   content: {
     level: 6,
@@ -75,7 +75,7 @@ describe('the kind, pure (T12)', () => {
       })
     expect(snap({ replays: 2 })?.payload).toEqual({
       kind: 'times_tables',
-      presentation: 'quickfire',
+      presentation: 'tables',
       item: { a: 7, b: 8 },
       level: 6,
       limitMs: 5000,
@@ -167,10 +167,10 @@ describe('the kind, pure (T12)', () => {
     expect(parseTimesTablesSettings('x')).toBe(null)
   })
 
-  it('is presentation quickfire, recorded not counted, self-paced (autoPause false), no abacus', () => {
+  it('is presentation tables, recorded not counted, self-paced (autoPause false), no abacus', () => {
     const p = timesTablesKind.presentationOf(part)
     expect(p).toMatchObject({
-      id: 'quickfire',
+      id: 'tables',
       label: 'Times tables',
       family: 'abacus',
       sentence: 'Quick times-table facts, from the 2s to the 9s.',
@@ -245,7 +245,7 @@ describe('through the recorder (T12, T11)', () => {
     outcome,
     answer,
     // What a client might claim: the server keeps only the well-formed replays
-    payload: { kind: 'arithmetic', presentation: 'quickfire', item: { a: 2, b: 2 }, replays: 1 },
+    payload: { kind: 'arithmetic', presentation: 'tables', item: { a: 2, b: 2 }, replays: 1 },
     timing: { responseTimeMs: outcome === 'timeout' ? 5000 : 1200 },
     help: { hadHelp: false, incorrectAttempts: 0 },
   })
@@ -274,7 +274,7 @@ describe('through the recorder (T12, T11)', () => {
     for (const row of plan.results) {
       expect(row.payload).toMatchObject({
         kind: 'times_tables',
-        presentation: 'quickfire',
+        presentation: 'tables',
         level: 6,
         limitMs: 5000,
         replays: 1,
@@ -305,8 +305,9 @@ describe('through the recorder (T12, T11)', () => {
     expect(ctx.history).toEqual([
       expect.objectContaining({ level: 6, firstTries: [true, false, false] }),
     ])
-    // Each line seen once: none known yet (three right are), all three shaky
-    expect(ctx.tableFacts).toEqual({ known: [], shaky: ['3x4', '7x8', '9x2'] })
+    // Each line seen once: none known yet (three right are); the two missed are shaky,
+    // the one right is in neither list
+    expect(ctx.tableFacts).toEqual({ known: [], shaky: ['7x8', '9x2'] })
   })
 
   it('refuses an answered try whose answer is not a number of one or two digits', async () => {

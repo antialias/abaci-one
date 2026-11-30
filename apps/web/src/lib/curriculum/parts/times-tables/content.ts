@@ -8,7 +8,7 @@ import type { TryPayload } from '@/db/schema/session-plans'
 import type { StoredPart } from '../kind'
 
 export const TIMES_TABLES_KIND = 'times_tables'
-export const TIMES_TABLES_PRESENTATION = 'quickfire'
+export const TIMES_TABLES_PRESENTATION = 'tables'
 
 /** One line of the tables: `a × b`, both 2 to 9 */
 export interface TimesTablesFact {
@@ -27,7 +27,7 @@ export interface TimesTablesContent {
 
 export interface TimesTablesPart extends StoredPart {
   kind: 'times_tables'
-  presentation: 'quickfire'
+  presentation: 'tables'
   content: TimesTablesContent
 }
 
@@ -38,7 +38,7 @@ export interface TimesTablesPart extends StoredPart {
  */
 export interface TimesTablesPayload extends TryPayload {
   kind: 'times_tables'
-  presentation: 'quickfire'
+  presentation: 'tables'
   item: TimesTablesFact
   level: number
   limitMs: number | null

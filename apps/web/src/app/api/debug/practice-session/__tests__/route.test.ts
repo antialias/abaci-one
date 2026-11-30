@@ -268,7 +268,7 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     const { status, json } = await post({ preset: 'times-tables' })
     expect(status, JSON.stringify(json)).toBe(200)
     const plan = await planOf(json.sessionId as string)
-    expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['times_tables', 'quickfire']])
+    expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['times_tables', 'tables']])
     expect(plan.gameBreakSettings?.enabled).toBe(false)
     const part = plan.parts[0] as unknown as TimesTablesPart
     expect(part.partNumber).toBe(1)

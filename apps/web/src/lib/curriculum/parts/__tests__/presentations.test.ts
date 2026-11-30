@@ -9,11 +9,11 @@ import { arithmeticPresentations } from '../arithmetic/presentations'
 import {
   findPresentation,
   isSelfPacedTry,
-  kindPresentationLabelOf,
   masteryModeOf,
   presentationLabelOf,
   registeredPresentations,
 } from '../presentations'
+import { partKinds } from '../registry'
 
 const part = (type: SessionPart['type'], useAbacus: boolean) =>
   ({ partNumber: 1, type, useAbacus }) as SessionPart
@@ -29,7 +29,7 @@ describe('arithmetic presentations', () => {
       ['static', 'read_abacus'],
       ['quickfire', null],
       ['chain', null],
-      ['quickfire', null],
+      ['tables', null],
     ])
   })
 
@@ -49,37 +49,41 @@ describe('arithmetic presentations', () => {
   })
 })
 
-describe('Times tables (multiply-divide T17)', () => {
-  it('its tries pace themselves (autoPause false, no host rule): out of every pace reader', () => {
-    expect(
-      isSelfPacedTry({ payload: { kind: 'times_tables', presentation: 'quickfire', level: 6 } })
-    ).toBe(true)
-    const own = registeredPresentations().filter((p) => p.label === 'Times tables')
-    expect(own.map((p) => [p.id, p.autoPause, p.masteryMode])).toEqual([['quickfire', false, null]])
+describe('presentation ids are unique across kinds (multiply-divide D1, amended 2026-11-30)', () => {
+  it('no presentation id is registered by two kinds: readers look a presentation up by id alone', () => {
+    const owner = new Map<string, string>()
+    const clashes: string[] = []
+    for (const kind of partKinds.values()) {
+      for (const id of kind.presentations.keys()) {
+        const first = owner.get(id)
+        if (first !== undefined)
+          clashes.push(`"${id}" is registered by both ${first} and ${kind.id}`)
+        else owner.set(id, kind.id)
+      }
+    }
+    expect(clashes, clashes.join('; ')).toEqual([])
+    const ids = registeredPresentations().map((p) => p.id)
+    expect(new Set(ids).size).toBe(ids.length)
   })
 })
 
-describe('a presentation named through its kind (two kinds share `quickfire`)', () => {
-  it('each kind names its own; an unknown kind or id falls back to the id lookup', () => {
-    expect(kindPresentationLabelOf('times_tables', 'quickfire').label).toBe('Times tables')
-    expect(kindPresentationLabelOf('friends', 'quickfire').label).toBe('Friends of 5 and 10')
-    expect(kindPresentationLabelOf(undefined, 'abacus')).toEqual(presentationLabelOf('abacus'))
-    expect(kindPresentationLabelOf('arithmetic', 'abacus', 'pause')).toEqual(
-      presentationLabelOf('abacus', 'pause')
-    )
-    expect(kindPresentationLabelOf('nope', 'abacus')).toEqual(presentationLabelOf('abacus'))
+describe('Times tables (multiply-divide T17)', () => {
+  it('its tries pace themselves (autoPause false, no host rule): out of every pace reader', () => {
+    expect(
+      isSelfPacedTry({ payload: { kind: 'times_tables', presentation: 'tables', level: 6 } })
+    ).toBe(true)
+    const own = registeredPresentations().filter((p) => p.label === 'Times tables')
+    expect(own.map((p) => [p.id, p.autoPause, p.masteryMode])).toEqual([['tables', false, null]])
   })
 
-  it('a sat-out part is named by its key', () => {
+  it('the ordinary id lookup names it: the label, and a sat-out part', () => {
+    expect(presentationLabelOf('tables').label).toBe('Times tables')
     expect(
       describeSkippedPart({
-        type: 'quickfire' as SkippedPart['type'],
-        key: 'times_tables:quickfire',
+        type: 'tables' as SkippedPart['type'],
+        key: 'times_tables:tables',
         reason: 'off',
       })
     ).toBe('Times tables skipped — turned off')
-    expect(describeSkippedPart({ type: 'abacus', reason: 'too-short' })).toBe(
-      `${presentationLabelOf('abacus').label} skipped — too short`
-    )
   })
 })

@@ -1,7 +1,8 @@
 /**
- * Times tables' history (multiply-divide §4.1, T11): a line's standing from
- * its newest three first tries over the kid's sessions (known = three seen
- * and all right; shaky = seen and not known; unseen = in neither), a timeout
+ * Times tables' history (multiply-divide §4.1 amended 2026-11-30, T11): a
+ * line's standing from its newest three first tries over the kid's sessions
+ * (known = three seen and all right; shaky = a wrong among them; seen once or
+ * twice and never wrong, or never asked = in neither), a timeout
  * a wrong first try, retries and practice-only tries not read; and
  * `tableFacts` published by the planner (absent without a history).
  */
@@ -25,7 +26,7 @@ function session(
   const items = tries.map(([a, b], i) => ({ itemId: `${id}-i${i}`, a, b }))
   const part: TimesTablesPart = {
     kind: 'times_tables',
-    presentation: 'quickfire',
+    presentation: 'tables',
     partNumber: 1,
     content: { level: extra.level ?? 5, items },
   }
@@ -50,7 +51,7 @@ function session(
       evidence: null,
       payload: {
         kind: 'times_tables',
-        presentation: 'quickfire',
+        presentation: 'tables',
         item: { a: items[i].a, b: items[i].b },
         level: part.content.level,
         limitMs: null,
@@ -80,7 +81,7 @@ describe('table facts from history (T11)', () => {
     expect(timesTablesPlanner.facts?.(ctx)).toEqual({})
   })
 
-  it('known = the newest three all right; seen fewer times, or a miss among them, is shaky; never asked is unseen', () => {
+  it('known = the newest three all right; shaky = a miss among them; seen once or twice and never wrong, or never asked, is in neither', () => {
     const rows = newestFirst(
       session(1, [
         [3, 4, 'right'],
@@ -100,11 +101,13 @@ describe('table facts from history (T11)', () => {
       ])
     )
     const { tableFacts } = timesTablesContextOf(rows)
-    expect(tableFacts).toEqual({ known: ['3x4'], shaky: ['2x2', '6x7', '8x9'] })
+    expect(tableFacts).toEqual({ known: ['3x4'], shaky: ['6x7', '8x9'] })
     // Published under its name, for Multiply and Divide
     expect(timesTablesPlanner.facts?.(timesTablesContextOf(rows))).toEqual({ tableFacts })
-    // 5 × 5 was never asked: in neither list
-    expect([...tableFacts!.known, ...tableFacts!.shaky]).not.toContain('5x5')
+    // 2 × 2 seen once and right, 5 × 5 never asked: in neither list
+    for (const line of ['2x2', '5x5']) {
+      expect([...tableFacts!.known, ...tableFacts!.shaky]).not.toContain(line)
+    }
   })
 
   it('only the newest three count: an old miss is forgotten', () => {
@@ -144,6 +147,13 @@ describe('table facts from history (T11)', () => {
     expect(timesTablesContextOf(rows).tableFacts).toEqual({ known: [], shaky: ['9x9'] })
   })
 
+  it('a line right once or twice is in neither list; facts are still published', () => {
+    const rows = newestFirst(session(1, [[6, 8, 'right']]), session(2, [[6, 8, 'right']]))
+    expect(timesTablesContextOf(rows).tableFacts).toEqual({ known: [], shaky: [] })
+    const once = newestFirst(session(1, [[6, 8, 'timeout']]))
+    expect(timesTablesContextOf(once).tableFacts).toEqual({ known: [], shaky: ['6x8'] })
+  })
+
   it('3 × 4 and 4 × 3 are separate lines', () => {
     const rows = newestFirst(
       session(1, [
@@ -159,9 +169,7 @@ describe('table facts from history (T11)', () => {
   it('practice-only tries and other kinds are not read', () => {
     const other: HistoryRow = {
       ...session(2, [[2, 3, 'wrong']]),
-      parts: [
-        { kind: 'friends', presentation: 'quickfire', partNumber: 1 } as unknown as SessionPart,
-      ],
+      parts: [{ kind: 'friends', presentation: 'tables', partNumber: 1 } as unknown as SessionPart],
     }
     const rows = newestFirst(session(1, [[2, 3, 'wrong']], { practiceOnly: true }), other)
     expect(timesTablesContextOf(rows).tableFacts).toBeNull()

@@ -173,9 +173,8 @@ describe('SessionHero from the session report', () => {
     expect(statsOf(renderHero(preK3).container)['practice-types']).toBe(chips)
   })
 
-  // Two kinds share the presentation id `quickfire` (Friends, Times tables):
-  // each part's chip is named by its own kind (multiply-divide §11)
-  it('names a presentation by its part kind, so two kinds sharing an id get their own chips', () => {
+  // A Times tables part's chip, named by the ordinary id lookup (multiply-divide §11)
+  it('names a Times tables part "Times tables" beside Friends', () => {
     const report = tenProblemSessionReport()
     const [row] = report.parts
     const shared: SessionReport = {
@@ -183,7 +182,7 @@ describe('SessionHero from the session report', () => {
       parts: [
         ...report.parts,
         { ...row, kind: 'friends', type: null, presentation: 'quickfire' },
-        { ...row, kind: 'times_tables', type: null, presentation: 'quickfire' },
+        { ...row, kind: 'times_tables', type: null, presentation: 'tables' },
       ],
     }
     const chips = statsOf(renderHero(shared).container)['practice-types']
