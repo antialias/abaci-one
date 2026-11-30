@@ -129,6 +129,15 @@ The CNN rows are within noise of each other; the small CNN is the default for
 its size. The transfer model loses because global pooling discards bead
 position, and fixing the augmentation alone does not rescue it.
 
+## Training on drawn pictures
+
+[`drawn/`](drawn/README.md) holds a second recipe: a reader trained only on
+pictures drawn in Blender from the Studio's 3D abacus model, with a small
+"is this an abacus column?" head that makes it say "unsure" on pictures that
+are not a properly cut abacus. Real pictures are used only to score it: it
+reads 98.5 % of the 2,778 real column pictures, and the steps, times and
+limits are in its README.
+
 ## Model Architecture
 
 Two heads on one trunk: heaven bead (sigmoid, 1 = active) and earth beads
@@ -207,6 +216,7 @@ python scripts/train-column-classifier/train_model.py --epochs 50
 - `evaluate.py` - grouped held-out report; `--model-dir` for one trained folder
 - `test_augmentation.py` - augmentation range guard
 - `check-browser-path.ts` - runs a trained export through the browser classifier code in Node
+- `drawn/` - the drawn-picture recipe (render, cut, train, score, export); see its README
 - `requirements.txt` - Python dependencies
 - `../sync-training-data.sh` - Script to pull data from production
 
