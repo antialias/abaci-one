@@ -160,7 +160,7 @@ describe('the timed check-in (C78, C79)', () => {
 describe('the summary and the cards (C82, CB7)', () => {
   it('the timed mark', () => {
     expect(timedMarkWords(2, 0)).toBe('checked in 2 times')
-    expect(timedMarkWords(1, 0)).toBe('checked in 1 time')
+    expect(timedMarkWords(1, 0)).toBe('checked in once')
     expect(timedMarkWords(2, 1)).toBe('one check-in off the way')
     expect(timedMarkWords(3, 2)).toBe('2 check-ins off the way')
   })

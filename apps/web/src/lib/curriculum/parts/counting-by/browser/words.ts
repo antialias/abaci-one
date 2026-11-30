@@ -160,7 +160,7 @@ export function timedOffWords(value: number, nearestValue: number): CardWords {
 export function timedMarkWords(checkIns: number, offTheWay: number): string {
   if (offTheWay === 1) return 'one check-in off the way'
   if (offTheWay > 1) return `${offTheWay} check-ins off the way`
-  return checkIns === 1 ? 'checked in 1 time' : `checked in ${checkIns} times`
+  return checkIns === 1 ? 'checked in once' : `checked in ${checkIns} times`
 }
 
 /** A term as the cards write it: +3, −3 */
