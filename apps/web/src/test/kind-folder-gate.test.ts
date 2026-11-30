@@ -132,8 +132,10 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string; typeOnly?:
       `${A}/presentations/flash-anzan/levels`,
       `${A}/presentations/listening/levels`,
       `${A}/presentations/listening/planner`,
+      `${PARTS}/counting-by/levels`,
+      `${PARTS}/counting-by/plan`,
     ],
-    why: "the debug route (an admin's, in production too) builds a Listening part at a chosen level, past the standing gate, for e2e and photos, and checks a seeded session's level against its ladder (K10)",
+    why: "the debug route (an admin's, in production too) builds a Listening part at a chosen level, past the standing gate, for e2e and photos, and checks a seeded session's level against its ladder (K10); builds a Counting by part at a chosen level the same way (counting by CB9)",
   },
 
   'components/vision/ProblemVideoPlayer.tsx': {

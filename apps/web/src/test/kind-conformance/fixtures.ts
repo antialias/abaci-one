@@ -3,8 +3,8 @@
  * as its parts are stored; the stub `read_abacus` kind
  * (`parts/__tests__/fixtures/read-abacus-kind.ts`), which is written against
  * the contract alone and has its own cursor (no retry rounds); and the real
- * Read the abacus (K7, `parts/read-abacus/`); and Friends of 5 and 10 (K9,
- * `parts/friends/`).
+ * Read the abacus (K7, `parts/read-abacus/`); Friends of 5 and 10 (K9,
+ * `parts/friends/`); and Counting by (`parts/counting-by/`).
  */
 
 import type { ProblemSlot, SessionPart, SlotResult } from '@/db/schema/session-plans'
@@ -13,6 +13,7 @@ import type {
   ReadAbacusPart,
 } from '@/lib/curriculum/parts/__tests__/fixtures/read-abacus-kind'
 import type { ArithmeticItem } from '@/lib/curriculum/parts/arithmetic/state'
+import type { CountingItem, CountingPart } from '@/lib/curriculum/parts/counting-by/content'
 import {
   type FriendsItem,
   type FriendsPart,
@@ -239,6 +240,49 @@ export const friendsFixtures: KindFixtures = {
   payload: () => ({ kind: 'friends', presentation: 'quickfire' }),
   skillsOf: () => [],
   retryRounds: 2,
+  doOverAfterDivulged: 'refused',
+  legacyRow: null,
+}
+
+/**
+ * Counting by: one chain by 2 from 3, three additions a stretch, each cue
+ * the value one addition short of the check-in (`p<part>i<item>`). No retry
+ * rounds (a wrong check-in shows the value), recorded and not counted, no
+ * legacy rows. A wrong answer is still a whole number, as the server
+ * refuses anything else.
+ */
+export const countingFixtures: KindFixtures = {
+  part(items, partNumber) {
+    const part: CountingPart = {
+      kind: 'counting_by',
+      presentation: 'chain',
+      partNumber,
+      content: {
+        level: 2,
+        chain: { shape: 'same', step: 2 },
+        direction: 'up',
+        start: 3,
+        secondsPerAddition: 6,
+        skills: [],
+        items: Array.from({ length: items }, (_, i) => ({
+          itemId: `p${partNumber}i${i}`,
+          from: 3 * i,
+          count: 3 * i + 3,
+          // valueAt(count − 1) = 3 + 2 × (3i + 2): passed at the next addition
+          cue: { cue: 'pass' as const, target: 3 + 2 * (3 * i + 2) },
+        })),
+      },
+    }
+    return part
+  },
+  answer(item, correct) {
+    const expected = 3 + 2 * (item as CountingItem).count
+    return correct ? expected : expected + 1
+  },
+  // The server builds the payload from its content (`snapshotOf`)
+  payload: () => ({ kind: 'counting_by', presentation: 'chain' }),
+  skillsOf: () => [],
+  retryRounds: 0,
   doOverAfterDivulged: 'refused',
   legacyRow: null,
 }

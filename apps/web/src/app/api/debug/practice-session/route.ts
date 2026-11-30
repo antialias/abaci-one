@@ -23,6 +23,9 @@ import {
   listeningLevel,
 } from '@/lib/curriculum/parts/arithmetic/presentations/listening/levels'
 import { buildListeningPart } from '@/lib/curriculum/parts/arithmetic/presentations/listening/planner'
+import { COUNTING_STEPS, countingLevel } from '@/lib/curriculum/parts/counting-by/levels'
+import { countingItemCount, drawCountingContent } from '@/lib/curriculum/parts/counting-by/plan'
+import { abacusRodsOf } from '@/lib/curriculum/abacus-rods'
 import { partKinds } from '@/lib/curriculum/parts/registry'
 import { weightsFromPlan } from '@/lib/curriculum/plan/practice-plan'
 import { setPracticingSkills } from '@/lib/curriculum/progress-manager'
@@ -42,6 +45,7 @@ type PresetPart = (
     }
   | { kind: 'read_abacus'; presentation: 'static' }
   | { kind: 'friends'; presentation: 'quickfire' }
+  | { kind: 'counting_by'; presentation: 'chain' }
 ) & {
   /** A game after the part (default true) */
   gameAfter?: boolean
@@ -65,7 +69,27 @@ interface Preset {
    * so a new debug kid can hear one. The dev route only.
    */
   listeningAt?: number
+  /**
+   * The last part is replaced by a Counting by part at this level, built
+   * directly from the kid's practising skills and rods (counting by CB9): no
+   * standing, no flag, so a new debug kid can count one. `countingItems` is
+   * its stretches. The dev route only; the body's `countingAt` overrides it.
+   */
+  countingAt?: number
+  countingItems?: number
 }
+
+/**
+ * The moves a level-1 Counting by chain reaches (by 1s past 10, by 10s past
+ * 100), so its stretches stay inside a debug kid's skills
+ */
+const COUNTING_SKILLS = [
+  'basic.directAddition',
+  'basic.heavenBead',
+  'basic.simpleCombinations',
+  'fiveComplements.1=5-4',
+  'tenComplements.1=10-9',
+] as const
 
 /**
  * Debug presets for quick session creation
@@ -304,6 +328,52 @@ const PRESETS = {
     } satisfies GameBreakSettings,
   },
   /**
+   * Abacus (two problems), a game, then Counting by at level 1, three
+   * stretches (counting by CB9). The Counting by part is built directly
+   * (`countingAt`), whatever the flag and the kid's standing; the
+   * visualization part only holds its place in the plan. The debug kid
+   * practises the moves a level-1 chain of three stretches reaches.
+   */
+  'counting-by': {
+    durationMinutes: 6,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus' },
+      { kind: 'arithmetic', presentation: 'visualization' },
+    ],
+    overrideProblemsPerPart: 2,
+    countingAt: 1,
+    countingItems: 3,
+    gameBreakSettings: {
+      enabled: true,
+      maxDurationMinutes: 2,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+    extraSkills: COUNTING_SKILLS,
+  },
+  /**
+   * Counting by alone at level 1, eight stretches, ten minutes (CB9): a
+   * long part, built directly in the place the abacus part holds.
+   */
+  'counting-by-long': {
+    durationMinutes: 10,
+    parts: [{ kind: 'arithmetic', presentation: 'abacus', gameAfter: false }],
+    overrideProblemsPerPart: 1,
+    countingAt: 1,
+    countingItems: 8,
+    gameBreakSettings: {
+      enabled: true,
+      maxDurationMinutes: 2,
+      selectionMode: 'auto-start' as const,
+      selectedGame: 'matching',
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+    extraSkills: COUNTING_SKILLS,
+  },
+  /**
    * Abacus, a 1-minute game, then Visualize: four problems each. The retry
    * and do-over browser checks (`e2e/retry-redo-attribution.spec.ts`) play
    * with slots 0 to 2 of the first part; the fourth keeps a problem after
@@ -487,6 +557,10 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
  * `breaks: false` turns the preset's game breaks off for this session
  * (`true`, or leaving it out, keeps the preset's); anything but a boolean is
  * a 400.
+ *
+ * `countingAt: n` (1 to 10) replaces the last part with a Counting by part
+ * at level n, built directly as the `counting-by` presets build theirs (no
+ * flag, no standing); any other value is a 400.
  */
 export const POST = withAuth(
   async (req: NextRequest) => {
@@ -500,6 +574,20 @@ export const POST = withAuth(
       if (!(preset in PRESETS)) {
         return NextResponse.json(
           { error: `Unknown preset: ${preset}. Available: ${Object.keys(PRESETS).join(', ')}` },
+          { status: 400 }
+        )
+      }
+
+      const countingAtBody = body.countingAt as unknown
+      if (
+        countingAtBody !== undefined &&
+        (typeof countingAtBody !== 'number' ||
+          !Number.isInteger(countingAtBody) ||
+          countingAtBody < 1 ||
+          countingAtBody > COUNTING_STEPS)
+      ) {
+        return NextResponse.json(
+          { error: `countingAt: Counting by has levels 1 to ${COUNTING_STEPS}` },
           { status: 400 }
         )
       }
@@ -721,7 +809,55 @@ export const POST = withAuth(
         })
       }
 
-      // 5b. Override the first problem if custom terms were provided
+      // 5b. A Counting by part built directly in the last part's place (CB9)
+      const countingAt =
+        (countingAtBody as number | undefined) ??
+        ('countingAt' in config ? config.countingAt : undefined)
+      if (countingAt !== undefined) {
+        const skills = await db
+          .select()
+          .from(schema.playerSkillMastery)
+          .where(
+            and(
+              eq(schema.playerSkillMastery.playerId, player.id),
+              eq(schema.playerSkillMastery.isPracticing, true)
+            )
+          )
+        const abacusRods = await abacusRodsOf(player.id)
+        await setPlanFields(plan.id, (current) => {
+          const last = current.parts.length - 1
+          const held = current.parts[last]
+          const minutes = config.durationMinutes / current.parts.length
+          const items = 'countingItems' in config ? config.countingItems : undefined
+          const pace = countingLevel(countingAt).defaultSecondsPerAddition
+          const content = drawCountingContent({
+            level: countingAt,
+            itemCount: countingItemCount(countingAt, minutes, pace, items),
+            secondsPerAddition: pace,
+            facts: {
+              practisingSkillIds: skills
+                .filter((s) => s.practiceLevel !== 'none')
+                .map((s) => s.skillId),
+              abacusRods,
+            },
+          })
+          const counting = {
+            kind: 'counting_by',
+            presentation: 'chain',
+            partNumber: held.partNumber,
+            estimatedMinutes: Math.round(minutes),
+            gameAfter: held.gameAfter,
+            content,
+          }
+          return {
+            parts: current.parts.map((part, i) =>
+              i === last ? (counting as unknown as typeof part) : part
+            ),
+          }
+        })
+      }
+
+      // 5c. Override the first problem if custom terms were provided
       if (overrideProblemTerms && overrideProblemTerms.length > 0) {
         const customProblem: GeneratedProblem = {
           terms: overrideProblemTerms,
