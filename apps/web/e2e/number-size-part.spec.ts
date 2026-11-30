@@ -22,6 +22,7 @@
  */
 import { createClient } from '@libsql/client'
 import { type APIRequestContext, devices, expect, type Page, test } from '@playwright/test'
+import { answerArithmetic } from './helpers/answerArithmetic'
 
 const FLAG = 'practice_kinds.number_size'
 const SHOTS = process.env.NUMBER_SIZE_SHOTS
@@ -145,38 +146,6 @@ async function debugSession(request: APIRequestContext, data: Record<string, unk
   const created = await request.post(`/api/debug/practice-session${query}`, { data })
   expect(created.ok(), await created.text()).toBeTruthy()
   return (await created.json()) as { playerId: string; sessionId: string; redirectUrl: string }
-}
-
-/** Types the shown arithmetic problem's answer and waits for the server to store the try */
-async function answerArithmetic(
-  page: Page,
-  request: APIRequestContext,
-  playerId: string,
-  planId: string
-) {
-  await expect(page.locator('[data-component="active-session"]')).toHaveAttribute(
-    'data-phase',
-    'inputting',
-    { timeout: 20000 }
-  )
-  const problem = page.locator('[data-component="vertical-problem"][data-status="active"]')
-  await expect(problem).toBeVisible({ timeout: 15000 })
-  const value = await problem.getAttribute('data-correct-answer')
-  if (!value) throw new Error('No data-correct-answer on vertical problem')
-  const before = (await getPlan(request, playerId, planId)).results.length
-  await expect(page.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
-  const cells = problem.locator('[data-element="answer-cell"]')
-  await expect(async () => {
-    if ((await cells.count()) === 0) await page.keyboard.press(value[0])
-    await expect(cells).not.toHaveCount(0, { timeout: 1000 })
-  }).toPass({ timeout: 10000 })
-  for (const digit of value.slice(1)) await page.keyboard.press(digit)
-  if (await problem.isVisible()) await page.keyboard.press('Enter')
-  await expect
-    .poll(async () => (await getPlan(request, playerId, planId)).results.length, {
-      timeout: 15000,
-    })
-    .toBe(before + 1)
 }
 
 /** Answers every problem of the session's one part; the summary shows */

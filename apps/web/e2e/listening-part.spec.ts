@@ -20,6 +20,7 @@
  *   BASE_URL=http://localhost:3032 npx playwright test listening-part --workers=1
  */
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
+import { answerArithmetic } from './helpers/answerArithmetic'
 
 const FLAG = 'practice_kinds.listening'
 
@@ -207,24 +208,6 @@ function nextTry(page: Page, planId: string) {
   )
 }
 
-/** Types the shown arithmetic problem's answer and waits for the server to store the try */
-async function answerArithmetic(page: Page, planId: string) {
-  const problem = page.locator('[data-component="vertical-problem"][data-status="active"]')
-  await expect(problem).toBeVisible({ timeout: 20000 })
-  const value = await problem.getAttribute('data-correct-answer')
-  if (!value) throw new Error('No data-correct-answer on vertical problem')
-  await expect(page.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
-  const stored = nextTry(page, planId)
-  const cells = problem.locator('[data-element="answer-cell"]')
-  await expect(async () => {
-    if ((await cells.count()) === 0) await page.keyboard.press(value[0])
-    await expect(cells).not.toHaveCount(0, { timeout: 1000 })
-  }).toPass({ timeout: 10000 })
-  for (const digit of value.slice(1)) await page.keyboard.press(digit)
-  if (await problem.isVisible()) await page.keyboard.press('Enter')
-  expect((await stored).ok()).toBeTruthy()
-}
-
 const session = (page: Page) =>
   page.locator('[data-component="active-session"][data-presentation="listening"]')
 
@@ -301,7 +284,7 @@ test.describe('Listening in a session (K10)', () => {
     await page.goto(redirectUrl)
     await page.waitForLoadState('networkidle')
     for (let i = 0; i < (plan.parts[0].slots?.length ?? 0); i++) {
-      await answerArithmetic(page, sessionId)
+      await answerArithmetic(page, request, playerId, sessionId)
     }
 
     await expect(page.locator('[data-component="part-transition-screen"]')).toBeVisible({
