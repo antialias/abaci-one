@@ -23,9 +23,8 @@ import {
   listeningLevel,
 } from '@/lib/curriculum/parts/arithmetic/presentations/listening/levels'
 import { buildListeningPart } from '@/lib/curriculum/parts/arithmetic/presentations/listening/planner'
-import { COUNTING_STEPS, countingLevel } from '@/lib/curriculum/parts/counting-by/levels'
-import { countingItemCount, drawCountingContent } from '@/lib/curriculum/parts/counting-by/plan'
-import { abacusRodsOf } from '@/lib/curriculum/abacus-rods'
+import { buildCountingPart, COUNTING_STEPS } from '@/lib/curriculum/parts/counting-by/planner'
+import { loadPlanners } from '@/lib/curriculum/parts/planner-registry'
 import { partKinds } from '@/lib/curriculum/parts/registry'
 import { weightsFromPlan } from '@/lib/curriculum/plan/practice-plan'
 import { setPracticingSkills } from '@/lib/curriculum/progress-manager'
@@ -814,41 +813,25 @@ export const POST = withAuth(
         (countingAtBody as number | undefined) ??
         ('countingAt' in config ? config.countingAt : undefined)
       if (countingAt !== undefined) {
-        const skills = await db
-          .select()
-          .from(schema.playerSkillMastery)
-          .where(
-            and(
-              eq(schema.playerSkillMastery.playerId, player.id),
-              eq(schema.playerSkillMastery.isPracticing, true)
-            )
-          )
-        const abacusRods = await abacusRodsOf(player.id)
+        // The kid's facts as the planner's readers load them (arithmetic's
+        // standing load: skills in practice, weak skills, rods)
+        const { facts } = await loadPlanners(
+          player.id,
+          new Date(),
+          undefined,
+          (kind) => kind === 'arithmetic'
+        )
         await setPlanFields(plan.id, (current) => {
           const last = current.parts.length - 1
           const held = current.parts[last]
-          const minutes = config.durationMinutes / current.parts.length
-          const items = 'countingItems' in config ? config.countingItems : undefined
-          const pace = countingLevel(countingAt).defaultSecondsPerAddition
-          const content = drawCountingContent({
+          const counting = buildCountingPart({
             level: countingAt,
-            itemCount: countingItemCount(countingAt, minutes, pace, items),
-            secondsPerAddition: pace,
-            facts: {
-              practisingSkillIds: skills
-                .filter((s) => s.practiceLevel !== 'none')
-                .map((s) => s.skillId),
-              abacusRods,
-            },
-          })
-          const counting = {
-            kind: 'counting_by',
-            presentation: 'chain',
+            minutes: config.durationMinutes / current.parts.length,
             partNumber: held.partNumber,
-            estimatedMinutes: Math.round(minutes),
             gameAfter: held.gameAfter,
-            content,
-          }
+            facts,
+            itemCount: 'countingItems' in config ? config.countingItems : undefined,
+          })
           return {
             parts: current.parts.map((part, i) =>
               i === last ? (counting as unknown as typeof part) : part
