@@ -1,0 +1,169 @@
+/**
+ * Counting by's chain, pure (counting by CB2, T1): the values and terms of
+ * a same-step chain up and down and the running sum up and down; where a
+ * typed value sits on the chain; the four slips with `by`; and the cue
+ * invariant over a thousand drawn contents.
+ */
+
+import { describe, expect, it } from 'vitest'
+import { cueHolds, diagnose, expectedOf, placeOnChain, termAt, termsOf, valueAt } from '../chain'
+import type { CountingContent, CountingItem } from '../content'
+import { COUNTING_STEPS } from '../levels'
+import { drawCountingContent } from '../plan'
+import { ALL_SKILLS, seeded } from './helpers'
+
+const base = {
+  level: 3,
+  secondsPerAddition: 6,
+  skills: [],
+  items: [],
+} satisfies Partial<CountingContent>
+
+const byThreeFrom12: CountingContent = {
+  ...base,
+  chain: { shape: 'same', step: 3 },
+  direction: 'up',
+  start: 12,
+}
+const downByThreeFrom30: CountingContent = {
+  ...base,
+  chain: { shape: 'same', step: 3 },
+  direction: 'down',
+  start: 30,
+}
+const runningUp: CountingContent = {
+  ...base,
+  chain: { shape: 'running' },
+  direction: 'up',
+  start: 0,
+}
+const runningDown: CountingContent = {
+  ...base,
+  chain: { shape: 'running' },
+  direction: 'down',
+  start: 55,
+}
+
+/** By 3 from 12, three additions, until you pass 20 → 21 */
+const passTwenty: CountingItem = {
+  itemId: 'a',
+  from: 0,
+  count: 3,
+  cue: { cue: 'pass', target: 20 },
+}
+
+describe('values and terms', () => {
+  it('a same-step chain up and down', () => {
+    expect([0, 1, 2, 3].map((n) => valueAt(byThreeFrom12, n))).toEqual([12, 15, 18, 21])
+    expect(termAt(byThreeFrom12, 2)).toBe(3)
+    expect([0, 1, 2, 3].map((n) => valueAt(downByThreeFrom30, n))).toEqual([30, 27, 24, 21])
+    expect(termAt(downByThreeFrom30, 1)).toBe(-3)
+    expect(expectedOf(byThreeFrom12, passTwenty)).toBe(21)
+    expect(termsOf(byThreeFrom12, { ...passTwenty, from: 1 })).toEqual([3, 3])
+  })
+
+  it('the running sum up and down: 1 to 10 is 55, 1 to 100 is 5050, 55 back to 0', () => {
+    expect(valueAt(runningUp, 10)).toBe(55)
+    expect(valueAt(runningUp, 20)).toBe(210)
+    expect(valueAt(runningUp, 100)).toBe(5050)
+    expect(termAt(runningUp, 7)).toBe(7)
+    expect(valueAt(runningDown, 10)).toBe(0)
+    expect(termAt(runningDown, 4)).toBe(-4)
+    const second: CountingItem = { itemId: 'b', from: 10, count: 20, cue: { cue: 'count', n: 20 } }
+    expect(termsOf(runningUp, second)).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20])
+  })
+})
+
+describe('placeOnChain', () => {
+  it('on the chain from the stretch start to three past the cue; off it otherwise', () => {
+    expect(placeOnChain(byThreeFrom12, passTwenty, 12)).toEqual({ on: true, index: 0 })
+    expect(placeOnChain(byThreeFrom12, passTwenty, 18)).toEqual({ on: true, index: 2 })
+    expect(placeOnChain(byThreeFrom12, passTwenty, 30)).toEqual({ on: true, index: 6 })
+    // Past the bound: four additions past the cue
+    expect(placeOnChain(byThreeFrom12, passTwenty, 33)).toEqual({ on: false })
+    // Not a multiple of the step
+    expect(placeOnChain(byThreeFrom12, passTwenty, 20)).toEqual({ on: false })
+    // Before the stretch's start
+    const later = { ...passTwenty, from: 2, count: 4 }
+    expect(placeOnChain(byThreeFrom12, later, 15)).toEqual({ on: false })
+    expect(placeOnChain(downByThreeFrom30, passTwenty, 24)).toEqual({ on: true, index: 2 })
+    expect(placeOnChain(downByThreeFrom30, passTwenty, 25)).toEqual({ on: false })
+  })
+
+  it('the running sum by a scan of the stretch', () => {
+    const first: CountingItem = { itemId: 'a', from: 0, count: 10, cue: { cue: 'count', n: 10 } }
+    expect(placeOnChain(runningUp, first, 45)).toEqual({ on: true, index: 9 })
+    expect(placeOnChain(runningUp, first, 66)).toEqual({ on: true, index: 11 })
+    expect(placeOnChain(runningUp, first, 91)).toEqual({ on: true, index: 13 })
+    expect(placeOnChain(runningUp, first, 105)).toEqual({ on: false })
+    expect(placeOnChain(runningUp, first, 50)).toEqual({ on: false })
+    expect(placeOnChain(runningDown, first, 10)).toEqual({ on: true, index: 9 })
+    expect(placeOnChain(runningDown, first, 1)).toEqual({ on: false })
+  })
+})
+
+describe('diagnose', () => {
+  it('right, too many, too few, a bead astray, with by', () => {
+    expect(diagnose(byThreeFrom12, passTwenty, 21)).toEqual({ slip: 'right' })
+    expect(diagnose(byThreeFrom12, passTwenty, 24)).toEqual({ slip: 'too-many', by: 1 })
+    expect(diagnose(byThreeFrom12, passTwenty, 30)).toEqual({ slip: 'too-many', by: 3 })
+    expect(diagnose(byThreeFrom12, passTwenty, 15)).toEqual({ slip: 'too-few', by: 2 })
+    expect(diagnose(byThreeFrom12, passTwenty, 18)).toEqual({ slip: 'too-few', by: 1 })
+    // Off the chain, far past it, or never moved from the stretch's start
+    expect(diagnose(byThreeFrom12, passTwenty, 20)).toEqual({ slip: 'bead-astray' })
+    expect(diagnose(byThreeFrom12, passTwenty, 33)).toEqual({ slip: 'bead-astray' })
+    expect(diagnose(byThreeFrom12, passTwenty, 12)).toEqual({ slip: 'bead-astray' })
+    // Counting down, taken away once too often
+    const below22: CountingItem = { ...passTwenty, cue: { cue: 'pass', target: 22 } }
+    expect(diagnose(downByThreeFrom30, below22, 18)).toEqual({ slip: 'too-many', by: 1 })
+  })
+})
+
+describe('cueHolds', () => {
+  it('a pass cue lies in the last addition; a count cue names the count', () => {
+    expect(cueHolds(byThreeFrom12, passTwenty)).toBe(true)
+    // 18 is reached one addition early: "past 18" is 21 too
+    expect(cueHolds(byThreeFrom12, { ...passTwenty, cue: { cue: 'pass', target: 18 } })).toBe(true)
+    // "past 21" is 24, not 21
+    expect(cueHolds(byThreeFrom12, { ...passTwenty, cue: { cue: 'pass', target: 21 } })).toBe(false)
+    // "past 17" is met at 18
+    expect(cueHolds(byThreeFrom12, { ...passTwenty, cue: { cue: 'pass', target: 17 } })).toBe(false)
+    expect(cueHolds(downByThreeFrom30, { ...passTwenty, cue: { cue: 'pass', target: 22 } })).toBe(
+      true
+    )
+    expect(cueHolds(downByThreeFrom30, { ...passTwenty, cue: { cue: 'pass', target: 21 } })).toBe(
+      false
+    )
+    expect(
+      cueHolds(runningUp, { itemId: 'a', from: 0, count: 10, cue: { cue: 'count', n: 10 } })
+    ).toBe(true)
+    expect(
+      cueHolds(runningUp, { itemId: 'a', from: 0, count: 10, cue: { cue: 'count', n: 9 } })
+    ).toBe(false)
+    expect(cueHolds(byThreeFrom12, { ...passTwenty, count: 0 })).toBe(false)
+  })
+
+  it('holds on every item of a thousand drawn contents, and the stretches join', () => {
+    const random = seeded(7)
+    for (let i = 0; i < 1000; i++) {
+      const level = 1 + (i % COUNTING_STEPS)
+      const content = drawCountingContent(
+        {
+          level,
+          itemCount: 2 + (i % 11),
+          secondsPerAddition: 6,
+          facts: { practisingSkillIds: ALL_SKILLS, abacusRods: 1 + (i % 4) },
+        },
+        random,
+        () => `i${i}`
+      )
+      expect(content.items.length).toBeGreaterThan(0)
+      let from = 0
+      for (const item of content.items) {
+        expect(cueHolds(content, item), JSON.stringify({ content, item })).toBe(true)
+        expect(item.from).toBe(from)
+        from = item.count
+      }
+    }
+  })
+})

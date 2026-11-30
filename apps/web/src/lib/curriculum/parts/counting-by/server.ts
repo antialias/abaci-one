@@ -1,0 +1,247 @@
+/**
+ * Counting by, the server's kind (counting by CB1–CB3, CB5.4, CB7): a chain
+ * of additions on the real abacus, one check-in per stretch. Pure: the
+ * recorder judges with the chain and builds every stored try's payload from
+ * the part (`snapshotOf`), whatever the client sent. The screen's timed
+ * check-ins (`payload.timed`) are kept only when well formed, and each is
+ * re-judged here: the stored placement is the server's. A timed check-in
+ * never changes the try's verdict.
+ *
+ * Its cursor is the shared one with no retry rounds: a wrong check-in shows
+ * the right value and the chain carries on from it. Its tries are recorded
+ * and not counted (`evidenceOf` is null).
+ */
+
+import { MalformedTrySubmissionError } from '../../malformed-try-error'
+import { retryRoundsCursor } from '../cursor/retry-rounds'
+import type { ItemFacts, PartKind, TryStory } from '../kind'
+import { cueHolds, diagnose, expectedOf, placeOnChain, termsOf, valueAt } from './chain'
+import {
+  COUNTING_KIND,
+  COUNTING_PRESENTATION,
+  type CountingContent,
+  type CountingItem,
+  type CountingPart,
+  type CountingPayload,
+  type CountingPayloadItem,
+  countingContentOf,
+  countingPayloadItem,
+  countingPayloadTimed,
+  type Diagnosis,
+  type TimedCheckIn,
+} from './content'
+import { countingChain } from './presentations'
+
+const cursor = retryRoundsCursor((content: CountingContent) => content.items, { maxRounds: 0 })
+
+type State = ReturnType<typeof cursor.initialState>
+type ShownItem = NonNullable<ReturnType<typeof cursor.expectedItem>>
+
+/** The most timed check-ins one stretch may carry (CB5.3) */
+export const MAX_TIMED = 3
+const MAX_AT_MS = 3_600_000
+const MAX_TIMED_VALUE = 99_999
+
+function itemIn(content: CountingContent, itemId: string): CountingItem | undefined {
+  return content.items.find((i) => i.itemId === itemId)
+}
+
+/** A check-in's value: a whole number, not below 0 */
+const isValue = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
+
+const isIntIn = (v: unknown, hi: number): v is number =>
+  Number.isInteger(v) && (v as number) >= 0 && (v as number) <= hi
+
+/**
+ * The screen's timed check-ins, when well formed (an array of at most three,
+ * each `atMs` 0 to an hour and `value` 0 to 99,999, all integers), each
+ * placed on the chain by the server; undefined otherwise. Never a refusal:
+ * the check-in itself stands.
+ */
+function timedOf(
+  content: CountingContent,
+  item: CountingItem,
+  payload: unknown
+): TimedCheckIn[] | undefined {
+  const timed = (payload as { timed?: unknown } | null | undefined)?.timed
+  if (!Array.isArray(timed) || timed.length === 0 || timed.length > MAX_TIMED) return undefined
+  const kept: TimedCheckIn[] = []
+  for (const entry of timed) {
+    if (typeof entry !== 'object' || entry === null) return undefined
+    const { atMs, value } = entry as { atMs?: unknown; value?: unknown }
+    if (!isIntIn(atMs, MAX_AT_MS) || !isIntIn(value, MAX_TIMED_VALUE)) return undefined
+    kept.push({ atMs, value, placement: placeOnChain(content, item, value) })
+  }
+  return kept
+}
+
+function payloadItemOf(content: CountingContent, item: CountingItem): CountingPayloadItem {
+  return {
+    from: item.from,
+    count: item.count,
+    cue: item.cue,
+    startValue: valueAt(content, item.from),
+    expected: expectedOf(content, item),
+    terms: termsOf(content, item),
+  }
+}
+
+/**
+ * The stretch in words, from a stored try's item: `counted by 3 from 12
+ * past 20`, or as a skip names it, `counting by 3 from 12 past 20`
+ */
+function stretchWords(item: CountingPayloadItem, skipped = false): string {
+  const first = item.terms[0] ?? 0
+  const down = first < 0
+  if (item.cue.cue === 'count') {
+    const verb = down ? (skipped ? 'taking away' : 'took away') : skipped ? 'adding' : 'added'
+    return `${verb} ${item.from + 1} to ${item.count} from ${item.startValue}`
+  }
+  const step = Math.abs(first)
+  const verb = skipped ? 'counting' : 'counted'
+  return down
+    ? `${verb} down by ${step} from ${item.startValue} below ${item.cue.target}`
+    : `${verb} by ${step} from ${item.startValue} past ${item.cue.target}`
+}
+
+/** The task as one kid-readable line (the song's strategy step) */
+function stretchTask(item: CountingPayloadItem): string {
+  const first = item.terms[0] ?? 0
+  if (item.cue.cue === 'count') {
+    return first < 0
+      ? `Take away ${item.from + 1} to ${item.count} from ${item.startValue}`
+      : `Add ${item.from + 1} to ${item.count} from ${item.startValue}`
+  }
+  const step = Math.abs(first)
+  return first < 0
+    ? `Count down by ${step} from ${item.startValue} until you go below ${item.cue.target}`
+    : `Count by ${step} from ${item.startValue} until you pass ${item.cue.target}`
+}
+
+function slipWords(slip: Diagnosis): string {
+  switch (slip.slip) {
+    case 'too-many':
+      return slip.by === 1 ? 'one too many' : `${slip.by} too many`
+    case 'too-few':
+      return 'not there yet'
+    case 'bead-astray':
+      return 'a bead went astray'
+    default:
+      return 'right'
+  }
+}
+
+function timedWords(timed: readonly TimedCheckIn[]): string {
+  if (timed.length === 0) return ''
+  const off = timed.filter((t) => !t.placement.on).length
+  const times = timed.length === 1 ? '1 time' : `${timed.length} times`
+  return `; checked in ${times}${off > 0 ? `, ${off} off the way` : ''}`
+}
+
+export const countingKind: PartKind<CountingContent, State, ShownItem, CountingPart> = {
+  id: COUNTING_KIND,
+  presentations: new Map([[countingChain.id, countingChain]]),
+
+  contentOf: (part) => countingContentOf(part),
+  isPlayable: (content) =>
+    content.items.length > 0 && content.items.every((item) => cueHolds(content, item)),
+  items: (content) => content.items.map((i) => ({ itemId: i.itemId })),
+
+  itemOf(content, itemId) {
+    const itemIndex = content.items.findIndex((i) => i.itemId === itemId)
+    if (itemIndex < 0) return null
+    return { ...content.items[itemIndex], itemIndex, round: 0, retryIndex: null, queued: null }
+  },
+
+  initialState: cursor.initialState,
+  expectedItem: cursor.expectedItem,
+  answerShown: cursor.answerShown,
+  acceptsDoOver: cursor.acceptsDoOver,
+  whyNotDoOver: cursor.whyNotDoOver,
+  applyTry: cursor.applyTry,
+  applyTryAside: cursor.applyTryAside,
+  isDone: cursor.isDone,
+  progress: cursor.progress,
+  roundsRemaining: cursor.roundsRemaining,
+  itemPositionOf: cursor.itemPositionOf,
+
+  judge: (content, itemId, answer) => {
+    const item = itemIn(content, itemId)
+    return item !== undefined && answer === expectedOf(content, item)
+  },
+
+  // Recorded, not counted (CB0 5): no skill-model row, no arithmetic reader
+  evidenceOf: () => null,
+
+  describe(_part, t) {
+    const item = countingPayloadItem(t.payload)
+    if (!item) return 'counting by'
+    const timed = timedWords(countingPayloadTimed(t.payload))
+    if (t.outcome !== 'answered') return `skipped ${stretchWords(item, true)}${timed}`
+    const words = stretchWords(item)
+    const said = t.result.studentAnswer
+    if (said === item.expected || typeof said !== 'number') {
+      return `${words}: ${item.expected}${timed}`
+    }
+    const slip = (t.payload as Partial<CountingPayload>).slip
+    return `${words}: said ${said}${slip ? `, ${slipWords(slip)}` : ''}${timed}`
+  },
+
+  // The snapshot lives in the payload (§3.1); the stored row is the payload
+  payloadOf: (row) => row.payload ?? { kind: COUNTING_KIND },
+
+  presentationOf: () => countingChain,
+
+  snapshotOf(content, itemId, t) {
+    const itemIndex = content.items.findIndex((i) => i.itemId === itemId)
+    if (itemIndex < 0) return null
+    const item = content.items[itemIndex]
+    const answered = t.outcome === 'answered'
+    // The answer is the whole value on the abacus; anything else is refused
+    // as the recorder refuses any other malformed envelope (as K7's)
+    if (answered && !isValue(t.answer)) throw new MalformedTrySubmissionError('answer')
+    const timed = timedOf(content, item, t.payload)
+    const expected = expectedOf(content, item)
+    const payload: CountingPayload = {
+      kind: COUNTING_KIND,
+      presentation: COUNTING_PRESENTATION,
+      level: content.level,
+      item: payloadItemOf(content, item),
+      ...(answered ? { slip: diagnose(content, item, t.answer as number) } : {}),
+      ...(timed !== undefined ? { timed } : {}),
+      secondsPerAddition: content.secondsPerAddition,
+    }
+    return {
+      fields: {
+        slotId: itemId,
+        slotIndex: itemIndex,
+        // A skip records the value shown, as Friends' does; a timeout typed nothing
+        studentAnswer: answered ? (t.answer as number) : t.outcome === 'skipped' ? expected : 0,
+        skillsExercised: [],
+        usedOnScreenAbacus: false,
+        ...(t.outcome === 'skipped' ? { hadHelp: true, helpTrigger: 'manual' as const } : {}),
+      },
+      payload,
+    }
+  },
+
+  storyOf(part, t): TryStory | null {
+    const item = countingPayloadItem(t.payload)
+    if (!item) return null
+    return {
+      answer: item.expected,
+      kidAnswer: t.result.studentAnswer,
+      itemSkills: [...countingContentOf(part).skills],
+      strategySteps: [stretchTask(item)],
+      helpTags: [],
+    }
+  },
+
+  itemFacts(content): Array<ItemFacts | null> {
+    return content.items.map((item) => ({
+      operands: [valueAt(content, item.from), ...termsOf(content, item)],
+      answer: expectedOf(content, item),
+      purpose: 'counting',
+    }))
+  },
+}
