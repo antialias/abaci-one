@@ -195,7 +195,7 @@ describe('the standing readout (multiply-divide §4.4, T20)', () => {
     // biome-ignore lint/suspicious/noControlCharactersInRegex: no colour codes
     expect(text).not.toMatch(/\x1b\[/)
     expect(text).toContain(
-      'New (new-kid)\n  rods 4 (default) · Multiply level 1 (no Multiply history)'
+      'New (new-kid)\n  rods 4 (none saved for this kid) · Multiply level 1 (no Multiply history)'
     )
     expect(text).toContain('Wide (saved-rods)\n  rods 17 (saved)')
     expect(text).toMatch(/Divide +not yet +1 of 6 +1 of 10 \(max 8\)/)

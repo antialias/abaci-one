@@ -198,7 +198,7 @@ export async function standingReadout(options: ReadoutOptions = {}): Promise<Rea
 const COLUMNS = ['kind', 'standing', 'progress', 'level', 'why'] as const
 
 function factsLine(facts: ReadoutFacts): string {
-  const rods = `rods ${facts.rods} (${facts.rodsSaved ? 'saved' : 'default'})`
+  const rods = `rods ${facts.rods} (${facts.rodsSaved ? 'saved' : 'none saved for this kid'})`
   const multiply =
     facts.multiplyLevel === null
       ? 'Multiply level 1 (no Multiply history)'
@@ -244,7 +244,7 @@ export function formatReadout(rows: readonly ReadoutRow[]): string {
   })
   const kinds = [...new Set(rows.map((r) => r.kind))]
   return [
-    `Standing readout: ${byKid.size} kids; kinds ${kinds.join(', ') || '-'}; every flag read as on`,
+    `Standing readout: ${byKid.size} kids; kinds ${kinds.join(', ') || '-'}; every flag read as on, so a kind that waits on another (Divide on Multiply) needs that kind's switch on too`,
     ...blocks,
   ].join('\n\n')
 }
