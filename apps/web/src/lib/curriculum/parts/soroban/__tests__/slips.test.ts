@@ -93,6 +93,15 @@ describe('divideSlipOf', () => {
     expect(divideSlipOf(86, 4, { quotient: 20, remainder: 6 })).toBe('remainder-too-big')
   })
 
+  it('names it only when the divisor fits exactly one more time (amended 2026-11-30)', () => {
+    // 73 ÷ 6 as 11 r 7: 6 fits once more
+    expect(divideSlipOf(73, 6, { quotient: 11, remainder: 7 })).toBe('remainder-too-big')
+    // 73 ÷ 6 as 10 r 13: twice more; "fits one more time" would be false, so no slip
+    expect(divideSlipOf(73, 6, { quotient: 10, remainder: 13 })).toBeNull()
+    // remainder exactly twice the divisor: no slip
+    expect(divideSlipOf(84, 4, { quotient: 19, remainder: 8 })).toBeNull()
+  })
+
   it('names the quotient one rod off, tested first (DV-E2)', () => {
     expect(divideSlipOf(62, 3, { quotient: 2, remainder: 2 })).toBe('quotient-rod-off')
     expect(divideSlipOf(84, 4, { quotient: 210, remainder: 0 })).toBe('quotient-rod-off')

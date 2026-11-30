@@ -32,6 +32,7 @@ describe('arithmetic presentations', () => {
       ['chain', null],
       ['tables', null],
       ['multiply', null],
+      ['divide', null],
     ])
   })
 

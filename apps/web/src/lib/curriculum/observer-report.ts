@@ -63,7 +63,9 @@ export interface ObservedResult {
   answer: number
   /** A division's remainder (`ItemFacts.remainder`); absent = none */
   remainder?: number
-  /** The kid's submitted answer */
+  /** The right answer as the kid's screen prints it (`TryRow.rightAnswerText`); absent = `answer` */
+  rightAnswerText?: string
+  /** The kid's submitted answer, as a screen prints it (`TryRow.answerText`, else the number) */
   studentAnswer: string
   isCorrect: boolean
   /** Purpose of the item's slot */
@@ -109,13 +111,14 @@ export function observedResultsFromReport(
       excluded: t.excluded,
       terms: facts.operands,
       answer: facts.answer,
-      studentAnswer: String(t.answer),
+      studentAnswer: t.answerText ?? String(t.answer),
       isCorrect: t.isCorrect,
       purpose: purposeOf(facts.purpose),
       responseTimeMs: t.effectiveMs ?? 0,
       recordedAt: t.recordedAt,
       ...(facts.operator ? { operator: facts.operator } : {}),
       ...(facts.remainder !== undefined ? { remainder: facts.remainder } : {}),
+      ...(t.rightAnswerText ? { rightAnswerText: t.rightAnswerText } : {}),
     })
   }
   return out
@@ -129,6 +132,16 @@ function purposeOf(purpose: string | undefined): ObservedResult['purpose'] {
   return purpose === 'reinforce' || purpose === 'review' || purpose === 'challenge'
     ? purpose
     : 'focus'
+}
+
+/**
+ * The kid's answer for a "said …" line: a number when the text is one, the
+ * text as typed when it is not ("21 r 6"); undefined when empty
+ */
+export function saidOf(studentAnswer: string): number | string | undefined {
+  const text = studentAnswer.trim()
+  if (text === '') return undefined
+  return /^-?\d+$/.test(text) ? Number(text) : text
 }
 
 /** Items done of planned: the live position's, else (ended) attempted of planned. */

@@ -24,6 +24,7 @@ import type { ProblemGenerationMode } from '../config'
 import type { SessionMode } from '../session-mode'
 import { arithmeticPlanner } from './arithmetic/planner'
 import { countingPlanner } from './counting-by/planner'
+import { dividePlanner } from './divide/planner'
 import { friendsPlanner } from './friends/planner'
 import type { KidFacts, LevelInfo, Standing, StoredPart } from './kind'
 import { multiplyPlanner } from './multiply/planner'
@@ -124,6 +125,13 @@ export interface PartPlanner<Ctx, Part extends StoredPart = StoredPart> {
    */
   readonly presentationFlags?: Readonly<Record<string, string>>
   /**
+   * The kinds this one needs (kind ids): it is on only while each of them is
+   * registered and on (`availableKinds`). A kind whose standing reads
+   * another's fact (Divide reads Multiply's level) names it here, so it never
+   * shows while that fact can never come.
+   */
+  readonly needs?: readonly string[]
+  /**
    * The kid's context. With a request, the session's load; without one,
    * `/offers`' read of the standing alone. Never throws for want of the
    * kind's own content: the context records it, the standing answers
@@ -176,6 +184,7 @@ export const partPlanners: ReadonlyMap<string, AnyPartPlanner> = new Map<string,
   [countingPlanner.kind, countingPlanner as AnyPartPlanner],
   [timesTablesPlanner.kind, timesTablesPlanner as AnyPartPlanner],
   [multiplyPlanner.kind, multiplyPlanner as AnyPartPlanner],
+  [dividePlanner.kind, dividePlanner as AnyPartPlanner],
 ])
 
 /**
@@ -185,10 +194,29 @@ export const partPlanners: ReadonlyMap<string, AnyPartPlanner> = new Map<string,
 export type IsKindOn = (kind: string, presentation?: string) => boolean
 
 /**
+ * Whether a kind is on, given the kinds whose own flag is off: not one of
+ * them, and every kind it `needs` registered and on, all the way down (a
+ * cycle is off). Pure.
+ */
+export function kindOnWithNeeds(
+  planners: ReadonlyMap<string, Pick<AnyPartPlanner, 'needs'>>,
+  offKinds: ReadonlySet<string>
+): (kind: string) => boolean {
+  const on = (kind: string, path: readonly string[]): boolean =>
+    !offKinds.has(kind) &&
+    !path.includes(kind) &&
+    (planners.get(kind)?.needs ?? []).every(
+      (need) => planners.has(need) && on(need, [...path, kind])
+    )
+  return (kind) => on(kind, [])
+}
+
+/**
  * Which kinds and presentations are on (A28.5, K8): a kind is off when its
- * planner names a flag that is off; a presentation is off when its kind is,
- * or when its planner names a presentation flag for it that is off. A kind
- * with no planner or no flag is on. Reads only the flags some planner names.
+ * planner names a flag that is off, or a kind it `needs` is not registered
+ * or not on; a presentation is off when its kind is, or when its planner
+ * names a presentation flag for it that is off. A kind with no planner or
+ * no flag (and no needs) is on. Reads only the flags some planner names.
  */
 export async function availableKinds(): Promise<IsKindOn> {
   const flags: { kind: string; presentation?: string; flag: string }[] = []
@@ -198,16 +226,15 @@ export async function availableKinds(): Promise<IsKindOn> {
       flags.push({ kind: planner.kind, presentation, flag })
     }
   }
-  if (flags.length === 0) return () => true
   const read = await Promise.all(flags.map((f) => getFlag(f.flag)))
   const off = flags.filter((_, i) => !read[i]?.enabled)
   const offKinds = new Set(off.filter((f) => f.presentation === undefined).map((f) => f.kind))
   const offPresentations = new Set(
     off.filter((f) => f.presentation !== undefined).map((f) => `${f.kind}:${f.presentation}`)
   )
+  const kindOn = kindOnWithNeeds(partPlanners, offKinds)
   return (kind, presentation) =>
-    !offKinds.has(kind) &&
-    (presentation === undefined || !offPresentations.has(`${kind}:${presentation}`))
+    kindOn(kind) && (presentation === undefined || !offPresentations.has(`${kind}:${presentation}`))
 }
 
 /** Every registered planner's context and the merged facts. */

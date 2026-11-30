@@ -4,6 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useMemo } from 'react'
 import { Z_INDEX } from '@/constants/zIndex'
 import type { ObservedResult } from '@/hooks/useSessionObserver'
+import { saidOf } from '@/lib/curriculum/observer-report'
 import {
   averageTryMs,
   formatMinutes,
@@ -102,7 +103,7 @@ function getPurposeInfo(purpose: ObservedResult['purpose']): {
  * Compact result item for the full report
  */
 function ReportResultItem({ result, isDark }: { result: ObservedResult; isDark: boolean }) {
-  const studentAnswerNum = parseInt(result.studentAnswer, 10)
+  const said = saidOf(result.studentAnswer)
   const purposeInfo = getPurposeInfo(result.purpose)
 
   return (
@@ -170,7 +171,8 @@ function ReportResultItem({ result, isDark }: { result: ObservedResult; isDark: 
           answer={result.answer}
           operator={result.operator}
           remainder={result.remainder}
-          studentAnswer={Number.isNaN(studentAnswerNum) ? undefined : studentAnswerNum}
+          rightAnswerText={result.rightAnswerText}
+          studentAnswer={said}
           isCorrect={result.isCorrect}
           isDark={isDark}
         />

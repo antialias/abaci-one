@@ -6,7 +6,7 @@
  */
 import { fireEvent, render, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { observedResultsFromReport } from '@/lib/curriculum/observer-report'
+import { observedResultsFromReport, saidOf } from '@/lib/curriculum/observer-report'
 import { fixtureParts, tenProblemSessionReport } from '@/test/fixtures/session-report'
 import { answerText, CompactLinearProblem, equationText } from '../CompactProblemDisplay'
 import { LiveResultsPanel } from '../LiveResultsPanel'
@@ -102,5 +102,84 @@ describe('the observer screens', () => {
     )
     expect(textOf(inline.container)).toContain('86 + 4 = 21')
     expect(textOf(inline.container)).not.toContain(' r ')
+  })
+})
+
+describe("the kid's answer as typed (TryRow.answerText)", () => {
+  it('saidOf: a number stays a number; text the number cannot say is kept; empty is none', () => {
+    expect(saidOf('21')).toBe(21)
+    expect(saidOf('21 r 6')).toBe('21 r 6')
+    expect(saidOf('')).toBeUndefined()
+  })
+
+  it('a row with answer text prints it after "said"; a row without prints the number as before', () => {
+    const report = tenProblemSessionReport()
+    const plain = observedResultsFromReport(report, fixtureParts())
+    // Rows without the hook: the number, as before
+    for (const r of plain) expect(r.studentAnswer).toBe(String(Number(r.studentAnswer)))
+    const wrong = plain.findIndex((r) => !r.isCorrect)
+    expect(wrong).toBeGreaterThanOrEqual(0)
+    const typed = plain.map((r, i) =>
+      i === wrong
+        ? {
+            ...r,
+            terms: [86, 4],
+            answer: 21,
+            operator: '÷' as const,
+            remainder: 2,
+            studentAnswer: '21 r 6',
+          }
+        : r
+    )
+    const live = render(<LiveResultsPanel report={report} results={typed} isDark={false} />)
+    expect(textOf(live.container)).toContain('86 ÷ 4 = 21 r 2said 21 r 6')
+    const inline = render(
+      <LiveSessionReportInline report={report} results={typed} isDark={false} onBack={vi.fn()} />
+    )
+    expect(textOf(inline.container)).toContain('said 21 r 6')
+  })
+
+  it('the right answer prints as the kind writes it (19 r 0); a row without prints the number', () => {
+    const report = tenProblemSessionReport()
+    const plain = observedResultsFromReport(report, fixtureParts())
+    for (const r of plain) expect(r).not.toHaveProperty('rightAnswerText')
+    const wrong = plain.findIndex((r) => !r.isCorrect)
+    const typed = plain.map((r, i) =>
+      i === wrong
+        ? {
+            ...r,
+            terms: [38, 2],
+            answer: 19,
+            operator: '÷' as const,
+            remainder: 0,
+            rightAnswerText: '19 r 0',
+            studentAnswer: '18 r 2',
+          }
+        : r
+    )
+    const live = render(<LiveResultsPanel report={report} results={typed} isDark={false} />)
+    expect(textOf(live.container)).toContain('38 ÷ 2 = 19 r 0said 18 r 2')
+    const inline = render(
+      <LiveSessionReportInline report={report} results={typed} isDark={false} onBack={vi.fn()} />
+    )
+    expect(textOf(inline.container)).toContain('38 ÷ 2 = 19 r 0')
+    // Without the text: the number, as before
+    const bare = typed.map((r, i) => (i === wrong ? { ...r, rightAnswerText: undefined } : r))
+    const before = render(<LiveResultsPanel report={report} results={bare} isDark={false} />)
+    expect(textOf(before.container)).toContain('38 ÷ 2 = 19said 18 r 2')
+  })
+
+  it('the report row carries the text only where a kind supplies it', () => {
+    const report = tenProblemSessionReport()
+    for (const row of report.tries) expect(row).not.toHaveProperty('answerText')
+    for (const row of report.tries) expect(row).not.toHaveProperty('rightAnswerText')
+    const rows = observedResultsFromReport(
+      {
+        ...report,
+        tries: report.tries.map((t, i) => (i === 0 ? { ...t, answerText: '21 r 6' } : t)),
+      },
+      fixtureParts()
+    )
+    expect(rows.find((r) => r.tryId === report.tries[0].tryId)?.studentAnswer).toBe('21 r 6')
   })
 })

@@ -31,6 +31,8 @@ import {
   MULTIPLY_STEPS,
   tooFewRodsOf,
 } from '@/lib/curriculum/parts/multiply/planner'
+import { buildDividePart, DIVIDE_STEPS } from '@/lib/curriculum/parts/divide/planner'
+import type { KidFacts } from '@/lib/curriculum/parts/kind'
 import { loadPlanners } from '@/lib/curriculum/parts/planner-registry'
 import { partKinds } from '@/lib/curriculum/parts/registry'
 import {
@@ -533,6 +535,24 @@ const PRESETS = {
       useAdaptiveSelection: false,
     } satisfies GameBreakSettings,
   },
+  /**
+   * Divide alone, 2 minutes, no game break (multiply-divide §12.2), built
+   * directly in the place the abacus part holds. Body options: `level`
+   * (1 … 10), `rods` (1 … 21), `facts` (`{ solid?, practising? }`).
+   */
+  divide: {
+    durationMinutes: 2,
+    parts: [{ kind: 'arithmetic', presentation: 'abacus', gameAfter: false }],
+    overrideProblemsPerPart: 1,
+    gameBreakSettings: {
+      enabled: false,
+      maxDurationMinutes: 0,
+      selectionMode: 'kid-chooses' as const,
+      selectedGame: null,
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
   /** 1 part (abacus only), 1 problem, no game break */
   minimal: {
     durationMinutes: 1,
@@ -664,6 +684,71 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
       startedAt: at,
       completedAt: at,
     })
+  }
+}
+
+/** The rods a debug Divide part may be built with (the identity record's own range) */
+const DIVIDE_DEBUG_MAX_RODS = 21
+
+/** The `divide` preset's options: the level, the rods the part is built with, the facts' skills */
+interface DivideDebugOptions {
+  level: number
+  rods?: number
+  solid?: string[]
+  practising?: string[]
+}
+
+const isIntIn = (v: unknown, lo: number, hi: number): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi
+
+const isIds = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every((s) => typeof s === 'string')
+
+/**
+ * The body's options for the `divide` preset (multiply-divide §12.2), or the
+ * 400's message: `level` (1 … 10), `rods` (1 … 21, the value the part is
+ * built with; the kid's own setting is not touched), `facts`
+ * (`{ solid?, practising? }`, skill ids that drive the generator)
+ */
+function divideDebugOptionsOf(body: {
+  level?: unknown
+  rods?: unknown
+  facts?: unknown
+}): DivideDebugOptions | { error: string } {
+  if (body.level !== undefined && !isIntIn(body.level, 1, DIVIDE_STEPS)) {
+    return { error: `level: Divide has levels 1 to ${DIVIDE_STEPS}` }
+  }
+  if (body.rods !== undefined && !isIntIn(body.rods, 1, DIVIDE_DEBUG_MAX_RODS)) {
+    return { error: `rods: 1 to ${DIVIDE_DEBUG_MAX_RODS}` }
+  }
+  const facts = body.facts
+  const shape = 'facts: { solid?: string[], practising?: string[] }'
+  if (facts !== undefined) {
+    if (typeof facts !== 'object' || facts === null || Array.isArray(facts)) return { error: shape }
+    const { solid, practising } = facts as { solid?: unknown; practising?: unknown }
+    if (
+      (solid !== undefined && !isIds(solid)) ||
+      (practising !== undefined && !isIds(practising))
+    ) {
+      return { error: shape }
+    }
+  }
+  const { solid, practising } = (facts ?? {}) as { solid?: string[]; practising?: string[] }
+  return {
+    level: (body.level as number | undefined) ?? 1,
+    ...(body.rods !== undefined ? { rods: body.rods as number } : {}),
+    ...(solid ? { solid } : {}),
+    ...(practising ? { practising } : {}),
+  }
+}
+
+/** The kid's facts with the `divide` preset's options laid over them */
+function divideDebugFactsOf(facts: KidFacts, options: DivideDebugOptions): KidFacts {
+  return {
+    ...facts,
+    ...(options.rods !== undefined ? { abacusRods: options.rods } : {}),
+    ...(options.solid ? { solidSkillIds: options.solid } : {}),
+    ...(options.practising ? { practisingSkillIds: options.practising } : {}),
   }
 }
 
@@ -825,6 +910,10 @@ export const POST = withAuth(
         )
       }
 
+      const divideOptions = preset === 'divide' ? divideDebugOptionsOf(body) : null
+      if (divideOptions && 'error' in divideOptions) {
+        return NextResponse.json({ error: divideOptions.error }, { status: 400 })
+      }
       if (body.breaks !== undefined && typeof body.breaks !== 'boolean') {
         return NextResponse.json({ error: 'breaks must be true or false' }, { status: 400 })
       }
@@ -1161,7 +1250,33 @@ export const POST = withAuth(
           })
       }
 
-      // 5f. Override the first problem if custom terms were provided
+      // 5f. A Divide part built directly in the last part's place (multiply-divide §12.2)
+      if (divideOptions) {
+        const { facts } = await loadPlanners(
+          player.id,
+          new Date(),
+          undefined,
+          (kind) => kind === 'arithmetic'
+        )
+        await setPlanFields(plan.id, (current) => {
+          const last = current.parts.length - 1
+          const held = current.parts[last]
+          const divide = buildDividePart({
+            level: divideOptions.level,
+            minutes: config.durationMinutes / current.parts.length,
+            partNumber: held.partNumber,
+            gameAfter: held.gameAfter,
+            facts: divideDebugFactsOf(facts, divideOptions),
+          })
+          return {
+            parts: current.parts.map((part, i) =>
+              i === last ? (divide as unknown as typeof part) : part
+            ),
+          }
+        })
+      }
+
+      // 5g. Override the first problem if custom terms were provided
       if (overrideProblemTerms && overrideProblemTerms.length > 0) {
         const customProblem: GeneratedProblem = {
           terms: overrideProblemTerms,

@@ -26,6 +26,7 @@ import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDet
 import { SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ItemViewProps } from '@/components/practice/session/sessionKind'
 import { StepHelp } from '@/components/practice/session/StepHelp'
+import { SorobanProblemArea } from '../../soroban/browser/ProblemArea'
 import type { TryResult } from '@/components/practice/session/useTryLifecycle'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { GeneratedProblem, SessionPlan } from '@/db/schema/session-plans'
@@ -232,11 +233,6 @@ export function MultiplyItemView({
   const tryId = attempt?.tryId
   const [helpFor, setHelpFor] = useState<string | null>(null)
   const helpOpen = helpFor !== null && helpFor === tryId
-  // The help opens at its top, wherever the area was last scrolled to
-  const areaRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (helpOpen && areaRef.current) areaRef.current.scrollTop = 0
-  }, [helpOpen])
 
   // Digit entry, over the phase the shell's lifecycle holds
   const setAnswer = useCallback(
@@ -442,46 +438,10 @@ export function MultiplyItemView({
         overflow: 'hidden',
       })}
     >
-      <div
-        ref={areaRef}
-        data-section="problem-area"
-        className={css({
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: { base: '0.75rem', md: '1rem' },
-          flex: '1 1 100%',
-          minHeight: 0,
-          minWidth: 0,
-          padding: { base: '1rem', md: '1.5rem 2rem' },
-          backgroundColor: isDark ? 'gray.800' : 'white',
-          borderRadius: '16px',
-          boxShadow: 'md',
-          overflow: 'hidden',
-          // The help fills the area from its top, its picture sized to the
-          // room (StepHelp). Where it is still taller than the area (a short
-          // phone, a phone turned) the area scrolls, so the close button,
-          // the words, Back and Next can always be reached; nothing is
-          // clipped (an earlier commit, 02789c3fa, said the area no longer
-          // scrolled: it clipped instead). The floating abacus button's room
-          // is StepHelp's, beside Back/Next. The 1.75rem on top compensates
-          // for the shell placing this box under the session bar, which is
-          // taller than the shell's fixed top allows; it goes when Gitea #51
-          // gives the shell the bar's real height. The same strip is told to
-          // the browser as scroll padding, so a scroll to a control (focus, a
-          // screen reader, scrollIntoView) stops below the bar, not under it.
-          // A step change keeps the scroll where it is: Next stays under the
-          // finger that pressed it
-          '&[data-help="open"]': {
-            justifyContent: 'flex-start',
-            overflowY: 'auto',
-            overscrollBehavior: 'contain',
-            padding: { base: '1.75rem 0.25rem 0.5rem', md: '1.5rem 2rem' },
-            scrollPaddingTop: { base: '1.75rem', md: '1.5rem' },
-          },
-        })}
-        data-help={helpOpen ? 'open' : 'closed'}
+      <SorobanProblemArea
+        helpOpen={helpOpen}
+        isDark={isDark}
+        className={css({ gap: { base: '0.75rem', md: '1rem' } })}
       >
         {/* The shell's do-over banner */}
         {banner}
@@ -650,7 +610,7 @@ export function MultiplyItemView({
             {note}
           </div>
         )}
-      </div>
+      </SorobanProblemArea>
 
       {showInputArea && !isPaused && !helpOpen && (
         <div data-section="input-area" className={css({ flexShrink: 0 })}>

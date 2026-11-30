@@ -11,6 +11,7 @@
 import type { SlotResult } from '@/db/schema/session-plans'
 import { arithmeticKind } from './arithmetic/server'
 import { countingKind } from './counting-by/server'
+import { divideKind } from './divide/server'
 import { friendsKind } from './friends/server'
 import type { AnyPartKind, ItemRef, StoredPart } from './kind'
 import { multiplyKind } from './multiply/server'
@@ -24,6 +25,7 @@ export const partKinds: ReadonlyMap<string, AnyPartKind> = new Map([
   [countingKind.id, countingKind as unknown as AnyPartKind],
   [timesTablesKind.id, timesTablesKind as unknown as AnyPartKind],
   [multiplyKind.id, multiplyKind as unknown as AnyPartKind],
+  [divideKind.id, divideKind as unknown as AnyPartKind],
 ])
 
 /** The kind id of a stored part; absent = arithmetic (old plans). */

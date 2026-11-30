@@ -316,6 +316,8 @@ divideStanding(ctx, facts): Standing
 //   heldTop at the full top → looks-mastered; else ready
 ```
 
+> **Amended 2026-11-30:** Divide's planner declares `needs: ['multiply']` (`PartPlanner.needs`); `availableKinds()` counts Divide on only while Multiply is registered and on as well, so Divide is never offered, and its context never loaded, while Multiply's level can never come.
+
 Curriculum: division one grade after multiplication, "because each step subtracts a kuku product"; the
 ministry's readiness is 1×1 and 2×1 multiplication, which is Multiply level 5 done, so level 6 reached.
 Progress for DV2 is Multiply's level, as above; DV3's is the subtraction skills, `{ done, of: 3 }`.
@@ -696,7 +698,7 @@ export function divideSlipOf(dividend: number, divisor: number, typed: { quotien
 | × one-digit product placed without its 0 | typed equals the answer with exactly one one-digit partial product placed one rod left (the candidate set from `multiplySteps`) | MU-E2 `{d} {e-words} are {product} — that's 0{product}: nothing on the first rod, {product} on the next.` (Amended 2026-11-30: the table line in number words, as the help says it, `3 fours are 12`, `1 four is 4`; the engine's `tableLine`) |
 | × a multiplicand digit's products skipped | typed equals the answer minus all of one digit's partial products | MU-E3 `The {d} was never used. Each digit of {multiplicand} gets its turn.` |
 | × a carry slip | not named (a difference of 10^x matches too many stories) | — |
-| ÷ remainder not smaller than the divisor | `remainder ≥ divisor && quotient × divisor + remainder === dividend` | DV-E1 `{remainder} is not smaller than {divisor}: {divisor} fits one more time.` |
+| ÷ remainder not smaller than the divisor | `divisor ≤ remainder < 2 × divisor && quotient × divisor + remainder === dividend` (Amended 2026-11-30: was `remainder ≥ divisor`; with two or more divisors left over the line's "fits one more time" is false, so no slip is named and the kid gets the plain "Not quite.") | DV-E1 `{remainder} is not smaller than {divisor}: {divisor} fits one more time.` |
 | ÷ quotient one rod off (tested first) | `(quotient === q × 10 \|\| quotient × 10 === q) && remainder === r` | DV-E2 `Right digits, wrong rod: the answer's last digit sits {l + 1} rods in from the right edge.` |
 | ÷ remainder forgotten | `quotient === q && remainder === 0 && r !== 0` | DV-E3 `The answer is right. Something is still on the rods — that's the remainder.` |
 | ÷ quotient one too high (the trial quotient left unrevised) | `quotient === q + 1` | DV-E4 `{quotient} {divisor}s are {quotient × divisor} — more than {dividend}. Try one fewer.` |
@@ -908,6 +910,7 @@ the tier that built it; one review per PR, then ship.
 | DV4 levels | as L3 |
 | DV5 note | `Some of these leave a remainder.` |
 | DV6 button | `Show me` |
+| DV8 not yet, too few rods | `Divide needs an abacus with at least {min} rods; {name}'s has {rods}.` (Added 2026-11-30, MU7's form: when the kid's rods fit no level, `fit(rods) = 0`; `{min}` is level 1's `rodsFor`. It stands before DV2 and DV3; no `Levels past…` note goes with it, and the planner builds no part.) |
 | DV-S1, DV-Q1 … DV-R3 | as §8.5 |
 | DV-E1 … DV-E4 | as §9 |
 | SH1 cap note | `Levels past {fit} need a wider abacus. {Name}'s abacus is set to {rods} rods — if it has more, change it in Abacus Studio.` |

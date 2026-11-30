@@ -16,6 +16,7 @@ import { countingKind } from '@/lib/curriculum/parts/counting-by/server'
 import type { TimesTablesPart } from '@/lib/curriculum/parts/times-tables/content'
 import type { MultiplyPart } from '@/lib/curriculum/parts/multiply/content'
 import { multiplyKind } from '@/lib/curriculum/parts/multiply/server'
+import type { DividePart } from '@/lib/curriculum/parts/divide/content'
 import {
   createEphemeralDatabase,
   createTestStudent,
@@ -494,6 +495,40 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
       const { status, json } = await post({ preset: 'number-size', sizeLevel })
       expect(status).toBe(400)
       expect(json.error).toBe('sizeLevel: number size has levels 1 to 2')
+    }
+  })
+
+  it('preset divide: one Divide part built directly, no break; level, rods and facts shape it (multiply-divide §12.2)', async () => {
+    const { status, json } = await post({
+      preset: 'divide',
+      level: 7,
+      rods: 4,
+      facts: { solid: ['basic.directSubtraction'] },
+    })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['divide', 'divide']])
+    const divide = plan.parts[0] as unknown as DividePart
+    expect(divide.content).toMatchObject({ level: 7, rods: 4, showRemainder: true })
+    expect(divide.content.items.length).toBeGreaterThanOrEqual(2)
+    expect(plan.gameBreakSettings?.enabled).toBe(false)
+    // A level past what the rods fit is held at the cap
+    const capped = await post({ preset: 'divide', level: 10, rods: 4 })
+    const top = (await planOf(capped.json.sessionId as string)).parts[0] as unknown as DividePart
+    expect(top.content.level).toBe(8)
+  })
+
+  it('preset divide: a level, rods or facts out of range is a 400', async () => {
+    for (const body of [
+      { level: 0 },
+      { level: 11 },
+      { rods: 22 },
+      { rods: 2.5 },
+      { facts: ['x'] },
+      { facts: { solid: [1] } },
+    ]) {
+      const { status } = await post({ preset: 'divide', ...body })
+      expect(status, JSON.stringify(body)).toBe(400)
     }
   })
 
