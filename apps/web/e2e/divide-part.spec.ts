@@ -14,6 +14,7 @@
  *   PORT=3038 npx playwright test e2e/divide-part.spec.ts --reporter=line
  */
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
+import { expectReachable, helpLayout } from './step-help-fit'
 
 const FLAG = 'practice_kinds.divide'
 const SHOTS = process.env.DIVIDE_SHOTS_DIR ?? '/tmp/divide-shots'
@@ -258,6 +259,46 @@ for (const width of [390, 1180] as const) {
         await page.screenshot({ path: `${SHOTS}/5-show-me-step-${width}.png` })
         await help.locator('[data-action="step-help-close"]').click()
         await expect(help).toHaveCount(0)
+
+        // On a phone: an iPhone SE with Safari's bars in, and the same phone
+        // turned. The help opens at its top; ✕, Back and Next are reached as
+        // a finger reaches them, after a step change too
+        if (width === 390) {
+          for (const size of [
+            { width: 375, height: 548 },
+            { width: 667, height: 375 },
+          ]) {
+            await page.setViewportSize(size)
+            await showMe.click()
+            await expect(help.locator('[data-element="step-help-count"]')).toHaveText(/^1 of /)
+            await expect(page.locator('[data-component="numeric-keypad"]')).toHaveCount(0)
+            console.log(
+              `help layout ${size.width}x${size.height}`,
+              JSON.stringify(await helpLayout(page))
+            )
+            const close = (await help.locator('[data-action="step-help-close"]').boundingBox())!
+            const bar = (await page.locator('[data-component="practice-sub-nav"]').boundingBox())!
+            expect(close.y, 'the close button below the session bar').toBeGreaterThanOrEqual(
+              bar.y + bar.height - 1
+            )
+            await helpShown(page)
+            await page.screenshot({
+              path: `${SHOTS}/5-show-me-${size.width}x${size.height}.png`,
+            })
+            for (const el of [help, help.locator('[data-element="step-help-say"]')])
+              expect(await el.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(
+                1
+              )
+            await expectReachable(page, 'step-help-next')
+            await help.locator('[data-action="step-help-next"]').click()
+            await expect(help.locator('[data-element="step-help-count"]')).toHaveText(/^2 of /)
+            for (const action of ['step-help-close', 'step-help-back', 'step-help-next'])
+              await expectReachable(page, action)
+            await help.locator('[data-action="step-help-close"]').click()
+            await expect(help).toHaveCount(0)
+          }
+          await page.setViewportSize({ width: 390, height: 844 })
+        }
         await answer(page, request, ids, input, again)
 
         // The summary

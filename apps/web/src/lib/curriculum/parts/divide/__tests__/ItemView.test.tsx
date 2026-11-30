@@ -10,6 +10,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RETRY_TRANSITION_COUNTDOWN_MS } from '@/components/practice/session/RetryTransitionScreen'
 import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
@@ -372,6 +373,43 @@ describe('DivideItemView — Show me (DV-H1)', () => {
     renderView(5, { plan })
     expect(q('[data-element="retry-indicator"]')?.getAttribute('data-round')).toBe('1')
     expect(q('[data-action="divide-show-me"]')).not.toBeNull()
+  })
+  it('Show me opens in the shared problem area, at its top, and closes back to the item', () => {
+    const plan = {
+      ...dividePlan(5),
+      partStates: {
+        '0': {
+          slotIndex: 2,
+          retry: {
+            currentEpoch: 1,
+            pendingRetries: [],
+            currentEpochItems: [{ slotId: 'd0', originalSlotIndex: 0, epochNumber: 1 }],
+            currentRetryIndex: 0,
+          },
+        },
+      },
+    } as unknown as SessionPlan
+    renderView(5, { plan })
+    // Past the round's interlude
+    tick(RETRY_TRANSITION_COUNTDOWN_MS + 1000)
+    expect((q('[data-action="divide-show-me"]') as HTMLButtonElement).disabled).toBe(false)
+    const area = q('[data-section="problem-area"]') as HTMLElement
+    expect(area.getAttribute('data-help')).toBe('closed')
+    area.scrollTop = 120
+    act(() => {
+      fireEvent.click(q('[data-action="divide-show-me"]') as Element)
+    })
+    // The same box, now holding the steps, scrolled to its top
+    expect(q('[data-section="problem-area"]')).toBe(area)
+    expect(area.getAttribute('data-help')).toBe('open')
+    expect(area.scrollTop).toBe(0)
+    expect(area.querySelector('[data-component="step-help"]')).not.toBeNull()
+    expect(q('[data-element="divide-help-scroll"]')).toBeNull()
+    act(() => {
+      fireEvent.click(q('[data-action="step-help-close"]') as Element)
+    })
+    expect(area.getAttribute('data-help')).toBe('closed')
+    expect(q('[data-component="step-help"]')).toBeNull()
   })
 })
 

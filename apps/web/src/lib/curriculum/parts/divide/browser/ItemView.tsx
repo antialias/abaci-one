@@ -27,6 +27,7 @@ import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
 import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
 import type { ItemViewProps, TryRecordParts } from '@/components/practice/session/sessionKind'
 import { StepHelp } from '@/components/practice/session/StepHelp'
+import { SorobanProblemArea } from '../../soroban/browser/ProblemArea'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { GeneratedProblem, SessionPlan } from '@/db/schema/session-plans'
 import { css } from '../../../../../../styled-system/css'
@@ -483,110 +484,113 @@ export function DivideItemView({
         overflow: 'hidden',
       })}
     >
-      {helpOpen && worked ? (
-        // Scrolls when taller than the room; centred (auto margins) when it fits
-        <div
-          data-element="divide-help-scroll"
-          className={css({
-            flex: '1 1 100%',
-            minHeight: 0,
-            overflowY: 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-          })}
-        >
-          <div className={css({ marginY: 'auto', width: '100%' })}>
-            <StepHelp
-              worked={worked}
-              heading={divideLine(attempt.item)}
-              onClose={() => {
-                touch()
-                setHelpFor(null)
-              }}
-              onStep={touch}
-            />
-          </div>
-        </div>
-      ) : (
-        <div
-          data-section="problem-area"
-          className={css({
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: { base: '1.5rem', md: '2rem' },
-            flex: '1 1 100%',
-            minHeight: 0,
-            minWidth: 0,
-            padding: { base: '1rem', md: '1.5rem 2rem' },
-            backgroundColor: isDark ? 'gray.800' : 'white',
-            borderRadius: '16px',
-            boxShadow: 'md',
-            overflow: 'hidden',
-          })}
-        >
-          {/* The shell's do-over banner */}
-          {banner}
+      <SorobanProblemArea
+        helpOpen={helpOpen && worked !== null}
+        isDark={isDark}
+        className={css({ gap: { base: '1.5rem', md: '2rem' } })}
+      >
+        {/* The shell's do-over banner */}
+        {banner}
 
-          {inRetry && (
+        {helpOpen && worked ? (
+          <StepHelp
+            worked={worked}
+            heading={divideLine(attempt.item)}
+            onClose={() => {
+              touch()
+              setHelpFor(null)
+            }}
+            onStep={touch}
+          />
+        ) : (
+          <>
+            {inRetry && (
+              <div
+                data-element="retry-indicator"
+                data-round={attempt.round}
+                className={css({
+                  padding: '0.25rem 0.75rem',
+                  borderRadius: '20px',
+                  fontSize: '0.75rem',
+                  fontWeight: 'bold',
+                  textTransform: 'uppercase',
+                  backgroundColor: isDark ? 'red.900' : 'red.100',
+                  color: isDark ? 'red.200' : 'red.700',
+                  border: '1px solid',
+                  borderColor: isDark ? 'red.700' : 'red.300',
+                })}
+              >
+                Retry {attempt.round}/2
+              </div>
+            )}
+
+            {lastTime && (
+              <div
+                data-element="divide-last-time"
+                className={css({
+                  maxWidth: '26rem',
+                  textAlign: 'center',
+                  fontSize: '1rem',
+                  // Picture 4: the line sits well clear of the problem
+                  marginBottom: { base: '1.25rem', md: '1.5rem' },
+                  color: isDark ? 'gray.400' : 'gray.600',
+                })}
+              >
+                {lastTime}
+              </div>
+            )}
+
             <div
-              data-element="retry-indicator"
-              data-round={attempt.round}
+              data-element="problem-with-help"
               className={css({
-                padding: '0.25rem 0.75rem',
-                borderRadius: '20px',
-                fontSize: '0.75rem',
-                fontWeight: 'bold',
-                textTransform: 'uppercase',
-                backgroundColor: isDark ? 'red.900' : 'red.100',
-                color: isDark ? 'red.200' : 'red.700',
-                border: '1px solid',
-                borderColor: isDark ? 'red.700' : 'red.300',
-              })}
-            >
-              Retry {attempt.round}/2
-            </div>
-          )}
-
-          {lastTime && (
-            <div
-              data-element="divide-last-time"
-              className={css({
-                maxWidth: '26rem',
-                textAlign: 'center',
-                fontSize: '1rem',
-                // Picture 4: the line sits well clear of the problem
-                marginBottom: { base: '1.25rem', md: '1.5rem' },
-                color: isDark ? 'gray.400' : 'gray.600',
-              })}
-            >
-              {lastTime}
-            </div>
-          )}
-
-          <div
-            data-element="problem-with-help"
-            className={css({
-              display: 'flex',
-              justifyContent: 'center',
-              width: '100%',
-              minHeight: 0,
-            })}
-          >
-            <animated.div
-              data-element="problem-track"
-              style={{
                 display: 'flex',
-                alignItems: 'flex-start',
-                transform: track.x.to((x) => `translateX(${x}px)`),
-              }}
+                justifyContent: 'center',
+                width: '100%',
+                minHeight: 0,
+              })}
             >
-              {outgoingAttempt && (
+              <animated.div
+                data-element="problem-track"
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  transform: track.x.to((x) => `translateX(${x}px)`),
+                }}
+              >
+                {outgoingAttempt && (
+                  <animated.div
+                    ref={outgoingRef}
+                    data-element="outgoing-problem"
+                    style={{ opacity: track.outgoingOpacity, marginRight: '2rem' }}
+                    className={css({
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: { base: '1.5rem', md: '2rem' },
+                    })}
+                  >
+                    <DivideProblemLine
+                      problem={outgoingAttempt.attempt.item}
+                      isDark={isDark}
+                      size="item"
+                    />
+                    <DivideAnswerBoxes
+                      quotient={outgoingAttempt.attempt.quotient}
+                      remainder={outgoingAttempt.attempt.remainder}
+                      showRemainder={showRemainder}
+                      focus={null}
+                      verdict={outgoingAttempt.result}
+                      isDark={isDark}
+                      size="item"
+                    />
+                  </animated.div>
+                )}
+
                 <animated.div
-                  ref={outgoingRef}
-                  data-element="outgoing-problem"
-                  style={{ opacity: track.outgoingOpacity, marginRight: '2rem' }}
+                  data-element="problem-container"
+                  data-item-id={attempt.itemId}
+                  data-correct-answer={`${right.quotient} r ${right.remainder}`}
+                  style={{ opacity: track.activeOpacity }}
                   className={css({
                     display: 'flex',
                     flexDirection: 'column',
@@ -594,122 +598,94 @@ export function DivideItemView({
                     gap: { base: '1.5rem', md: '2rem' },
                   })}
                 >
-                  <DivideProblemLine
-                    problem={outgoingAttempt.attempt.item}
-                    isDark={isDark}
-                    size="item"
-                  />
+                  <DivideProblemLine problem={attempt.item} isDark={isDark} size="item" />
                   <DivideAnswerBoxes
-                    quotient={outgoingAttempt.attempt.quotient}
-                    remainder={outgoingAttempt.attempt.remainder}
+                    quotient={attempt.quotient}
+                    remainder={attempt.remainder}
                     showRemainder={showRemainder}
-                    focus={null}
-                    verdict={outgoingAttempt.result}
+                    focus={settled ? null : listening ? attempt.focus : null}
+                    verdict={settled}
                     isDark={isDark}
                     size="item"
+                    onFocus={focusBox}
                   />
                 </animated.div>
-              )}
+              </animated.div>
+            </div>
 
-              <animated.div
-                data-element="problem-container"
-                data-item-id={attempt.itemId}
-                data-correct-answer={`${right.quotient} r ${right.remainder}`}
-                style={{ opacity: track.activeOpacity }}
+            <output
+              data-element="divide-announce"
+              aria-live="polite"
+              className={css({
+                position: 'absolute',
+                width: '1px',
+                height: '1px',
+                overflow: 'hidden',
+                clip: 'rect(0 0 0 0)',
+                whiteSpace: 'nowrap',
+              })}
+            >
+              {announced}
+            </output>
+
+            {/* A wrong answer names its slip; no button on the card */}
+            {showFeedback && settled === 'incorrect' && (
+              <DivideFeedback
+                problem={attempt.item}
+                said={said}
+                showAnswer={showAnswer}
+                showRemainder={showRemainder}
+                isDark={isDark}
+              />
+            )}
+
+            {inRetry && !settled && worked && (
+              <button
+                type="button"
+                data-action="divide-show-me"
+                onClick={openHelp}
+                disabled={!listening}
                 className={css({
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: { base: '1.5rem', md: '2rem' },
+                  minWidth: '10.5rem',
+                  padding: '0.75rem 2rem',
+                  borderRadius: '999px',
+                  border: '2px solid',
+                  borderColor: isDark ? 'blue.400' : 'blue.500',
+                  backgroundColor: 'transparent',
+                  color: isDark ? 'blue.300' : 'blue.500',
+                  fontSize: '1.5rem',
+                  fontWeight: 'bold',
+                  cursor: 'pointer',
+                  _disabled: { opacity: 0.5, cursor: 'not-allowed' },
                 })}
               >
-                <DivideProblemLine problem={attempt.item} isDark={isDark} size="item" />
-                <DivideAnswerBoxes
-                  quotient={attempt.quotient}
-                  remainder={attempt.remainder}
-                  showRemainder={showRemainder}
-                  focus={settled ? null : listening ? attempt.focus : null}
-                  verdict={settled}
-                  isDark={isDark}
-                  size="item"
-                  onFocus={focusBox}
-                />
-              </animated.div>
-            </animated.div>
-          </div>
+                {SHOW_ME}
+              </button>
+            )}
 
-          <output
-            data-element="divide-announce"
-            aria-live="polite"
-            className={css({
-              position: 'absolute',
-              width: '1px',
-              height: '1px',
-              overflow: 'hidden',
-              clip: 'rect(0 0 0 0)',
-              whiteSpace: 'nowrap',
-            })}
-          >
-            {announced}
-          </output>
-
-          {/* A wrong answer names its slip; no button on the card */}
-          {showFeedback && settled === 'incorrect' && (
-            <DivideFeedback
-              problem={attempt.item}
-              said={said}
-              showAnswer={showAnswer}
-              showRemainder={showRemainder}
-              isDark={isDark}
-            />
-          )}
-
-          {inRetry && !settled && worked && (
-            <button
-              type="button"
-              data-action="divide-show-me"
-              onClick={openHelp}
-              disabled={!listening}
-              className={css({
-                minWidth: '10.5rem',
-                padding: '0.75rem 2rem',
-                borderRadius: '999px',
-                border: '2px solid',
-                borderColor: isDark ? 'blue.400' : 'blue.500',
-                backgroundColor: 'transparent',
-                color: isDark ? 'blue.300' : 'blue.500',
-                fontSize: '1.5rem',
-                fontWeight: 'bold',
-                cursor: 'pointer',
-                _disabled: { opacity: 0.5, cursor: 'not-allowed' },
-              })}
-            >
-              {SHOW_ME}
-            </button>
-          )}
-
-          {(note || remainderNote) && (
-            <div
-              data-element="session-note-slot"
-              className={css({
-                display: 'flex',
-                justifyContent: 'center',
-                maxWidth: '100%',
-                marginTop: '8px',
-              })}
-            >
-              {note ?? (
-                <span
-                  data-element="divide-remainder-note"
-                  className={css({ fontSize: '1rem', color: isDark ? 'gray.400' : 'gray.600' })}
-                >
-                  {REMAINDER_NOTE}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+            {(note || remainderNote) && (
+              <div
+                data-element="session-note-slot"
+                className={css({
+                  display: 'flex',
+                  justifyContent: 'center',
+                  maxWidth: '100%',
+                  marginTop: '8px',
+                })}
+              >
+                {note ?? (
+                  <span
+                    data-element="divide-remainder-note"
+                    className={css({ fontSize: '1rem', color: isDark ? 'gray.400' : 'gray.600' })}
+                  >
+                    {REMAINDER_NOTE}
+                  </span>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </SorobanProblemArea>
 
       {showInputArea && !isPaused && !helpOpen && (
         <div data-section="input-area" className={css({ flexShrink: 0 })}>
