@@ -15,7 +15,7 @@ import { slimPartsSql } from '../../session-report-batch'
 import type { KidFacts, LevelInfo, Standing } from '../kind'
 import { heldTop, nextLevel } from '../ladder'
 import type { PartOutline, PartPlanner, PlannedPart } from '../planner-registry'
-import { MULTIPLY_NEEDS } from '../soroban/levels'
+import { abacusRodsOfFacts, MULTIPLY_NEEDS } from '../soroban/levels'
 import { MULTIPLY_KIND, MULTIPLY_PRESENTATION, type MultiplyPart } from './content'
 import { type HistoryRow, multiplySessionsOf } from './history'
 import { MULTIPLY_LEVELS, MULTIPLY_STEPS, multiplyLevel } from './levels'
@@ -181,6 +181,8 @@ export const multiplyPlanner: PartPlanner<MultiplyContext, MultiplyPart> = {
         state: 'not-yet',
         reason: tooFewRodsReason(ctx.name, rodsOf(facts)),
         code: 'not-ready',
+        // What holds it back is the rods: the start screen sets them right there
+        rods: abacusRodsOfFacts(facts, rodsOf(facts)),
       }
     }
     const done = solidNeeds(facts)
@@ -209,7 +211,7 @@ export const multiplyPlanner: PartPlanner<MultiplyContext, MultiplyPart> = {
       label: multiplyLevel(level).label,
       labels: MULTIPLY_LEVELS.map((l) => l.label),
       ...(note !== undefined ? { max: top, note } : {}),
-      rods: { count: rodsOf(facts), saved: facts.abacusRodsSaved ?? false },
+      rods: abacusRodsOfFacts(facts, rodsOf(facts)),
     }
   },
 

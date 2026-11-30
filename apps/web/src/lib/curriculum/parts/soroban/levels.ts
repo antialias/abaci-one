@@ -7,6 +7,8 @@
  * levels an abacus fits are a prefix of the ladder.
  */
 
+import type { AbacusRods, KidFacts } from '../kind'
+
 export interface SorobanLevel {
   /** 1-based */
   level: number
@@ -164,3 +166,13 @@ export function multiplySkillFit(allowed: Iterable<string>): number {
     if (skill.startsWith('tenComplements.')) return MULTIPLY_LEVELS.length
   return 4
 }
+
+/**
+ * The rods a soroban kind worked its ladder out on, for the start screen
+ * (`LevelInfo.rods`, a too-few-rods standing's `rods`): the count the kind
+ * used and whether the kid's rods are saved for the kid (`KidFacts.abacusRodsSaved`)
+ */
+export const abacusRodsOfFacts = (
+  facts: Pick<KidFacts, 'abacusRodsSaved'>,
+  count: number
+): AbacusRods => ({ count, saved: facts.abacusRodsSaved ?? false })

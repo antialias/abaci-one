@@ -163,6 +163,12 @@ export type Standing =
       /** Why, as a stable code the planner's trace and `skippedParts` carry */
       code: string
       progress?: { done: number; of: number }
+      /**
+       * The kid's rods, when they are what holds the part back (Multiply's
+       * and Divide's too-few-rods): the start screen draws them with a
+       * grown-up's control under the locked sentence. Additive, optional.
+       */
+      rods?: AbacusRods
     }
   | { state: 'looks-mastered'; detail: string }
 

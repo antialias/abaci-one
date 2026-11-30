@@ -14,7 +14,7 @@ import { slimPartsSql } from '../../session-report-batch'
 import type { KidFacts, LevelInfo, Standing } from '../kind'
 import { heldTop, type LevelSession, nextLevel } from '../ladder'
 import type { PartOutline, PartPlanner, PlannedPart } from '../planner-registry'
-import { DIVIDE_NEEDS } from '../soroban/levels'
+import { abacusRodsOfFacts, DIVIDE_NEEDS } from '../soroban/levels'
 import { DIVIDE_KIND, DIVIDE_PRESENTATION, type DividePart } from './content'
 import {
   capNote,
@@ -87,6 +87,8 @@ export function divideStanding(
       state: 'not-yet',
       code: 'not-ready',
       reason: tooFewRodsReason(name, rodsOfFacts(facts)),
+      // What holds it back is the rods: the start screen sets them right there
+      rods: abacusRodsOfFacts(facts, rodsOfFacts(facts)),
     }
   }
   const multiplyLevel = facts.multiplyLevel ?? 1
@@ -139,7 +141,7 @@ export function divideLevelInfo(
     label: divideLevel(level).label,
     labels: DIVIDE_LEVELS.map((l) => l.label),
     ...(fit < DIVIDE_STEPS ? { max: Math.max(1, fit), note: capNote(fit) } : {}),
-    rods: { count: rods, saved: facts.abacusRodsSaved ?? false },
+    rods: abacusRodsOfFacts(facts, rods),
   }
 }
 

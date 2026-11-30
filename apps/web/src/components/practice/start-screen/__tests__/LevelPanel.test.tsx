@@ -168,37 +168,50 @@ describe("LevelPanel's rods line", () => {
     expect(action(panel({ count: 4, saved: true }).container, 'rods-change')).not.toBeNull()
   })
 
-  it('steps within 1-21 and saves only the count, closing on success', async () => {
+  const picker = (c: HTMLElement) =>
+    c.querySelector<HTMLSelectElement>('[data-element="rods-picker"]')!
+  const pick = (c: HTMLElement, n: number) =>
+    fireEvent.change(picker(c), { target: { value: String(n) } })
+
+  it('picks from 1 to 21 at the current count, labelled for screen readers, and saves only the count', async () => {
     save.mutateAsync.mockResolvedValue({})
-    const { container } = panel({ count: 20, saved: true })
+    const { container } = panel({ count: 4, saved: true })
     fireEvent.click(action(container, 'rods-change')!)
-    const count = () => container.querySelector('[data-element="rods-editor-count"]')!.textContent
-    expect(count()).toBe('20 rods')
-    fireEvent.click(action(container, 'rods-more')!)
-    expect(count()).toBe('21 rods')
-    expect(action(container, 'rods-more')!.disabled).toBe(true)
-    fireEvent.click(action(container, 'rods-fewer')!)
-    fireEvent.click(action(container, 'rods-fewer')!)
+    const options = [...picker(container).options]
+    expect(options.map((o) => o.textContent)).toEqual([
+      '1 rod',
+      ...Array.from({ length: 20 }, (_, i) => `${i + 2} rods`),
+    ])
+    expect(picker(container).value).toBe('4')
+    expect(picker(container).getAttribute('aria-label')).toBe("Fern's abacus rods")
+    // Saved rods unchanged: nothing to save yet
+    expect(action(container, 'rods-save')!.disabled).toBe(true)
+    pick(container, 17)
+    expect(action(container, 'rods-save')!.disabled).toBe(false)
     await act(async () => {
       fireEvent.click(action(container, 'rods-save')!)
     })
     expect(save.mutateAsync).toHaveBeenCalledTimes(1)
-    expect(save.mutateAsync).toHaveBeenCalledWith(19)
+    expect(save.mutateAsync).toHaveBeenCalledWith(17)
     expect(container.querySelector('[data-element="rods-editor"]')).toBeNull()
     expect(container.querySelector('[data-element="rods-error"]')).toBeNull()
   })
 
-  it('stops Fewer at 1', () => {
-    const { container } = panel({ count: 2, saved: true })
+  it('lets a grown-up confirm assumed rods by saving them as they are', async () => {
+    save.mutateAsync.mockResolvedValue({})
+    const { container } = panel({ count: 4, saved: false })
     fireEvent.click(action(container, 'rods-change')!)
-    fireEvent.click(action(container, 'rods-fewer')!)
-    expect(action(container, 'rods-fewer')!.disabled).toBe(true)
+    expect(action(container, 'rods-save')!.disabled).toBe(false)
+    await act(async () => {
+      fireEvent.click(action(container, 'rods-save')!)
+    })
+    expect(save.mutateAsync).toHaveBeenCalledWith(4)
   })
 
   it('Cancel closes without saving', () => {
     const { container } = panel({ count: 4, saved: false })
     fireEvent.click(action(container, 'rods-change')!)
-    fireEvent.click(action(container, 'rods-more')!)
+    pick(container, 9)
     fireEvent.click(action(container, 'rods-cancel')!)
     expect(save.mutateAsync).not.toHaveBeenCalled()
     expect(container.querySelector('[data-element="rods-editor"]')).toBeNull()
@@ -209,7 +222,7 @@ describe("LevelPanel's rods line", () => {
     save.mutateAsync.mockRejectedValue(new Error('Failed to save abacus identity'))
     const { container } = panel({ count: 4, saved: true })
     fireEvent.click(action(container, 'rods-change')!)
-    fireEvent.click(action(container, 'rods-more')!)
+    pick(container, 5)
     await act(async () => {
       fireEvent.click(action(container, 'rods-save')!)
     })
@@ -217,9 +230,7 @@ describe("LevelPanel's rods line", () => {
       "Couldn't save Fern's abacus. Nothing was changed; try again."
     )
     expect(line(container)).toBe("Fern's abacus: 4 rods")
-    // The control stays open at the count the grown-up chose, to try again
-    expect(container.querySelector('[data-element="rods-editor-count"]')!.textContent).toBe(
-      '5 rods'
-    )
+    // The picker stays open at the count the grown-up chose, to try again
+    expect(picker(container).value).toBe('5')
   })
 })

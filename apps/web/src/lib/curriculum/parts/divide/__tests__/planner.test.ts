@@ -163,12 +163,18 @@ describe('the standing, pure (T6)', () => {
         state: 'not-yet',
         code: 'not-ready',
         reason: `Divide needs an abacus with at least 3 rods; Fern's has ${abacusRods}.`,
+        rods: { count: abacusRods, saved: false },
       })
     }
     expect(divideStanding([], { abacusRods: 2 })).toMatchObject({
       reason: "Divide needs an abacus with at least 3 rods; This child's has 2.",
     })
     expect(divideStanding([], { ...ready, abacusRods: 3 })).toEqual({ state: 'ready' })
+    // Only too few rods carries them: Multiply's level and the skills do not
+    expect(divideStanding([], { abacusRods: 5, multiplyLevel: 2 })).not.toHaveProperty('rods')
+    expect(
+      divideStanding([], { abacusRods: 5, multiplyLevel: 6, learnedSkillIds: [] })
+    ).not.toHaveProperty('rods')
   })
 
   it("the facts' rods decide the level, its note, the pace, and never an empty part", async () => {
@@ -292,6 +298,7 @@ describe("Divide's planner through the host", () => {
       state: 'not-yet',
       code: 'not-ready',
       reason: expect.stringMatching(/^Divide needs an abacus with at least 3 rods; .+'s has 2\.$/),
+      rods: { count: 2, saved: true },
     })
     const plan = await generateSessionPlan({
       playerId,

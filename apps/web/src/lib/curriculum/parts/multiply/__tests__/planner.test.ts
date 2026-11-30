@@ -61,6 +61,10 @@ const facts = (over: Partial<KidFacts> = {}): KidFacts => ({
 })
 
 describe("Multiply's standing (T6)", () => {
+  it('the skills not learned yet carry no rods (only too few rods does)', () => {
+    expect(standing(ctx(), 'multiply', facts({ learnedSkillIds: [] }))).not.toHaveProperty('rods')
+  })
+
   it('not yet at 0 and 2 of 3 (MU2), ready at 3', () => {
     expect(standing(ctx(), 'multiply', facts({ learnedSkillIds: [] }))).toEqual({
       state: 'not-yet',
@@ -187,6 +191,11 @@ describe('an abacus too narrow for level 1 (MU7, amended 2026-11-30)', () => {
         state: 'not-yet',
         reason: `Multiply needs an abacus with at least 3 rods; Fern's has ${abacusRods}.`,
         code: 'not-ready',
+        // The rods hold it back: the start screen draws them with their control
+        rods: { count: abacusRods, saved: false },
+      })
+      expect(standing(ctx(), 'multiply', { ...narrow, abacusRodsSaved: true })).toMatchObject({
+        rods: { count: abacusRods, saved: true },
       })
       expect(level(ctx(), 'multiply', undefined, narrow)).not.toHaveProperty('note')
       expect(capNoteOf(narrow, 'Fern')).toBeUndefined()

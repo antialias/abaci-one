@@ -185,6 +185,7 @@ export function PlanStrip({ dialogWidth }: { dialogWidth: number | null }) {
               <AddList
                 kinds={offers.kinds}
                 draft={plan.draft}
+                kid={{ id: studentId, name: studentName }}
                 onAdd={(kind) => {
                   plan.addPart(kind)
                   setOpen(null)
