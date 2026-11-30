@@ -693,7 +693,7 @@ export function divideSlipOf(dividend: number, divisor: number, typed: { quotien
 | Slip | Detected when | Copy |
 |---|---|---|
 | × product one rod off | `typed === answer × 10 \|\| typed × 10 === answer` | MU-E1 `Right digits, wrong rod: the answer ends on the very last rod.` |
-| × one-digit product placed without its 0 | typed equals the answer with exactly one one-digit partial product placed one rod left (the candidate set from `multiplySteps`) | MU-E2 `{d} {e}s are {product} — that's 0{product}: nothing on the first rod, {product} on the next.` |
+| × one-digit product placed without its 0 | typed equals the answer with exactly one one-digit partial product placed one rod left (the candidate set from `multiplySteps`) | MU-E2 `{d} {e-words} are {product} — that's 0{product}: nothing on the first rod, {product} on the next.` (Amended 2026-11-30: the table line in number words, as the help says it, `3 fours are 12`, `1 four is 4`; the engine's `tableLine`) |
 | × a multiplicand digit's products skipped | typed equals the answer minus all of one digit's partial products | MU-E3 `The {d} was never used. Each digit of {multiplicand} gets its turn.` |
 | × a carry slip | not named (a difference of 10^x matches too many stories) | — |
 | ÷ remainder not smaller than the divisor | `remainder ≥ divisor && quotient × divisor + remainder === dividend` | DV-E1 `{remainder} is not smaller than {divisor}: {divisor} fits one more time.` |
@@ -899,6 +899,7 @@ the tier that built it; one review per PR, then ship.
 | MU3 levels | as L2 |
 | MU4 button | `Show me` (on an item that has come back) |
 | MU5 / DV7 last time | `Last time: {slip line}` |
+| MU7 not yet, too few rods | `Multiply needs an abacus with at least {min} rods; {name}'s has {rods}.` (Amended 2026-11-30: when the kid's rods fit no level, `fit(rods) = 0`; `{min}` is level 1's `rodsFor`. No `Levels past…` note goes with it, and the planner builds no part.) |
 | MU-S1, MU-A1 … MU-R1 | as §8.5 |
 | MU-E1 … MU-E3 | as §9 |
 | DV1 sentence | `Divide on the abacus, with remainders.` |

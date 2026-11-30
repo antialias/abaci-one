@@ -19,8 +19,9 @@ const part = (type: SessionPart['type'], useAbacus: boolean) =>
   ({ partNumber: 1, type, useAbacus }) as SessionPart
 
 describe('arithmetic presentations', () => {
-  it('registers abacus, visualization, linear, each its own mastery mode, and Flash, Listening, Friends, Counting by and Times tables, none (K8, K10, K9, CB9, multiply-divide T14)', () => {
+  it('registers every presentation with its mastery mode, in registry order', () => {
     expect(registeredPresentations().map((p) => [p.id, p.masteryMode])).toEqual([
+      // One id a line: each kind adds its own
       ['abacus', 'abacus'],
       ['visualization', 'visualization'],
       ['linear', 'linear'],
@@ -30,6 +31,7 @@ describe('arithmetic presentations', () => {
       ['quickfire', null],
       ['chain', null],
       ['tables', null],
+      ['multiply', null],
     ])
   })
 
@@ -46,6 +48,13 @@ describe('arithmetic presentations', () => {
     expect(findPresentation('read_abacus.flash')).toBeUndefined()
     expect(masteryModeOf('read_abacus.flash')).toBe('read_abacus.flash')
     expect(masteryModeOf('linear')).toBe('linear')
+  })
+
+  it("Multiply's own id: self-paced, its own label, no mastery mode (T17)", () => {
+    expect(isSelfPacedTry({ payload: { kind: 'multiply', presentation: 'multiply' } })).toBe(true)
+    expect(isSelfPacedTry({ payload: { kind: 'arithmetic', presentation: 'abacus' } })).toBe(false)
+    expect(presentationLabelOf('multiply')).toMatchObject({ label: 'Multiply', registered: true })
+    expect(masteryModeOf('multiply')).toBeNull()
   })
 })
 

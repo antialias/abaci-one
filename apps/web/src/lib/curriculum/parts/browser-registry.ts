@@ -42,6 +42,7 @@ import {
   triesBeforeItem,
 } from './item-cells'
 import type { StoredPart } from './kind'
+import { multiplySessionKind } from './multiply/browser'
 import { partPresentationLabelOf } from './presentations'
 import { readAbacusSessionKind } from './read-abacus/browser'
 import { findPartKind, kindIdOf, partItemsOf } from './registry'
@@ -54,6 +55,7 @@ const browserKinds: ReadonlyMap<string, AnySessionKind> = new Map([
   [friendsSessionKind.id, friendsSessionKind as unknown as AnySessionKind],
   [countingSessionKind.id, countingSessionKind as unknown as AnySessionKind],
   [timesTablesSessionKind.id, timesTablesSessionKind as unknown as AnySessionKind],
+  [multiplySessionKind.id, multiplySessionKind as unknown as AnySessionKind],
 ])
 
 /** The part's browser half; undefined for a kind this image does not know (the shell shows loading). */

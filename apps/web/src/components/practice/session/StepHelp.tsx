@@ -15,7 +15,7 @@
  */
 
 import { type AbacusOverlay, AbacusStatic, useAbacusDisplay } from '@soroban/abacus-react'
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { Worked } from '@/lib/curriculum/parts/soroban/steps'
 import { css } from '../../../../styled-system/css'
@@ -31,6 +31,13 @@ const ROD_SPACING = 25
 const ABACUS_HEIGHT = 120
 /** About 260 px of rods (300 with the help abacus's frame) on a 390-wide screen */
 const PICTURE_WIDTH_PX = 260
+/** The help abacus's frame around the rods: 1rem of padding a side and a 2px border */
+const PICTURE_FRAME_PX = 36
+/**
+ * The smallest the picture shrinks to on a short screen (a rod about 19 px
+ * wide), so the step's words still show on a 375 × 667 phone
+ */
+const SMALLEST_SCALE = 0.75
 /** The step's rods, tinted as in the accepted picture */
 const STEP_TINT = 'rgba(253, 230, 138, 0.35)'
 
@@ -65,6 +72,24 @@ export function pictureColumnsOf(worked: Worked): number {
 export const pictureScaleOf = (columns: number) =>
   Math.min(2.4, PICTURE_WIDTH_PX / (ROD_SPACING * columns))
 
+/**
+ * The scale that keeps the whole card inside its container: the width's
+ * scale, or less when the height left for the picture (`roomPx`, the
+ * container's height less everything else on the card) is smaller, never
+ * under `SMALLEST_SCALE`
+ */
+export const fittedScaleOf = (
+  columns: number,
+  roomPx: number | null,
+  framePx: number = PICTURE_FRAME_PX
+) =>
+  roomPx === null
+    ? pictureScaleOf(columns)
+    : Math.min(
+        pictureScaleOf(columns),
+        Math.max(SMALLEST_SCALE, (roomPx - framePx) / ABACUS_HEIGHT)
+      )
+
 export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
@@ -76,7 +101,59 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
   const step = steps[index]
   const last = steps.length - 1
   const columns = pictureColumnsOf(worked)
-  const scale = pictureScaleOf(columns)
+  // The picture takes the height the rest of the card leaves in its container (a phone)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const pictureRef = useRef<HTMLDivElement>(null)
+  const [roomPx, setRoomPx] = useState<number | null>(null)
+  // The picture's height less the abacus's own, as drawn (its padding,
+  // border and the line the drawing sits on)
+  const [framePx, setFramePx] = useState(PICTURE_FRAME_PX)
+  // The container's height the room was measured in: the picture keeps its
+  // size from step to step (the least room any step's words leave) until
+  // the container itself changes (the phone turns)
+  const measuredInRef = useRef(0)
+  useLayoutEffect(() => {
+    const card = cardRef.current
+    const parent = card?.parentElement
+    const picture = pictureRef.current
+    if (!card || !parent || !picture) return
+    const measure = () => {
+      const style = getComputedStyle(parent)
+      const siblings = Array.from(parent.children).filter((c) => c !== card)
+      const gap = Number.parseFloat(style.rowGap) || 0
+      // The container's height less its padding, its other children and their gaps
+      const inside =
+        parent.clientHeight -
+        (Number.parseFloat(style.paddingTop) || 0) -
+        (Number.parseFloat(style.paddingBottom) || 0) -
+        siblings.reduce((sum, c) => sum + (c as HTMLElement).offsetHeight + gap, 0)
+      // Everything on the card but the picture
+      const rest = card.offsetHeight - picture.offsetHeight
+      const drawing = picture.querySelector('svg')?.getBoundingClientRect().height
+      if (drawing) setFramePx(picture.offsetHeight - drawing)
+      // Nothing laid out (a test's DOM): the width's scale
+      if (parent.clientHeight <= 0) return setRoomPx(null)
+      const room = inside - rest
+      const sameContainer = measuredInRef.current === parent.clientHeight
+      measuredInRef.current = parent.clientHeight
+      setRoomPx((was) => (sameContainer && was !== null ? Math.min(was, room) : room))
+    }
+    measure()
+    // The screen's size (the phone turns), the container's, and the card's
+    // (a step's words take more lines)
+    window.addEventListener('resize', measure)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(parent)
+    observer?.observe(card)
+    return () => {
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
+    // Each step's words: measured again
+  }, [index])
+  const scale = fittedScaleOf(columns, roomPx, framePx)
+  // The help abacus fades in when the help opens; a step after that shows at once
+  const [stepped, setStepped] = useState(false)
   // The board's rod r is the picture's column r + shift; rods left of the picture are empty
   const shift = columns - worked.rods
   const shown = step.rods.map((r) => r + shift).filter((c) => c >= 0)
@@ -88,22 +165,27 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
   const nextRef = useRef<HTMLButtonElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
 
-  // Focus moves into the view when it opens: onto Next, else Close
+  // Focus moves into the view when it opens: onto Next, else Close. The
+  // card opens at its top: focusing does not scroll a container that is
+  // shorter than the card
   useEffect(() => {
-    ;(nextRef.current?.disabled ? closeRef.current : nextRef.current)?.focus()
+    ;(nextRef.current?.disabled ? closeRef.current : nextRef.current)?.focus({
+      preventScroll: true,
+    })
   }, [])
 
   const go = (next: number) => {
     const clamped = Math.max(0, Math.min(last, next))
     if (clamped === index) return
     setAt({ worked, index: clamped })
+    setStepped(true)
     onStep?.(clamped)
     // A button about to disable itself hands focus to the other one
     const focused = typeof document === 'undefined' ? null : document.activeElement
     if (clamped === last && focused === nextRef.current) {
-      ;(clamped > 0 ? backRef : closeRef).current?.focus()
+      ;(clamped > 0 ? backRef : closeRef).current?.focus({ preventScroll: true })
     } else if (clamped === 0 && focused === backRef.current) {
-      ;(last > 0 ? nextRef : closeRef).current?.focus()
+      ;(last > 0 ? nextRef : closeRef).current?.focus({ preventScroll: true })
     }
   }
 
@@ -160,6 +242,7 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
       aria-label={`Show me, step by step: ${heading}`}
       tabIndex={-1}
       onKeyDown={onKeyDown}
+      ref={cardRef}
       data-component="step-help"
       data-step-kind={step.kind}
       className={css({
@@ -167,11 +250,15 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        gap: '1rem',
+        gap: { base: '0.5rem', md: '1rem' },
         width: '100%',
         maxWidth: '32rem',
+        // Never clipped: the picture shrinks to the room its container
+        // leaves (down to SMALLEST_SCALE); past that the card keeps its
+        // height and the container scrolls (the host makes it scrollable)
+        flexShrink: 0,
         margin: '0 auto',
-        padding: '1.5rem 1rem',
+        padding: { base: '0.75rem 0.75rem', md: '1.5rem 1rem' },
         borderRadius: '20px',
         boxShadow: 'md',
       })}
@@ -204,19 +291,28 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
 
       <div
         data-element="step-help-problem"
-        className={css({ fontSize: '1.5rem', fontWeight: '600' })}
+        className={css({
+          flexShrink: 0,
+          // Level with the close button, which sits in the same top row
+          lineHeight: '2.5rem',
+          paddingX: '3rem',
+          fontSize: { base: '1.25rem', md: '1.5rem' },
+          fontWeight: '600',
+        })}
         style={{ color: isDark ? '#e5e7eb' : '#374151' }}
       >
         {heading}
       </div>
 
       <div
+        ref={pictureRef}
         data-element="step-help-picture"
+        data-scale={scale.toFixed(2)}
         data-before={step.before}
         data-after={step.after}
         data-columns={columns}
         data-faded={faded || undefined}
-        className={css({ position: 'relative', maxWidth: '100%' })}
+        className={css({ position: 'relative', maxWidth: '100%', flexShrink: 0 })}
         style={
           faded
             ? {
@@ -255,7 +351,7 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
         ) : (
           <HelpAbacus
             // The help abacus is uncontrolled: each step, and each problem, starts its own
-            key={`${index}:${step.before}:${step.after}:${columns}`}
+            key={`${index}:${step.before}:${step.after}:${columns}:${scale.toFixed(2)}`}
             currentValue={step.before}
             targetValue={step.after}
             columns={columns}
@@ -265,6 +361,7 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
             showSummary={false}
             showValueLabels={false}
             showTargetReached={false}
+            fadeIn={!stepped}
           />
         )}
       </div>
@@ -275,14 +372,17 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
         aria-live="polite"
       >
         <div
-          className={css({ fontSize: '1.5rem', fontWeight: '700' })}
+          className={css({ fontSize: { base: '1.25rem', md: '1.5rem' }, fontWeight: '700' })}
           style={{ color: isDark ? '#f9fafb' : '#111827' }}
         >
           {lead}
         </div>
         {rest && (
           <div
-            className={css({ marginTop: '0.5rem', fontSize: '1.125rem' })}
+            className={css({
+              marginTop: { base: '0.25rem', md: '0.5rem' },
+              fontSize: { base: '1rem', md: '1.125rem' },
+            })}
             style={{ color: isDark ? '#d1d5db' : '#4b5563' }}
           >
             {rest}
@@ -295,9 +395,17 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '1rem',
+          gap: { base: '0.5rem', md: '1rem' },
           width: '100%',
-          marginTop: '0.5rem',
+          flexShrink: 0,
+          marginTop: { base: 0, md: '0.5rem' },
+          // A phone held upright has the floating abacus button at its
+          // bottom right, beside this row when the card reaches the bottom:
+          // Next ends left of it. Turned (a short landscape screen) the
+          // button sits right of the practice area, and a wider screen has
+          // room: nothing is reserved
+          paddingRight: { base: '4rem', md: 0 },
+          '@media (orientation: landscape) and (max-height: 500px)': { paddingRight: 0 },
         })}
       >
         <button

@@ -26,6 +26,7 @@ import { arithmeticPlanner } from './arithmetic/planner'
 import { countingPlanner } from './counting-by/planner'
 import { friendsPlanner } from './friends/planner'
 import type { KidFacts, LevelInfo, Standing, StoredPart } from './kind'
+import { multiplyPlanner } from './multiply/planner'
 import { readAbacusPlanner } from './read-abacus/planner'
 import { timesTablesPlanner } from './times-tables/planner'
 
@@ -134,8 +135,17 @@ export interface PartPlanner<Ctx, Part extends StoredPart = StoredPart> {
   /** Pure; the readiness and mastered rules */
   standing(ctx: Ctx, presentation: string, facts: KidFacts): Standing
   level?(ctx: Ctx, presentation: string, settings: unknown, facts: KidFacts): LevelInfo | null
-  /** The seconds one item takes; `settings` are the plan part's, when it is in the plan (a level nudge) */
-  secondsPerItem?(ctx: Ctx, presentation: string, settings?: unknown): number | null
+  /**
+   * The seconds one item takes; `settings` are the plan part's, when it is in
+   * the plan (a level nudge); `facts` the kid's, as `level` has them (a kind
+   * whose ladder the kid's facts cap reads the capped level)
+   */
+  secondsPerItem?(
+    ctx: Ctx,
+    presentation: string,
+    settings?: unknown,
+    facts?: KidFacts
+  ): number | null
   /**
    * Why none of this kind's parts can run, in the kind's own error (arithmetic:
    * `NoSkillsEnabledError`); null when they could. When no part of a plan
@@ -165,6 +175,7 @@ export const partPlanners: ReadonlyMap<string, AnyPartPlanner> = new Map<string,
   [friendsPlanner.kind, friendsPlanner as AnyPartPlanner],
   [countingPlanner.kind, countingPlanner as AnyPartPlanner],
   [timesTablesPlanner.kind, timesTablesPlanner as AnyPartPlanner],
+  [multiplyPlanner.kind, multiplyPlanner as AnyPartPlanner],
 ])
 
 /**
@@ -265,7 +276,7 @@ export function secondsPerItemOf(
   settings?: unknown
 ): number | null {
   const own = loadedPlanner(loaded, kind)
-  return own?.planner.secondsPerItem?.(own.ctx, presentation, settings) ?? null
+  return own?.planner.secondsPerItem?.(own.ctx, presentation, settings, loaded.facts) ?? null
 }
 
 /** The distinct kinds of some plan parts, in plan order. */
