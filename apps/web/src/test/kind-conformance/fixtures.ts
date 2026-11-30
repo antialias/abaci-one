@@ -251,32 +251,47 @@ export const friendsFixtures: KindFixtures = {
  * legacy rows. A wrong answer is still a whole number, as the server
  * refuses anything else.
  */
+/** The starts of the Counting by fixture's runs */
+const COUNTING_STARTS: readonly number[] = [3, 40]
+
 export const countingFixtures: KindFixtures = {
   part(items, partNumber) {
+    // Two runs when there are two items or more, by 2 from 3 and by 2 from
+    // 40: the second half of the items is the second run, from its own start
+    const firstRun = items > 1 ? Math.ceil(items / 2) : items
+    const runs = items > 1 ? COUNTING_STARTS : COUNTING_STARTS.slice(0, 1)
     const part: CountingPart = {
       kind: 'counting_by',
       presentation: 'chain',
       partNumber,
       content: {
         level: 2,
-        chain: { shape: 'same', step: 2 },
-        direction: 'up',
-        start: 3,
-        secondsPerAddition: 6,
-        skills: [],
-        items: Array.from({ length: items }, (_, i) => ({
-          itemId: `p${partNumber}i${i}`,
-          from: 3 * i,
-          count: 3 * i + 3,
-          // valueAt(count − 1) = 3 + 2 × (3i + 2): passed at the next addition
-          cue: { cue: 'pass' as const, target: 3 + 2 * (3 * i + 2) },
+        runs: runs.map((start) => ({
+          chain: { shape: 'same' as const, step: 2 },
+          direction: 'up' as const,
+          start,
+          skills: [],
         })),
+        secondsPerAddition: 6,
+        items: Array.from({ length: items }, (_, i) => {
+          const run = i < firstRun ? 0 : 1
+          const k = run === 0 ? i : i - firstRun
+          return {
+            itemId: `p${partNumber}i${i}`,
+            run,
+            from: 3 * k,
+            count: 3 * k + 3,
+            // valueAt(count − 1) = start + 2 × (3k + 2): passed at the next addition
+            cue: { cue: 'pass' as const, target: COUNTING_STARTS[run] + 2 * (3 * k + 2) },
+          }
+        }),
       },
     }
     return part
   },
   answer(item, correct) {
-    const expected = 3 + 2 * (item as CountingItem).count
+    const { run, count } = item as CountingItem
+    const expected = COUNTING_STARTS[run] + 2 * count
     return correct ? expected : expected + 1
   },
   // The server builds the payload from its content (`snapshotOf`)

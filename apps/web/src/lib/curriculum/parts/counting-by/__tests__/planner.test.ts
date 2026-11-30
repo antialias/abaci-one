@@ -5,7 +5,8 @@
  * `EphemeralDatabase`: the flag; not yet without a skill in practice, ready
  * with one; placement 1/2/3 from arithmetic's `facts.practisingSkillIds`;
  * the level's labels and the pace; a session's part; the ladder over its
- * own history; looks mastered after three sessions at the top.
+ * own history; looks mastered after three sessions at the top; the
+ * outline's count is the built part's, for any kid at any level.
  */
 
 import { eq } from 'drizzle-orm'
@@ -21,7 +22,7 @@ import {
 } from '@/test/journey-simulator/EphemeralDatabase'
 import { cueHolds, expectedOf } from '../chain'
 import type { CountingPart } from '../content'
-import { COUNTING_LEVELS } from '../levels'
+import { COUNTING_LEVELS, COUNTING_STEPS } from '../levels'
 import { countingKind } from '../server'
 import { ALL_SKILLS } from './helpers'
 
@@ -43,6 +44,7 @@ vi.mock('@/lib/feature-flags', () => ({
 const { generateSessionPlan } = await import('@/lib/curriculum/session-planner')
 const { getOffers } = await import('../../../plan/offers')
 const { traceOf } = await import('../../../plan/trace')
+const { countingPlanner } = await import('../planner')
 
 const KEY = 'counting_by:chain'
 const LABELS = COUNTING_LEVELS.map((l) => l.label)
@@ -99,7 +101,7 @@ describe("Counting by's planner (CB10 PR 1)", () => {
     })
     const part = countingPartOf(plan.parts)
     const results = part.content.items.map((item, i) => {
-      const answer = expectedOf(part.content, item) + (i < right ? 0 : 1)
+      const answer = expectedOf(part.content.runs[item.run], item) + (i < right ? 0 : 1)
       const snap = countingKind.snapshotOf!(part.content, item.itemId, {
         outcome: 'answered',
         answer,
@@ -234,7 +236,9 @@ describe("Counting by's planner (CB10 PR 1)", () => {
     expect(part.content.secondsPerAddition).toBe(6)
     expect(part.content.items.length).toBeGreaterThan(0)
     expect(countingKind.isPlayable(part.content)).toBe(true)
-    for (const item of part.content.items) expect(cueHolds(part.content, item)).toBe(true)
+    for (const item of part.content.items) {
+      expect(cueHolds(part.content.runs[item.run], item)).toBe(true)
+    }
   })
 
   it('climbs at 9 of 10 clean stretches; drops at 5', async () => {
@@ -258,5 +262,36 @@ describe("Counting by's planner (CB10 PR 1)", () => {
       state: 'looks-mastered',
       detail: 'At the top level for three sessions in a row.',
     })
+  })
+})
+
+describe('the outline and the part agree', () => {
+  it('the outline names as many stretches as the part holds, for a basic, an every-skill and a factless kid', async () => {
+    const kids = {
+      basic: { practisingSkillIds: ['basic.directAddition', 'basic.heavenBead'] },
+      every: { practisingSkillIds: [...ALL_SKILLS] },
+      none: {},
+    }
+    const ctx = { history: [] }
+    for (const [name, facts] of Object.entries(kids)) {
+      for (let level = 1; level <= COUNTING_STEPS; level++) {
+        for (const minutes of [1, 3, 10]) {
+          const spec = {
+            part: counting(),
+            firstPartNumber: 1,
+            minutes,
+            fraction: 1,
+            level: { level, of: COUNTING_STEPS, label: '', labels: [] },
+          }
+          const request = { facts } as unknown as Parameters<typeof countingPlanner.plan>[2]
+          const [outline] = countingPlanner.outline(spec, ctx, request)
+          const [built] = await countingPlanner.plan(spec, ctx, request)
+          expect(built.content.items, `${name} level ${level} ${minutes} min`).toHaveLength(
+            outline.problemCount
+          )
+          expect(countingKind.isPlayable(built.content)).toBe(true)
+        }
+      }
+    }
   })
 })

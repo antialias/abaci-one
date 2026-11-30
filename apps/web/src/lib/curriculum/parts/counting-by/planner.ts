@@ -12,7 +12,7 @@ import { db, schema } from '@/db'
 import { slimPartsSql } from '../../session-report-batch'
 import type { KidFacts, LevelInfo, Standing } from '../kind'
 import { heldTop, nextLevel } from '../ladder'
-import type { PartOutline, PartPlanner, PlannedPart, PlanSpec } from '../planner-registry'
+import type { PartOutline, PartPlanner, PlannedPart } from '../planner-registry'
 import { COUNTING_KIND, COUNTING_PRESENTATION, type CountingPart } from './content'
 import {
   type CountingSession,
@@ -74,6 +74,50 @@ function levelNow(ctx: CountingContext, settings: unknown, facts: KidFacts): num
   return nextLevel(ctx.history, countingPlacement(facts.practisingSkillIds), COUNTING_STEPS, nudge)
 }
 
+export interface CountingBuild {
+  level: number
+  minutes: number
+  partNumber: number
+  gameAfter?: boolean
+  facts: Pick<KidFacts, 'practisingSkillIds' | 'weakSkillIds' | 'abacusRods'>
+  /** Defaults to the level's pace (no history) */
+  secondsPerAddition?: number
+  /** Stretches, past the minutes (the dev route's override) */
+  itemCount?: number
+  random?: () => number
+}
+
+/**
+ * A Counting by part at a level, from the kid's facts: the planner's own
+ * build, and the debug route's (counting by CB9), which reaches this and
+ * nothing else of the folder. A level off the ladder is clamped to it.
+ */
+export function buildCountingPart(build: CountingBuild): PlannedPart<CountingPart> {
+  const level = countingLevel(build.level).level
+  const secondsPerAddition =
+    build.secondsPerAddition ?? countingLevel(level).defaultSecondsPerAddition
+  const content = drawCountingContent(
+    {
+      level,
+      itemCount: countingItemCount(level, build.minutes, secondsPerAddition, build.itemCount),
+      secondsPerAddition,
+      facts: build.facts,
+    },
+    build.random
+  )
+  return {
+    kind: COUNTING_KIND,
+    presentation: COUNTING_PRESENTATION,
+    partNumber: build.partNumber,
+    estimatedMinutes: Math.round(build.minutes),
+    gameAfter: build.gameAfter,
+    content,
+  }
+}
+
+/** The ladder's top, for the debug route's check of a requested level */
+export { COUNTING_STEPS }
+
 export const countingPlanner: PartPlanner<CountingContext, CountingPart> = {
   kind: COUNTING_KIND,
   flag: COUNTING_FLAG,
@@ -126,33 +170,21 @@ export const countingPlanner: PartPlanner<CountingContext, CountingPart> = {
   async plan(spec, ctx, request): Promise<PlannedPart<CountingPart>[]> {
     const start = performance.now()
     const level = countingLevel(spec.level?.level ?? 1).level
-    const secondsPerAddition = secondsPerAdditionOf(ctx.history, level)
-    const content = drawCountingContent({
+    const part = buildCountingPart({
       level,
-      itemCount: countingItemCount(
-        level,
-        spec.minutes,
-        secondsPerAddition,
-        request.overrideProblemsPerPart
-      ),
-      secondsPerAddition,
+      minutes: spec.minutes,
+      partNumber: spec.firstPartNumber,
+      gameAfter: spec.part.gameAfter,
       facts: request.facts,
+      secondsPerAddition: secondsPerAdditionOf(ctx.history, level),
+      itemCount: request.overrideProblemsPerPart,
     })
     request.onProgress?.({
       type: 'plan_part_complete',
       partType: COUNTING_PRESENTATION,
-      problemCount: content.items.length,
+      problemCount: part.content.items.length,
       durationMs: performance.now() - start,
     })
-    return [
-      {
-        kind: COUNTING_KIND,
-        presentation: COUNTING_PRESENTATION,
-        partNumber: spec.firstPartNumber,
-        estimatedMinutes: Math.round(spec.minutes),
-        gameAfter: spec.part.gameAfter,
-        content,
-      },
-    ]
+    return [part]
   },
 }

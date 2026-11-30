@@ -17,14 +17,17 @@ export interface CountingLevel {
   start: readonly [number, number]
   /** Additions per stretch, inclusive (a running level's stretch is always 10) */
   additions: readonly [number, number]
-  /** Most stretches a part of the level holds (a running level's checkpoints) */
-  maxItems: number
+  /**
+   * Most stretches one run of the level holds (a running level's
+   * checkpoints); a part wanting more starts another run
+   */
+  maxPerRun: number
   /** The pace with fewer than three clean stretches of history (CB5.2) */
   defaultSecondsPerAddition: number
   label: string
 }
 
-const SAME_MAX_ITEMS = 12
+const SAME_MAX_PER_RUN = 12
 
 export const COUNTING_LEVELS: readonly CountingLevel[] = [
   {
@@ -34,7 +37,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     steps: [1, 10],
     start: [0, 9],
     additions: [4, 6],
-    maxItems: SAME_MAX_ITEMS,
+    maxPerRun: SAME_MAX_PER_RUN,
     defaultSecondsPerAddition: 6,
     label: 'By 1s and 10s',
   },
@@ -45,7 +48,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     steps: [2, 5],
     start: [0, 9],
     additions: [4, 6],
-    maxItems: SAME_MAX_ITEMS,
+    maxPerRun: SAME_MAX_PER_RUN,
     defaultSecondsPerAddition: 6,
     label: 'By 2s and 5s',
   },
@@ -56,7 +59,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     steps: [3, 4],
     start: [0, 19],
     additions: [5, 7],
-    maxItems: SAME_MAX_ITEMS,
+    maxPerRun: SAME_MAX_PER_RUN,
     defaultSecondsPerAddition: 7,
     label: 'By 3s and 4s',
   },
@@ -67,7 +70,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     steps: [6, 7, 8, 9],
     start: [0, 19],
     additions: [5, 7],
-    maxItems: SAME_MAX_ITEMS,
+    maxPerRun: SAME_MAX_PER_RUN,
     defaultSecondsPerAddition: 7,
     label: 'By 6s to 9s',
   },
@@ -78,7 +81,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     steps: [2, 3, 4, 5],
     start: [30, 60],
     additions: [5, 7],
-    maxItems: SAME_MAX_ITEMS,
+    maxPerRun: SAME_MAX_PER_RUN,
     defaultSecondsPerAddition: 7,
     label: 'Counting down',
   },
@@ -89,7 +92,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     steps: [6, 7, 8, 9],
     start: [50, 99],
     additions: [5, 7],
-    maxItems: SAME_MAX_ITEMS,
+    maxPerRun: SAME_MAX_PER_RUN,
     defaultSecondsPerAddition: 7,
     label: 'Counting down, big steps',
   },
@@ -100,7 +103,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     steps: [],
     start: [0, 0],
     additions: [10, 10],
-    maxItems: 1,
+    maxPerRun: 1,
     defaultSecondsPerAddition: 5,
     label: 'Add 1 to 10',
   },
@@ -111,7 +114,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     steps: [],
     start: [55, 55],
     additions: [10, 10],
-    maxItems: 1,
+    maxPerRun: 1,
     defaultSecondsPerAddition: 5,
     label: 'Take 1 to 10 back',
   },
@@ -122,7 +125,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     steps: [],
     start: [0, 0],
     additions: [10, 10],
-    maxItems: 4,
+    maxPerRun: 4,
     defaultSecondsPerAddition: 5,
     label: 'Add 1 to 20 and on',
   },
@@ -133,7 +136,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     steps: [],
     start: [0, 0],
     additions: [10, 10],
-    maxItems: 10,
+    maxPerRun: 10,
     defaultSecondsPerAddition: 5,
     label: 'Add 1 to 100',
   },
@@ -141,8 +144,9 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
 
 export const COUNTING_STEPS = COUNTING_LEVELS.length
 
-/** A level's row, clamped to the ladder */
-export function countingLevel(level: number): CountingLevel {
+/** A level's row, clamped to the ladder; anything but a finite number reads as level 1 */
+export function countingLevel(level: unknown): CountingLevel {
+  if (typeof level !== 'number' || !Number.isFinite(level)) return COUNTING_LEVELS[0]
   const i = Math.min(COUNTING_STEPS, Math.max(1, Math.round(level))) - 1
   return COUNTING_LEVELS[i]
 }

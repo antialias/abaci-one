@@ -1,9 +1,11 @@
 /**
- * What a Counting by part holds (counting by CB1): one chain of additions on
- * the real abacus, from a start value, cut into stretches; each stretch ends
- * at a cue ("until you pass 20", "add up to 10") where the kid checks in by
- * typing what the abacus shows. Pure, client-safe: the screen, the server's
- * kind and the planner read it.
+ * What a Counting by part holds (counting by CB1, amended 2026-11-30): one
+ * or more runs, each a chain of additions on the real abacus from its own
+ * start value, cut into stretches; each stretch ends at a cue ("until you
+ * pass 20", "add up to 10") where the kid checks in by typing what the
+ * abacus shows. A run's first item is where the kid sets its start, so a
+ * part may ask for a start more than once. Pure, client-safe: the screen,
+ * the server's kind and the planner read it.
  */
 
 import type { TryPayload } from '@/db/schema/session-plans'
@@ -14,7 +16,7 @@ export const COUNTING_PRESENTATION = 'chain'
 
 /** How the numbers added run: the same one every time, or 1, 2, 3, … */
 export type ChainShape =
-  /** step ≥ 1; the sign is the content's `direction` */
+  /** step ≥ 1; the sign is the run's `direction` */
   | { shape: 'same'; step: number }
   /** the n-th number added is n */
   | { shape: 'running' }
@@ -28,26 +30,37 @@ export type Cue =
   /** "add up to 10" / "take away down to 1" (running sum): `n` is the item's `count` */
   | { cue: 'count'; n: number }
 
+/** One chain: its shape, direction and start; the chain functions read only these */
+export interface ChainRun {
+  chain: ChainShape
+  direction: Direction
+  /** The value on the abacus before the run's first addition */
+  start: number
+}
+
+export interface CountingRun extends ChainRun {
+  /** The skills the run's additions use, in chain order (the song and the report; CB6) */
+  skills: string[]
+}
+
 export interface CountingItem {
   itemId: string
-  /** Additions since the chain's start at this check-in (the chain's index, CB2) */
+  /** The run the stretch belongs to (an index into `runs`) */
+  run: number
+  /** Additions since the run's start at this check-in (the chain's index, CB2) */
   count: number
-  /** The index the stretch starts from (the previous item's `count`, or 0) */
+  /** The index the stretch starts from: the previous item's `count` in the same run, 0 for a run's first */
   from: number
   cue: Cue
 }
 
 export interface CountingContent {
   level: number
-  chain: ChainShape
-  direction: Direction
-  /** The value on the abacus before the first addition */
-  start: number
+  /** In the order the kid counts them; every run has at least one item */
+  runs: CountingRun[]
   /** The kid's pace the timer budgets from (CB5.2), seconds per addition */
   secondsPerAddition: number
-  /** The skills the chain's additions use, in chain order (the song and the report; CB6) */
-  skills: string[]
-  /** True when no allowed chain existed and the skill filter was relaxed (CB6.3) */
+  /** True when no run inside the kid's skills existed and the skill filter was relaxed (CB6.3) */
   relaxed?: boolean
   items: CountingItem[]
 }
@@ -77,7 +90,9 @@ export interface TimedCheckIn {
 }
 
 /** The stretch as shown, on every stored try (CB3) */
-export interface CountingPayloadItem {
+export interface CountingPayloadItem extends ChainRun {
+  /** The item's run (its index in the part) */
+  run: number
   from: number
   count: number
   cue: Cue
@@ -102,27 +117,40 @@ export interface CountingPayload extends TryPayload {
 
 const EMPTY: CountingContent = {
   level: 1,
-  chain: { shape: 'same', step: 1 },
-  direction: 'up',
-  start: 0,
+  runs: [],
   secondsPerAddition: 6,
-  skills: [],
   items: [],
+}
+
+/** Whether a stored run (or a payload item's chain) holds a chain, a direction and a start */
+const isRun = (run: unknown): boolean => {
+  const r = run as Partial<CountingRun> | null
+  return (
+    typeof r === 'object' &&
+    r !== null &&
+    typeof r.chain === 'object' &&
+    r.chain !== null &&
+    typeof r.start === 'number' &&
+    (r.direction === 'up' || r.direction === 'down')
+  )
+}
+
+/** An item's run, when the content holds it */
+export function runOf(content: CountingContent, item: CountingItem): CountingRun | undefined {
+  return Number.isInteger(item.run) ? content.runs[item.run] : undefined
 }
 
 /** A stored part's content; an absent or malformed one has no items */
 export function countingContentOf(part: StoredPart): CountingContent {
   const content = (part as Partial<CountingPart>).content
-  if (
-    !content ||
-    !Array.isArray(content.items) ||
-    typeof content.chain !== 'object' ||
-    content.chain === null ||
-    typeof content.start !== 'number'
-  ) {
-    return EMPTY
-  }
-  return Array.isArray(content.skills) ? content : { ...content, skills: [] }
+  if (!content || !Array.isArray(content.items) || !Array.isArray(content.runs)) return EMPTY
+  if (!content.runs.every(isRun)) return EMPTY
+  return content.runs.every((r) => Array.isArray(r.skills))
+    ? content
+    : {
+        ...content,
+        runs: content.runs.map((r) => (Array.isArray(r.skills) ? r : { ...r, skills: [] })),
+      }
 }
 
 /** A stored try's stretch, when its payload holds one */
@@ -131,6 +159,8 @@ export function countingPayloadItem(payload: unknown): CountingPayloadItem | nul
     | Partial<CountingPayloadItem>
     | undefined
   return item &&
+    typeof item.run === 'number' &&
+    isRun(item) &&
     typeof item.from === 'number' &&
     typeof item.count === 'number' &&
     typeof item.startValue === 'number' &&

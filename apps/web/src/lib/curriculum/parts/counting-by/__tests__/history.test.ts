@@ -18,15 +18,12 @@ const part: CountingPart = {
   partNumber: 1,
   content: {
     level: 2,
-    chain: { shape: 'same', step: 2 },
-    direction: 'up',
-    start: 0,
+    runs: [{ chain: { shape: 'same', step: 2 }, direction: 'up', start: 0, skills: [] }],
     secondsPerAddition: 6,
-    skills: [],
     items: [
-      { itemId: 'a', from: 0, count: 5, cue: { cue: 'pass', target: 8 } },
-      { itemId: 'b', from: 5, count: 10, cue: { cue: 'pass', target: 18 } },
-      { itemId: 'c', from: 10, count: 15, cue: { cue: 'pass', target: 28 } },
+      { itemId: 'a', run: 0, from: 0, count: 5, cue: { cue: 'pass', target: 8 } },
+      { itemId: 'b', run: 0, from: 5, count: 10, cue: { cue: 'pass', target: 18 } },
+      { itemId: 'c', run: 0, from: 10, count: 15, cue: { cue: 'pass', target: 28 } },
     ],
   },
 }
@@ -46,6 +43,10 @@ function rowOf(id: string, day: number, stretches: Stretch[]): HistoryRow {
       presentation: 'chain',
       level: part.content.level,
       item: {
+        run: 0,
+        chain: { shape: 'same', step: 2 },
+        direction: 'up',
+        start: 0,
         from: item.from,
         count: item.count,
         cue: item.cue,

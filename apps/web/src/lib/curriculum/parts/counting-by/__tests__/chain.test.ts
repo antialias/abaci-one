@@ -7,38 +7,28 @@
 
 import { describe, expect, it } from 'vitest'
 import { cueHolds, diagnose, expectedOf, placeOnChain, termAt, termsOf, valueAt } from '../chain'
-import type { CountingContent, CountingItem } from '../content'
+import type { ChainRun, CountingItem } from '../content'
 import { COUNTING_STEPS } from '../levels'
 import { drawCountingContent } from '../plan'
+import { yieldToRunner } from '@/test/golden-plan-sample'
 import { ALL_SKILLS, seeded } from './helpers'
 
-const base = {
-  level: 3,
-  secondsPerAddition: 6,
-  skills: [],
-  items: [],
-} satisfies Partial<CountingContent>
-
-const byThreeFrom12: CountingContent = {
-  ...base,
+const byThreeFrom12: ChainRun = {
   chain: { shape: 'same', step: 3 },
   direction: 'up',
   start: 12,
 }
-const downByThreeFrom30: CountingContent = {
-  ...base,
+const downByThreeFrom30: ChainRun = {
   chain: { shape: 'same', step: 3 },
   direction: 'down',
   start: 30,
 }
-const runningUp: CountingContent = {
-  ...base,
+const runningUp: ChainRun = {
   chain: { shape: 'running' },
   direction: 'up',
   start: 0,
 }
-const runningDown: CountingContent = {
-  ...base,
+const runningDown: ChainRun = {
   chain: { shape: 'running' },
   direction: 'down',
   start: 55,
@@ -47,6 +37,7 @@ const runningDown: CountingContent = {
 /** By 3 from 12, three additions, until you pass 20 → 21 */
 const passTwenty: CountingItem = {
   itemId: 'a',
+  run: 0,
   from: 0,
   count: 3,
   cue: { cue: 'pass', target: 20 },
@@ -69,7 +60,13 @@ describe('values and terms', () => {
     expect(termAt(runningUp, 7)).toBe(7)
     expect(valueAt(runningDown, 10)).toBe(0)
     expect(termAt(runningDown, 4)).toBe(-4)
-    const second: CountingItem = { itemId: 'b', from: 10, count: 20, cue: { cue: 'count', n: 20 } }
+    const second: CountingItem = {
+      itemId: 'b',
+      run: 0,
+      from: 10,
+      count: 20,
+      cue: { cue: 'count', n: 20 },
+    }
     expect(termsOf(runningUp, second)).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20])
   })
 })
@@ -91,7 +88,13 @@ describe('placeOnChain', () => {
   })
 
   it('the running sum by a scan of the stretch', () => {
-    const first: CountingItem = { itemId: 'a', from: 0, count: 10, cue: { cue: 'count', n: 10 } }
+    const first: CountingItem = {
+      itemId: 'a',
+      run: 0,
+      from: 0,
+      count: 10,
+      cue: { cue: 'count', n: 10 },
+    }
     expect(placeOnChain(runningUp, first, 45)).toEqual({ on: true, index: 9 })
     expect(placeOnChain(runningUp, first, 66)).toEqual({ on: true, index: 11 })
     expect(placeOnChain(runningUp, first, 91)).toEqual({ on: true, index: 13 })
@@ -135,17 +138,18 @@ describe('cueHolds', () => {
       false
     )
     expect(
-      cueHolds(runningUp, { itemId: 'a', from: 0, count: 10, cue: { cue: 'count', n: 10 } })
+      cueHolds(runningUp, { itemId: 'a', run: 0, from: 0, count: 10, cue: { cue: 'count', n: 10 } })
     ).toBe(true)
     expect(
-      cueHolds(runningUp, { itemId: 'a', from: 0, count: 10, cue: { cue: 'count', n: 9 } })
+      cueHolds(runningUp, { itemId: 'a', run: 0, from: 0, count: 10, cue: { cue: 'count', n: 9 } })
     ).toBe(false)
     expect(cueHolds(byThreeFrom12, { ...passTwenty, count: 0 })).toBe(false)
   })
 
-  it('holds on every item of a thousand drawn contents, and the stretches join', () => {
+  it('holds on every item of a thousand drawn contents, and the stretches join in each run', async () => {
     const random = seeded(7)
     for (let i = 0; i < 1000; i++) {
+      if (i % 100 === 0) await yieldToRunner()
       const level = 1 + (i % COUNTING_STEPS)
       const content = drawCountingContent(
         {
@@ -159,11 +163,18 @@ describe('cueHolds', () => {
       )
       expect(content.items.length).toBeGreaterThan(0)
       let from = 0
+      let run = 0
       for (const item of content.items) {
-        expect(cueHolds(content, item), JSON.stringify({ content, item })).toBe(true)
+        if (item.run !== run) {
+          expect(item.run).toBe(run + 1)
+          run = item.run
+          from = 0
+        }
+        expect(cueHolds(content.runs[item.run], item), JSON.stringify({ content, item })).toBe(true)
         expect(item.from).toBe(from)
         from = item.count
       }
+      expect(run).toBe(content.runs.length - 1)
     }
   })
 })

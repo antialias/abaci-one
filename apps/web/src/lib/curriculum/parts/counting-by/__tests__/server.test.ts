@@ -5,7 +5,8 @@
  * the payload the server builds, the timed check-ins it keeps and
  * re-judges, an answer that is not a whole number refused, and, through
  * the recorder on an ephemeral database, a right check-in, each slip, a
- * skip, and the cursor moving one item per first try with no retry round.
+ * skip, a timeout, a second run from its own start, and the cursor moving
+ * one item per first try with no retry round.
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -42,24 +43,38 @@ const { recordTry } = await import('@/lib/curriculum/record-try')
 const { getSessionPlan } = await import('@/lib/curriculum/session-planner')
 const { expectedItemOf } = await import('@/lib/curriculum/parts/registry')
 
-/** By 3 from 12: 21 (past 20), 30 (past 28), 39 (past 38), 48 (past 45), 54 (past 52) */
+/**
+ * Two runs. By 3 from 12: 21 (past 20), 30 (past 28), 39 (past 38), 48
+ * (past 45), 54 (past 52); then by 4 from 7: 23 (past 20)
+ */
 const part: CountingPart = {
   kind: 'counting_by',
   presentation: 'chain',
   partNumber: 1,
   content: {
     level: 3,
-    chain: { shape: 'same', step: 3 },
-    direction: 'up',
-    start: 12,
+    runs: [
+      {
+        chain: { shape: 'same', step: 3 },
+        direction: 'up',
+        start: 12,
+        skills: ['basic.directAddition'],
+      },
+      {
+        chain: { shape: 'same', step: 4 },
+        direction: 'up',
+        start: 7,
+        skills: ['basic.directAddition', 'tenComplements.4=10-6'],
+      },
+    ],
     secondsPerAddition: 7,
-    skills: ['basic.directAddition'],
     items: [
-      { itemId: 'a', from: 0, count: 3, cue: { cue: 'pass', target: 20 } },
-      { itemId: 'b', from: 3, count: 6, cue: { cue: 'pass', target: 28 } },
-      { itemId: 'c', from: 6, count: 9, cue: { cue: 'pass', target: 38 } },
-      { itemId: 'd', from: 9, count: 12, cue: { cue: 'pass', target: 45 } },
-      { itemId: 'e', from: 12, count: 14, cue: { cue: 'pass', target: 52 } },
+      { itemId: 'a', run: 0, from: 0, count: 3, cue: { cue: 'pass', target: 20 } },
+      { itemId: 'b', run: 0, from: 3, count: 6, cue: { cue: 'pass', target: 28 } },
+      { itemId: 'c', run: 0, from: 6, count: 9, cue: { cue: 'pass', target: 38 } },
+      { itemId: 'd', run: 0, from: 9, count: 12, cue: { cue: 'pass', target: 45 } },
+      { itemId: 'e', run: 0, from: 12, count: 14, cue: { cue: 'pass', target: 52 } },
+      { itemId: 'f', run: 1, from: 0, count: 4, cue: { cue: 'pass', target: 20 } },
     ],
   },
 }
@@ -78,6 +93,9 @@ describe('the kind, pure', () => {
     expect(countingKind.judge(content, 'a', 21)).toBe(true)
     expect(countingKind.judge(content, 'a', 24)).toBe(false)
     expect(countingKind.judge(content, 'b', 30)).toBe(true)
+    // The second run counts from its own start
+    expect(countingKind.judge(content, 'f', 23)).toBe(true)
+    expect(countingKind.judge(content, 'f', 57)).toBe(false)
     expect(countingKind.judge(content, 'nope', 21)).toBe(false)
   })
 
@@ -94,6 +112,10 @@ describe('the kind, pure', () => {
       presentation: 'chain',
       level: 3,
       item: {
+        run: 0,
+        chain: { shape: 'same', step: 3 },
+        direction: 'up',
+        start: 12,
         from: 3,
         count: 6,
         cue: { cue: 'pass', target: 28 },
@@ -115,6 +137,28 @@ describe('the kind, pure', () => {
     const skip = snap('b', null)
     expect(skip?.fields).toMatchObject({ studentAnswer: 30, hadHelp: true, helpTrigger: 'manual' })
     expect(skip?.payload).not.toHaveProperty('slip')
+    // A timeout records the value shown too (0 is a real answer), without help
+    const timeout = countingKind.snapshotOf?.(content, 'b', {
+      outcome: 'timeout',
+      answer: null,
+      payload: { kind: 'counting_by' },
+    })
+    expect(timeout?.fields.studentAnswer).toBe(30)
+    expect(timeout?.fields).not.toHaveProperty('hadHelp')
+    expect(timeout?.payload).not.toHaveProperty('slip')
+    // The second run's item carries its own run, start and shape
+    expect(snap('f', 23)?.payload.item).toEqual({
+      run: 1,
+      chain: { shape: 'same', step: 4 },
+      direction: 'up',
+      start: 7,
+      from: 0,
+      count: 4,
+      cue: { cue: 'pass', target: 20 },
+      startValue: 7,
+      expected: 23,
+      terms: [4, 4, 4, 4],
+    })
   })
 
   it('keeps well-formed timed check-ins, each placed by the server; drops the rest', () => {
@@ -190,6 +234,13 @@ describe('the kind, pure', () => {
     expect(
       countingKind.describe(part, {
         ...record(21),
+        outcome: 'timeout',
+        payload: snap('a', null)!.payload,
+      })
+    ).toBe('timed out counting by 3 from 12 past 20')
+    expect(
+      countingKind.describe(part, {
+        ...record(21),
         outcome: 'answered',
         payload: payloadOf('a', 21, {
           timed: [
@@ -212,6 +263,18 @@ describe('the kind, pure', () => {
       answer: 30,
       purpose: 'counting',
     })
+    // The second run's story and facts are its own
+    const f = { ...record(23), outcome: 'answered' as const, payload: payloadOf('f', 23) }
+    expect(countingKind.describe(part, f)).toBe('counted by 4 from 7 past 20: 23')
+    expect(countingKind.storyOf?.(part, f)?.itemSkills).toEqual([
+      'basic.directAddition',
+      'tenComplements.4=10-6',
+    ])
+    expect(countingKind.itemFacts?.(content)[5]).toEqual({
+      operands: [7, 4, 4, 4, 4],
+      answer: 23,
+      purpose: 'counting',
+    })
   })
 
   it('describes the running sum and counting down', () => {
@@ -220,9 +283,8 @@ describe('the kind, pure', () => {
       content: {
         ...part.content,
         level: 7,
-        chain: { shape: 'running' },
-        start: 0,
-        items: [{ itemId: 'r', from: 0, count: 10, cue: { cue: 'count', n: 10 } }],
+        runs: [{ chain: { shape: 'running' }, direction: 'up', start: 0, skills: [] }],
+        items: [{ itemId: 'r', run: 0, from: 0, count: 10, cue: { cue: 'count', n: 10 } }],
       },
     }
     const rc = countingKind.contentOf(running)
@@ -245,9 +307,8 @@ describe('the kind, pure', () => {
       content: {
         ...part.content,
         level: 5,
-        direction: 'down',
-        start: 30,
-        items: [{ itemId: 'd', from: 0, count: 3, cue: { cue: 'pass', target: 22 } }],
+        runs: [{ chain: { shape: 'same', step: 3 }, direction: 'down', start: 30, skills: [] }],
+        items: [{ itemId: 'd', run: 0, from: 0, count: 3, cue: { cue: 'pass', target: 22 } }],
       },
     }
     const dc = countingKind.contentOf(down)
@@ -266,13 +327,38 @@ describe('the kind, pure', () => {
     expect(countingKind.itemFacts?.(dc)[0]?.operands).toEqual([30, -3, -3, -3])
   })
 
-  it('an item whose cue does not hold makes the part unplayable', () => {
+  it('an item whose cue does not hold, or whose run is wrong, makes the part unplayable', () => {
+    const items = content.items
     const broken = {
       ...content,
-      items: [{ itemId: 'a', from: 0, count: 3, cue: { cue: 'pass' as const, target: 21 } }],
+      items: [
+        { itemId: 'a', run: 0, from: 0, count: 3, cue: { cue: 'pass' as const, target: 21 } },
+      ],
     }
     expect(countingKind.isPlayable(broken)).toBe(false)
     expect(countingKind.isPlayable({ ...content, items: [] })).toBe(false)
+    // A run the part does not hold
+    const f = items[5]
+    expect(
+      countingKind.isPlayable({ ...content, items: [...items.slice(0, 5), { ...f, run: 2 }] })
+    ).toBe(false)
+    // Runs out of order, and a run with no item
+    expect(countingKind.isPlayable({ ...content, items: [f, ...items.slice(0, 5)] })).toBe(false)
+    expect(countingKind.isPlayable({ ...content, items: items.slice(0, 5) })).toBe(false)
+    // A run's first stretch from anywhere but 0, a later one not from the last one's count
+    expect(
+      countingKind.isPlayable({ ...content, items: [...items.slice(0, 5), { ...f, from: 1 }] })
+    ).toBe(false)
+    expect(
+      countingKind.isPlayable({
+        ...content,
+        items: [items[0], { ...items[1], from: 2 }, ...items.slice(2)],
+      })
+    ).toBe(false)
+    // A stored part from before runs reads as empty
+    expect(
+      countingKind.contentOf({ ...part, content: { level: 3, items } } as unknown as CountingPart)
+    ).toMatchObject({ runs: [], items: [] })
   })
 
   it('takes a nudge (1 to 10) as its only setting', () => {
@@ -336,7 +422,7 @@ describe('through the recorder', () => {
   let t = 0
   const submission = (
     itemId: string,
-    outcome: 'answered' | 'skipped',
+    outcome: 'answered' | 'skipped' | 'timeout',
     answer: unknown,
     payload: Record<string, unknown> = {}
   ): TrySubmission => ({
@@ -372,10 +458,11 @@ describe('through the recorder', () => {
       await record(submission('c', 'answered', 36)),
       await record(submission('d', 'answered', 47)),
       await record(submission('e', 'skipped', null)),
+      await record(submission('f', 'timeout', null)),
     ]
-    expect(verdicts.map((v) => v?.isCorrect)).toEqual([true, false, false, false, false])
+    expect(verdicts.map((v) => v?.isCorrect)).toEqual([true, false, false, false, false, false])
     // No retry round: each first try moves on, and the part is done after the last
-    expect(shown).toEqual(['b', 'c', 'd', 'e', null])
+    expect(shown).toEqual(['b', 'c', 'd', 'e', 'f', null])
 
     const plan = (await getSessionPlan(planId))!
     expect(
@@ -386,12 +473,14 @@ describe('through the recorder', () => {
       ['c', 'first', 0, 'answered', 36],
       ['d', 'first', 0, 'answered', 47],
       ['e', 'first', 0, 'skipped', 54],
+      ['f', 'first', 0, 'timeout', 23],
     ])
     expect(plan.results.map((r) => (r.payload as { slip?: unknown }).slip)).toEqual([
       { slip: 'right' },
       { slip: 'too-many', by: 1 },
       { slip: 'too-few', by: 1 },
       { slip: 'bead-astray' },
+      undefined,
       undefined,
     ])
     expect(plan.results[0].payload).toMatchObject({
@@ -408,7 +497,10 @@ describe('through the recorder', () => {
       'chain'
     )
     expect(sessions).toEqual([
-      expect.objectContaining({ level: 3, firstTries: [false, false, false, false, false] }),
+      expect.objectContaining({
+        level: 3,
+        firstTries: [false, false, false, false, false, false],
+      }),
     ])
   })
 
