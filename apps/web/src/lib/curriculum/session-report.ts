@@ -103,6 +103,11 @@ export interface TryRow {
   practiceOnly: boolean
   excluded: boolean
   answer: number
+  /**
+   * The answer as a screen prints it, from the try's kind (`answerTextOf`),
+   * when the number alone does not say it; absent = print `answer`
+   */
+  answerText?: string
   /** The try's contribution to active time; null when it has no timing sample */
   effectiveMs: number | null
   recordedAt: number | null
@@ -833,11 +838,25 @@ export function buildSessionReport(input: SessionReportInput): SessionReport {
       practiceOnly: t.practiceOnly,
       excluded: isExcludedTry(t.result),
       answer: t.answer,
+      ...answerTextField(plan, t),
       effectiveMs: effectiveMsOf(t),
       recordedAt: msOf(t.recordedAt),
     })),
     glitches: glitchesOf(input.glitches),
   }
+}
+
+/** The try's answer text from its kind, as an optional field (absent when the number says it) */
+function answerTextField(plan: Pick<SessionPlan, 'parts'>, t: Try): { answerText?: string } {
+  const part = plan.parts[t.partIndex]
+  const text = part
+    ? findPartKind(part)?.answerTextOf?.({
+        result: t.result,
+        outcome: t.outcome,
+        payload: t.payload,
+      })
+    : null
+  return text ? { answerText: text } : {}
 }
 
 // ============================================================================

@@ -99,6 +99,13 @@ export const divideKind: PartKind<DivideContent, State, ShownItem, DividePart> =
       : `${divideLine(item)} as ${answerText(said, shows)}`
   },
 
+  // The boxes as typed, from the stored `said` ("21 r 6"): the row's number is the quotient alone
+  answerTextOf(t) {
+    const said = dividePayloadSaid(t.payload)
+    if (!said) return null
+    return answerText(said, (t.payload as { level?: number }).level !== 1)
+  },
+
   // The snapshot lives in the payload (§10); the stored row is the payload
   payloadOf: (row) => row.payload ?? { kind: DIVIDE_KIND },
 

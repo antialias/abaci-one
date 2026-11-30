@@ -63,7 +63,7 @@ export interface ObservedResult {
   answer: number
   /** A division's remainder (`ItemFacts.remainder`); absent = none */
   remainder?: number
-  /** The kid's submitted answer */
+  /** The kid's submitted answer, as a screen prints it (`TryRow.answerText`, else the number) */
   studentAnswer: string
   isCorrect: boolean
   /** Purpose of the item's slot */
@@ -109,7 +109,7 @@ export function observedResultsFromReport(
       excluded: t.excluded,
       terms: facts.operands,
       answer: facts.answer,
-      studentAnswer: String(t.answer),
+      studentAnswer: t.answerText ?? String(t.answer),
       isCorrect: t.isCorrect,
       purpose: (facts.purpose as ObservedResult['purpose'] | undefined) ?? 'focus',
       responseTimeMs: t.effectiveMs ?? 0,
@@ -119,6 +119,16 @@ export function observedResultsFromReport(
     })
   }
   return out
+}
+
+/**
+ * The kid's answer for a "said …" line: a number when the text is one, the
+ * text as typed when it is not ("21 r 6"); undefined when empty
+ */
+export function saidOf(studentAnswer: string): number | string | undefined {
+  const text = studentAnswer.trim()
+  if (text === '') return undefined
+  return /^-?\d+$/.test(text) ? Number(text) : text
 }
 
 /** Items done of planned: the live position's, else (ended) attempted of planned. */

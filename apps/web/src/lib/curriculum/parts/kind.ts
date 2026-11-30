@@ -366,6 +366,13 @@ export interface PartKind<Content, State, Item, Part extends StoredPart = Stored
   evidenceOf(part: Part, t: KindTryRecord): TryEvidence | null
   /** One line naming what the try answered, for MCP, the song and logs */
   describe(part: Part, t: KindTryRecord): string
+  /**
+   * What the kid answered as a screen prints it, when the row's number alone
+   * does not say it (an answer in two boxes); null = the number says it.
+   * Absent: every reader prints the row's number. The report's try row
+   * carries it (`TryRow.answerText`), so a watcher shows what was typed.
+   */
+  answerTextOf?(t: KindTryRecord): string | null
   /** The in-memory payload, completed from the row (default: the stored payload) */
   payloadOf(row: StoredTry): TryPayload
   /**

@@ -21,7 +21,7 @@ export interface CompactProblemProps {
   /** A division's remainder; absent or 0 writes none */
   remainder?: number
   /** Student's submitted answer (if available) */
-  studentAnswer?: number
+  studentAnswer?: number | string
   /** Whether the student got it correct (if available) */
   isCorrect?: boolean
   /** Whether dark mode is active */

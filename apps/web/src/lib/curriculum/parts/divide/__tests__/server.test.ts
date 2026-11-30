@@ -337,6 +337,25 @@ describe('through the recorder', () => {
     })
     expect(plan.results[3]).toMatchObject({ hadHelp: true, payload: { help: true } })
 
+    // The report's row says what was typed; the watcher's list prints it
+    const { buildSessionReport } = await import('@/lib/curriculum/session-report')
+    const { readTriesSync } = await import('@/lib/curriculum/read-tries')
+    const { observedResultsFromReport } = await import('@/lib/curriculum/observer-report')
+    const report = buildSessionReport({ plan, tries: readTriesSync(plan), now: Date.now() })
+    expect(report.tries.map((r) => [r.answer, r.answerText])).toEqual([
+      [21, '21 r 2'],
+      [20, '20 r 4'],
+      [25, '25 r 0'],
+      [21, '21 r 0'],
+    ])
+    const watched = observedResultsFromReport(report, plan.parts)
+    expect(watched[1]).toMatchObject({
+      terms: [84, 4],
+      operator: '÷',
+      studentAnswer: '20 r 4',
+      isCorrect: false,
+    })
+
     // The ladder reads the first tries
     const sessions = divideSessionsOf([
       { id: planId, completedAt: new Date(), parts: plan.parts, results: plan.results },

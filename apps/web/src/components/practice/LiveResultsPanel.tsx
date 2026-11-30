@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import type { ObservedResult } from '@/hooks/useSessionObserver'
+import { saidOf } from '@/lib/curriculum/observer-report'
 import {
   firstTriesWrong,
   formatPercent,
@@ -58,7 +59,7 @@ export function TryMarks({
 function ObservedResultItem({ result, isDark }: { result: ObservedResult; isDark: boolean }) {
   const [isExpanded, setIsExpanded] = useState(false)
 
-  const studentAnswerNum = parseInt(result.studentAnswer, 10)
+  const said = saidOf(result.studentAnswer)
   const purposeConfig = getPurposeConfig(result.purpose)
   const purposeColors = getPurposeColors(result.purpose, isDark)
   const isIncorrect = !result.isCorrect
@@ -163,7 +164,7 @@ function ObservedResultItem({ result, isDark }: { result: ObservedResult; isDark
               answer={result.answer}
               operator={result.operator}
               remainder={result.remainder}
-              studentAnswer={Number.isNaN(studentAnswerNum) ? undefined : studentAnswerNum}
+              studentAnswer={said}
               isCorrect={result.isCorrect}
               isDark={isDark}
             />
