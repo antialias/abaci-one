@@ -595,7 +595,10 @@ async function sizedPartsOf(
         presentation: p.presentation ?? p.type,
         share: 1,
         gameAfter: p.gameAfter ?? true,
-        settings: nudge,
+        // Linear's settings hold its abacus choice beside the nudge; without
+        // one its parser drops the whole value
+        settings:
+          (p.presentation ?? p.type) === 'linear' ? { abacus: 'automatic', ...nudge } : nudge,
       },
       partNumber: p.partNumber,
       minutes: p.estimatedMinutes,
