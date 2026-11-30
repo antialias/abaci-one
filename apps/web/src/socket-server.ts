@@ -1321,6 +1321,16 @@ export function initializeSocketServer(httpServer: HTTPServer) {
       }) => {
         // From the kid's admitted screen only
         if (!(await isKidScreenOnceAdmitted(socket, String(sessionId ?? '')))) return
+        // The numbers name the recording's files: anything but a safe
+        // non-negative integer is ignored (epoch and attempt may be absent or null)
+        const isCount = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0
+        if (
+          !isCount(problemNumber) ||
+          (epochNumber != null && !isCount(epochNumber)) ||
+          (attemptNumber != null && !isCount(attemptNumber))
+        ) {
+          return
+        }
         const recorder = VisionRecorder.getInstance()
         const playerId = sessionPlayerOf(socket, sessionId)
 
@@ -1707,6 +1717,10 @@ export function initializeSocketServer(httpServer: HTTPServer) {
 
   // Committed session-row writes now push their session report (§4 "Push")
   registerSessionReportPush()
+
+  // Drop vision recordings past their retention, in the background (start-up
+  // is not held up; errors are logged). Also runs when a recording is saved.
+  VisionRecorder.getInstance().cleanupExpiredRecordingsInBackground()
 
   // Initialize task manager for distributed operation
   import('./lib/task-manager')
