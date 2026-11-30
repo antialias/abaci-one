@@ -66,7 +66,7 @@ const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
 function dividePlan(level: number, showRemainder = level > 1): SessionPlan {
   const part: DividePart = {
     kind: 'divide',
-    presentation: 'abacus',
+    presentation: 'divide',
     partNumber: 1,
     content: {
       level,
@@ -145,7 +145,7 @@ describe('DivideItemView — the two boxes (§7.3)', () => {
     expect(onAnswer.mock.calls[0][0]).toMatchObject({
       slotId: 'd0',
       studentAnswer: { quotient: 20, remainder: 6 },
-      payload: { kind: 'divide', presentation: 'abacus' },
+      payload: { kind: 'divide', presentation: 'divide' },
     })
     // A wrong answer names its slip (DV-E1), in the copy row's words
     expect(q('[data-element="divide-slip"]')?.getAttribute('data-slip')).toBe('remainder-too-big')

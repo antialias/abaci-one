@@ -405,15 +405,29 @@ export function DivideItemView({
       })}
     >
       {helpOpen && worked ? (
-        <StepHelp
-          worked={worked}
-          heading={divideLine(attempt.item)}
-          onClose={() => {
-            touch()
-            setHelpFor(null)
-          }}
-          onStep={touch}
-        />
+        // Scrolls when taller than the room; centred (auto margins) when it fits
+        <div
+          data-element="divide-help-scroll"
+          className={css({
+            flex: '1 1 100%',
+            minHeight: 0,
+            overflowY: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+          })}
+        >
+          <div className={css({ marginY: 'auto', width: '100%' })}>
+            <StepHelp
+              worked={worked}
+              heading={divideLine(attempt.item)}
+              onClose={() => {
+                touch()
+                setHelpFor(null)
+              }}
+              onStep={touch}
+            />
+          </div>
+        </div>
       ) : (
         <div
           data-section="problem-area"
@@ -463,6 +477,8 @@ export function DivideItemView({
                 maxWidth: '26rem',
                 textAlign: 'center',
                 fontSize: '1rem',
+                // Picture 4: the line sits well clear of the problem
+                marginBottom: { base: '1.25rem', md: '1.5rem' },
                 color: isDark ? 'gray.400' : 'gray.600',
               })}
             >
@@ -561,8 +577,8 @@ export function DivideItemView({
               onClick={openHelp}
               disabled={!listening}
               className={css({
-                minWidth: '14rem',
-                padding: '0.75rem 2.5rem',
+                minWidth: '10.5rem',
+                padding: '0.75rem 2rem',
                 borderRadius: '999px',
                 border: '2px solid',
                 borderColor: isDark ? 'blue.400' : 'blue.500',

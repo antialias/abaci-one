@@ -130,6 +130,12 @@ async function answer(
   await expect.poll(() => storedCount(request, ids), { timeout: 15000 }).toBe(before + 1)
 }
 
+/** The help's picture fades in over 1 s; waits until it is fully shown */
+async function helpShown(page: Page) {
+  const picture = page.locator('[data-component="step-help"] [data-component="help-abacus"]')
+  if ((await picture.count()) > 0) await expect(picture).toHaveCSS('opacity', '1')
+}
+
 async function startDivide(request: APIRequestContext, level: number) {
   const created = await request.post('/api/debug/practice-session', {
     data: { preset: 'divide', level, rods: 4 },
@@ -138,7 +144,7 @@ async function startDivide(request: APIRequestContext, level: number) {
   const { playerId, sessionId, redirectUrl } = await created.json()
   const ids: Ids = { playerId, planId: sessionId as string }
   const plan = await getPlan(request, playerId, sessionId)
-  expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['divide', 'abacus']])
+  expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['divide', 'divide']])
   const part = plan.parts[0].content!
   expect(part.level).toBe(level)
   const items = new Map(part.items.map((i) => [i.itemId, i]))
@@ -232,6 +238,7 @@ for (const width of [390, 1180] as const) {
         await expect(help).toBeVisible()
         await expect(help).toContainText(`${one.dividend} ÷ ${one.divisor}`)
         await help.locator('[data-action="step-help-next"]').click()
+        await helpShown(page)
         await page.screenshot({ path: `${SHOTS}/5-show-me-step-${width}.png` })
         await help.locator('[data-action="step-help-close"]').click()
         await expect(help).toHaveCount(0)
@@ -312,12 +319,13 @@ test.describe('Divide at level 7: the help revises a guess (T19)', () => {
       const kinds: string[] = []
       for (let i = 0; i < 40; i++) {
         kinds.push((await help.getAttribute('data-step-kind')) ?? '')
+        if (kinds.at(-1) === 'revise') {
+          await helpShown(page)
+          await page.screenshot({ path: `${SHOTS}/5-show-me-step-revise-1180.png` })
+        }
         const next = help.locator('[data-action="step-help-next"]')
         if (!(await next.isEnabled())) break
         await next.click()
-        if (kinds.at(-1) === 'revise') {
-          await page.screenshot({ path: `${SHOTS}/5-show-me-step-revise-1180.png` })
-        }
       }
       expect(kinds).toContain('revise')
       // The revision comes before its give-back, and the last step reads the answer

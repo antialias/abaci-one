@@ -318,7 +318,7 @@ export const divideFixtures: KindFixtures = {
   part(items, partNumber) {
     const part: DividePart = {
       kind: 'divide',
-      presentation: 'abacus',
+      presentation: 'divide',
       partNumber,
       content: {
         level: 5,
@@ -338,7 +338,7 @@ export const divideFixtures: KindFixtures = {
     return correct ? right : { quotient: right.quotient + 1, remainder: right.remainder }
   },
   // The server builds the payload from its content (`snapshotOf`)
-  payload: () => ({ kind: 'divide', presentation: 'abacus' }),
+  payload: () => ({ kind: 'divide', presentation: 'divide' }),
   skillsOf: () => [],
   retryRounds: 2,
   doOverAfterDivulged: 'refused',

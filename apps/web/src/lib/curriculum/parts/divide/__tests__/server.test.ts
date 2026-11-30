@@ -23,6 +23,11 @@ import {
 import type { DividePart, DividePayload } from '../content'
 import { slipLineOf } from '../copy'
 import { divideSessionsOf } from '../history'
+import {
+  isSelfPacedTry,
+  masteryModeOf,
+  presentationLabelOf,
+} from '@/lib/curriculum/parts/presentations'
 import { parseDivideSettings } from '../presentations'
 import { divideKind } from '../server'
 
@@ -44,7 +49,7 @@ const { getSessionPlan } = await import('@/lib/curriculum/session-planner')
 
 const part: DividePart = {
   kind: 'divide',
-  presentation: 'abacus',
+  presentation: 'divide',
   partNumber: 1,
   content: {
     level: 5,
@@ -60,6 +65,17 @@ const part: DividePart = {
 const content = divideKind.contentOf(part)
 
 describe('the kind, pure', () => {
+  it("the shared readers name Divide's own presentation id, unique across kinds", () => {
+    expect(isSelfPacedTry({ payload: { kind: 'divide', presentation: 'divide' } })).toBe(true)
+    expect(presentationLabelOf('divide')).toEqual({
+      id: 'divide',
+      label: 'Divide',
+      emoji: '➗',
+      registered: true,
+    })
+    expect(masteryModeOf('divide')).toBeNull()
+  })
+
   it('judges both boxes against the quotient and the remainder', () => {
     expect(divideKind.judge(content, 'a', { quotient: 21, remainder: 2 })).toBe(true)
     expect(divideKind.judge(content, 'a', { quotient: 21, remainder: 0 })).toBe(false)
@@ -85,7 +101,7 @@ describe('the kind, pure', () => {
     })!
     expect(snap.payload).toEqual({
       kind: 'divide',
-      presentation: 'abacus',
+      presentation: 'divide',
       level: 5,
       rods: 4,
       item: { dividend: 86, divisor: 4, skills: expect.any(Array) },
@@ -309,7 +325,7 @@ describe('through the recorder', () => {
     for (const row of plan.results) {
       expect(row.payload).toMatchObject({
         kind: 'divide',
-        presentation: 'abacus',
+        presentation: 'divide',
         level: 5,
         rods: 4,
       })

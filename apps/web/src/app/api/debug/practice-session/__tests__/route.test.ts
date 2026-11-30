@@ -334,7 +334,7 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     })
     expect(status, JSON.stringify(json)).toBe(200)
     const plan = await planOf(json.sessionId as string)
-    expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['divide', 'abacus']])
+    expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['divide', 'divide']])
     const divide = plan.parts[0] as unknown as DividePart
     expect(divide.content).toMatchObject({ level: 7, rods: 4, showRemainder: true })
     expect(divide.content.items.length).toBeGreaterThanOrEqual(2)

@@ -73,19 +73,27 @@ function Box({
       onClick={onTap}
       tabIndex={-1}
       className={css({
-        minWidth: size === 'item' ? { base: '5.5rem', md: '7rem' } : '4rem',
-        height: size === 'item' ? { base: '4rem', md: '4.5rem' } : '3rem',
+        // Picture 2: the quotient box is the wide one, the remainder's narrower
+        minWidth:
+          size === 'item'
+            ? box === 'quotient'
+              ? { base: '9rem', md: '11rem' }
+              : { base: '5.75rem', md: '7rem' }
+            : '4rem',
+        height: size === 'item' ? { base: '4rem', md: '4.75rem' } : '3rem',
         padding: '0 1rem',
         borderRadius: '12px',
         border: focused || verdict ? '3px solid' : '2px solid',
         borderColor: border,
         backgroundColor: fill,
         color: isDark ? 'gray.100' : 'gray.900',
-        fontSize: size === 'item' ? { base: '2.25rem', md: '2.5rem' } : '1.75rem',
+        fontSize: size === 'item' ? { base: '2.5rem', md: '3rem' } : '1.75rem',
         fontWeight: 'bold',
         fontVariantNumeric: 'tabular-nums',
         cursor: onTap ? 'pointer' : 'default',
         lineHeight: 1,
+        // The box in focus is the kind's own (the blue border), not the browser's ring
+        outline: 'none',
       })}
     >
       {text || (
@@ -162,7 +170,7 @@ export function DivideAnswerBoxes({
           <span
             data-element="divide-r"
             className={css({
-              fontSize: size === 'item' ? '2.25rem' : '1.5rem',
+              fontSize: size === 'item' ? { base: '2.5rem', md: '3rem' } : '1.5rem',
               fontWeight: 'bold',
               color: isDark ? 'gray.400' : 'gray.500',
             })}

@@ -42,7 +42,7 @@ const { generateSessionPlan } = await import('@/lib/curriculum/session-planner')
 const { getOffers } = await import('../../../plan/offers')
 const { traceOf } = await import('../../../plan/trace')
 
-const KEY = 'divide:abacus'
+const KEY = 'divide:divide'
 const ready: KidFacts = { multiplyLevel: 6, solidSkillIds: [...DIVIDE_NEEDS] }
 
 let day = 1
@@ -127,7 +127,7 @@ describe('the standing, pure (T6)', () => {
       facts: { ...ready, abacusRods: 4 },
       random: () => 0.42,
     })
-    expect(part).toMatchObject({ kind: 'divide', presentation: 'abacus', estimatedMinutes: 4 })
+    expect(part).toMatchObject({ kind: 'divide', presentation: 'divide', estimatedMinutes: 4 })
     expect(part.content).toMatchObject({ level: 8, rods: 4, showRemainder: true })
     expect(part.content.items.length).toBeGreaterThanOrEqual(2)
     const one = buildDividePart({ level: 1, minutes: 2, partNumber: 1, facts: ready })
@@ -152,7 +152,7 @@ describe("Divide's planner through the host", () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
   })
 
-  const divide = { kind: 'divide', presentation: 'abacus', share: 1, gameAfter: true }
+  const divide = { kind: 'divide', presentation: 'divide', share: 1, gameAfter: true }
   const arithmetic = { kind: 'arithmetic', presentation: 'abacus', share: 1, gameAfter: true }
 
   it('flag off: absent from /offers, a stored plan part sits out `off`', async () => {

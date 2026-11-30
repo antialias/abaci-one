@@ -16,7 +16,7 @@ import { divideLevel } from './levels'
 export type { DivideItem }
 
 export const DIVIDE_KIND = 'divide'
-export const DIVIDE_PRESENTATION = 'abacus'
+export const DIVIDE_PRESENTATION = 'divide'
 
 /** One division: the dividend set on the rods, the divisor held on the screen */
 export interface DivideProblem {
@@ -35,7 +35,7 @@ export interface DivideContent {
 
 export interface DividePart extends StoredPart {
   kind: 'divide'
-  presentation: 'abacus'
+  presentation: 'divide'
   content: DivideContent
 }
 
@@ -52,7 +52,7 @@ export interface DivideAnswer {
  */
 export interface DividePayload extends TryPayload {
   kind: 'divide'
-  presentation: 'abacus'
+  presentation: 'divide'
   level: number
   rods: number
   item: { dividend: number; divisor: number; skills: string[] }

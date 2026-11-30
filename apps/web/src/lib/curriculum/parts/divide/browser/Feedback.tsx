@@ -48,7 +48,7 @@ export function DivideFeedback({
         color: isDark ? 'red.200' : 'red.700',
       })}
     >
-      <div className={css({ fontSize: '1.375rem', fontWeight: 'bold' })}>
+      <div className={css({ fontSize: '1.5rem', fontWeight: 'bold' })}>
         {showAnswer
           ? `The answer was ${answerText(divideAnswerOf(problem), showRemainder)}`
           : 'Not quite.'}
@@ -58,7 +58,7 @@ export function DivideFeedback({
           <div
             data-element="divide-slip-strong"
             className={css({
-              fontSize: '1.25rem',
+              fontSize: '1.375rem',
               fontWeight: 'bold',
               color: isDark ? 'gray.100' : 'gray.900',
             })}
@@ -68,7 +68,7 @@ export function DivideFeedback({
           {rest && (
             <div
               data-element="divide-slip-rest"
-              className={css({ fontSize: '1rem', marginTop: '0.25rem' })}
+              className={css({ fontSize: '1.125rem', marginTop: '0.25rem' })}
             >
               {rest}
             </div>

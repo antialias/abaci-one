@@ -6,6 +6,7 @@
  */
 
 import type { DivideSlip } from '../soroban/slips'
+import { tableLine } from '../soroban/steps'
 import type { DivideAnswer, DivideProblem } from './content'
 
 /** DV1 */
@@ -31,26 +32,6 @@ export const capNote = (fit: number, name: string, rods: number) =>
 
 /** SH2 = C15 */
 export const HELD_TOP_DETAIL = 'At the top level for three sessions in a row.'
-
-const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
-const PLURALS = [
-  'zeros',
-  'ones',
-  'twos',
-  'threes',
-  'fours',
-  'fives',
-  'sixes',
-  'sevens',
-  'eights',
-  'nines',
-]
-
-/** "5 fours are 20", "1 four is 4", "2 24s are 48": the help's English (§8.5) */
-function tableLine(count: number, of: number): string {
-  const said = of < 10 ? (count === 1 ? ONES[of] : PLURALS[of]) : `${of}s`
-  return `${count} ${said} ${count === 1 ? 'is' : 'are'} ${count * of}`
-}
 
 /**
  * The slip's line (§9, DV-E1 … DV-E4), for the problem and what was typed;
