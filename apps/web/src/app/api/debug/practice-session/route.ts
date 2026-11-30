@@ -14,9 +14,11 @@ import { withAuth } from '@/lib/auth/withAuth'
 import {
   approveSessionPlan,
   generateSessionPlan,
+  getSessionPlan,
   initializeStudent,
   startSessionPlan,
 } from '@/lib/curriculum'
+import { buildSizedParts, SIZE_STEPS } from '@/lib/curriculum/parts/arithmetic/planner'
 import { FLASH_STEPS } from '@/lib/curriculum/parts/arithmetic/presentations/flash-anzan/levels'
 import {
   LISTENING_STEPS,
@@ -93,6 +95,16 @@ interface Preset {
    * `level` (1 to 7) and `items` (1 to 64) override it for this preset.
    */
   timesTablesAt?: number
+  /**
+   * The preset's Abacus, Visualize and Linear parts are built again at this
+   * number size level (N9.3), through arithmetic's own build, with the kid
+   * planted ready: their skills in practice taken as solid, no length rule.
+   * No flag, no history, so a new debug kid gets wider problems. `sizeShare`
+   * is the stretch share (the flag's `stretchShare`). The dev route only;
+   * the body's `sizeLevel` overrides it.
+   */
+  sizeAt?: number
+  sizeShare?: number
   /**
    * The last part is replaced by a Multiply part at this level on
    * `multiplyRods` rods (default the kid's), `multiplyItems` problems, built
@@ -478,6 +490,52 @@ const PRESETS = {
     } satisfies GameBreakSettings,
   },
   /**
+   * Abacus alone at number size level 1, four problems, two of them stretch
+   * problems into 3-digit numbers (N9.3; the 2nd and the 4th, purposes
+   * unshuffled), the part's `size` written; no game break. Built through
+   * arithmetic's own build (`sizeAt`), whatever the flag.
+   */
+  'number-size': {
+    durationMinutes: 2,
+    parts: [{ kind: 'arithmetic', presentation: 'abacus', gameAfter: false }],
+    overrideProblemsPerPart: 4,
+    sizeAt: 1,
+    sizeShare: 0.5,
+    gameBreakSettings: {
+      enabled: false,
+      maxDurationMinutes: 0,
+      selectionMode: 'kid-chooses' as const,
+      selectedGame: null,
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
+  /**
+   * Abacus, Visualize and Linear at number size (N9.3), one problem each, no
+   * game break: Visualize and Linear go wider only behind Abacus, as in
+   * production, so `sizeLevel: 2` here builds all three 3-digit. Linear runs
+   * only for a kid it is ready for.
+   */
+  'number-size-trio': {
+    durationMinutes: 3,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus', gameAfter: false },
+      { kind: 'arithmetic', presentation: 'visualization', gameAfter: false },
+      { kind: 'arithmetic', presentation: 'linear', gameAfter: false },
+    ],
+    overrideProblemsPerPart: 1,
+    sizeAt: 1,
+    sizeShare: 0.5,
+    gameBreakSettings: {
+      enabled: false,
+      maxDurationMinutes: 0,
+      selectionMode: 'kid-chooses' as const,
+      selectedGame: null,
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
+  /**
    * Divide alone, 2 minutes, no game break (multiply-divide §12.2), built
    * directly in the place the abacus part holds. Body options: `level`
    * (1 … 10), `rods` (1 … 21), `facts` (`{ solid?, practising? }`).
@@ -735,6 +793,15 @@ function divideDebugFactsOf(facts: KidFacts, options: DivideDebugOptions): KidFa
  * `preset: 'times-tables'` takes `level` (1 to 7) and `items` (1 to 64) for
  * its Times tables part; any other value is a 400.
  *
+ * `sizeLevel: n` (1 to the size ladder's steps) builds the preset's Abacus,
+ * Visualize and Linear parts at number size level n, as the `number-size`
+ * preset builds its part (`buildSizedParts`, arithmetic's planner's own build; level 2: 3-digit numbers, no
+ * stretch; Visualize and Linear only beside an Abacus part, as in
+ * production: `number-size-trio`). With `playerId` it builds for that kid (a
+ * seeded one: Linear runs only for a kid it is ready for), and that kid's
+ * own ladder then counts the session: its stretch tries, once played, are
+ * that kid's size history.
+ *
  * `multiplyAt: n` (1 to 8) replaces the last part with a Multiply part at
  * level n, and `multiplyRods: r` (1 to 21, §12.2) builds it for r rods, as
  * the `multiply` preset builds its own (no flag, no standing; a level past
@@ -802,6 +869,20 @@ export const POST = withAuth(
         }
       }
 
+      const sizeLevelBody = body.sizeLevel as unknown
+      if (
+        sizeLevelBody !== undefined &&
+        (typeof sizeLevelBody !== 'number' ||
+          !Number.isInteger(sizeLevelBody) ||
+          sizeLevelBody < 1 ||
+          sizeLevelBody > SIZE_STEPS)
+      ) {
+        return NextResponse.json(
+          { error: `sizeLevel: number size has levels 1 to ${SIZE_STEPS}` },
+          { status: 400 }
+        )
+      }
+
       const multiplyAtBody = body.multiplyAt as unknown
       if (
         multiplyAtBody !== undefined &&
@@ -833,7 +914,6 @@ export const POST = withAuth(
       if (divideOptions && 'error' in divideOptions) {
         return NextResponse.json({ error: divideOptions.error }, { status: 400 })
       }
-
       if (body.breaks !== undefined && typeof body.breaks !== 'boolean') {
         return NextResponse.json({ error: 'breaks must be true or false' }, { status: 400 })
       }
@@ -1116,7 +1196,23 @@ export const POST = withAuth(
         })
       }
 
-      // 5d. A Multiply part built directly in the last part's place (§12.2)
+      // 5d. The Abacus, Visualize and Linear parts at a number size level (N9.3)
+      const sizeAt =
+        (sizeLevelBody as number | undefined) ?? ('sizeAt' in config ? config.sizeAt : undefined)
+      if (sizeAt !== undefined) {
+        const held = (await getSessionPlan(plan.id))?.parts ?? plan.parts
+        const sized = await buildSizedParts(player.id, held, {
+          level: sizeAt,
+          share: 'sizeShare' in config ? config.sizeShare : undefined,
+          durationMinutes: config.durationMinutes,
+          problemsPerPart: config.overrideProblemsPerPart,
+        })
+        await setPlanFields(plan.id, (current) => ({
+          parts: current.parts.map((part) => sized.get(part.partNumber) ?? part),
+        }))
+      }
+
+      // 5e. A Multiply part built directly in the last part's place (§12.2)
       const multiplyAt =
         (multiplyAtBody as number | undefined) ??
         ('multiplyAt' in config ? config.multiplyAt : undefined)
@@ -1154,7 +1250,7 @@ export const POST = withAuth(
           })
       }
 
-      // 5e. A Divide part built directly in the last part's place (multiply-divide §12.2)
+      // 5f. A Divide part built directly in the last part's place (multiply-divide §12.2)
       if (divideOptions) {
         const { facts } = await loadPlanners(
           player.id,
@@ -1180,7 +1276,7 @@ export const POST = withAuth(
         })
       }
 
-      // 5f. Override the first problem if custom terms were provided
+      // 5g. Override the first problem if custom terms were provided
       if (overrideProblemTerms && overrideProblemTerms.length > 0) {
         const customProblem: GeneratedProblem = {
           terms: overrideProblemTerms,

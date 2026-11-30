@@ -67,7 +67,22 @@ describe('shownLevel', () => {
       max: 4,
       note: 'Levels past 4 need a wider abacus.',
     })
-    expect(shownLevel(capped(nudged), before)).toMatchObject({ level: 4, max: 4 })
+    // A level chosen in this visit shows no note: the note is about the server's level
+    expect(shownLevel(capped(nudged), before)).toEqual({
+      level: 4,
+      of: 6,
+      label: '4 columns',
+      max: 4,
+    })
+    // A level chosen above the cap is one the server will not build: its own level stands
+    const above = { level: { level: 5, at: '2026-11-28T10:00:00.000Z' } }
+    expect(shownLevel(capped(above), before)).toEqual({
+      level: 2,
+      of: 6,
+      label: '2 columns',
+      max: 4,
+      note: 'Levels past 4 need a wider abacus.',
+    })
     expect(Object.keys(shownLevel(view(undefined, true), before)!)).toEqual([
       'level',
       'of',

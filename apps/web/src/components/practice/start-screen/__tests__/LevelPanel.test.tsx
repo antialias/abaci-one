@@ -71,9 +71,10 @@ describe('LevelPanel', () => {
       'level-harder',
       'level-label',
       'level-cap-note',
-      'level-note',
     ])
     expect(container.querySelector('[data-element="level-cap-note"]')!.textContent).toBe(note)
+    // The note is the kind's whole account of how the level moves: no fixed line beside it
+    expect(container.textContent).not.toContain('Moves up by itself')
     // Below the cap Harder still works
     const below = render(<LevelPanel level={5} of={8} max={6} label="" onNudge={() => {}} />)
     expect(
