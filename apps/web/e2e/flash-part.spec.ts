@@ -15,6 +15,7 @@
  */
 import { createClient } from '@libsql/client'
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
+import { answerArithmetic } from './helpers/answerArithmetic'
 
 const FLAG = 'practice_kinds.flash_anzan'
 
@@ -207,33 +208,6 @@ function termsShown(seen: Seen[], from: number): string[] {
 
 const formatTerm = (t: number) => (t < 0 ? `−${Math.abs(t)}` : String(t))
 
-/** Types the shown arithmetic problem's answer and waits for the server to store the try */
-async function answerArithmetic(
-  page: Page,
-  request: APIRequestContext,
-  playerId: string,
-  planId: string
-) {
-  const problem = page.locator('[data-component="vertical-problem"][data-status="active"]')
-  await expect(problem).toBeVisible({ timeout: 20000 })
-  const value = await problem.getAttribute('data-correct-answer')
-  if (!value) throw new Error('No data-correct-answer on vertical problem')
-  const before = (await getPlan(request, playerId, planId)).results.length
-  await expect(page.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
-  const cells = problem.locator('[data-element="answer-cell"]')
-  await expect(async () => {
-    if ((await cells.count()) === 0) await page.keyboard.press(value[0])
-    await expect(cells).not.toHaveCount(0, { timeout: 1000 })
-  }).toPass({ timeout: 10000 })
-  for (const digit of value.slice(1)) await page.keyboard.press(digit)
-  if (await problem.isVisible()) await page.keyboard.press('Enter')
-  await expect
-    .poll(async () => (await getPlan(request, playerId, planId)).results.length, {
-      timeout: 15000,
-    })
-    .toBe(before + 1)
-}
-
 /**
  * Waits out one flash, then types its total (right, or one more), and
  * returns the item's answer and the terms shown in this flash
@@ -339,13 +313,14 @@ test.describe('Flash in a session (K8)', () => {
     expect(again.value).toBe(first.value)
 
     // Each flash showed its problem's three numbers, one at a time
-    const slotTerms = (flash.slots ?? []).map((s) => s.problem.terms.map(formatTerm))
-    const slotOf = (value: number) =>
-      slotTerms[(flash.slots ?? []).findIndex((s) => s.problem.answer === value)]
-    expect(first.terms).toEqual(slotOf(first.value))
-    expect(second.terms).toEqual(slotOf(second.value))
-    // The retry flashes it again
-    expect(again.terms).toEqual(slotOf(first.value))
+    // Slots by position, never by answer: two slots can share one (#52)
+    const slots = flash.slots ?? []
+    const slotTerms = slots.map((s) => s.problem.terms.map(formatTerm))
+    expect([first.value, second.value]).toEqual(slots.map((s) => s.problem.answer))
+    expect(first.terms).toEqual(slotTerms[0])
+    expect(second.terms).toEqual(slotTerms[1])
+    // The retry flashes the first again
+    expect(again.terms).toEqual(slotTerms[0])
     // One number at a time, a blank between: never two terms on screen
     const seen = await seenSoFar(page)
     expect(seen.filter((s) => s.flash === 'term' && s.term === null)).toHaveLength(0)

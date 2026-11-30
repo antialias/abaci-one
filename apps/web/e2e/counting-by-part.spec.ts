@@ -19,6 +19,7 @@
  *   PORT=3034 ~/.local/bin/agent-ops run -- npx playwright test e2e/counting-by-part.spec.ts
  */
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
+import { answerArithmetic } from './helpers/answerArithmetic'
 
 const FLAG = 'practice_kinds.counting_by'
 const SHOTS = process.env.COUNTING_SHOTS_DIR
@@ -100,44 +101,6 @@ function offTheWay(run: Run, item: Item) {
   const sign = run.direction === 'down' ? -1 : 1
   if (run.chain.shape === 'same' && run.chain.step === 1) return valueAt(run, item.count + 10)
   return valueAt(run, item.from + 2) - sign
-}
-
-/** Types the shown arithmetic problem's answer and waits for the server to store the try */
-async function answerArithmetic(
-  page: Page,
-  request: APIRequestContext,
-  playerId: string,
-  planId: string,
-  touch: boolean
-) {
-  await expect(page.locator('[data-component="active-session"]')).toHaveAttribute(
-    'data-phase',
-    'inputting',
-    { timeout: 20000 }
-  )
-  const problem = page.locator('[data-component="vertical-problem"][data-status="active"]')
-  await expect(problem).toBeVisible({ timeout: 15000 })
-  const value = await problem.getAttribute('data-correct-answer')
-  if (!value) throw new Error('No data-correct-answer on vertical problem')
-  const before = (await getPlan(request, playerId, planId)).results.length
-  await expect(page.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
-  if (touch) {
-    // A right answer submits itself
-    for (const digit of value) await keypad(page, digit)
-  } else {
-    const cells = problem.locator('[data-element="answer-cell"]')
-    await expect(async () => {
-      if ((await cells.count()) === 0) await page.keyboard.press(value[0])
-      await expect(cells).not.toHaveCount(0, { timeout: 1000 })
-    }).toPass({ timeout: 10000 })
-    for (const digit of value.slice(1)) await page.keyboard.press(digit)
-    if (await problem.isVisible()) await page.keyboard.press('Enter')
-  }
-  await expect
-    .poll(async () => (await getPlan(request, playerId, planId)).results.length, {
-      timeout: 15000,
-    })
-    .toBe(before + 1)
 }
 
 async function keypad(page: Page, key: string) {
@@ -264,7 +227,7 @@ for (const view of [
         if (watcher) await watcher.goto(`/practice/${playerId}/observe`)
 
         for (let i = 0; i < (plan.parts[0].slots?.length ?? 0); i++) {
-          await answerArithmetic(page, request, playerId, sessionId, view.touch)
+          await answerArithmetic(page, request, playerId, sessionId, { touch: view.touch })
         }
         await throughBreak(page)
         const s = counting(page)
