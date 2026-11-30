@@ -52,21 +52,15 @@ export function SorobanProblemArea({
           // it does not (centring the scroller itself would overflow at both
           // ends, the top out of reach). The help fills the area from its
           // top, its picture sized to the room (StepHelp); the floating
-          // abacus button's room is StepHelp's, beside Back/Next. The 1.75rem
-          // on top compensates for the shell placing this box under the
-          // session bar, which is taller than the shell's fixed top allows;
-          // it goes when Gitea #51 gives the shell the bar's real height. The
-          // same strip is told to the browser as scroll padding, so a scroll
-          // to a control (focus, a screen reader, scrollIntoView) stops below
-          // the bar, not under it. A step change keeps the scroll where it
-          // is: Next stays under the finger that pressed it
+          // abacus button's room is StepHelp's, beside Back/Next. A step
+          // change keeps the scroll where it is: Next stays under the finger
+          // that pressed it
           overflowY: 'auto',
           overflowX: 'hidden',
           overscrollBehavior: 'contain',
-          padding: { base: '1.75rem 1rem 1rem', md: '1.5rem 2rem' },
-          scrollPaddingTop: { base: '1.75rem', md: '1.5rem' },
+          padding: { base: '1rem', md: '1.5rem 2rem' },
           '&[data-help="open"]': {
-            padding: { base: '1.75rem 0.25rem 0.5rem', md: '1.5rem 2rem' },
+            padding: { base: '0.25rem 0.25rem 0.5rem', md: '1.5rem 2rem' },
           },
         }),
         className

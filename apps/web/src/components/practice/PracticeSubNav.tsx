@@ -157,6 +157,13 @@ interface PracticeSubNavProps {
   focusSkills?: string[]
   /** Optional callback when observe session is clicked */
   onObserveSession?: (sessionId: string) => void
+  /**
+   * `sticky` (the default): in the page's flow, stuck under the app nav as
+   * the page scrolls. `column`: the first row of a fixed column the page
+   * places under the app nav (the session page, Gitea #51), so it neither
+   * sticks nor shrinks; the row below it starts where it ends
+   */
+  placement?: 'sticky' | 'column'
 }
 
 // Minimum samples needed for statistical display
@@ -315,6 +322,7 @@ export function PracticeSubNav({
   gameBreakHud,
   focusSkills,
   onObserveSession,
+  placement = 'sticky',
 }: PracticeSubNavProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
@@ -537,9 +545,13 @@ export function PracticeSubNav({
     <nav
       data-component="practice-sub-nav"
       data-context={pageContext}
+      data-placement={placement}
       className={css({
-        position: 'sticky',
-        top: 'var(--app-nav-height)', // Stick below the main nav when scrolling
+        // Sticky: stick below the main nav when scrolling. Column: a row of
+        // the session page's fixed column, positioned only for its z-index
+        position: placement === 'column' ? 'relative' : 'sticky',
+        top: placement === 'column' ? undefined : 'var(--app-nav-height)',
+        flexShrink: placement === 'column' ? 0 : undefined,
         zIndex: 90,
         display: 'flex',
         flexDirection: 'column',
