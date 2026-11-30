@@ -134,9 +134,10 @@ position, and fixing the augmentation alone does not rescue it.
 [`drawn/`](drawn/README.md) holds a second recipe: a reader trained only on
 pictures drawn in Blender from the Studio's 3D abacus model, with a small
 "is this an abacus column?" head that makes it say "unsure" on pictures that
-are not a properly cut abacus. Real pictures are used only to score it: it
-reads 98.5 % of the 2,778 real column pictures, and the steps, times and
-limits are in its README.
+are not a properly cut abacus. Real pictures are used only to score it. The
+published run of its base reader reads 98.5 % of the 2,778 real column
+pictures, but that is one good run: runs range 97.2 to 98.6 %, and the same
+command gave 97.2 and 98.4 %. The steps, times and limits are in its README.
 
 ## Model Architecture
 
