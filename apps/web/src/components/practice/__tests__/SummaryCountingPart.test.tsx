@@ -14,6 +14,7 @@ import type {
   CountingPart,
   TimedCheckIn,
 } from '@/lib/curriculum/parts/counting-by/content'
+import { observedResultsFromReport } from '@/lib/curriculum/observer-report'
 import { reportOf, SESSION_REPORT_NOW } from '@/test/fixtures/session-report'
 import { threeKindPlan } from '@/test/fixtures/three-kind-plan'
 import { ProblemsToReviewPanel } from '../ProblemsToReviewPanel'
@@ -163,5 +164,20 @@ describe('the summary of a session with a Counting by part (T11)', () => {
     const { problems } = summaryOf([rowOf(0, 21), rowOf(1, 30), rowOf(2, 39)])
     expect(problems).toHaveLength(0)
     expect(screen.getByText(/Perfect!/)).toBeInTheDocument()
+  })
+
+  it('a watcher reads each stretch as focus: its fact purpose is not one of the four', () => {
+    const plan = threeKindPlan({
+      parts: [part as unknown as SessionPart],
+      results: [rowOf(0, 24), rowOf(1, 30)],
+      currentPartIndex: 0,
+      status: 'in_progress',
+    })
+    const report = reportOf({ plan, gameResults: [], song: null, now: SESSION_REPORT_NOW })
+    const observed = observedResultsFromReport(report, plan.parts)
+    expect(observed.map((r) => [r.itemId, r.purpose, r.answer])).toEqual([
+      ['c0', 'focus', 21],
+      ['c1', 'focus', 30],
+    ])
   })
 })

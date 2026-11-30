@@ -107,12 +107,22 @@ export function observedResultsFromReport(
       answer: facts.answer,
       studentAnswer: String(t.answer),
       isCorrect: t.isCorrect,
-      purpose: (facts.purpose as ObservedResult['purpose'] | undefined) ?? 'focus',
+      purpose: purposeOf(facts.purpose),
       responseTimeMs: t.effectiveMs ?? 0,
       recordedAt: t.recordedAt,
     })
   }
   return out
+}
+
+/**
+ * A fact's purpose as the result lists colour it: a kind's own word (Counting
+ * by's `counting`) is not one of the four, and reads as focus
+ */
+function purposeOf(purpose: string | undefined): ObservedResult['purpose'] {
+  return purpose === 'reinforce' || purpose === 'review' || purpose === 'challenge'
+    ? purpose
+    : 'focus'
 }
 
 /** Items done of planned: the live position's, else (ended) attempted of planned. */
