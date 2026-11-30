@@ -15,7 +15,7 @@ export type LineSize = 'item' | 'watch' | 'card' | 'compact'
 // Each size a class of its own, written out so Panda extracts it (a value
 // looked up at run time gets no class)
 const FONT: Record<LineSize, string> = {
-  item: css({ fontSize: { base: '3.25rem', md: '4rem' } }),
+  item: css({ fontSize: { base: '2.75rem', md: '3.5rem' } }),
   watch: css({ fontSize: { base: '2rem', md: '2.5rem' } }),
   card: css({ fontSize: '1.5rem' }),
   compact: css({ fontSize: '0.875rem' }),
@@ -61,7 +61,7 @@ export function TimesTablesLine({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: small ? '0.2em' : '0.4em',
+        gap: small ? '0.2em' : '0.35em',
         fontWeight: 'bold',
         lineHeight: 1.1,
         fontVariantNumeric: 'tabular-nums',
@@ -80,8 +80,8 @@ export function TimesTablesLine({
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          minWidth: small ? '1.6em' : '1.9em',
-          minHeight: small ? '1.3em' : '1.75em',
+          minWidth: small ? '1.6em' : '1.55em',
+          minHeight: small ? '1.3em' : '1.45em',
           padding: small ? '0 0.15em' : '0 0.2em',
           borderRadius: small ? '4px' : '16px',
           border: small ? '1px solid' : '3px solid',
