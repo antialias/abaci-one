@@ -160,8 +160,53 @@ async function throughBreak(page: Page) {
   if (await notice.isVisible()) await page.locator('[data-action="continue-abacus-notice"]').click()
 }
 
+/**
+ * Waits until the floating abacus button has stopped moving (it slides
+ * 0.6 s when the keypad comes and goes): its animations that end finished
+ * and its box the same on two animation frames in a row
+ */
+async function abacusAtRest(page: Page) {
+  await page.evaluate(async () => {
+    const boxes = () =>
+      [...document.querySelectorAll('[data-component="my-abacus"]')]
+        .map((el) => {
+          const r = el.getBoundingClientRect()
+          return `${r.x},${r.y},${r.width},${r.height}`
+        })
+        .join('|')
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+    for (const el of document.querySelectorAll('[data-component="my-abacus"]')) {
+      // Only the ones that end: its glow pulses for ever
+      const ending = el
+        .getAnimations({ subtree: true })
+        .filter((a) => a.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY)
+      await Promise.all(ending.map((a) => a.finished.catch(() => {})))
+    }
+    let last = boxes()
+    for (;;) {
+      await frame()
+      const now = boxes()
+      if (now === last) return
+      last = now
+    }
+  })
+}
+
 const counting = (page: Page) =>
   page.locator('[data-component="active-session"][data-kind="counting_by"]')
+
+// One flag, saved before the file's tests and put back after them all; the
+// tests run one after another so neither can see the other's flag state
+test.describe.configure({ mode: 'serial' })
+test.beforeAll(async ({ request }) => {
+  flagBefore = await setFlag(request, true)
+})
+test.afterAll(async ({ request }) => {
+  const r = await request.patch(`/api/admin/feature-flags/${FLAG}`, {
+    data: { enabled: flagBefore.enabled },
+  })
+  expect(r.ok(), await r.text()).toBeTruthy()
+})
 
 for (const view of [
   { width: 390, height: 844, touch: true },
@@ -174,23 +219,15 @@ for (const view of [
       hasTouch: view.touch,
       isMobile: view.touch,
     })
-    test.beforeAll(async ({ request }) => {
-      flagBefore = await setFlag(request, true)
-    })
-    test.afterAll(async ({ request }) => {
-      const r = await request.patch(`/api/admin/feature-flags/${FLAG}`, {
-        data: { enabled: flagBefore.enabled },
-      })
-      expect(r.ok(), await r.text()).toBeTruthy()
-    })
-
     test('the gate, the prompt, a timed check-in off the way, a slip, the gate again → summary', async ({
       page,
       context,
       request,
     }) => {
       const shot = async (name: string) => {
-        if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${view.width}.png` })
+        if (!SHOTS) return
+        await abacusAtRest(page)
+        await page.screenshot({ path: `${SHOTS}/${name}-${view.width}.png` })
       }
       const type = async (value: number) => {
         for (const d of String(value)) {
@@ -251,6 +288,8 @@ for (const view of [
         // The timer at its 20 s floor (picture 5)
         await expect(s).toHaveAttribute('data-stage', 'timed', { timeout: 30_000 })
         await expect(s.locator('[data-element="counting-timed"]')).toHaveText('Where are you now?')
+        // No keypad on screen: a Submit button
+        if (!view.touch) await expect(page.locator('[data-action="submit"]')).toBeVisible()
         await shot('5-timer-check-in')
         const off = offTheWay(runOf(first), first)
         await type(off)
@@ -305,6 +344,7 @@ for (const view of [
         await s.locator('[data-action="counting-cue"]').click()
         await type(expectedOf(second))
         // The answer box with its value (picture 3)
+        if (!view.touch) await expect(page.locator('[data-action="submit"]')).toBeEnabled()
         await shot('3-check-in-after-the-target')
         await enter()
         await expect(s.locator('[data-element="counting-on-track"]')).toBeVisible({
@@ -365,7 +405,7 @@ for (const view of [
         await expect(summary).toContainText('Counting by')
         await expect(summary.locator('[data-component="problems-to-review-panel"]')).toBeVisible()
         await expect(summary.locator('[data-component="counting-try-card"]').first()).toBeVisible()
-        if (SHOTS) await page.screenshot({ path: `${SHOTS}/summary-${view.width}.png` })
+        await shot('summary')
       } finally {
         await request.delete(`/api/players/${playerId}`).catch(() => {})
       }
