@@ -2,13 +2,18 @@
  * @vitest-environment node
  *
  * The number size census (`scripts/number-size-census.ts`, N9.4) against a
- * test database: seeded kids with a completed session get one row per
+ * test database, copied to a file and opened the way the census opens it
+ * (read-only): seeded kids with a completed session get one row per
  * presentation with the entry's answer, the stored flag config is the one
- * used (the migration seeds it), an archived kid and a kid with no completed session are left out,
- * and the census writes nothing.
+ * used (the migration seeds it), an archived kid and a kid with no completed
+ * session are left out. A write through the census's client throws, and a
+ * remote database URL is refused before any connection.
  */
 
-import { eq, getTableName } from 'drizzle-orm'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as schema from '@/db/schema'
 import { SeededRandom } from '@/lib/SeededRandom'
@@ -35,27 +40,24 @@ vi.mock('../db', () => ({
   schema,
 }))
 
-const { numberSizeCensus, formatCensus } = await import('../../scripts/number-size-census')
-
-/** Every table's row count: the census must leave them all as they were */
-async function counts(eph: EphemeralDbResult): Promise<Record<string, number>> {
-  const out: Record<string, number> = {}
-  for (const table of [
-    schema.players,
-    schema.sessionPlans,
-    schema.playerSkillMastery,
-    schema.featureFlags,
-    schema.abacusSettings,
-    schema.playerAbacusIdentity,
-  ]) {
-    out[getTableName(table)] = (await eph.db.select().from(table)).length
-  }
-  return out
-}
+const { numberSizeCensus, formatCensus } = await import('../../scripts/number-size-census-core')
+const { censusDbFile } = await import('../../scripts/number-size-census')
+const { openReadOnlyDb } = await import('../../scripts/census-readonly-db')
 
 describe('the number size census (N9.4)', () => {
   let eph: EphemeralDbResult
   const ids = new Map<string, string>()
+  const dir = mkdtempSync(path.join(tmpdir(), 'number-size-census-'))
+  let copies = 0
+
+  /** The seeded database as a file, and the census's read-only client on it, set as `@/db` */
+  async function readOnlyCopy() {
+    const file = path.join(dir, `copy-${copies++}.db`)
+    await eph.sqlite.backup(file)
+    const ro = openReadOnlyDb(censusDbFile(file))
+    setCurrentEphemeralDb(ro as never)
+    return ro
+  }
 
   beforeAll(async () => {
     eph = createEphemeralDatabase()
@@ -93,12 +95,12 @@ describe('the number size census (N9.4)', () => {
   afterAll(() => {
     setCurrentEphemeralDb(null)
     eph.cleanup()
+    rmSync(dir, { recursive: true, force: true })
   })
 
-  it('one row per kid per presentation, at the seeded flag config; writes nothing', async () => {
-    const before = await counts(eph)
+  it('one row per kid per presentation, at the seeded flag config, through a read-only client', async () => {
+    await readOnlyCopy()
     const { config, rows } = await numberSizeCensus()
-    expect(await counts(eph)).toEqual(before)
     expect(config).toEqual({ stretchShare: 0.2, minTerms: 5 })
     const kids = new Set(rows.map((r) => r.playerId))
     expect(kids).toEqual(new Set([ids.get('Beginner'), ids.get('Advanced')]))
@@ -124,6 +126,7 @@ describe('the number size census (N9.4)', () => {
       .update(schema.featureFlags)
       .set({ config: JSON.stringify({ stretchShare: 0.25, minTerms: 0 }) })
       .where(flag)
+    await readOnlyCopy()
     try {
       const { config, rows } = await numberSizeCensus(ids.get('Advanced'))
       expect(config).toEqual({ stretchShare: 0.25, minTerms: 0 })
@@ -135,7 +138,51 @@ describe('the number size census (N9.4)', () => {
         stretchDigits: null,
       })
     } finally {
+      setCurrentEphemeralDb(eph.db)
       await eph.db.update(schema.featureFlags).set({ config: seeded.config }).where(flag)
     }
+  })
+
+  it('a write through the census’s client throws, and leaves the file as it was', async () => {
+    const ro = await readOnlyCopy()
+    const before = (await ro.select().from(schema.players)).length
+    expect(() =>
+      ro
+        .update(schema.players)
+        .set({ name: 'Changed' })
+        .where(eq(schema.players.id, ids.get('Advanced')!))
+        .run()
+    ).toThrow(/readonly/i)
+    expect(() =>
+      ro
+        .insert(schema.players)
+        .values({
+          id: 'x',
+          userId: 'census-user',
+          name: 'X',
+          emoji: 'x',
+          color: '#000',
+          createdAt: new Date(),
+        })
+        .run()
+    ).toThrow(/readonly/i)
+    expect((await ro.select().from(schema.players)).length).toBe(before)
+    setCurrentEphemeralDb(eph.db)
+  })
+
+  it('refuses anything but a local file, before any connection', () => {
+    for (const url of [
+      'http://libsql.abaci.svc.cluster.local:8080',
+      'https://db.example.com',
+      'libsql://db.example.turso.io',
+      'ws://db.example.com',
+      'wss://db.example.com',
+    ]) {
+      expect(() => censusDbFile(url), url).toThrow(/local database file only/)
+    }
+    expect(() => censusDbFile(undefined)).toThrow(/Give the census a database file/)
+    expect(() => censusDbFile(path.join(dir, 'missing.db'))).toThrow(/No database file/)
+    // Opening a missing file creates nothing
+    expect(() => openReadOnlyDb(path.join(dir, 'missing.db'))).toThrow()
   })
 })
