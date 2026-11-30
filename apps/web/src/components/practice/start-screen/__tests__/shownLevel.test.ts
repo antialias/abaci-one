@@ -89,4 +89,25 @@ describe('shownLevel', () => {
       'label',
     ])
   })
+
+  it("a refetch of /offers mid-visit: the note returns only once the server's level is the one chosen", () => {
+    // The start screen keeps the plan it first read as `initialPlan` and takes
+    // each refetch's kinds: the nudge stays this visit's either way
+    const refetched = (level: number) =>
+      ({
+        ...view(nudged, true),
+        offer: {
+          level: { level, of: 6, label: labels[level - 1], labels, note: `At ${level}.` },
+        } as unknown as PartView['offer'],
+      }) as PartView
+    // The refetch landed before the nudge was saved: the server still says 2
+    expect(shownLevel(refetched(2), before)).toEqual({ level: 4, of: 6, label: '4 columns' })
+    // After the save the server reads the nudge: its note is about level 4
+    expect(shownLevel(refetched(4), before)).toEqual({
+      level: 4,
+      of: 6,
+      label: '4 columns',
+      note: 'At 4.',
+    })
+  })
 })

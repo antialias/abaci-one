@@ -8,8 +8,13 @@
  */
 
 import { useTheme } from '@/contexts/ThemeContext'
+import type { AbacusRods } from '@/lib/curriculum/parts/kind'
 import { css } from '../../../../styled-system/css'
 import { PanelLabel } from './PanelCard'
+import { RodsLine, type RodsLineKid } from './RodsLine'
+
+/** The kid whose start screen this is */
+export type LevelPanelKid = RodsLineKid
 
 export interface LevelPanelProps {
   level: number
@@ -22,11 +27,18 @@ export interface LevelPanelProps {
   note?: string
   /** The highest level Harder may set, when below `of` (`LevelInfo.max`); absent = `of` */
   max?: number
+  /**
+   * The rods the ladder was worked out on (`LevelInfo.rods`): a line naming
+   * them, with a grown-up's control to set them; absent (or no `kid`) draws none
+   */
+  rods?: AbacusRods
+  /** The kid, for the rods line's name and its save */
+  kid?: LevelPanelKid
   /** Easier (−1) or Harder (+1); the button is disabled at the ends of the ladder */
   onNudge: (direction: 1 | -1) => void
 }
 
-export function LevelPanel({ level, of, label, note, max, onNudge }: LevelPanelProps) {
+export function LevelPanel({ level, of, label, note, max, rods, kid, onNudge }: LevelPanelProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
   const button = css({
@@ -97,6 +109,7 @@ export function LevelPanel({ level, of, label, note, max, onNudge }: LevelPanelP
           Moves up by itself after 9 right out of 10.
         </div>
       )}
+      {rods && kid && <RodsLine rods={rods} kid={kid} />}
     </div>
   )
 }

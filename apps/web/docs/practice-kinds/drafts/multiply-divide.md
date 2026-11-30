@@ -257,11 +257,12 @@ of the soroban; the help's picture draws the rightmost 9 rods of their 17 with t
   whole ladder and where this abacus stops. `nextLevel` is called with `steps = fit`. The trace's `level`
   carries both.
 - When `fit < levels.length`, `LevelInfo.note` (the same drafts' kind-blind optional field, drawn by
-  `LevelPanel` under the labels) is SH1:
-  `Levels past {fit} need a wider abacus. {Name}'s abacus is set to {rods} rods — if it has more, change it
-  in Abacus Studio.` with "Abacus Studio" a link to `/create/abacus` with the kid picked (where the kid's
-  "my abacus" record is saved). Offer, never
-  change: the app neither guesses nor alters the setting.
+  `LevelPanel` under the labels) is SH1: `Levels past {fit} need a wider abacus.` `level()` also returns
+  `rods: { count, saved }` (`LevelInfo.rods`, kind-blind), and `LevelPanel` draws the rods line
+  (`{Name}'s abacus: {rods} rods`, `(not set yet)` when none is saved for the kid) with a grown-up's
+  control to set the kid's `columns` right there; the too-few-rods standing carries the same `rods` and
+  the add list draws the same line under the locked sentence. The app never guesses the rods: only a
+  grown-up's save changes them. (Amended 2026-11-30: SH1 used to point at Abacus Studio.)
 - **Looks-mastered is only at the full top.** `heldTop` at a capped top does not make a `looks-mastered`
   offer (the right next step is a wider abacus, not removal): standing stays `ready`, and the note says why.
 - When the rods grow, `fit` grows and the ladder continues from the level the kid is at; nothing is reset.
@@ -931,7 +932,7 @@ the tier that built it; one review per PR, then ship.
 | DV8 not yet, too few rods | `Divide needs an abacus with at least {min} rods; {name}'s has {rods}.` (Added 2026-11-30, MU7's form: when the kid's rods fit no level, `fit(rods) = 0`; `{min}` is level 1's `rodsFor`. It stands before DV2 and DV3; no `Levels past…` note goes with it, and the planner builds no part.) |
 | DV-S1, DV-Q1 … DV-R3 | as §8.5 |
 | DV-E1 … DV-E4 | as §9 |
-| SH1 cap note | `Levels past {fit} need a wider abacus. {Name}'s abacus is set to {rods} rods — if it has more, change it in Abacus Studio.` |
+| SH1 cap note | `Levels past {fit} need a wider abacus.` (Amended 2026-11-30: the level panel draws the rods as their own line under it, `{Name}'s abacus: {rods} rods`, with `(not set yet)` when they are not saved for the kid, and a grown-up's Change/Set that saves the kid's `columns` in place (`LevelInfo.rods`); the note no longer sends anyone to Abacus Studio. Was: `… {Name}'s abacus is set to {rods} rods — if it has more, change it in Abacus Studio.`) |
 | SH2 looks mastered | = C15 `At the top level for three sessions in a row.` |
 
 ---
@@ -939,7 +940,7 @@ the tier that built it; one review per PR, then ship.
 ## 17. Questions only the owner can answer
 
 1. **The names.** Answered 2026-11-29: Times tables, Multiply, Divide.
-2. **Which abacus is each kid's**: save each kid's abacus in Abacus Studio (4 and 17 columns), since the
+2. **Which abacus is each kid's**: save each kid's abacus (4 and 17 columns), on the start screen or in Abacus Studio, since the
    ladders are bounded by it and nobody else can say.
 3. **Whether a kid with a wide abacus should ever be shown the school's full layout** (the second number set
    at the left). This spec says no, one layout for everyone (D12); it is a setting later if he wants it.

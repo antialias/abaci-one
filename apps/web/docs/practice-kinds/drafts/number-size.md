@@ -181,7 +181,7 @@ export interface KidFacts { …; /** rods of the kid's abacus (N5), published by
   - not ready, skills (C87): `Wider numbers open when ${frontier.name} are practiced and mastered. ${solidCount} of ${total} there.`
   - not ready, length (C88a / C88b): `Wider numbers open once problems of five or more numbers go well. ${count} of 10 so far.` / `… ${right} of the last 10 right; 9 needed.`
   - at the top (C89): `The widest numbers this practice has.`
-  - rods (C90): `Numbers wider than ${digits} digits need an abacus with more than ${rods} rods. The abacus is set to ${rods} rods in Settings → Abacus.`
+  - rods (C90): `Numbers wider than ${digits} digits need an abacus with more than ${rods} rods.` (Amended 2026-11-30: Abacus's `LevelInfo` carries `rods: { count, saved }` and the level panel draws the kid's rods with a grown-up's control to set them under the note, so the note no longer says where to change them.)
   - behind Abacus (C91): `Visualize goes wider once Abacus has.` / `Linear goes wider once Abacus has.`
 - **Settings.** `abacus` and `visualization` gain `settings: { defaults: {}, parse: parseSizeSettings }`; `parseLinearSettings` accepts `level` beside `abacus`. `parseSizeSettings(value)` answers `{ level }` for a well-formed nudge (`parsePacedSettings`' rule with `SIZE_STEPS`), `null` for anything else, **and `null` for an object with no `level`**, so `canonicalize` writes no `settings: {}` on a part that has none (A30 (14) compares canonical plans for Start's reuse). A nudge saved with the flag off is kept and ignored until the flag is on.
 - **Nothing for a kid whose flag is off**, and for a kid whose plan has only Flash, Listening, Read the abacus or Friends.

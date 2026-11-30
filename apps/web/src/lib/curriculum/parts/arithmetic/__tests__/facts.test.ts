@@ -51,7 +51,7 @@ describe("arithmetic's planner publishes it", () => {
     widestAnswerDigits: number | undefined,
     noSkills = false,
     practisingSkillIds?: string[],
-    more: { abacusRods?: number; weakSkillIds?: string[] } = {}
+    more: { abacusRods?: number; abacusRodsSaved?: boolean; weakSkillIds?: string[] } = {}
   ) =>
     ({
       standing: {},
@@ -83,6 +83,23 @@ describe("arithmetic's planner publishes it", () => {
     expect(arithmeticPlanner.facts?.(ctx(undefined, true, undefined, { abacusRods: 4 }))).toEqual({
       abacusRods: 4,
     })
+  })
+
+  it('and whether they are saved for the kid as `facts.abacusRodsSaved`, only when they are', () => {
+    expect(
+      arithmeticPlanner.facts?.(
+        ctx(undefined, true, undefined, { abacusRods: 13, abacusRodsSaved: true })
+      )
+    ).toEqual({ abacusRods: 13, abacusRodsSaved: true })
+    expect(
+      arithmeticPlanner.facts?.(
+        ctx(undefined, true, undefined, { abacusRods: 4, abacusRodsSaved: false })
+      )
+    ).toEqual({ abacusRods: 4 })
+    // Never without the rods
+    expect(
+      arithmeticPlanner.facts?.(ctx(undefined, true, undefined, { abacusRodsSaved: true }))
+    ).toEqual({})
   })
 
   it('and the weak skills as `facts.weakSkillIds` (counting by CB6.1)', () => {

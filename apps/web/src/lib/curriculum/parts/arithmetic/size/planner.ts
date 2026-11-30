@@ -47,6 +47,8 @@ export interface SizeContext {
   config: SizeConfig
   /** The kid's rods (`abacusRodsOf`) */
   rods: number
+  /** Whether the rods are saved for this kid (`abacusRodsOf`'s `saved`); absent: not saved */
+  rodsSaved?: boolean
   /** Linear-ready before the teacher's vetoes, and in practice: what a stretch problem uses */
   solidSkillIds: ReadonlySet<string>
   entries: Readonly<Record<SizePresentation, SizeEntry>>
@@ -115,6 +117,8 @@ function stretchSkillsOf(
 export function sizeContextOf(params: {
   config: SizeConfig
   rods: number
+  /** Whether the rods are saved for this kid (absent: not saved) */
+  rodsSaved?: boolean
   rows: readonly PacedHistoryRow[]
   explanation: Pick<LinearReadinessExplanation, 'readyBeforeVetoSkillIds' | 'frontier'>
   skillMastery: readonly Pick<PlayerSkillMastery, 'skillId' | 'practiceLevel'>[]
@@ -148,6 +152,7 @@ export function sizeContextOf(params: {
   return {
     config,
     rods,
+    rodsSaved: params.rodsSaved ?? false,
     solidSkillIds,
     entries,
     histories,
@@ -189,7 +194,7 @@ function stretchingNote(digits: number, share: number): string {
 /** C90: the kid's rods hold Abacus where it is */
 function rodsNote(rods: number): string {
   const digits = widestTermDigitsOf(rods)
-  return `Numbers wider than ${digits} digits need an abacus with more than ${rods} rods. The abacus is set to ${rods} rods; a grown-up can change it in Abacus Studio.`
+  return `Numbers wider than ${digits} digits need an abacus with more than ${rods} rods.`
 }
 
 /** C91: the head never goes wider than the beads */
@@ -270,6 +275,10 @@ export function sizePlanOf(
       labels: SIZE_LABELS,
       note,
       ...(cap < SIZE_STEPS ? { max: cap } : {}),
+      // Abacus's ladder stops at the rods; the head's follows Abacus, not the rods
+      ...(presentation === 'abacus'
+        ? { rods: { count: size.rods, saved: size.rodsSaved ?? false } }
+        : {}),
     },
     level,
     cap,

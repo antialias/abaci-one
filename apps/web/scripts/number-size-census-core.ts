@@ -136,7 +136,7 @@ async function rowsOf(
 ): Promise<CensusRow[]> {
   const linearOn = linear?.enabled ?? false
   const linearConfig = linear?.config
-  const [skillMastery, history, vetoes, rows, rods, termRanges, prefs] = await Promise.all([
+  const [skillMastery, history, vetoes, rows, rodsRead, termRanges, prefs] = await Promise.all([
     getAllSkillMastery(kid.id),
     getRecentSessionResults(kid.id, BKT_INTEGRATION_CONFIG.sessionHistoryDepth),
     getLinearReadinessVetoes(kid.id),
@@ -155,10 +155,13 @@ async function rowsOf(
     vetoedCategories: vetoes,
     policy: resolveLinearEntryPolicy(linearConfig),
   })
+  // The count is what sizes the ladder; where it came from is the start screen's
+  const rods = rodsRead.count
   const plan = planOfPreferences(prefs).plan
   const size = sizeContextOf({
     config,
     rods,
+    rodsSaved: rodsRead.saved,
     rows,
     explanation,
     skillMastery,

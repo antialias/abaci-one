@@ -21,6 +21,7 @@
 
 import { eq } from 'drizzle-orm'
 import { db, schema } from '@/db'
+import type { AbacusRods } from './parts/kind'
 
 /** The rods with no record (both columns' own default) */
 export const DEFAULT_ABACUS_RODS = 4
@@ -33,14 +34,15 @@ function usableRods(value: unknown): number | undefined {
 }
 
 /**
- * The rods of this kid's abacus: the kid's "my abacus" columns, else the
- * account's `physical_abacus_columns`, else `DEFAULT_ABACUS_RODS` (also for
- * a player that does not exist). One query. A guest's player belongs to the
+ * The rods of this kid's abacus: the kid's "my abacus" columns (`saved`),
+ * else the account's `physical_abacus_columns`, else `DEFAULT_ABACUS_RODS`
+ * (also for a player that does not exist); the last two are not saved for
+ * this kid. One query. A guest's player belongs to the
  * guest's own user row, so a guest reads the same way; its account row
  * exists once its abacus settings were first fetched (GET
  * /api/abacus-settings creates it with 4).
  */
-export async function abacusRodsOf(playerId: string): Promise<number> {
+export async function abacusRodsOf(playerId: string): Promise<AbacusRods> {
   const rows = await db
     .select({
       kid: schema.playerAbacusIdentity.columns,
@@ -55,7 +57,9 @@ export async function abacusRodsOf(playerId: string): Promise<number> {
     .where(eq(schema.players.id, playerId))
     .limit(1)
   const row = rows[0]
-  return usableRods(row?.kid) ?? usableRods(row?.account) ?? DEFAULT_ABACUS_RODS
+  const kid = usableRods(row?.kid)
+  if (kid !== undefined) return { count: kid, saved: true }
+  return { count: usableRods(row?.account) ?? DEFAULT_ABACUS_RODS, saved: false }
 }
 
 /** The widest term that still leaves a rod for the answer: `rods − 1`, at least 1 */

@@ -34,6 +34,7 @@ export interface ArithmeticFactInputs {
   widestAnswerDigits?: number
   practisingSkillIds?: readonly string[]
   abacusRods?: number
+  abacusRodsSaved?: boolean
   weakSkillIds?: readonly string[]
   /** The linear-readiness explanation's learned skills (`learnedSkillIds`), when the load computed one */
   learnedSkillIds?: ReadonlySet<string>
@@ -44,6 +45,7 @@ export function arithmeticFacts({
   widestAnswerDigits,
   practisingSkillIds,
   abacusRods,
+  abacusRodsSaved,
   weakSkillIds,
   learnedSkillIds,
 }: ArithmeticFactInputs): KidFacts {
@@ -51,6 +53,8 @@ export function arithmeticFacts({
     ...(widestAnswerDigits === undefined ? {} : { widestAnswerDigits }),
     ...(practisingSkillIds && practisingSkillIds.length > 0 ? { practisingSkillIds } : {}),
     ...(abacusRods === undefined ? {} : { abacusRods }),
+    // Said only beside the rods, and only when true: absent reads as not saved
+    ...(abacusRods !== undefined && abacusRodsSaved ? { abacusRodsSaved } : {}),
     ...(weakSkillIds && weakSkillIds.length > 0 ? { weakSkillIds } : {}),
     ...(learnedSkillIds && learnedSkillIds.size > 0
       ? { learnedSkillIds: [...learnedSkillIds] }

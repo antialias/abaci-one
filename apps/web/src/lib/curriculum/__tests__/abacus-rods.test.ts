@@ -71,33 +71,38 @@ describe('abacusRodsOf', () => {
 
   it('is 4 with neither record', async () => {
     expect(DEFAULT_ABACUS_RODS).toBe(4)
-    expect(await abacusRodsOf(playerId)).toBe(4)
+    expect(await abacusRodsOf(playerId)).toEqual({ count: 4, saved: false })
   })
 
   it('is 4 for a player that does not exist', async () => {
-    expect(await abacusRodsOf('no-such-player')).toBe(4)
+    expect(await abacusRodsOf('no-such-player')).toEqual({ count: 4, saved: false })
   })
 
   it("is the account's setting when the kid has no identity row", async () => {
     await accountSays(7)
-    expect(await abacusRodsOf(playerId)).toBe(7)
+    expect(await abacusRodsOf(playerId)).toEqual({ count: 7, saved: false })
   })
 
   it("is the kid's identity columns over the account's setting", async () => {
     await accountSays(5)
     await kidSays(playerId, 17)
-    expect(await abacusRodsOf(playerId)).toBe(17)
+    expect(await abacusRodsOf(playerId)).toEqual({ count: 17, saved: true })
   })
 
   it("is the kid's identity columns with no account row", async () => {
     await kidSays(playerId, 13)
-    expect(await abacusRodsOf(playerId)).toBe(13)
+    expect(await abacusRodsOf(playerId)).toEqual({ count: 13, saved: true })
+  })
+
+  it('lets a value outside 1-21 fall through to the default, not saved', async () => {
+    await kidSays(playerId, 0)
+    expect(await abacusRodsOf(playerId)).toEqual({ count: 4, saved: false })
   })
 
   it('lets a value outside 1-21 fall through to the next source', async () => {
     await accountSays(6)
     await kidSays(playerId, 40)
-    expect(await abacusRodsOf(playerId)).toBe(6)
+    expect(await abacusRodsOf(playerId)).toEqual({ count: 6, saved: false })
   })
 
   it("gives two kids of one account their own numbers, as the standing load's `facts.abacusRods`", async () => {
@@ -109,6 +114,11 @@ describe('abacusRodsOf', () => {
       arithmeticPlanner.facts?.(await arithmeticPlanner.loadContext(id, new Date()))
     expect((await factsOf(playerId))?.abacusRods).toBe(17)
     expect((await factsOf(SIBLING))?.abacusRods).toBe(5)
+    expect((await factsOf(playerId))?.abacusRodsSaved).toBe(true)
+    // An account's setting is not the kid's own: published, not saved
+    await ephemeralDb.db.delete(schema.playerAbacusIdentity)
+    expect(await factsOf(playerId)).toMatchObject({ abacusRods: 4 })
+    expect(await factsOf(playerId)).not.toHaveProperty('abacusRodsSaved')
     // No history, so no BKT results and no weak skills
     expect(await factsOf(playerId)).not.toHaveProperty('weakSkillIds')
   })
@@ -145,6 +155,7 @@ describe('abacusRodsOf', () => {
     it("publishes the kid's rods and the weak skills the sessionMode targets", async () => {
       const facts = await sessionFacts('adaptive-bkt', remediation)
       expect(facts?.abacusRods).toBe(9)
+      expect(facts?.abacusRodsSaved).toBe(true)
       expect(facts?.weakSkillIds).toEqual([WEAK])
     })
 

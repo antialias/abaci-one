@@ -310,7 +310,20 @@ export function StartPracticeModalProvider({
   )
   // The plan on screen (practice-kinds A28.11): drawn from `/offers`, edited
   // only by a grown-up's tap, saved with the preferences, sent at Start
-  const [offers] = useState<OffersResponse>(() => offersProp ?? fallbackOffers(savedPreferences))
+  const [firstOffers] = useState<OffersResponse>(
+    () => offersProp ?? fallbackOffers(savedPreferences)
+  )
+  // Every kind's standing and level follow `/offers`' latest answer (a save of
+  // the plan or of the kid's rods refetches it), so a cap and its note move
+  // with the rods; the plan the draft started from and the offer stay as read
+  // when the dialog opened
+  const offers = useMemo<OffersResponse>(
+    () =>
+      offersProp && offersProp !== firstOffers
+        ? { ...firstOffers, kinds: offersProp.kinds }
+        : firstOffers,
+    [firstOffers, offersProp]
+  )
   const plan = usePlanDraft({
     initialPlan: offers.plan,
     initialPutAway: savedPreferences?.offersPutAway,
@@ -320,11 +333,13 @@ export function StartPracticeModalProvider({
     () => planViewOf(plan.draft, offers.kinds, durationMinutes),
     [plan.draft, offers.kinds, durationMinutes]
   )
-  // The server's offer, unless the draft answers it or it was put away in this visit
+  // The server's offer, unless the draft answers it or it was put away in this
+  // visit; hidden while the kind's live standing is not-yet (the grown-up just
+  // lowered the rods, say), so the card never asks to add a locked part
   const offer = useMemo(() => {
     const shown = visibleOffer(offers.offer, plan.draft, new Set(Object.keys(plan.putAwayHere)))
     const kind = shown ? offers.kinds.find((k) => k.key === shown.key) : undefined
-    return shown && kind ? { offer: shown, kind } : null
+    return shown && kind && kind.standing.state !== 'not-yet' ? { offer: shown, kind } : null
   }, [offers, plan.draft, plan.putAwayHere])
   // The arithmetic parts that run, with their unrounded minutes (today's per-mode estimate)
   const arithmeticMinutes = useMemo(() => {
