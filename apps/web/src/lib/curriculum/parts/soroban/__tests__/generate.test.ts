@@ -13,15 +13,24 @@ import { describe, expect, it } from 'vitest'
 import { yieldToRunner } from '@/test/golden-plan-sample'
 import { createEmptySkillSet } from '@/types/tutorial'
 import {
+  clampLevel,
   type DivideItem,
   divideItems,
   type MultiplyItem,
   multiplyItems,
+  multiplyShape,
   type ProblemInputs,
   productSteps,
   tableLinesOf,
 } from '../generate'
-import { DIVIDE_LEVELS, DIVIDE_NEEDS, fit, MULTIPLY_LEVELS, MULTIPLY_NEEDS } from '../levels'
+import {
+  DIVIDE_LEVELS,
+  DIVIDE_NEEDS,
+  fit,
+  MULTIPLY_LEVELS,
+  MULTIPLY_NEEDS,
+  multiplySkillFit,
+} from '../levels'
 import { divideSteps, multiplySteps, rodsOf } from '../steps'
 
 /** A small seeded source (mulberry32) */
@@ -139,6 +148,134 @@ describe('multiplyItems (T7)', () => {
         expect(step.skills.some((s) => s.startsWith('tenComplements.'))).toBe(false)
         expect(step.skills).not.toContain('advanced.cascadingCarry')
       }
+    }
+  })
+})
+
+const carrying = (item: { a: number; b: number }) =>
+  workMultiply({ itemId: '', ...item }).steps.some(
+    (s) =>
+      s.kind === 'add' &&
+      s.skills.some((k) => k.startsWith('tenComplements.') || k === 'advanced.cascadingCarry')
+  )
+
+describe('Multiply level 5 means carries', () => {
+  it('level 4 is the 2 × 1 problems without a carry, level 5 those with one: disjoint, together all', () => {
+    const four = multiplyShape(4)
+    const five = multiplyShape(5)
+    const key = ([a, b]: readonly [number, number]) => `${a}x${b}`
+    const fours = new Set(four.map(key))
+    for (const pair of five) expect(fours.has(key(pair))).toBe(false)
+    for (const [a, b] of four) expect(carrying({ a, b })).toBe(false)
+    for (const [a, b] of five) expect(carrying({ a, b })).toBe(true)
+    // 81 multiplicands (11–99 but the tens) × 8 multipliers
+    expect(four.length + five.length).toBe(81 * 8)
+  })
+
+  it('every level-5 item carries, within the allowed skills when it can', () => {
+    for (const [solid, practising] of [
+      [new Set(ALL_SKILLS), new Set<string>()],
+      [new Set<string>(), new Set(ALL_SKILLS.filter((s) => s.startsWith('tenComplements.')))],
+    ]) {
+      const items = multiplyItems(inputs({ level: 5, solid, practising }), seeded(5), counter())
+      const allowed = new Set([...solid, ...practising, ...MULTIPLY_NEEDS])
+      for (const item of items) {
+        expect(carrying(item)).toBe(true)
+        expect(item.relaxed).toBeUndefined()
+        for (const step of productSteps(workMultiply(item))) {
+          for (const skill of step.skills) expect(allowed).toContain(skill)
+        }
+      }
+    }
+  })
+
+  it('without a carrying problem inside the skills, takes any carrying one and marks it relaxed', () => {
+    // A ten complement no problem uses: the ladder reaches 5, nothing passes
+    const items = multiplyItems(
+      inputs({ level: 5, solid: new Set(['tenComplements.none']) }),
+      seeded(3),
+      counter()
+    )
+    expect(items).toHaveLength(24)
+    for (const item of items) {
+      expect(carrying(item)).toBe(true)
+      expect(item.relaxed).toBe(true)
+    }
+  })
+
+  it('multiplySkillFit: 4 without a ten-complement addition skill, else the whole ladder', () => {
+    expect(multiplySkillFit([])).toBe(4)
+    expect(multiplySkillFit([...MULTIPLY_NEEDS, 'fiveComplements.4=5-1'])).toBe(4)
+    expect(multiplySkillFit(['tenComplementsSub.-9=+1-10', 'advanced.cascadingCarry'])).toBe(4)
+    expect(multiplySkillFit(['tenComplements.9=10-1'])).toBe(8)
+    expect(multiplySkillFit(new Set(ALL_SKILLS))).toBe(8)
+  })
+
+  it('a kid without ten complements asking for level 5 or more gets level 4', () => {
+    for (const level of [5, 6, 8]) {
+      const items = multiplyItems(inputs({ level, rods: 5 }), seeded(level), counter())
+      const fours = new Set(multiplyShape(4).map(([a, b]) => `${a}x${b}`))
+      for (const item of items) expect(fours.has(`${item.a}x${item.b}`)).toBe(true)
+    }
+  })
+})
+
+describe('the level and the rods (never throws, always fits)', () => {
+  it('clampLevel: a non-number is 1, out of range is clamped, no fit is null', () => {
+    expect(clampLevel(undefined, 6)).toBe(1)
+    expect(clampLevel('3', 6)).toBe(1)
+    expect(clampLevel(Number.NaN, 6)).toBe(1)
+    expect(clampLevel(0, 6)).toBe(1)
+    expect(clampLevel(-2, 6)).toBe(1)
+    expect(clampLevel(9, 6)).toBe(6)
+    expect(clampLevel(4, 6)).toBe(4)
+    expect(clampLevel(4, 0)).toBe(null)
+  })
+
+  it('Multiply 7 and Divide 9 at 4 rods come down to what 4 rods hold', () => {
+    const solid = new Set(ALL_SKILLS)
+    for (const item of multiplyItems(inputs({ level: 7, rods: 4, solid }), seeded(7), counter())) {
+      expect(
+        rodsOf({ op: 'multiply', multiplicand: item.a, multiplier: item.b })
+      ).toBeLessThanOrEqual(4)
+    }
+    for (const item of divideItems(inputs({ level: 9, rods: 4, solid }), seeded(9), counter())) {
+      expect(
+        rodsOf({ op: 'divide', dividend: item.dividend, divisor: item.divisor })
+      ).toBeLessThanOrEqual(4)
+    }
+  })
+
+  it('an abacus too narrow for level 1 gets no items', () => {
+    for (const rods of [0, 1, 2]) {
+      expect(multiplyItems(inputs({ rods, solid: new Set(ALL_SKILLS) }))).toEqual([])
+      expect(divideItems(inputs({ rods }))).toEqual([])
+    }
+  })
+
+  it('rods 1–17 × every level and beyond: no throw, every item fits', async () => {
+    const levels: unknown[] = [-1, 0, ...MULTIPLY_LEVELS.map((l) => l.level), 9, 10, 11, 12, 2.5]
+    for (let rods = 1; rods <= 17; rods++) {
+      for (const level of levels) {
+        for (const solid of [new Set<string>(), new Set(ALL_SKILLS)]) {
+          const p = inputs({ level: level as number, rods, solid, count: 4 })
+          const m = multiplyItems(p, seeded(rods), counter())
+          const d = divideItems(p, seeded(rods), counter())
+          expect(m).toHaveLength(fit(MULTIPLY_LEVELS, rods) === 0 ? 0 : 4)
+          expect(d).toHaveLength(fit(DIVIDE_LEVELS, rods) === 0 ? 0 : 4)
+          for (const item of m) {
+            expect(
+              rodsOf({ op: 'multiply', multiplicand: item.a, multiplier: item.b })
+            ).toBeLessThanOrEqual(rods)
+          }
+          for (const item of d) {
+            expect(
+              rodsOf({ op: 'divide', dividend: item.dividend, divisor: item.divisor })
+            ).toBeLessThanOrEqual(rods)
+          }
+        }
+      }
+      await yieldToRunner()
     }
   })
 })

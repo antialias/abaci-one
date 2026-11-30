@@ -151,3 +151,16 @@ export const DIVIDE_NEEDS = [
   'basic.heavenBeadSubtraction',
   'basic.simpleCombinationsSub',
 ] as const
+
+/**
+ * The Multiply levels a kid's allowed bead skills reach: 4 when the set holds
+ * no ten-complement addition skill (`tenComplements.*`; the `Sub` ones do not
+ * count), so level 5's carries are out of reach; else the whole ladder. The
+ * Multiply kind caps its ladder at `min(fit(rods), multiplySkillFit(allowed))`
+ * and says so in the panel's note; `multiplyItems` clamps to it too.
+ */
+export function multiplySkillFit(allowed: Iterable<string>): number {
+  for (const skill of allowed)
+    if (skill.startsWith('tenComplements.')) return MULTIPLY_LEVELS.length
+  return 4
+}

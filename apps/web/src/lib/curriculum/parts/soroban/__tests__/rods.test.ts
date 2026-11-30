@@ -46,7 +46,8 @@ describe('rodsFor', () => {
       [3, 70, 8],
       [4, 21, 3],
       [4, 34, 2],
-      [5, 16, 4],
+      // The draft's 16 × 4 does not carry on the board (6 fours on an empty rod): level 4's
+      [4, 16, 4],
       [5, 75, 4],
       [6, 5, 30],
       [6, 3, 46],

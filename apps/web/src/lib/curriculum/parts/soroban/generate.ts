@@ -10,9 +10,22 @@
  * allowed bead skills, whose table lines are not shaky, that fit the rods,
  * that are not the previous item, and that keep the level's own rule; score
  * them toward the skills the kid practises; the first best wins.
+ *
+ * The level is clamped into the levels the rods fit (and, for Multiply, the
+ * levels the kid's skills reach: `multiplySkillFit`); a level that is not a
+ * number is level 1, and an abacus too narrow for level 1 gets no items.
+ * Every item fits the rods. An item taken by a fallback, not passing the
+ * filter, is marked `relaxed`.
  */
 
-import { DIVIDE_LEVELS, DIVIDE_NEEDS, MULTIPLY_NEEDS } from './levels'
+import {
+  DIVIDE_LEVELS,
+  DIVIDE_NEEDS,
+  fit,
+  MULTIPLY_LEVELS,
+  MULTIPLY_NEEDS,
+  multiplySkillFit,
+} from './levels'
 import { divideSteps, multiplySteps, rodsOf, type Worked } from './steps'
 
 export interface MultiplyItem {
@@ -21,18 +34,22 @@ export interface MultiplyItem {
   a: number
   /** The multiplier, held on the screen */
   b: number
+  /** Taken by a fallback: it does not pass the kid's skill or table filter (or the level's rule) */
+  relaxed?: true
 }
 
 export interface DivideItem {
   itemId: string
   dividend: number
   divisor: number
+  /** Taken by a fallback: it does not pass the kid's skill or table filter (or the level's rule) */
+  relaxed?: true
 }
 
 export interface ProblemInputs {
-  /** The level, 1-based, on the kind's ladder (`MULTIPLY_LEVELS`, `DIVIDE_LEVELS`) */
+  /** The level, 1-based, on the kind's ladder (`MULTIPLY_LEVELS`, `DIVIDE_LEVELS`); clamped into what fits */
   level: number
-  /** `facts.abacusRods` (the level already fits, §3) */
+  /** `facts.abacusRods`: every item fits it */
   rods: number
   /** `facts.solidSkillIds` */
   solid: ReadonlySet<string>
@@ -91,6 +108,19 @@ const all = () => true
 const tens = (n: number) => Math.floor(n / 10) % 10
 const leading = (n: number) => Number(String(n)[0])
 
+/** A carrying `add` step: a ten complement or a cascading carry (level 5's rule) */
+const carries = (worked: Worked) =>
+  worked.steps.some(
+    (s) =>
+      s.kind === 'add' &&
+      s.skills.some(
+        (skill) => skill.startsWith('tenComplements.') || skill === 'advanced.cascadingCarry'
+      )
+  )
+
+const multiplyWorked = (a: number, b: number) =>
+  multiplySteps(a, b, rodsOf({ op: 'multiply', multiplicand: a, multiplier: b }))
+
 /** Multiply's shapes: `[multiplicand, multiplier]` */
 function multiplyShapeOf(level: number): Pair[] {
   switch (level) {
@@ -104,9 +134,18 @@ function multiplyShapeOf(level: number): Pair[] {
         range(2, 9),
         all
       )
-    case 4:
-    case 5:
-      return pairs(range(11, 99), range(2, 9), (a) => a % 10 !== 0)
+    case 4: // 2 × 1 without a carry on the board
+      return pairs(
+        range(11, 99),
+        range(2, 9),
+        (a, b) => a % 10 !== 0 && !carries(multiplyWorked(a, b))
+      )
+    case 5: // 2 × 1 with at least one carry: level 4's complement
+      return pairs(
+        range(11, 99),
+        range(2, 9),
+        (a, b) => a % 10 !== 0 && carries(multiplyWorked(a, b))
+      )
     case 6:
       return pairs(range(2, 9), range(10, 99), all)
     case 7:
@@ -192,8 +231,12 @@ interface Judged {
   score: number
 }
 
-/** §6.2 step 5: the first best of 12; else the first that passes; else the first of the shape */
-function choose(draw: () => Pair, judge: (pair: Pair) => Judged): Pair {
+/**
+ * §6.2 step 5: the first best of 12; else the first that passes; else the
+ * first of the shape that keeps its rules; else the first drawn. `relaxed`
+ * when the one taken does not pass.
+ */
+function choose(draw: () => Pair, judge: (pair: Pair) => Judged): { pair: Pair; relaxed: boolean } {
   let best: Judged | null = null
   let firstShaped: Judged | null = null
   let first: Judged | null = null
@@ -203,13 +246,23 @@ function choose(draw: () => Pair, judge: (pair: Pair) => Judged): Pair {
     if (j.shapeOk) firstShaped ??= j
     if (j.passes && (!best || j.score > best.score)) best = j
   }
-  if (best) return best.pair
+  if (best) return { pair: best.pair, relaxed: false }
   for (let i = 0; i < FALLBACK_DRAWS; i++) {
     const j = judge(draw())
-    if (j.passes) return j.pair
+    if (j.passes) return { pair: j.pair, relaxed: false }
     if (j.shapeOk) firstShaped ??= j
   }
-  return (firstShaped ?? first)!.pair
+  return { pair: (firstShaped ?? first)!.pair, relaxed: true }
+}
+
+/**
+ * The level to draw from: a non-number is 1, else it is clamped into
+ * 1 … `top`; null when `top` is 0 (no level fits)
+ */
+export function clampLevel(level: unknown, top: number): number | null {
+  if (top < 1) return null
+  const n = typeof level === 'number' && Number.isFinite(level) ? Math.floor(level) : 1
+  return Math.min(top, Math.max(1, n))
 }
 
 interface Judging {
@@ -245,15 +298,6 @@ function judging(inputs: ProblemInputs, needs: readonly string[]): Judging {
   }
 }
 
-const carries = (worked: Worked) =>
-  worked.steps.some(
-    (s) =>
-      s.kind === 'add' &&
-      s.skills.some(
-        (skill) => skill.startsWith('tenComplements.') || skill === 'advanced.cascadingCarry'
-      )
-  )
-
 /** Each problem worked once per call (the engine is pure; board values do not depend on R ≥ `rodsOf`) */
 function memo<T>(work: (a: number, b: number) => T): (a: number, b: number) => T {
   const seen = new Map<string, T>()
@@ -271,28 +315,34 @@ export function multiplyItems(
   random: () => number = Math.random,
   newId: () => string = () => crypto.randomUUID()
 ): MultiplyItem[] {
-  const shape = multiplyShape(inputs.level)
   const rules = judging(inputs, MULTIPLY_NEEDS)
-  const worked = memo((a, b) =>
-    multiplySteps(a, b, rodsOf({ op: 'multiply', multiplicand: a, multiplier: b }))
+  // Every problem of a level within `fit` fits the rods (`rodsFor` is the level's most)
+  const level = clampLevel(
+    inputs.level,
+    Math.min(fit(MULTIPLY_LEVELS, inputs.rods), multiplySkillFit(rules.allowed))
   )
+  if (level === null) return []
+  const shape = multiplyShape(level)
+  const worked = memo(multiplyWorked)
   const items: MultiplyItem[] = []
   let previous: Pair | null = null
   while (items.length < inputs.count) {
     const last = previous
-    const [a, b] = choose(
+    const {
+      pair: [a, b],
+      relaxed,
+    } = choose(
       () => shape[Math.floor(random() * shape.length)],
       (pair) => {
         const [x, y] = pair
         const w = worked(x, y)
         const shapeOk =
           rodsOf({ op: 'multiply', multiplicand: x, multiplier: y }) <= rules.rods &&
-          !(last && last[0] === x && last[1] === y) &&
-          !(inputs.level === 4 && carries(w))
+          !(last && last[0] === x && last[1] === y)
         return { pair, shapeOk, ...withShape(shapeOk, skillsJudged(w, rules)) }
       }
     )
-    items.push({ itemId: newId(), a, b })
+    items.push({ itemId: newId(), a, b, ...(relaxed ? { relaxed: true as const } : {}) })
     previous = [a, b]
   }
   return items
@@ -304,8 +354,10 @@ export function divideItems(
   random: () => number = Math.random,
   newId: () => string = () => crypto.randomUUID()
 ): DivideItem[] {
-  const shape = divideShape(inputs.level)
-  const estimate = DIVIDE_LEVELS[inputs.level - 1].estimate
+  const level = clampLevel(inputs.level, fit(DIVIDE_LEVELS, inputs.rods))
+  if (level === null) return []
+  const shape = divideShape(level)
+  const estimate = DIVIDE_LEVELS[level - 1].estimate
   // A revision gives back with an addition: Divide's kid opened Multiply, on its three
   const rules = judging(inputs, [...DIVIDE_NEEDS, ...MULTIPLY_NEEDS])
   const worked = memo((n, d) =>
@@ -315,7 +367,10 @@ export function divideItems(
   let previous: Pair | null = null
   while (items.length < inputs.count) {
     const last = previous
-    const [dividend, divisor] = choose(
+    const {
+      pair: [dividend, divisor],
+      relaxed,
+    } = choose(
       () => shape[Math.floor(random() * shape.length)],
       (pair) => {
         const [n, d] = pair
@@ -324,15 +379,16 @@ export function divideItems(
         const shapeOk =
           rodsOf({ op: 'divide', dividend: n, divisor: d }) <= rules.rods &&
           !(last && last[0] === n && last[1] === d) &&
-          (inputs.level === 7
-            ? revisions === 1
-            : inputs.level === 10
-              ? revisions <= 1
-              : revisions === 0)
+          (level === 7 ? revisions === 1 : level === 10 ? revisions <= 1 : revisions === 0)
         return { pair, shapeOk, ...withShape(shapeOk, skillsJudged(w, rules)) }
       }
     )
-    items.push({ itemId: newId(), dividend, divisor })
+    items.push({
+      itemId: newId(),
+      dividend,
+      divisor,
+      ...(relaxed ? { relaxed: true as const } : {}),
+    })
     previous = [dividend, divisor]
   }
   return items
