@@ -32,6 +32,7 @@ import {
   arithmeticPartOverview,
   arithmeticSlotsOf,
 } from './arithmetic/result-view'
+import { countingSessionKind } from './counting-by/browser'
 import { divideSessionKind } from './divide/browser'
 import { friendsSessionKind } from './friends/browser'
 import {
@@ -42,15 +43,20 @@ import {
   triesBeforeItem,
 } from './item-cells'
 import type { StoredPart } from './kind'
+import { multiplySessionKind } from './multiply/browser'
 import { partPresentationLabelOf } from './presentations'
 import { readAbacusSessionKind } from './read-abacus/browser'
 import { findPartKind, kindIdOf, partItemsOf } from './registry'
+import { timesTablesSessionKind } from './times-tables/browser'
 
 const browserKinds: ReadonlyMap<string, AnySessionKind> = new Map([
   [arithmeticSessionKind.id, arithmeticSessionKind as AnySessionKind],
   // `unknown`: its entry phases are `never` (it has none), which `any` is not assignable to
   [readAbacusSessionKind.id, readAbacusSessionKind as unknown as AnySessionKind],
   [friendsSessionKind.id, friendsSessionKind as unknown as AnySessionKind],
+  [countingSessionKind.id, countingSessionKind as unknown as AnySessionKind],
+  [timesTablesSessionKind.id, timesTablesSessionKind as unknown as AnySessionKind],
+  [multiplySessionKind.id, multiplySessionKind as unknown as AnySessionKind],
   [divideSessionKind.id, divideSessionKind as unknown as AnySessionKind],
 ])
 
@@ -298,6 +304,18 @@ export function tryCellEquationOf(
 /** The problem slots of a part the session summary lists; none for another kind's part. */
 export function summarySlotsOf(part: SessionPart | undefined): readonly ProblemSlot[] {
   return arithmeticSlotsOf(part)
+}
+
+/**
+ * A right try whose kind saw a slip on the way (Counting by's timed check-in
+ * off the chain): the words the summary lists it under, greyed; null for
+ * any other try.
+ */
+export function trySlipOnTheWayOf(
+  part: Pick<StoredPart, 'kind'>,
+  result: SlotResult
+): string | null {
+  return browserKindOf(part)?.slipOnTheWayOf?.(result) ?? null
 }
 
 /** The kind that recorded a stored try: its payload's (a row without one is arithmetic's). */

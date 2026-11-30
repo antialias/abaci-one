@@ -13,6 +13,9 @@ import * as schema from '@/db/schema'
 import { playerSessionPreferences } from '@/db/schema/player-session-preferences'
 import type { CountingPart } from '@/lib/curriculum/parts/counting-by/content'
 import { countingKind } from '@/lib/curriculum/parts/counting-by/server'
+import type { TimesTablesPart } from '@/lib/curriculum/parts/times-tables/content'
+import type { MultiplyPart } from '@/lib/curriculum/parts/multiply/content'
+import { multiplyKind } from '@/lib/curriculum/parts/multiply/server'
 import type { DividePart } from '@/lib/curriculum/parts/divide/content'
 import {
   createEphemeralDatabase,
@@ -261,6 +264,110 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
       const { status, json } = await post({ preset: 'counting-by', countingAt })
       expect(status).toBe(400)
       expect(json.error).toBe('countingAt: Counting by has levels 1 to 10')
+    }
+  })
+
+  it('paceOverride sets the pace of the Counting by part (counting by T12); a bad one is a 400', async () => {
+    const fast = await post({ preset: 'counting-by', paceOverride: 1 })
+    expect(fast.status, JSON.stringify(fast.json)).toBe(200)
+    const part = (await planOf(fast.json.sessionId as string)).parts[1] as unknown as CountingPart
+    expect(part.content.secondsPerAddition).toBe(1)
+    expect(part.content.items).toHaveLength(3)
+
+    const plain = await post({ preset: 'counting-by' })
+    const held = (await planOf(plain.json.sessionId as string)).parts[1] as unknown as CountingPart
+    expect(held.content.secondsPerAddition).toBe(6)
+
+    for (const paceOverride of [0, -1, 61, '1', Number.NaN]) {
+      const { status, json } = await post({ preset: 'counting-by', paceOverride })
+      expect(status).toBe(400)
+      expect(json.error).toBe('paceOverride: seconds per addition, over 0 and at most 60')
+    }
+  })
+
+  it('preset times-tables: Times tables alone at level 1, two minutes, built directly (multiply-divide §12.2)', async () => {
+    const { status, json } = await post({ preset: 'times-tables' })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['times_tables', 'tables']])
+    expect(plan.gameBreakSettings?.enabled).toBe(false)
+    const part = plan.parts[0] as unknown as TimesTablesPart
+    expect(part.partNumber).toBe(1)
+    expect(part.content.level).toBe(1)
+    // Two minutes at six seconds a line
+    expect(part.content.items).toHaveLength(20)
+
+    const at = await post({ preset: 'times-tables', level: 6, items: 3 })
+    expect(at.status, JSON.stringify(at.json)).toBe(200)
+    const six = (await planOf(at.json.sessionId as string)).parts[0] as unknown as TimesTablesPart
+    expect(six.content.level).toBe(6)
+    expect(six.content.items).toHaveLength(3)
+  })
+
+  it('times-tables: a level outside 1 to 7, or items outside 1 to 64, is a 400', async () => {
+    for (const level of [0, 8, 2.5, '3']) {
+      const { status, json } = await post({ preset: 'times-tables', level })
+      expect(status).toBe(400)
+      expect(json.error).toBe('level: Times tables has levels 1 to 7')
+    }
+    for (const items of [0, 65, 1.5]) {
+      const { status, json } = await post({ preset: 'times-tables', items })
+      expect(status).toBe(400)
+      expect(json.error).toBe('items: 1 to 64')
+    }
+  })
+
+  it('preset multiply: Multiply alone at level 5 on 4 rods, four problems, built directly (§12.2)', async () => {
+    const { status, json } = await post({ preset: 'multiply' })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.parts.map((p) => [p.kind, (p as { presentation?: string }).presentation])).toEqual([
+      ['multiply', 'multiply'],
+    ])
+    const part = plan.parts[0] as unknown as MultiplyPart
+    expect(part.content).toMatchObject({ level: 5, rods: 4 })
+    expect(part.content.items).toHaveLength(4)
+    expect(multiplyKind.isPlayable(part.content)).toBe(true)
+    for (const { a, b } of part.content.items) {
+      expect(a).toBeGreaterThanOrEqual(10)
+      expect(b).toBeLessThan(10)
+    }
+
+    // A level past what 4 rods fit is held at the top they fit (6); 5 rods reach 8
+    const held = await post({ preset: 'multiply', multiplyAt: 8 })
+    const six = (await planOf(held.json.sessionId as string)).parts[0] as unknown as MultiplyPart
+    expect(six.content.level).toBe(6)
+    const wide = await post({ preset: 'multiply', multiplyAt: 8, multiplyRods: 5 })
+    const eight = (await planOf(wide.json.sessionId as string)).parts[0] as unknown as MultiplyPart
+    expect(eight.content).toMatchObject({ level: 8, rods: 5 })
+  })
+
+  it('rods too few for level 1 build no Multiply part (MU7); 3 rods build level 1', async () => {
+    for (const multiplyRods of [1, 2]) {
+      const { status, json } = await post({ preset: 'multiply', multiplyAt: 1, multiplyRods })
+      expect(status, JSON.stringify(json)).toBe(200)
+      expect(json.multiplyNotBuilt).toMatch(
+        new RegExp(`^Multiply needs an abacus with at least 3 rods; .+'s has ${multiplyRods}\\.$`)
+      )
+      const plan = await planOf(json.sessionId as string)
+      expect(plan.parts.map((p) => p.kind)).toEqual(['arithmetic'])
+    }
+    const three = await post({ preset: 'multiply', multiplyAt: 1, multiplyRods: 3 })
+    expect(three.json.multiplyNotBuilt).toBeUndefined()
+    const part = (await planOf(three.json.sessionId as string)).parts[0] as unknown as MultiplyPart
+    expect(part.content).toMatchObject({ level: 1, rods: 3, top: 2 })
+    expect(part.content.items.length).toBeGreaterThan(0)
+  })
+
+  it('multiplyAt outside 1 to 8, or multiplyRods outside 1 to 21, is a 400', async () => {
+    for (const multiplyAt of [0, 9, 2.5, '3']) {
+      const { status, json } = await post({ preset: 'multiply', multiplyAt })
+      expect(status).toBe(400)
+      expect(json.error).toBe('multiplyAt: Multiply has levels 1 to 8')
+    }
+    for (const multiplyRods of [0, 22, 4.5]) {
+      const { status } = await post({ preset: 'multiply', multiplyRods })
+      expect(status).toBe(400)
     }
   })
 

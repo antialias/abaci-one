@@ -17,7 +17,7 @@
  * `'use client'` module's runtime imports to keep it out of the browser.
  */
 
-import type { PlanPart } from '@/db/schema/player-session-preferences'
+import type { PlanPart, PracticePlan } from '@/db/schema/player-session-preferences'
 import type { PlanGenerationConfig } from '@/db/schema/session-plans'
 import { getFlag } from '@/lib/feature-flags'
 import type { ProblemGenerationMode } from '../config'
@@ -27,7 +27,9 @@ import { countingPlanner } from './counting-by/planner'
 import { dividePlanner } from './divide/planner'
 import { friendsPlanner } from './friends/planner'
 import type { KidFacts, LevelInfo, Standing, StoredPart } from './kind'
+import { multiplyPlanner } from './multiply/planner'
 import { readAbacusPlanner } from './read-abacus/planner'
+import { timesTablesPlanner } from './times-tables/planner'
 
 /** One plan part, as the host hands it to its kind's planner. */
 export interface PlanSpec {
@@ -70,6 +72,12 @@ export interface PlanRequest {
   comfortAdjustment: number
   overrideProblemsPerPart?: number
   onProgress?: (event: PlannerProgressEvent) => void
+  /**
+   * The practice plan this session builds (canonicalized), for a kind whose
+   * part reads another part's settings (number size: Visualize and Linear
+   * are never wider than the plan's Abacus)
+   */
+  plan?: PracticePlan
 }
 
 /** What a session load takes: the request, before the facts exist. */
@@ -128,8 +136,17 @@ export interface PartPlanner<Ctx, Part extends StoredPart = StoredPart> {
   /** Pure; the readiness and mastered rules */
   standing(ctx: Ctx, presentation: string, facts: KidFacts): Standing
   level?(ctx: Ctx, presentation: string, settings: unknown, facts: KidFacts): LevelInfo | null
-  /** The seconds one item takes; `settings` are the plan part's, when it is in the plan (a level nudge) */
-  secondsPerItem?(ctx: Ctx, presentation: string, settings?: unknown): number | null
+  /**
+   * The seconds one item takes; `settings` are the plan part's, when it is in
+   * the plan (a level nudge); `facts` the kid's, as `level` has them (a kind
+   * whose ladder the kid's facts cap reads the capped level)
+   */
+  secondsPerItem?(
+    ctx: Ctx,
+    presentation: string,
+    settings?: unknown,
+    facts?: KidFacts
+  ): number | null
   /**
    * Why none of this kind's parts can run, in the kind's own error (arithmetic:
    * `NoSkillsEnabledError`); null when they could. When no part of a plan
@@ -158,6 +175,8 @@ export const partPlanners: ReadonlyMap<string, AnyPartPlanner> = new Map<string,
   [readAbacusPlanner.kind, readAbacusPlanner as AnyPartPlanner],
   [friendsPlanner.kind, friendsPlanner as AnyPartPlanner],
   [countingPlanner.kind, countingPlanner as AnyPartPlanner],
+  [timesTablesPlanner.kind, timesTablesPlanner as AnyPartPlanner],
+  [multiplyPlanner.kind, multiplyPlanner as AnyPartPlanner],
   [dividePlanner.kind, dividePlanner as AnyPartPlanner],
 ])
 
@@ -259,7 +278,7 @@ export function secondsPerItemOf(
   settings?: unknown
 ): number | null {
   const own = loadedPlanner(loaded, kind)
-  return own?.planner.secondsPerItem?.(own.ctx, presentation, settings) ?? null
+  return own?.planner.secondsPerItem?.(own.ctx, presentation, settings, loaded.facts) ?? null
 }
 
 /** The distinct kinds of some plan parts, in plan order. */

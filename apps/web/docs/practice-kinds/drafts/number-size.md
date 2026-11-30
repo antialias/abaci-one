@@ -4,6 +4,17 @@ Status: **draft for the owner and one review.** Copy rows are **C85–C92** (C63
 
 The owner's words: *working higher digit numbers into practice sessions when the kid is ready*; they appear by themselves *when dependent skills allow*; *we make the problems according to their skill and accuracy levels like we do with other problem types.* The standing rules hold: the plan stays with the kid and the app only offers; the server is the only judge; an older tab keeps working; a new wire field means the server release first; Abacus, Visualize, Linear; fix forward.
 
+> **Amended 2026-11-30 (PR 2's review).** Where the sections below differ from these, these hold:
+> - **The builder's argument.** `buildSessionPartAsync` takes a trailing `size: { digits, stretch?: { digits, share, allowedSkills } }`, not a stretch count: the part's problem count is known only inside the builder, which works out `n_stretch` itself.
+> - **Stretch skills** are the solid set within the skills the part itself practises (Abacus the active skills; Visualize the visual-ready ones, else the active ones; Linear the linear-ready ones when that flag is on, else Visualize's). None of them → no stretch, even when the entry says ready.
+> - **The count** is `round(stretchShare × n)`, capped at `n − 1` (a part keeps one ordinary problem), 0 for `n < 2`.
+> - **The share.** A `stretchShare` that is not a finite number in (0, 1] reads as the default 0.2, except exactly 0, which means no stretch. Whether a part stretches is decided once (`sizePlanOf`), and the note and the build both read that answer: stretching → C86; share 0 → the level only (`2-digit numbers for now.`); no stretch skills → `2-digit numbers for now. Wider ones come in once a skill this practice uses is solid.`
+> - **Ordinary slots fall back too.** At size level 2 and up an ordinary slot is wider and sampled; one whose problem cannot be built (`ProblemGenerationError`) is built at today's 2-digit range instead and is then an ordinary slot in every way. A session never fails to build because of size.
+> - **Visualize and Linear are never wider than Abacus, strictly.** Their cap is Abacus's effective level: its history, the nudge on the plan's Abacus part (from the session's plan; for the offers, the kid's saved plan), and its rods cap. With no Abacus part in the plan, its history and rods alone. Their note at the cap stays C91.
+> - **C88c, the classic generation mode.** That mode reads no history, so no entry is ready there (unchanged), with its own code `classic-mode` and the sentence: `Wider numbers come in only when practice is picked from recent answers, and this practice is not.` The app has no grown-up-facing name for that mode (the start screen always asks for `adaptive-bkt`; `classic` comes only through the plans API), so the sentence says what the mode does instead of naming it.
+> - **Older tabs' tries.** A tab from before `record_try` records through the legacy `record` / `record_redo` path, which stores `payload: { kind }` only; its stretch tries carry no `size`, and the ladder does not count that session. Accepted.
+> - **Older bundles and a saved nudge.** With the flag on and a nudge saved, an older bundle does not reuse a pre-built session: the plan it sends differs, so the server rebuilds. Accepted.
+
 ## N0. Decisions in one screen
 
 1. **Not a kind, not a tile.** A *size level* on arithmetic's three presentations, `abacus`, `visualization`, `linear`, each with its own ladder on the shared rule (`parts/ladder.ts`). Flash and Listening stay at one or two digits.

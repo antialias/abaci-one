@@ -92,3 +92,23 @@ export function cueHolds(run: ChainRun, item: CountingItem): boolean {
     ? at < target && target <= before
     : before <= target && target < at
 }
+
+/**
+ * The chain value closest to a typed value within the stretch (its start to
+ * its cue), and its index: where a kid whose timed check-in is off the chain
+ * should be (C79). A tie goes to the lower value.
+ */
+export function nearest(
+  run: ChainRun,
+  item: CountingItem,
+  value: number
+): { index: number; value: number } {
+  let best = { index: item.from, value: valueAt(run, item.from) }
+  for (let index = item.from + 1; index <= item.count; index++) {
+    const at = valueAt(run, index)
+    const gap = Math.abs(at - value)
+    const bestGap = Math.abs(best.value - value)
+    if (gap < bestGap || (gap === bestGap && at < best.value)) best = { index, value: at }
+  }
+  return best
+}

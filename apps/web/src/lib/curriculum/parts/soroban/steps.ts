@@ -121,7 +121,7 @@ function times(count: number, of: number): string {
   return `${count} ${of}s`
 }
 
-/** "3 fours are 12", "1 four is 4": a table line in number words, for the help and the slips */
+/** "3 fours are 12", "1 four is 4" (the help's say lines and the slip lines, MU-E2) */
 export const tableLine = (a: number, b: number) =>
   `${times(a, b)} ${a === 1 ? 'is' : 'are'} ${a * b}`
 

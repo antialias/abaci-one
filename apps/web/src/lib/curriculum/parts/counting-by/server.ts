@@ -288,7 +288,8 @@ export const countingKind: PartKind<CountingContent, State, ShownItem, CountingP
         ? {
             operands: [valueAt(run, item.from), ...termsOf(run, item)],
             answer: expectedOf(run, item),
-            purpose: 'counting',
+            // No purpose, as Friends and Read the abacus: a watcher's results
+            // panel on an older bundle reads only the four it knows
           }
         : null
     })

@@ -92,6 +92,8 @@ how many rods the kid's abacus has, in the setting that already holds it.
   no game between (readiness §5). Registry order: Times tables, Multiply, Divide. A separate table tile, not
   Multiply's first levels: the drill has no abacus, its own pace (5 s a fact) and its own ladder, and a kid who
   knows the tables from school must not run it inside every Multiply part.
+  Amended 2026-11-30: presentation ids are unique across kinds: `tables`, `multiply`, `divide` (readers
+  look a presentation up by id alone; `parts/__tests__/presentations.test.ts` checks no id has two kinds).
 - **D2 Division facts are not a level of the table drill.** The sources drill the kuku only; in shojoho the
   kid says the *multiplication* line ("4・7 28") after estimating. Divide's levels 1–2 (one-digit quotient,
   6÷2, 28÷7, 7÷2) are the division-fact drill, on the abacus, where the method begins.
@@ -156,8 +158,8 @@ how many rods the kid's abacus has, in the setting that already holds it.
 
 | | Times tables | Multiply | Divide |
 |---|---|---|---|
-| kind / presentation | `times_tables` / `quickfire` | `multiply` / `abacus` | `divide` / `abacus` |
-| plan key | `times_tables:quickfire` | `multiply:abacus` | `divide:abacus` |
+| kind / presentation | `times_tables` / `tables` | `multiply` / `multiply` | `divide` / `divide` |
+| plan key | `times_tables:tables` | `multiply:multiply` | `divide:divide` |
 | label | Times tables | Multiply | Divide |
 | emoji (owner to confirm) | 🔢 | ✖️ | ➗ |
 | family | abacus | abacus | abacus |
@@ -280,6 +282,9 @@ timesTablesStanding(ctx): Standing   // 'looks-mastered' when heldTop(history, 7
 A fact's standing from the kid's history (all Times tables first tries, newest first, the last 3 of that
 fact): `known` = three seen and all right; `shaky` = seen and not known; `unseen` = never asked. A timeout is a
 wrong first try.
+Amended 2026-11-30: `shaky` = at least one wrong (a timeout is wrong) among the fact's newest three counted
+first tries; a fact seen once or twice and never wrong is in neither set (treated as unseen: weight 1 in the
+drill, allowed in Multiply and Divide). `known` is unchanged.
 
 ### 4.2 Multiply
 
@@ -688,7 +693,7 @@ export function divideSlipOf(dividend: number, divisor: number, typed: { quotien
 | Slip | Detected when | Copy |
 |---|---|---|
 | × product one rod off | `typed === answer × 10 \|\| typed × 10 === answer` | MU-E1 `Right digits, wrong rod: the answer ends on the very last rod.` |
-| × one-digit product placed without its 0 | typed equals the answer with exactly one one-digit partial product placed one rod left (the candidate set from `multiplySteps`) | MU-E2 `{d} {e}s are {product} — that's 0{product}: nothing on the first rod, {product} on the next.` |
+| × one-digit product placed without its 0 | typed equals the answer with exactly one one-digit partial product placed one rod left (the candidate set from `multiplySteps`) | MU-E2 `{d} {e-words} are {product} — that's 0{product}: nothing on the first rod, {product} on the next.` (Amended 2026-11-30: the table line in number words, as the help says it, `3 fours are 12`, `1 four is 4`; the engine's `tableLine`) |
 | × a multiplicand digit's products skipped | typed equals the answer minus all of one digit's partial products | MU-E3 `The {d} was never used. Each digit of {multiplicand} gets its turn.` |
 | × a carry slip | not named (a difference of 10^x matches too many stories) | — |
 | ÷ remainder not smaller than the divisor | `divisor ≤ remainder < 2 × divisor && quotient × divisor + remainder === dividend` (Amended 2026-11-30: was `remainder ≥ divisor`; with two or more divisors left over the line's "fits one more time" is false, so no slip is named and the kid gets the plain "Not quite.") | DV-E1 `{remainder} is not smaller than {divisor}: {divisor} fits one more time.` |
@@ -773,21 +778,23 @@ the generator). The e2e specs use them.
 // I5 parts/multiply/content.ts
 export interface MultiplyItem { itemId: string; a: number; b: number }        // a × b, a the multiplicand
 export interface MultiplyContent { level: number; rods: number; items: MultiplyItem[] }
-export interface MultiplyPart extends StoredPart { kind: 'multiply'; presentation: 'abacus'; content: MultiplyContent }
+export interface MultiplyPart extends StoredPart { kind: 'multiply'; presentation: 'multiply'; content: MultiplyContent }
 // I6 the try's payload, built by the server from the part (whatever the client sent)
 export interface MultiplyPayload extends TryPayload {
-  kind: 'multiply'; presentation: 'abacus'; level: number; rods: number
+  kind: 'multiply'; presentation: 'multiply'; level: number; rods: number
   item: { a: number; b: number; skills: string[] }
   slip?: MultiplySlip; help?: boolean
 }
 // I7 parts/divide/content.ts
 export interface DivideItem { itemId: string; dividend: number; divisor: number }
 export interface DivideContent { level: number; rods: number; showRemainder: boolean; items: DivideItem[] }
+export interface DividePart extends StoredPart { kind: 'divide'; presentation: 'divide'; content: DivideContent }
 // I8 its payload adds
 //   item: { dividend, divisor, skills }, said?: { quotient: number; remainder: number }, slip?: DivideSlip
 // I9 the Divide answer on the wire: { quotient: number; remainder: number }, both integers ≥ 0;
 //   anything else is refused as malformed (400, A32 E3's way); studentAnswer stores the quotient
-// Times tables: content { level, items: [{ itemId, a, b }] }, payload { kind, presentation, level, limitMs, item: { a, b }, replays? }
+// Times tables: presentation 'tables'; content { level, items: [{ itemId, a, b }] },
+//   payload { kind, presentation, level, limitMs, item: { a, b }, replays? }
 ```
 
 A 24-item part is well under the 16 KB content limit (§6.6 of the plan; T13 checks).
@@ -892,6 +899,7 @@ the tier that built it; one review per PR, then ship.
 | MU3 levels | as L2 |
 | MU4 button | `Show me` (on an item that has come back) |
 | MU5 / DV7 last time | `Last time: {slip line}` |
+| MU7 not yet, too few rods | `Multiply needs an abacus with at least {min} rods; {name}'s has {rods}.` (Amended 2026-11-30: when the kid's rods fit no level, `fit(rods) = 0`; `{min}` is level 1's `rodsFor`. No `Levels past…` note goes with it, and the planner builds no part.) |
 | MU-S1, MU-A1 … MU-R1 | as §8.5 |
 | MU-E1 … MU-E3 | as §9 |
 | DV1 sentence | `Divide on the abacus, with remainders.` |

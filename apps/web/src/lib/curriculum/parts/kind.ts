@@ -234,8 +234,10 @@ export interface KidFacts {
   /**
    * The kuku facts by standing from the Times tables history, by line id
    * (`'3x4'`: 3 fours; both orders are lines): `known` = the last three
-   * first tries of the line all right, `shaky` = seen and not known
-   * (multiply-divide §4.1). Absent without a history. Published by the
+   * first tries of the line all right, `shaky` = at least one miss among
+   * the line's newest three counted first tries; a line seen once or twice
+   * and never missed is in neither (multiply-divide §4.1, amended
+   * 2026-11-30). Absent without a history. Published by the
    * Times tables planner.
    */
   tableFacts?: { known: readonly string[]; shaky: readonly string[] }
@@ -394,12 +396,14 @@ export interface PartKind<Content, State, Item, Part extends StoredPart = Stored
    * top-level snapshot and a skip's frozen projection (§3.1, K14). Default: no
    * fields, the submitted payload. null = no such item. `part` is the stored
    * part the try answered (K8: what a presentation keeps on its part, such
-   * as Flash's level and pacing, goes on the payload).
+   * as Flash's level and pacing, goes on the payload). `t.tryKind` is the
+   * recorder's judgement of the try (first, retry, do-over), so a kind can
+   * keep what only a later try can have (Multiply: help on a retry).
    */
   snapshotOf?(
     content: Content,
     itemId: string,
-    t: { outcome: TryOutcome; answer: unknown; payload: TryPayload },
+    t: { outcome: TryOutcome; answer: unknown; payload: TryPayload; tryKind?: TryKind },
     part?: Part
   ): { fields: Partial<StoredTry>; payload: TryPayload } | null
   /**
