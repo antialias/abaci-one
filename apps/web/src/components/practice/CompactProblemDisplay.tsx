@@ -16,6 +16,10 @@ export interface CompactProblemProps {
   terms: number[]
   /** Correct answer */
   answer: number
+  /** How the terms combine (`ItemFacts.operator`); absent = a sum */
+  operator?: '×' | '÷'
+  /** A division's remainder; absent or 0 writes none */
+  remainder?: number
   /** Student's submitted answer (if available) */
   studentAnswer?: number
   /** Whether the student got it correct (if available) */
@@ -140,19 +144,34 @@ export function CompactVerticalProblem({
  * Compact linear problem display for review
  * Shows equation in horizontal format: "5 + 3 - 2 = 6"
  */
-export function CompactLinearProblem({
-  terms,
-  answer,
-  studentAnswer,
-  isCorrect,
-  isDark,
-}: CompactProblemProps) {
-  const equation = terms
+/**
+ * A problem's terms as one line: a sum as `5 + 3 − 2`; with an operator
+ * (multiply-divide §11) the terms joined by it, `23 × 4`, `86 ÷ 4`
+ */
+export function equationText(terms: readonly number[], operator?: '×' | '÷'): string {
+  if (operator) return terms.join(` ${operator} `)
+  return terms
     .map((term, i) => {
       if (i === 0) return String(term)
       return term < 0 ? ` − ${Math.abs(term)}` : ` + ${term}`
     })
     .join('')
+}
+
+/** An answer with a division's remainder when there is one: `21 r 2` */
+export const answerText = (answer: number, remainder?: number): string =>
+  remainder ? `${answer} r ${remainder}` : String(answer)
+
+export function CompactLinearProblem({
+  terms,
+  answer,
+  operator,
+  remainder,
+  studentAnswer,
+  isCorrect,
+  isDark,
+}: CompactProblemProps) {
+  const equation = equationText(terms, operator)
 
   return (
     <span
@@ -180,7 +199,7 @@ export function CompactLinearProblem({
           fontWeight: 'bold',
         })}
       >
-        {answer}
+        {answerText(answer, remainder)}
       </span>
       {/* Show wrong answer if incorrect */}
       {isCorrect === false && studentAnswer !== undefined && (

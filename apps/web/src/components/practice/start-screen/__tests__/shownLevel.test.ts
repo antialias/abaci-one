@@ -49,4 +49,29 @@ describe('shownLevel', () => {
   it('a kind without labels shows a nudged level unnamed', () => {
     expect(shownLevel(view(nudged, false), before)).toEqual({ level: 4, of: 6, label: null })
   })
+
+  it("carries the kind's cap and its line, and nothing when the kind gives none (multiply-divide §3.4)", () => {
+    const capped = (settings: unknown) => {
+      const v = view(settings, true)
+      return {
+        ...v,
+        offer: {
+          level: { ...v.offer!.level!, max: 4, note: 'Levels past 4 need a wider abacus.' },
+        },
+      } as PartView
+    }
+    expect(shownLevel(capped(undefined), before)).toEqual({
+      level: 2,
+      of: 6,
+      label: '2 columns',
+      max: 4,
+      note: 'Levels past 4 need a wider abacus.',
+    })
+    expect(shownLevel(capped(nudged), before)).toMatchObject({ level: 4, max: 4 })
+    expect(Object.keys(shownLevel(view(undefined, true), before)!)).toEqual([
+      'level',
+      'of',
+      'label',
+    ])
+  })
 })

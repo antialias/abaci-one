@@ -168,6 +168,8 @@ function ReportResultItem({ result, isDark }: { result: ObservedResult; isDark: 
         <CompactLinearProblem
           terms={result.terms}
           answer={result.answer}
+          operator={result.operator}
+          remainder={result.remainder}
           studentAnswer={Number.isNaN(studentAnswerNum) ? undefined : studentAnswerNum}
           isCorrect={result.isCorrect}
           isDark={isDark}

@@ -38,9 +38,14 @@ export interface PartPanelProps {
 export function shownLevel(
   view: PartView,
   initialPlan: PracticePlan
-): { level: number; of: number; label: string | null } | null {
+): { level: number; of: number; label: string | null; note?: string; max?: number } | null {
   const info = view.offer?.level
   if (!info) return null
+  // The ladder's cap and its line, when the kind gives them (absent: as before)
+  const cap = {
+    ...(info.note === undefined ? {} : { note: info.note }),
+    ...(info.max === undefined ? {} : { max: info.max }),
+  }
   const set = levelSettingOf(view.part.settings)
   const before = initialPlan.parts.find(
     (p) => p.kind === view.part.kind && p.presentation === view.part.presentation
@@ -49,9 +54,9 @@ export function shownLevel(
   if (set && set.at !== setBefore?.at) {
     // A kind that lists its labels names the nudged level; else only the kid's own has one
     const label = info.labels?.[set.level - 1] ?? (set.level === info.level ? info.label : null)
-    return { level: set.level, of: info.of, label }
+    return { level: set.level, of: info.of, label, ...cap }
   }
-  return { level: info.level, of: info.of, label: info.label }
+  return { level: info.level, of: info.of, label: info.label, ...cap }
 }
 
 function levelSettingOf(settings: unknown): LevelSetting | null {
@@ -82,7 +87,7 @@ export function PartPanel({
 
   const nudgeLevel = (direction: 1 | -1) => {
     if (!level) return
-    const next = Math.min(level.of, Math.max(1, level.level + direction))
+    const next = Math.min(level.max ?? level.of, Math.max(1, level.level + direction))
     const settings = settingsOf<Record<string, unknown>>(view.part) ?? {}
     plan.setSettings(view.key, {
       ...settings,
@@ -167,7 +172,14 @@ export function PartPanel({
   )
 
   const levelPanel = level && (
-    <LevelPanel level={level.level} of={level.of} label={level.label ?? ''} onNudge={nudgeLevel} />
+    <LevelPanel
+      level={level.level}
+      of={level.of}
+      label={level.label ?? ''}
+      note={level.note}
+      max={level.max}
+      onNudge={nudgeLevel}
+    />
   )
 
   return (

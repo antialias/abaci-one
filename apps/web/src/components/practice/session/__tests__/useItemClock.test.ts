@@ -1,5 +1,6 @@
 /**
- * Friends of 5 and 10's clock (A34.1, K9), on fake timers: it runs only
+ * The per-item clock (Friends of 5 and 10's, A34.1, K9; shared since
+ * multiply-divide §7.1), on fake timers: it runs only
  * while the item is showing and listening, fires once at the limit, starts
  * again in full after a pause and counts a replay, fires nothing after
  * unmount, and level 1 has none.
@@ -7,7 +8,7 @@
 
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useItemClock } from '../browser/useItemClock'
+import { useItemClock } from '../useItemClock'
 
 interface Props {
   running: boolean

@@ -57,8 +57,12 @@ export interface ObservedResult {
   excluded: boolean
   /** The problem's terms */
   terms: number[]
+  /** How the terms combine (`ItemFacts.operator`); absent = `+` */
+  operator?: '×' | '÷'
   /** Correct answer */
   answer: number
+  /** A division's remainder (`ItemFacts.remainder`); absent = none */
+  remainder?: number
   /** The kid's submitted answer */
   studentAnswer: string
   isCorrect: boolean
@@ -110,6 +114,8 @@ export function observedResultsFromReport(
       purpose: purposeOf(facts.purpose),
       responseTimeMs: t.effectiveMs ?? 0,
       recordedAt: t.recordedAt,
+      ...(facts.operator ? { operator: facts.operator } : {}),
+      ...(facts.remainder !== undefined ? { remainder: facts.remainder } : {}),
     })
   }
   return out
