@@ -337,7 +337,13 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
           position: 'relative',
           maxWidth: '100%',
           flexShrink: 0,
-          '@media (orientation: landscape) and (max-height: 500px)': { gridArea: 'picture' },
+          '@media (orientation: landscape) and (max-height: 500px)': {
+            gridArea: 'picture',
+            // Beside Back and Next, the rods' tint's box (abacus-react draws
+            // every overlay in a 300x200 box that takes taps) reaches past
+            // the picture onto them: the picture takes no taps
+            '& foreignObject, & foreignObject *': { pointerEvents: 'none !important' },
+          },
         })}
         style={
           faded
