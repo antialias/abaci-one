@@ -16,7 +16,7 @@ import {
   rodsOf,
   type Worked,
 } from '@/lib/curriculum/parts/soroban/steps'
-import { pictureColumnsOf, pictureScaleOf, StepHelp } from '../StepHelp'
+import { fittedScaleOf, pictureColumnsOf, pictureScaleOf, StepHelp } from '../StepHelp'
 
 vi.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
 
@@ -25,6 +25,7 @@ interface Seen {
   targetValue: number
   columns: number
   scaleFactor: number
+  fadeIn?: boolean
   overlays?: Array<{ target: { x?: number } }>
 }
 const abacus = vi.hoisted(() => ({ props: [] as Seen[], mounts: 0 }))
@@ -127,6 +128,8 @@ describe('StepHelp', () => {
       expect(picture.hasAttribute('data-faded')).toBe(worked.rods > columns)
       view.unmount()
     }
+    // The help fades in when it opens; a step after that shows at once
+    expect(abacus.props.at(-1)!.fadeIn).toBe(false)
     // About 260 px of rods for 4 to 9 columns
     for (let c = 4; c <= 9; c++) {
       expect(25 * c * pictureScaleOf(c)).toBeGreaterThan(220)
@@ -194,5 +197,16 @@ describe('StepHelp', () => {
     const say = view.container.querySelector('[data-element="step-help-say"]')!
     const [first] = worked.steps[0].say.split(/(?<=[.!?])\s+/)
     expect(say.firstElementChild?.textContent).toBe(first)
+  })
+
+  it('shrinks the picture to the height left on a short screen, never under scale 0.75', () => {
+    // No laid-out container (a test's DOM): the width's scale
+    expect(fittedScaleOf(4, null)).toBe(pictureScaleOf(4))
+    // Room enough: the width's scale
+    expect(fittedScaleOf(4, 1000)).toBe(pictureScaleOf(4))
+    // 216 px left: (216 − 36) / 120 = 1.5
+    expect(fittedScaleOf(4, 216)).toBeCloseTo(1.5)
+    // Nearly nothing left: scale 0.75, and the words scroll
+    expect(fittedScaleOf(4, 40)).toBe(0.75)
   })
 })

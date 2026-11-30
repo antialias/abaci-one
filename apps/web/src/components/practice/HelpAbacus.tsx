@@ -47,6 +47,8 @@ export interface HelpAbacusProps {
   showTargetReached?: boolean
   /** Callback to receive bead highlights for tooltip positioning */
   onBeadHighlightsChange?: (highlights: StepBeadHighlight[] | undefined) => void
+  /** Fade in on mount (default true); false shows it at once (a step-by-step help's later steps) */
+  fadeIn?: boolean
 }
 
 /**
@@ -69,6 +71,7 @@ export function HelpAbacus({
   showValueLabels = true,
   showTargetReached = true,
   onBeadHighlightsChange,
+  fadeIn = true,
 }: HelpAbacusProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
@@ -85,7 +88,7 @@ export function HelpAbacus({
   // 'exiting' = fade out, 'hidden' = removed from DOM
   const [visibilityState, setVisibilityState] = useState<
     'entering' | 'visible' | 'waiting' | 'exiting' | 'hidden'
-  >('entering')
+  >(fadeIn ? 'entering' : 'visible')
 
   // After mount, transition to visible
   useEffect(() => {
