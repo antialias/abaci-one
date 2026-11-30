@@ -53,6 +53,7 @@ function infoOf(
     history?: ReturnType<typeof tries> | null
     rods?: number
     settings?: unknown
+    abacusSettings?: unknown
   } = {}
 ): LevelInfo {
   const size = sizeContextOf({
@@ -66,6 +67,7 @@ function infoOf(
     skillMastery: SOLID.map((skillId) => ({ skillId, practiceLevel: 'visual' as const })),
     linearReadySkillIds: null,
     history: (opts.history === undefined ? longRight : opts.history) as never,
+    ...(opts.abacusSettings === undefined ? {} : { abacusSettings: opts.abacusSettings }),
   })
   return sizePlanOf(size, presentation, opts.settings).info
 }
@@ -116,6 +118,7 @@ function draw(view: PartView, initialPlan: PracticePlan = { parts: [] }) {
     label: q('[data-element="level-label"]')?.textContent,
     heading: q('[data-element="level-panel"] [data-element="panel-label"]')?.textContent,
     note: q('[data-element="level-cap-note"]')?.textContent ?? null,
+    fixedLine: q('[data-element="level-note"]')?.textContent ?? null,
     harder: q('[data-action="level-harder"]') as HTMLButtonElement | null,
     easier: q('[data-action="level-easier"]') as HTMLButtonElement | null,
   }
@@ -137,7 +140,7 @@ describe('number size on the start screen (N6)', () => {
     'abacus',
     'visualization',
     'linear',
-  ] as const)('not ready by skills (C87) on %s', (presentation) => {
+  ] as const)('no solid skills on %s: C87 on Abacus, behind Abacus (C91) on Visualize and Linear', (presentation) => {
     const panel = draw(viewOf(presentation, infoOf(presentation, { solid: [] })))
     expect(panel.note).toBe(
       presentation === 'abacus'
@@ -155,7 +158,9 @@ describe('number size on the start screen (N6)', () => {
     )
   })
 
-  it('practice not picked from recent answers (C88c)', () => {
+  // The start screen never meets this state (`/offers` always reads the
+  // history); it covers `sizePlanOf`'s answer for a session load's classic mode
+  it("sizePlanOf's note for a history read as classic mode (C88c)", () => {
     expect(draw(viewOf('abacus', infoOf('abacus', { history: null }))).note).toBe(
       'Wider numbers come in only when practice is picked from recent answers, and this practice is not.'
     )
@@ -206,6 +211,59 @@ describe('number size on the start screen (N6)', () => {
     expect(nudged.heading).toBe('Level 2 of 2')
     expect(nudged.label).toBe('3-digit numbers')
     expect(nudged.note).toBeNull()
+  })
+
+  it('a note replaces the fixed line; a level without one keeps it', () => {
+    const noted = draw(viewOf('abacus', infoOf('abacus')))
+    expect(noted.note).not.toBeNull()
+    expect(noted.fixedLine).toBeNull()
+    const plain = draw(viewOf('abacus', { level: 2, of: 6, label: '2 columns' }))
+    expect(plain.note).toBeNull()
+    expect(plain.fixedLine).toBe('Moves up by itself after 9 right out of 10.')
+  })
+
+  it('Harder on Linear stores the nudge beside its abacus choice', () => {
+    const abacusAt2 = { level: { level: 2, at: AT } }
+    const info = infoOf('linear', { abacusSettings: abacusAt2 })
+    expect(info.max ?? info.of).toBe(2)
+    const { plan, harder } = draw(viewOf('linear', info))
+    fireEvent.click(harder!)
+    expect(plan.setSettings).toHaveBeenCalledWith('arithmetic:linear', {
+      abacus: 'automatic',
+      level: { level: 2, at: expect.any(String) },
+    })
+  })
+
+  it("Visualize set to 2, then Abacus eased to 1: the server's level 1 and its note, not 3-digit", () => {
+    const before: PracticePlan = {
+      parts: [
+        {
+          kind: 'arithmetic',
+          presentation: 'abacus',
+          share: 1,
+          gameAfter: true,
+          settings: { level: { level: 2, at: AT } },
+        },
+        { kind: 'arithmetic', presentation: 'visualization', share: 1, gameAfter: true },
+      ],
+    }
+    // Visualize's Harder in this visit, with Abacus at 2: level 2 is open
+    const vizAt2 = { level: { level: 2, at: '2026-11-30T10:00:00.000Z' } }
+    const open = infoOf('visualization', {
+      abacusSettings: { level: { level: 2, at: AT } },
+      settings: vizAt2,
+    })
+    expect(open.max ?? open.of).toBe(2)
+    // Then Abacus eased to 1: the refetched offer holds Visualize at 1
+    const held = infoOf('visualization', {
+      abacusSettings: { level: { level: 1, at: '2026-11-30T10:01:00.000Z' } },
+      settings: vizAt2,
+    })
+    const panel = draw(viewOf('visualization', held, vizAt2), before)
+    expect(panel.heading).toBe('Level 1 of 2')
+    expect(panel.label).toBe('2-digit numbers')
+    expect(panel.note).toBe('Visualize goes wider once Abacus has.')
+    expect(panel.harder!.disabled).toBe(true)
   })
 
   it('flag off (no level): no level panel; a level without a note or a cap is as before', () => {

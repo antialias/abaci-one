@@ -177,9 +177,13 @@ export interface LevelInfo {
    */
   labels?: readonly string[]
   /**
-   * A line the level panel shows under the label: how the level moves, or
-   * why it does not yet (number size N6), for the kid's own level: the start
-   * screen's `LevelPanel` draws it, and none for a level nudged in this visit.
+   * The kind's whole account of how its level moves, or why it does not yet
+   * (number size N6; Multiply and Divide will send theirs): the start screen's
+   * `LevelPanel` draws it under the label in place of its fixed line ("Moves
+   * up by itself after 9 right out of 10."), which a kind sending no note keeps.
+   * It is about the level the server reported, so it is not shown beside a
+   * different level a grown-up just chose in this visit; it returns with the
+   * refetch after the save.
    */
   note?: string
   /**

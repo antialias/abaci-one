@@ -49,11 +49,14 @@ export function shownLevel(
     (p) => p.kind === view.part.kind && p.presentation === view.part.presentation
   )
   const setBefore = levelSettingOf(before?.settings)
-  if (set && set.at !== setBefore?.at) {
+  // A level above the cap is one the server will not build (number size: Visualize
+  // set to 2, then Abacus eased to 1): the server's own level, label and note stand
+  if (set && set.at !== setBefore?.at && set.level <= (info.max ?? info.of)) {
     // A kind that lists its labels names the nudged level; else only the kid's own has one
     const label = info.labels?.[set.level - 1] ?? (set.level === info.level ? info.label : null)
-    // The note is the server's line for the kid's own level (number size N6:
-    // "every fifth problem reaches into 3-digit numbers"), so a nudged level shows none
+    // The note is the server's line for the level it reported (number size N6:
+    // "every fifth problem reaches into 3-digit numbers"), so a level chosen here
+    // shows it only when they agree; the refetch after the save brings it back
     return {
       level: set.level,
       of: info.of,
