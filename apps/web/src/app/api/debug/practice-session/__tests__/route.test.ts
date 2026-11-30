@@ -324,6 +324,58 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     expect(nope.json.error).toBe('seedPacedHistory: no ladder to seed for "nope"')
   })
 
+  it('preset number-size: Abacus at size level 1, two stretch problems into 3 digits, its size written (N9.3)', async () => {
+    const { status, json } = await post({ preset: 'number-size' })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.status).toBe('in_progress')
+    expect(plan.gameBreakSettings?.enabled).toBe(false)
+    expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['arithmetic', 'abacus']])
+    const [part] = plan.parts
+    expect(part.size).toEqual({ level: 1, digits: 2, stretch: { digits: 3, count: 2 } })
+    expect(part.slots).toHaveLength(4)
+    // Purposes unshuffled: the stretch slots at every second place
+    expect(part.slots.map((s) => s.stretch?.digits ?? null)).toEqual([null, 3, null, 3])
+    for (const slot of part.slots) {
+      const terms = slot.problem!.terms
+      if (slot.stretch) {
+        expect(slot.purpose).toBe('challenge')
+        expect(terms[0]).toBeGreaterThanOrEqual(100)
+        for (const t of terms) expect(Math.abs(t)).toBeLessThan(1000)
+      } else {
+        for (const t of terms) expect(Math.abs(t)).toBeLessThan(100)
+      }
+    }
+  }, 60_000)
+
+  it('sizeLevel 2: 3-digit numbers on Abacus and Visualize, no stretch at the top', async () => {
+    // (Linear runs only for a kid it is ready for: a new debug kid's Linear sits out)
+    for (const presentation of ['abacus', 'visualization']) {
+      const { status, json } = await post(
+        { preset: 'number-size', sizeLevel: 2 },
+        `?kind=arithmetic&presentation=${presentation}`
+      )
+      expect(status, JSON.stringify(json)).toBe(200)
+      const plan = await planOf(json.sessionId as string)
+      expect(plan.parts.map((p) => p.presentation)).toEqual([presentation])
+      const [part] = plan.parts
+      expect(part.size).toEqual({ level: 2, digits: 3, stretch: null })
+      expect(part.slots.some((s) => s.stretch)).toBe(false)
+      for (const slot of part.slots) {
+        expect(slot.constraints.digitRange?.max).toBe(3)
+        for (const t of slot.problem!.terms) expect(Math.abs(t)).toBeLessThan(1000)
+      }
+    }
+  }, 120_000)
+
+  it('sizeLevel outside the ladder is a 400', async () => {
+    for (const sizeLevel of [0, 3, 1.5, '2']) {
+      const { status, json } = await post({ preset: 'number-size', sizeLevel })
+      expect(status).toBe(400)
+      expect(json.error).toBe('sizeLevel: number size has levels 1 to 2')
+    }
+  })
+
   it('an unknown preset is a 400 that lists the presets', async () => {
     const { status, json } = await post({ preset: 'nope' })
     expect(status).toBe(400)
