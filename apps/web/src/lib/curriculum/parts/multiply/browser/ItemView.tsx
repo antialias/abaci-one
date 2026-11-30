@@ -453,12 +453,13 @@ export function MultiplyItemView({
           borderRadius: '16px',
           boxShadow: 'md',
           overflow: 'hidden',
-          // The help is taller than the item: it starts at the top and
-          // scrolls, and on a phone ends above the floating abacus button
+          // The help fills the area from its top, its picture sized to fit
+          // (StepHelp). On a phone it starts below the session bar (which is
+          // taller than the shell's fixed top allows for) and ends above the
+          // floating abacus button
           '&[data-help="open"]': {
             justifyContent: 'flex-start',
-            overflowY: 'auto',
-            paddingBottom: { base: '6rem', md: '1.5rem' },
+            padding: { base: '1.75rem 0.25rem 5rem', md: '1.5rem 2rem' },
           },
         })}
         data-help={helpOpen ? 'open' : 'closed'}
