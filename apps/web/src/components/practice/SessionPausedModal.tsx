@@ -214,6 +214,16 @@ export function SessionPausedModal({
         justifyContent: 'center',
         zIndex: 1000,
         padding: '1rem',
+        // A phone held sideways (Gitea #54): the screen fills the session's
+        // box under its bar (the box is its positioned parent) rather than
+        // the viewport, and scrolls from its top when the card is taller
+        '@media (orientation: landscape) and (max-height: 500px)': {
+          position: 'absolute',
+          justifyContent: 'flex-start',
+          flexDirection: 'column',
+          padding: '0.5rem',
+          overflowY: 'auto',
+        },
       })}
       onClick={(e) => e.stopPropagation()}
     >
@@ -227,6 +237,13 @@ export function SessionPausedModal({
           padding: '1.5rem',
           maxWidth: '380px',
           width: '100%',
+          // Sideways: tighter, and centred in the box when it fits (the auto margins)
+          '@media (orientation: landscape) and (max-height: 500px)': {
+            gap: '0.5rem',
+            padding: '0.75rem 1rem',
+            flexShrink: 0,
+            marginY: 'auto',
+          },
           backgroundColor: isDark ? 'gray.800' : 'white',
           borderRadius: '20px',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',

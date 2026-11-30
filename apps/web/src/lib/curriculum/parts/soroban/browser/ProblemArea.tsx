@@ -62,6 +62,11 @@ export function SorobanProblemArea({
           '&[data-help="open"]': {
             padding: { base: '0.25rem 0.25rem 0.5rem', md: '1.5rem 2rem' },
           },
+          // A phone held sideways (Gitea #54): a tighter item, so a retry's
+          // note and Show me fit the short box more often
+          '&[data-help="closed"]': {
+            '@media (orientation: landscape) and (max-height: 500px)': { padding: '0.5rem' },
+          },
         }),
         className
       )}
