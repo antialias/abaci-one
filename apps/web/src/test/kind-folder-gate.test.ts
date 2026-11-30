@@ -168,6 +168,7 @@ const FOLDER_EXEMPT_ALSO: Record<string, { modules: string[]; why: string }> = {
   'app/api/debug/practice-session/route.ts': {
     modules: [
       // One module a line: each kind adds its own
+      `${PARTS}/arithmetic/planner`,
       `${PARTS}/counting-by/planner`,
       `${PARTS}/times-tables/planner`,
       `${PARTS}/multiply/planner`,

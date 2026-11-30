@@ -17,8 +17,9 @@
 import { eq } from 'drizzle-orm'
 import { getSkillCategory, type SkillCategoryKey } from '@/constants/skillCategories'
 import { db } from '@/db'
-import { appSettings } from '@/db/schema'
+import { appSettings, playerSkillMastery } from '@/db/schema'
 import type { PracticePlan } from '@/db/schema/player-session-preferences'
+import { DEFAULT_PLAN_CONFIG } from '@/db/schema/session-plan-helpers'
 import { isActive, isVisualReady, type PlayerSkillMastery } from '@/db/schema/player-skill-mastery'
 import type { SessionPart, SessionPartType } from '@/db/schema/session-plans'
 import { getFlag } from '@/lib/feature-flags'
@@ -31,7 +32,7 @@ import {
 import { abacusRodsOf } from '../../abacus-rods'
 import { computeBktFromHistory, type SkillBktResult } from '../../bkt'
 import { computeComfortLevel, computeComfortLevelByMode } from '../../comfort-level'
-import { BKT_INTEGRATION_CONFIG } from '../../config'
+import { BKT_INTEGRATION_CONFIG, DEFAULT_PROBLEM_GENERATION_MODE } from '../../config'
 import { type CurriculumPhase, getPhase, getPhaseDisplayInfo } from '../../definitions'
 import { resolveLinearEntryPolicy } from '../../linear-entry-policy'
 import {
@@ -97,7 +98,14 @@ import {
 } from './presentations/listening/planner'
 import { LISTENING } from './presentations/listening/presentation'
 import { loadPacedHistoryRows } from './presentations/paced/history-query'
-import { isSizePresentation, parseSizeConfig, SIZE_FLAG, type SizeHistoryTry } from './size/entry'
+import {
+  DEFAULT_SIZE_CONFIG,
+  isSizePresentation,
+  parseSizeConfig,
+  SIZE_FLAG,
+  type SizeHistoryTry,
+} from './size/entry'
+import { SIZE_STEPS } from './size/levels'
 import {
   partSizeOf,
   partSizeRequestOf,
@@ -947,4 +955,101 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
       bktMs: session.bktMs,
     }
   },
+}
+
+/** Number size's ladder: its top, for a caller's check of a chosen level */
+export { SIZE_STEPS }
+
+/**
+ * A session's Abacus, Visualize and Linear parts built again at a number size
+ * level (N9.3) by this planner's own load and `plan`, past the standing gate
+ * and the flag (the debug route's `sizeLevel`, for e2e and photos). The size
+ * context is planted ready: the kid's skills in practice as the solid set, no
+ * length rule, no ladder history, the level as a grown-up's nudge on every one
+ * of those parts (Linear's beside its abacus choice). Visualize and Linear's
+ * cap reads the plan's own Abacus part, as in production: without one they
+ * stay at the kid's Abacus level. So the size rules (`sizePlanOf`: the cap,
+ * the stretch count and slots, the part's `size`) are the planner's, not a
+ * copy. Answers the built parts by part number; other parts are not built.
+ */
+export async function buildSizedParts(
+  playerId: string,
+  parts: readonly SessionPart[],
+  opts: {
+    level: number
+    /** The stretch share; the flag's default when absent */
+    share?: number
+    durationMinutes: number
+    problemsPerPart: number
+  }
+): Promise<Map<number, SessionPart>> {
+  const nudge = { level: { level: opts.level, at: new Date().toISOString() } }
+  const planParts = parts
+    .filter((p) => isSizePresentation(p.presentation ?? p.type))
+    .map((p) => ({
+      part: {
+        kind: 'arithmetic',
+        presentation: p.presentation ?? p.type,
+        share: 1,
+        gameAfter: p.gameAfter ?? true,
+        // Linear's settings hold its abacus choice beside the nudge; without
+        // one its parser drops the whole value
+        settings:
+          (p.presentation ?? p.type) === 'linear' ? { abacus: 'automatic', ...nudge } : nudge,
+      },
+      partNumber: p.partNumber,
+      minutes: p.estimatedMinutes,
+    }))
+  const request: LoadRequest = {
+    plan: { parts: planParts.map((p) => p.part) },
+    durationMinutes: opts.durationMinutes,
+    config: DEFAULT_PLAN_CONFIG,
+    problemGenerationMode: DEFAULT_PROBLEM_GENERATION_MODE,
+    // The stretch slots at their fixed places (every round(1 / share)-th)
+    shufflePurposes: false,
+    comfortAdjustment: 0,
+    overrideProblemsPerPart: opts.problemsPerPart,
+  }
+  const loaded = await arithmeticPlanner.loadContext(playerId, new Date(), request)
+  const skillMastery = await db
+    .select()
+    .from(playerSkillMastery)
+    .where(eq(playerSkillMastery.playerId, playerId))
+  const practising = skillMastery.filter((s) => s.practiceLevel !== 'none').map((s) => s.skillId)
+  const ctx = {
+    ...loaded,
+    size: sizeContextOf({
+      config: {
+        ...DEFAULT_SIZE_CONFIG,
+        stretchShare: opts.share ?? DEFAULT_SIZE_CONFIG.stretchShare,
+        minTerms: 0,
+      },
+      rods: loaded.abacusRods ?? 4,
+      rows: [],
+      explanation: { readyBeforeVetoSkillIds: new Set(practising), frontier: null },
+      skillMastery,
+      linearReadySkillIds: null,
+      history: [],
+      // Production's rule: the head's cap reads the plan's own Abacus part, so
+      // a plan with none keeps Visualize and Linear behind the kid's Abacus
+      abacusSettings: planParts.find((p) => p.part.presentation === 'abacus')?.part.settings,
+    }),
+  }
+  const facts = arithmeticPlanner.facts?.(ctx) ?? {}
+  const built = new Map<number, SessionPart>()
+  for (const p of planParts) {
+    const [part] = await arithmeticPlanner.plan(
+      {
+        part: p.part,
+        firstPartNumber: p.partNumber,
+        minutes: p.minutes,
+        fraction: 1 / parts.length,
+        level: null,
+      },
+      ctx,
+      { ...request, facts }
+    )
+    built.set(p.partNumber, part)
+  }
+  return built
 }

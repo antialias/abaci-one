@@ -23,6 +23,7 @@ import { tryAnswerTextOf } from '@/lib/curriculum/parts/browser-registry'
 import { css } from '../../../styled-system/css'
 import type { AutoPauseStats } from './autoPauseCalculator'
 import { formatMs, getAutoPauseExplanation } from './autoPauseCalculator'
+import { WiderTag } from './WiderTag'
 
 export interface DetailedProblemCardProps {
   /** The problem slot with constraints and generated problem */
@@ -1032,6 +1033,7 @@ export function DetailedProblemCard({
           >
             {purposeEmoji} {purposeLabel}
           </span>
+          <WiderTag slot={slot} isDark={isDark} />
         </div>
       </div>
 
