@@ -415,7 +415,8 @@ test.describe('The practice shell (Gitea #51)', () => {
       {
         game: 'know-your-world',
         start: (p) => p.locator('[data-action="start-game"]'),
-        play: '[data-component="game-break-screen"] svg',
+        // Its prompt (its map keeps room for an arcade nav; left as it is)
+        play: '[data-element="floating-prompt"]',
       },
     ]
 

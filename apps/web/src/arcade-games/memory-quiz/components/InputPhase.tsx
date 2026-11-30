@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useHasPhysicalKeyboard } from '@/hooks/useDeviceCapabilities'
 import { isPrefix } from '@/lib/memory-quiz-utils'
+import { css } from '../../../../styled-system/css'
 import { useMemoryQuiz } from '../Provider'
 import { CardGrid } from './CardGrid'
 
@@ -178,6 +179,30 @@ export function InputPhase() {
         flexDirection: 'column',
         justifyContent: 'flex-start',
       }}
+      // A phone held sideways (Gitea #54): the heading, counts and input sit
+      // closer, and the digits take one row, so what is typed stays above them
+      className={css({
+        '@media (orientation: landscape) and (max-height: 500px)': {
+          paddingTop: '4px !important',
+          '& > h3': { marginBottom: '4px !important', fontSize: '16px !important' },
+          '& > [data-element="quiz-counts"]': {
+            padding: '4px !important',
+            marginBottom: '4px !important',
+          },
+          '& > [data-element="quiz-input"]': { margin: '4px 0 !important' },
+          '& [data-element="on-screen-digits"]': {
+            padding: '6px !important',
+            gap: '4px !important',
+            flexWrap: 'nowrap !important',
+          },
+          '& [data-element="on-screen-digits"] > button': {
+            flex: '1 1 0',
+            minWidth: '0 !important',
+            minHeight: '44px !important',
+            padding: '6px 4px !important',
+          },
+        },
+      })}
     >
       <h3
         style={{
@@ -190,6 +215,7 @@ export function InputPhase() {
         Enter the Numbers You Remember
       </h3>
       <div
+        data-element="quiz-counts"
         style={{
           display: 'flex',
           justifyContent: 'center',
@@ -464,6 +490,7 @@ export function InputPhase() {
         )}
 
       <div
+        data-element="quiz-input"
         style={{
           position: 'relative',
           margin: '16px 0',
