@@ -138,13 +138,13 @@ export interface RectifyOptions {
 /**
  * Rectify a quadrilateral region from video to a rectangle
  *
- * @param video - Source video element
- * @param corners - Quadrilateral corners in video coordinates
+ * @param video - Source video element, or a canvas holding one captured frame
+ * @param corners - Quadrilateral corners in the source's coordinates
  * @param canvas - Destination canvas for rectified output
  * @param options - Output size options
  */
 export function rectifyQuadrilateral(
-  video: HTMLVideoElement,
+  video: HTMLVideoElement | HTMLCanvasElement,
   corners: QuadCorners,
   canvas: HTMLCanvasElement,
   options: RectifyOptions = {}
@@ -204,8 +204,8 @@ export function rectifyQuadrilateral(
 
   // Create temporary canvas to capture video frame
   const tempCanvas = document.createElement('canvas')
-  tempCanvas.width = video.videoWidth
-  tempCanvas.height = video.videoHeight
+  tempCanvas.width = 'videoWidth' in video ? video.videoWidth : video.width
+  tempCanvas.height = 'videoHeight' in video ? video.videoHeight : video.height
   const tempCtx = tempCanvas.getContext('2d')
   if (!tempCtx) return false
 
@@ -314,13 +314,13 @@ export interface RectifyToBase64Options extends RectifyOptions {
  * This is the function to use for remote camera streaming - it returns
  * a base64 string ready to send over the network.
  *
- * @param video - Source video element
- * @param corners - Quadrilateral corners in video coordinates
+ * @param video - Source video element, or a canvas holding one captured frame
+ * @param corners - Quadrilateral corners in the source's coordinates
  * @param options - Output size and quality options
  * @returns Base64-encoded JPEG (without data URL prefix), or null on failure
  */
 export function rectifyQuadrilateralToBase64(
-  video: HTMLVideoElement,
+  video: HTMLVideoElement | HTMLCanvasElement,
   corners: QuadCorners,
   options: RectifyToBase64Options = {}
 ): string | null {

@@ -55,7 +55,7 @@ interface UseRemoteCameraPhoneReturn {
   startSending: (video: HTMLVideoElement, calibration?: QuadCorners) => void
   /** Stop sending frames */
   stopSending: () => void
-  /** Update calibration while sending (from phone UI) */
+  /** Update the laptop's calibration while sending (never auto-detected corners) */
   updateCalibration: (calibration: QuadCorners) => void
   /** Set frame mode locally */
   setFrameMode: (mode: FrameMode) => void
@@ -67,6 +67,11 @@ interface UseRemoteCameraPhoneReturn {
   captureAndSendRawFrame: (video: HTMLVideoElement, corners: QuadCorners) => void
   /** Capture and send a cropped preview frame (for calibration preview during dual-stream mode) */
   captureAndSendCroppedPreviewFrame: (video: HTMLVideoElement, corners: QuadCorners) => void
+  /**
+   * Auto mode: send the still frame that marker detection just looked at, cut
+   * at the corners found in it, or uncut if they weren't all found (null)
+   */
+  sendAutoFrame: (frame: HTMLCanvasElement, corners: QuadCorners | null) => void
 }
 
 /**
@@ -119,6 +124,8 @@ export function useRemoteCameraPhone(
   const opencvReadyRef = useRef(false)
   const sessionIdRef = useRef<string | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  // The laptop's calibration only. Corners found by marker detection are valid
+  // for their own frame alone, so they go through sendAutoFrame, never in here.
   const calibrationRef = useRef<QuadCorners | null>(null)
   const animationFrameRef = useRef<number | null>(null)
   const lastFrameTimeRef = useRef(0)
@@ -313,7 +320,7 @@ export function useRemoteCameraPhone(
    * Output is fixed at 4:3 height:width aspect ratio (abacus is 4 units tall by 3 units wide)
    */
   const cropToQuad = useCallback(
-    (video: HTMLVideoElement, quad: QuadCorners): string | null => {
+    (video: HTMLVideoElement | HTMLCanvasElement, quad: QuadCorners): string | null => {
       if (!isOpenCVReady()) {
         console.warn('[RemoteCameraPhone] OpenCV not ready for perspective transform')
         return null
@@ -333,13 +340,15 @@ export function useRemoteCameraPhone(
    * Capture raw (uncropped) frame as base64 JPEG
    */
   const captureRawFrame = useCallback(
-    (video: HTMLVideoElement): string | null => {
+    (video: HTMLVideoElement | HTMLCanvasElement): string | null => {
       try {
         const canvas = document.createElement('canvas')
+        const sourceWidth = 'videoWidth' in video ? video.videoWidth : video.width
+        const sourceHeight = 'videoHeight' in video ? video.videoHeight : video.height
         // Scale down to target width while maintaining aspect ratio
-        const scale = rawWidth / video.videoWidth
+        const scale = rawWidth / sourceWidth
         canvas.width = rawWidth
-        canvas.height = Math.round(video.videoHeight * scale)
+        canvas.height = Math.round(sourceHeight * scale)
 
         const ctx = canvas.getContext('2d')
         if (!ctx) return null
@@ -374,7 +383,8 @@ export function useRemoteCameraPhone(
       return
     }
 
-    // For cropped mode, we need calibration and OpenCV
+    // For cropped mode, we need the laptop's calibration and OpenCV. Without a
+    // calibration this is Auto mode, where sendAutoFrame does the sending.
     if (mode === 'cropped' && (!calibration || !cvReady)) {
       animationFrameRef.current = requestAnimationFrame(captureFrame)
       return
@@ -675,6 +685,57 @@ export function useRemoteCameraPhone(
     [cropToQuad]
   )
 
+  /**
+   * Auto mode's only sender, called once per marker detection with the still
+   * frame it looked at, so the picture and the corners can't come from
+   * different frames. Shares the send loop's rate limit; does nothing in raw
+   * mode or with a laptop calibration (the send loop sends those).
+   *
+   * With a marker hidden it sends the whole desk without corners, as before
+   * the markers are first found: never training data, but the laptop only
+   * drops its last cut-out once newer raw frames arrive (pickAbacusFrame).
+   */
+  const sendAutoFrame = useCallback(
+    (frame: HTMLCanvasElement, corners: QuadCorners | null) => {
+      const socket = socketRef.current
+      const sessionId = sessionIdRef.current
+      if (!socket || !sessionId || !isConnectedRef.current) return
+      if (frameModeRef.current !== 'cropped' || calibrationRef.current) return
+      if (corners && !opencvReadyRef.current) return
+
+      const now = performance.now()
+      if (now - lastFrameTimeRef.current < 1000 / targetFps) return
+      lastFrameTimeRef.current = now
+
+      if (corners) {
+        const imageData = cropToQuad(frame, corners)
+        if (!imageData) return
+        socket.emit('remote-camera:frame', {
+          sessionId,
+          imageData,
+          timestamp: Date.now(),
+          mode: 'cropped' as const,
+        })
+        return
+      }
+
+      const imageData = captureRawFrame(frame)
+      if (!imageData) return
+      socket.emit('remote-camera:frame', {
+        sessionId,
+        imageData,
+        timestamp: Date.now(),
+        mode: 'raw' as const,
+        videoDimensions: {
+          width: rawWidth,
+          height: Math.round(frame.height * (rawWidth / frame.width)),
+        },
+        detectedCorners: null,
+      })
+    },
+    [targetFps, cropToQuad, captureRawFrame, rawWidth]
+  )
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
@@ -705,5 +766,6 @@ export function useRemoteCameraPhone(
     setDetectedCorners,
     captureAndSendRawFrame,
     captureAndSendCroppedPreviewFrame,
+    sendAutoFrame,
   }
 }
