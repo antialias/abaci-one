@@ -23,6 +23,14 @@ Draft, 2026-11-29. Written against the code at `docs/new-kinds-spec` (K9 Friends
 
 ## CB1. Content, items, state
 
+> **Amended 2026-11-30 (review): a part is one or more runs.** A run is one chain from its own start; the part holds its runs in the order the kid counts them, and each item names its run. An item's `from` is the previous item's `count` in the same run, and 0 for a run's first item. A run's first item is where the kid sets the run's start, so the "set the start" screen can come more than once in a part. `isPlayable` also checks that every item's run is one of the part's, the runs come in order, and none is empty. The chain functions below take the item's run in place of the content, and each stored try's payload item carries its run's index, start, shape and direction, so a stored try reads without the part. Where the block below still shows `chain`, `direction`, `start` and `skills` on the content, these types replace it:
+>
+> ```ts
+> export interface CountingRun { chain: ChainShape; direction: Direction; start: number; skills: string[] }
+> export interface CountingItem { itemId: string; run: number; count: number; from: number; cue: Cue }
+> export interface CountingContent { level: number; runs: CountingRun[]; secondsPerAddition: number; relaxed?: boolean; items: CountingItem[] }
+> ```
+
 ```ts
 // parts/counting-by/content.ts — pure, client-safe
 export const COUNTING_KIND = 'counting_by'
@@ -100,7 +108,7 @@ export type Slip = 'right' | 'too-many' | 'too-few' | 'bead-astray'
 export function diagnose(content: CountingContent, item: CountingItem, value: number): { slip: Slip; by?: number }
 //   right:        value === expectedOf
 //   too-many:     on the chain, index > count      (by = index − count)
-//   too-few:      on the chain, from ≤ index < count (by = count − index)
+//   too-few:      on the chain, from < index < count (by = count − index)
 //   bead-astray:  otherwise (off the chain, or at `from` itself = never moved)
 
 /** The cue's words and the first value that satisfies it; a `pass` cue must satisfy valueAt(count−1) !< target < valueAt(count) going up (mirrored going down) */
@@ -208,6 +216,8 @@ At most **three** timed check-ins per stretch; after the third the timer does no
 **CB6.4 The column limit.** (Amended 2026-11-29: rods are per kid, the existing `player_abacus_identity.columns` through `abacusRodsOf(playerId)`, never a new column; the owner's kids have 4 and 17.) `rods` is the shared helper `drafts/number-size.md` names (the "rods this kid may use" function; this spec uses its name and defines none). Production fact (2026-11-29): every account's `abacus_settings.physical_abacus_columns` is the default 4 (1,571 of 1,571), so it measures nothing about any kid's abacus. With four rods the ceiling is 9,999; the widest value on this ladder is 5,050 (level 10) and nothing at levels 1–8 passes 999, so the limit never cuts a chain here. It stays as the invariant in CB6.3 step 2 so a wider ladder later, or a helper that answers 3, is already honoured.
 
 **CB6.5 Item count.** `secondsPerStretch = additions × secondsPerAddition + 8`; `count = clamp(floor(minutes × 60 / secondsPerStretch), 2, 12)`; `overrideProblemsPerPart` wins when set (the dev route). Levels 9–10 hold as many tenth-checkpoints as fit, at least 2.
+
+> **Amended 2026-11-30 (review): the draw always fills the wanted count.** The part holds exactly `count` items, in as many runs as it takes, and the outline's count is always the part's. Each run is drawn inside the kid's skills and rods as long as it will go, up to what is still wanted, preferring to continue (a longer run beats two short ones; a stretch cut short still counts when it holds the level's fewest additions). When a run ends short, another run is drawn for the rest; a new run's start and step differ from the previous run's when the level has more than one possible run, while levels 7 and 8 repeat their one exercise and levels 9–10 restart theirs (at most 4 and 10 checkpoints a run). The skill filter is relaxed, and `relaxed` says so, only when no in-skill run of even one stretch exists at the level. The draw is bounded and never throws: at most `count` runs, each from the same 24 candidates. The "fewer items" wording above and in CB4 is replaced by this.
 
 ## CB7. Evidence, facts, the report and the song
 

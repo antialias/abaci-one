@@ -11,6 +11,8 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as schema from '@/db/schema'
 import { playerSessionPreferences } from '@/db/schema/player-session-preferences'
+import type { CountingPart } from '@/lib/curriculum/parts/counting-by/content'
+import { countingKind } from '@/lib/curriculum/parts/counting-by/server'
 import {
   createEphemeralDatabase,
   createTestStudent,
@@ -216,6 +218,49 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     expect(listening.pacing).toEqual({ gapMs: 1200, perTermMs: 2100 })
     expect(listening.slots).toHaveLength(2)
     for (const slot of listening.slots) expect(slot.problem?.terms).toHaveLength(3)
+  })
+
+  it('preset counting-by: abacus, then a Counting by part at level 1, three stretches, built directly (CB9)', async () => {
+    const { status, json } = await post({ preset: 'counting-by' })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.parts.map((p) => [p.kind ?? 'arithmetic', p.presentation ?? p.type])).toEqual([
+      ['arithmetic', 'abacus'],
+      ['counting_by', 'chain'],
+    ])
+    expect(plan.parts[0].slots).toHaveLength(2)
+    const counting = plan.parts[1] as unknown as CountingPart
+    expect(counting.partNumber).toBe(2)
+    expect(counting.content.level).toBe(1)
+    expect(counting.content.relaxed).toBeUndefined()
+    expect(counting.content.items).toHaveLength(3)
+    expect(countingKind.isPlayable(counting.content)).toBe(true)
+  })
+
+  it('preset counting-by-long: Counting by alone, eight stretches; countingAt sets the level', async () => {
+    const long = await post({ preset: 'counting-by-long' })
+    expect(long.status, JSON.stringify(long.json)).toBe(200)
+    const plan = await planOf(long.json.sessionId as string)
+    expect(plan.parts.map((p) => p.kind)).toEqual(['counting_by'])
+    expect((plan.parts[0] as unknown as CountingPart).content.items).toHaveLength(8)
+
+    const at = await post({ preset: 'counting-by', countingAt: 9 })
+    expect(at.status, JSON.stringify(at.json)).toBe(200)
+    const nine = (await planOf(at.json.sessionId as string)).parts[1] as unknown as CountingPart
+    expect(nine.content.level).toBe(9)
+    expect(nine.content.items.map((i) => i.cue)).toEqual([
+      { cue: 'count', n: 10 },
+      { cue: 'count', n: 20 },
+      { cue: 'count', n: 30 },
+    ])
+  })
+
+  it('countingAt outside 1 to 10, or not a whole number, is a 400', async () => {
+    for (const countingAt of [0, 11, 2.5, '3']) {
+      const { status, json } = await post({ preset: 'counting-by', countingAt })
+      expect(status).toBe(400)
+      expect(json.error).toBe('countingAt: Counting by has levels 1 to 10')
+    }
   })
 
   it('seedPacedHistory adds completed sessions the ladders read (K10)', async () => {
