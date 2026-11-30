@@ -72,14 +72,19 @@ describe('the history (N2)', () => {
       { sessionId: 'mid', completedAt: day(2), level: 1, firstTries: [true, false] },
     ])
   })
-  it('an older tab’s session still counts: the server wrote the payload', () => {
-    // The tab sent no size; the stored payload is the server's (see the recorder below)
-    const sessions = sizeLevelSessionsOf([session('s', day(1), 'linear', stretch(2, 2))], 'linear')
-    expect(sessions).toHaveLength(1)
-  })
 })
 
-function ctx(rows: ReturnType<typeof session>[], opts: { rods?: number; ready?: boolean } = {}) {
+function ctx(
+  rows: ReturnType<typeof session>[],
+  opts: {
+    rods?: number
+    ready?: boolean
+    share?: number
+    /** The kid's skills in practice, each at `visual` unless given (default: the solid ones) */
+    practising?: (string | [string, 'abacus' | 'visual'])[]
+    abacusSettings?: unknown
+  } = {}
+) {
   const history =
     opts.ready === false
       ? []
@@ -93,12 +98,20 @@ function ctx(rows: ReturnType<typeof session>[], opts: { rods?: number; ready?: 
     history.map((h) => ({ ...h, presentation: p }))
   )
   return sizeContextOf({
-    config: DEFAULT_SIZE_CONFIG,
+    config: {
+      ...DEFAULT_SIZE_CONFIG,
+      stretchShare: opts.share ?? DEFAULT_SIZE_CONFIG.stretchShare,
+    },
     rods: opts.rods ?? 4,
     rows,
     explanation: { readyBeforeVetoSkillIds: new Set(SOLID), frontier: null },
-    activeSkills: SOLID.map((skillId) => ({ skillId })),
+    skillMastery: (opts.practising ?? SOLID).map((p) => {
+      const [skillId, practiceLevel] = typeof p === 'string' ? [p, 'visual'] : p
+      return { skillId, practiceLevel }
+    }) as never,
+    linearReadySkillIds: null,
     history: all as never,
+    abacusSettings: opts.abacusSettings,
   })
 }
 
@@ -167,17 +180,13 @@ describe('levels, caps and notes (N1, N3, N5)', () => {
   it('the request and the stored size: today’s part at level 1 without stretch', () => {
     const notReady = ctx([], { ready: false })
     const plan = sizePlanOf(notReady, 'abacus', undefined)
-    expect(
-      partSizeRequestOf(plan, notReady, { basic: { directAddition: true } } as never)
-    ).toBeUndefined()
+    expect(partSizeRequestOf(plan)).toBeUndefined()
     expect(partSizeOf(plan, undefined, [{}, {}])).toBeUndefined()
   })
-  it('stretch skills stay within the part’s own allowed skills', () => {
-    const size = ctx([])
+  it('stretch skills are the solid ones the part practises', () => {
+    const size = ctx([], { practising: [...SOLID, 'basic.simpleCombinations'] })
     const plan = sizePlanOf(size, 'abacus', undefined)
-    const request = partSizeRequestOf(plan, size, {
-      basic: { directAddition: true, heavenBead: true, simpleCombinations: true },
-    } as never)
+    const request = partSizeRequestOf(plan)
     expect(request).toEqual({
       digits: 2,
       stretch: {
@@ -186,9 +195,6 @@ describe('levels, caps and notes (N1, N3, N5)', () => {
         allowedSkills: { basic: { directAddition: true, heavenBead: true } },
       },
     })
-    expect(
-      partSizeRequestOf(plan, size, { fiveComplements: { '4=5-1': true } } as never)
-    ).toBeUndefined()
     expect(partSizeOf(plan, request, [{ stretch: { digits: 3 } }, {}])).toEqual({
       level: 1,
       digits: 2,
@@ -196,6 +202,67 @@ describe('levels, caps and notes (N1, N3, N5)', () => {
     })
     // Every stretch slot fell back at level 1: no size
     expect(partSizeOf(plan, request, [{}, {}])).toBeUndefined()
+  })
+})
+
+describe('the note says only what is built (review item 2)', () => {
+  it('share 0: no stretch, and the note names the level only', () => {
+    const plan = sizePlanOf(ctx([], { share: 0 }), 'abacus', undefined)
+    expect(plan.stretch).toBeNull()
+    expect(partSizeRequestOf(plan)).toBeUndefined()
+    expect(plan.info.note).toBe('2-digit numbers for now.')
+  })
+  it('a share out of range is the default; 0 stays 0', async () => {
+    const { parseSizeConfig } = await import('../entry')
+    for (const bad of [-0.1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '0.3', null]) {
+      expect(parseSizeConfig({ stretchShare: bad }).stretchShare).toBe(0.2)
+    }
+    expect(parseSizeConfig({ stretchShare: 0 }).stretchShare).toBe(0)
+    expect(parseSizeConfig({ stretchShare: 1 }).stretchShare).toBe(1)
+  })
+  it('no solid skill the part practises: no stretch, the note promises no wider problems', () => {
+    // Abacus has climbed; Visualize's only skill (visual-ready) is not solid
+    const size = ctx([session('s', day(1), 'abacus', stretch(10, 10))], {
+      practising: [
+        ...SOLID.map((id): [string, 'abacus'] => [id, 'abacus']),
+        'fiveComplements.4=5-1',
+      ],
+    })
+    expect(size.solidSkillIds.size).toBe(2)
+    expect(size.entries.visualization).toEqual({ ready: true })
+    const plan = sizePlanOf(size, 'visualization', undefined)
+    expect(plan).toMatchObject({ level: 1, cap: 2, stretch: null })
+    expect(partSizeRequestOf(plan)).toBeUndefined()
+    expect(plan.info.note).toBe(
+      '2-digit numbers for now. Wider ones come in once a skill this practice uses is solid.'
+    )
+  })
+})
+
+describe('Visualize and Linear are never wider than Abacus (review item 4)', () => {
+  const climbed = () => [session('s', day(1), 'abacus', stretch(10, 10))]
+  it('Easier on the plan’s Abacus pulls Visualize and Linear down', () => {
+    const up = ctx(climbed())
+    expect(sizePlanOf(up, 'visualization', undefined)).toMatchObject({ cap: 2, stretchDigits: 3 })
+    const easier = ctx(climbed(), { abacusSettings: { level: { level: 1, at: AT } } })
+    expect(sizePlanOf(easier, 'abacus', easier.abacusSettings).level).toBe(1)
+    for (const head of ['visualization', 'linear'] as const) {
+      const plan = sizePlanOf(easier, head, { level: { level: 2, at: AT } })
+      expect(plan).toMatchObject({ level: 1, cap: 1, stretchDigits: null })
+      expect(plan.info.note).toBe(
+        head === 'visualization'
+          ? 'Visualize goes wider once Abacus has.'
+          : 'Linear goes wider once Abacus has.'
+      )
+    }
+  })
+  it('3 rods: no wide Visualize or Linear, whatever Abacus’s history', () => {
+    const size = ctx(climbed(), { rods: 3 })
+    for (const head of ['visualization', 'linear'] as const) {
+      const plan = sizePlanOf(size, head, { level: { level: 2, at: AT } })
+      expect(plan).toMatchObject({ level: 1, cap: 1, stretchDigits: null })
+      expect(plan.info.note).toMatch(/goes wider once Abacus has\.$/)
+    }
   })
 })
 

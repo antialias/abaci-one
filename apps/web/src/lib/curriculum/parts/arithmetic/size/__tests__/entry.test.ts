@@ -94,8 +94,16 @@ describe('the entry (N3)', () => {
   it('minTerms 0: ready with no long problems', () => {
     expect(entry([], 'abacus', { stretchShare: 0.2, minTerms: 0 })).toEqual({ ready: true })
   })
-  it('no history read (classic modes): not ready, 0 of 10', () => {
-    expect(entry(null)).toMatchObject({ code: 'length', progress: { done: 0, of: 10 } })
+  it('no history read (the classic mode): not ready, C88c, whatever minTerms', () => {
+    const c88c = {
+      ready: false,
+      code: 'classic-mode',
+      reason:
+        'Wider numbers come in only when practice is picked from recent answers, and this practice is not.',
+      progress: { done: 0, of: 0 },
+    }
+    expect(entry(null)).toEqual(c88c)
+    expect(entry(null, 'abacus', { stretchShare: 0.2, minTerms: 0 })).toEqual(c88c)
   })
   it('per presentation: ready on the abacus, not in the head, from the same history', () => {
     const history = [...rows('abacus', 10, 10), ...rows('visualization', 10, 10, 3)]

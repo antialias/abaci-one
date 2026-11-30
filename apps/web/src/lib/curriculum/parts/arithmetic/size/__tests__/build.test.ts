@@ -1,7 +1,8 @@
 /**
  * A part's stretch slots (N2, N4) through `buildSessionPartAsync`: how many,
  * their purpose, width and skills, their places with purposes unshuffled,
- * and the fallback to an ordinary focus slot when one cannot be built.
+ * the fallback to an ordinary focus slot when one cannot be built, and an
+ * ordinary slot wider than today's built at today's width when it cannot be.
  */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -10,14 +11,20 @@ import { DEFAULT_PLAN_CONFIG } from '@/db/schema/session-plan-helpers'
 import type { ProblemConstraints } from '@/db/schema/session-plans'
 import { SeededRandom } from '@/lib/SeededRandom'
 
-/** Planted: a wide slot the generator cannot build (any constraints whose first term is ≥ 100) */
-const planted = { failWide: false }
+/**
+ * Planted: `failWide`, a stretch slot the generator cannot build (a first
+ * term of 3 digits or more); `failAboveTwo`, any slot allowed more than 2 digits
+ */
+const planted = { failWide: false, failAboveTwo: false }
 vi.mock('../../../../problem-generator', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../../problem-generator')>()
   return {
     ...actual,
     generateProblemFromConstraints: (c: ProblemConstraints, calc: never) => {
       if (planted.failWide && (c.digitRange?.min ?? 1) >= 3) {
+        throw new actual.ProblemGenerationError('planted', c)
+      }
+      if (planted.failAboveTwo && (c.digitRange?.max ?? 2) > 2) {
         throw new actual.ProblemGenerationError('planted', c)
       }
       return actual.generateProblemFromConstraints(c, calc)
@@ -33,7 +40,12 @@ const ALL = [...SOLID, 'fiveComplements.4=5-1', 'fiveComplements.3=5-2']
 const mastery = (skillId: string) =>
   ({ skillId, practiceLevel: 'practicing' }) as unknown as PlayerSkillMastery
 
-async function part(opts: { stretch: boolean; shuffle?: boolean; count?: number }) {
+async function part(opts: {
+  stretch: boolean
+  shuffle?: boolean
+  count?: number
+  digits?: number
+}) {
   const constraints = buildConstraintsFromPracticingSkills(ALL.map(mastery))
   const solid = buildConstraintsFromPracticingSkills(SOLID.map(mastery)).allowedSkills!
   const originalRandom = Math.random
@@ -62,7 +74,9 @@ async function part(opts: { stretch: boolean; shuffle?: boolean; count?: number 
       undefined,
       opts.stretch
         ? { digits: 2, stretch: { digits: 3, share: 0.2, allowedSkills: solid } }
-        : undefined
+        : opts.digits
+          ? { digits: opts.digits }
+          : undefined
     )
   } finally {
     Math.random = originalRandom
@@ -130,6 +144,30 @@ describe('stretch slots (N2)', () => {
       expect(built.slots.map((s) => s.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
     } finally {
       planted.failWide = false
+    }
+  })
+
+  it('at size level 2, an ordinary slot that cannot be built wide is built at today’s width', async () => {
+    const wide = await part({ stretch: false, digits: 3 })
+    for (const slot of wide.slots) {
+      expect(slot.constraints).toMatchObject({
+        digitRange: { min: 1, max: 3 },
+        sampleCandidates: 120,
+      })
+    }
+    planted.failAboveTwo = true
+    try {
+      const built = await part({ stretch: false, digits: 3 })
+      expect(built.slots).toHaveLength(10)
+      const today = await (async () => {
+        planted.failAboveTwo = false
+        return part({ stretch: false })
+      })()
+      // Each slot is an ordinary 2-digit slot in every way: today's part, but for the ids
+      const strip = (p: typeof built) => p.slots.map(({ slotId: _id, ...rest }) => rest)
+      expect(strip(built)).toEqual(strip(today))
+    } finally {
+      planted.failAboveTwo = false
     }
   })
 })

@@ -6,7 +6,9 @@
  * the Beginner is not ready (C87) and builds today's part; the Advanced
  * (made ready with `minTerms 0`) gets two stretch slots in a part of ten,
  * the part's `size`, and the ladder climbs on those tries alone, after
- * which Visualize may stretch; a kid's 3 rods cap Abacus at level 1.
+ * which Visualize may stretch; a kid's 3 rods cap Abacus at level 1. An
+ * older tab's tries, recorded through the legacy `record` path, carry no
+ * size, and the ladder skips that session.
  */
 
 import { eq } from 'drizzle-orm'
@@ -24,6 +26,15 @@ import {
 } from '@/test/journey-simulator/EphemeralDatabase'
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/session-share', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/session-share')>()),
+  revokeSharesForSession: vi.fn(async () => {}),
+}))
+vi.mock('@/lib/curriculum/progress-manager', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/curriculum/progress-manager')>()),
+  // The legacy recording below leaves the kid's skills as seeded
+  recordSkillAttemptsWithHelp: vi.fn(async () => []),
+}))
 vi.mock('@/db', () => ({
   get db() {
     return getCurrentEphemeralDb()
@@ -45,6 +56,9 @@ const { getOffers } = await import('../../../../plan/offers')
 const { traceOf } = await import('../../../../plan/trace')
 const { arithmeticPlanner } = await import('../../planner')
 const { stretchPayloadOf } = await import('../../server')
+const { getCurrentProblemInfo } = await import('../../state')
+const { sendRecord } = await import('@/test/fixtures/legacy-try-bodies')
+const { getSessionPlan } = await import('@/lib/curriculum/session-planner')
 
 const plain = (presentation: string) => ({
   kind: 'arithmetic',
@@ -233,6 +247,51 @@ describe('number size on the skill ladder (N9.2)', () => {
     )
   }, 120_000)
 
+  it('an older tab’s stretch tries (the legacy record path) carry no size; the ladder skips that session', async () => {
+    const playerId = ids.get('Advanced')!
+    const plan = await session(playerId, [plain('abacus')], 10, 10)
+    expect(plan.parts[0].slots.filter((s) => s.stretch)).toHaveLength(2)
+    const at = new Date(Date.UTC(2026, 8, 1))
+    await eph.db
+      .update(schema.sessionPlans)
+      .set({ status: 'in_progress', flowState: 'practicing', approvedAt: at, startedAt: at })
+      .where(eq(schema.sessionPlans.id, plan.id))
+    for (let i = 0; i < 10; i++) {
+      const current = (await getSessionPlan(plan.id))!
+      const info = getCurrentProblemInfo(current)
+      if (!info) break
+      await sendRecord(plan.id, {
+        slotId: info.slotId,
+        slotIndex: info.originalSlotIndex,
+        epochNumber: info.epochNumber,
+        problem: info.problem,
+        studentAnswer: info.problem.answer,
+        isCorrect: true,
+        responseTimeMs: 3000,
+        skillsExercised: info.problem.skillsRequired,
+        usedOnScreenAbacus: false,
+        incorrectAttempts: 0,
+        hadHelp: false,
+        partIndex: current.currentPartIndex,
+      })
+    }
+    const recorded = (await getSessionPlan(plan.id))!
+    const stretchIds = new Set(plan.parts[0].slots.filter((s) => s.stretch).map((s) => s.slotId))
+    const stretchRows = recorded.results.filter((r) => stretchIds.has(r.slotId))
+    expect(stretchRows).toHaveLength(2)
+    for (const row of stretchRows) expect(row.payload).toEqual({ kind: 'arithmetic' })
+    await eph.db
+      .update(schema.sessionPlans)
+      .set({ status: 'completed', completedAt: at })
+      .where(eq(schema.sessionPlans.id, plan.id))
+    try {
+      const ctx = await arithmeticPlanner.loadContext(playerId, new Date())
+      expect(ctx.size!.histories.abacus.map((h) => h.sessionId)).not.toContain(plan.id)
+    } finally {
+      await drop(plan.id)
+    }
+  })
+
   it('climbs on the stretch tries alone; then Visualize may stretch', async () => {
     const playerId = ids.get('Advanced')!
     // Five sessions of 2 stretch problems each, 9 of the 10 right
@@ -258,6 +317,24 @@ describe('number size on the skill ladder (N9.2)', () => {
     // Abacus's history is at 2: Visualize, ready with minTerms 0, stretches from 1
     expect(head.size).toMatchObject({ level: 1, stretch: { digits: 3 } })
     await drop(next.id)
+
+    // Easier on this plan's Abacus: Visualize is held to Abacus's level, no wider
+    const easier = { level: { level: 1, at: new Date().toISOString() } }
+    const held = await session(
+      playerId,
+      [{ ...plain('abacus'), settings: easier }, plain('visualization')],
+      10,
+      10
+    )
+    expect(held.parts[0].size?.level ?? 1).toBe(1)
+    expect(held.parts[1].slots.some((s) => s.stretch)).toBe(false)
+    expect(held.parts[1]).not.toHaveProperty('size')
+    expect(traceOf(held.summary)!.parts[1].level).toMatchObject({
+      level: 1,
+      max: 1,
+      note: 'Visualize goes wider once Abacus has.',
+    })
+    await drop(held.id)
   }, 120_000)
 
   it('3 rods on the kid’s abacus: Abacus held at level 1, no stretch, C90', async () => {

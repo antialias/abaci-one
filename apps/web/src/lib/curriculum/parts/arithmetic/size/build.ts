@@ -98,32 +98,72 @@ export function placeStretchSlots(
   return out.map((slot, i) => ({ ...slot, index: i }))
 }
 
+/** Today's width: an ordinary slot's digits when it is not wider */
+const TODAY_DIGITS = 2
+
 /**
- * The slot with its problem. A stretch slot whose problem cannot be built
- * (`ProblemGenerationError`) becomes `fallback()`, an ordinary focus slot at
- * its place, with that slot's problem; any other slot's error is thrown as
- * today.
+ * An ordinary slot at today's width: `digitRange` 1–2, enumerated (no
+ * `sampleCandidates`), everything else as it was
+ */
+function atTodaysWidth(slot: ProblemSlot): ProblemSlot {
+  const { sampleCandidates: _sampled, ...constraints } = slot.constraints
+  return { ...slot, constraints: { ...constraints, digitRange: { min: 1, max: TODAY_DIGITS } } }
+}
+
+/**
+ * An ordinary slot with its problem. A wider slot (size level 2 and up)
+ * whose problem cannot be built (`ProblemGenerationError`) is built at
+ * today's width instead, and is then an ordinary slot in every way; at
+ * today's width any error is thrown as today.
+ */
+function ordinaryWithProblem(
+  slot: ProblemSlot,
+  costCalculator: SkillCostCalculator | undefined
+): ProblemSlot {
+  if ((slot.constraints.digitRange?.max ?? TODAY_DIGITS) <= TODAY_DIGITS) {
+    return { ...slot, problem: generateProblemFromConstraints(slot.constraints, costCalculator) }
+  }
+  try {
+    return { ...slot, problem: generateProblemFromConstraints(slot.constraints, costCalculator) }
+  } catch (err) {
+    if (!(err instanceof ProblemGenerationError)) throw err
+    if (process.env.DEBUG_SESSION_PLANNER === 'true') {
+      console.log(
+        `[SessionPlanner] number size: a ${slot.constraints.digitRange?.max}-digit slot fell back to ${TODAY_DIGITS} digits`
+      )
+    }
+    const narrow = atTodaysWidth(slot)
+    return {
+      ...narrow,
+      problem: generateProblemFromConstraints(narrow.constraints, costCalculator),
+    }
+  }
+}
+
+/**
+ * The slot with its problem; a session never fails to build because of size.
+ * A stretch slot whose problem cannot be built (`ProblemGenerationError`)
+ * becomes `fallback()`, an ordinary focus slot at its place; an ordinary
+ * slot wider than today's that cannot be built is built at today's width
+ * (`ordinaryWithProblem`). Any other error is thrown as today.
  */
 export function slotWithProblem(
   slot: ProblemSlot,
   costCalculator: SkillCostCalculator | undefined,
   fallback: () => ProblemSlot
 ): ProblemSlot {
-  if (!slot.stretch) {
-    return { ...slot, problem: generateProblemFromConstraints(slot.constraints, costCalculator) }
-  }
+  if (!slot.stretch) return ordinaryWithProblem(slot, costCalculator)
   let problem: GeneratedProblem
   try {
     problem = generateProblemFromConstraints(slot.constraints, costCalculator)
   } catch (err) {
     if (!(err instanceof ProblemGenerationError)) throw err
-    const focus = { ...fallback(), index: slot.index }
     if (process.env.DEBUG_SESSION_PLANNER === 'true') {
       console.log(
         `[SessionPlanner] number size: a ${slot.stretch.digits}-digit stretch slot fell back to focus`
       )
     }
-    return { ...focus, problem: generateProblemFromConstraints(focus.constraints, costCalculator) }
+    return ordinaryWithProblem({ ...fallback(), index: slot.index }, costCalculator)
   }
   return { ...slot, problem }
 }

@@ -50,7 +50,7 @@ export type SizeEntry =
   | { ready: true }
   | {
       ready: false
-      code: 'no-solid-skills' | 'length'
+      code: 'no-solid-skills' | 'length' | 'classic-mode'
       reason: string
       progress: { done: number; of: number }
     }
@@ -80,6 +80,20 @@ function noSolidSkills(frontier: LinearReadinessExplanation['frontier']): SizeEn
   }
 }
 
+/**
+ * C88c: the `classic` generation mode reads no history, so no window can
+ * fill. The app has no grown-up-facing name for that mode (the start screen
+ * always asks for `adaptive-bkt`; `classic` comes only through the plans
+ * API), so the sentence says what it does instead of naming it.
+ */
+const CLASSIC_MODE: SizeEntry = {
+  ready: false,
+  code: 'classic-mode',
+  reason:
+    'Wider numbers come in only when practice is picked from recent answers, and this practice is not.',
+  progress: { done: 0, of: 0 },
+}
+
 /** A counted first try (not a retry, a do-over, practice-only or excluded) */
 function isFirstTry(row: SizeHistoryTry): boolean {
   return (
@@ -92,8 +106,9 @@ function isFirstTry(row: SizeHistoryTry): boolean {
 
 /**
  * The entry for one presentation. `history` is arithmetic's recent counted
- * tries, newest first; null when the load read none (the classic generation
- * modes), which is not ready (`length`, 0 of the window).
+ * tries, newest first; null when the load read none (the `classic`
+ * generation mode, which picks problems without the kid's history), which is
+ * not ready (`classic-mode`, C88c).
  */
 export function sizeEntry(input: {
   presentation: SizePresentation
@@ -104,7 +119,7 @@ export function sizeEntry(input: {
 }): SizeEntry {
   const { presentation, solidSkillIds, frontier, history, config } = input
   if (solidSkillIds.size === 0) return noSolidSkills(frontier)
-  if (history === null) return lengthEntry(0, 0, config.minTerms)
+  if (history === null) return CLASSIC_MODE
   if (config.minTerms <= 0) return { ready: true }
   const { count, right } = lengthWindowOf(history, presentation, config.minTerms)
   if (count >= LADDER.window && right >= LADDER.up) return { ready: true }

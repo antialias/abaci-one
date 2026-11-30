@@ -18,6 +18,7 @@ import { eq } from 'drizzle-orm'
 import { getSkillCategory, type SkillCategoryKey } from '@/constants/skillCategories'
 import { db } from '@/db'
 import { appSettings } from '@/db/schema'
+import type { PracticePlan } from '@/db/schema/player-session-preferences'
 import { isActive, isVisualReady, type PlayerSkillMastery } from '@/db/schema/player-skill-mastery'
 import type { SessionPart, SessionPartType } from '@/db/schema/session-plans'
 import { getFlag } from '@/lib/feature-flags'
@@ -41,6 +42,7 @@ import {
 import { explainLinearReadiness } from '../../linear-readiness'
 import { NoSkillsEnabledError } from '../../plan/errors'
 import { settingsOf } from '../../plan/practice-plan'
+import { loadPreferences, planOfPreferences } from '../../plan/preferences'
 import {
   getAllSkillMastery,
   getLinearReadinessVetoes,
@@ -188,7 +190,13 @@ async function loadPaced(
     policyConfig: unknown
     explanation: ReturnType<typeof explainLinearReadiness> | null
     /** Number size's inputs when its flag is on; its history is null when the load read none */
-    size?: { config: unknown; rods: number; history: readonly SizeHistoryTry[] | null }
+    size?: {
+      config: unknown
+      rods: number
+      history: readonly SizeHistoryTry[] | null
+      /** The plan's Abacus part's settings, when the plan has one */
+      abacusSettings: unknown
+    }
   }
 ): Promise<{
   flash: FlashContext | null
@@ -225,8 +233,11 @@ async function loadPaced(
           rods: params.size.rods,
           rows,
           explanation,
-          activeSkills: params.skillMastery.filter((s) => isActive(s.practiceLevel)),
+          skillMastery: params.skillMastery,
+          // The linear-readiness flag's explanation is passed in only when it is on
+          linearReadySkillIds: params.explanation?.readySkillIds ?? null,
           history: params.size.history,
+          abacusSettings: params.size.abacusSettings,
         })
       : null,
     flash: params.flashOn ? flashContextOf(flashHistory, explanation, params.skillMastery) : null,
@@ -239,6 +250,12 @@ async function loadPaced(
         )
       : null,
   }
+}
+
+/** The settings of a plan's Abacus part (number size: the head's cap reads its nudge) */
+function abacusSettingsOf(plan: PracticePlan): unknown {
+  const part = plan.parts.find((p) => p.kind === 'arithmetic' && p.presentation === 'abacus')
+  return part ? settingsOf(part) : undefined
 }
 
 /**
@@ -290,7 +307,16 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
     policyConfig: linearFlag?.config,
     explanation,
     ...(sizeFlag?.enabled
-      ? { size: { config: sizeFlag.config, rods: abacusRods, history: problemHistory } }
+      ? {
+          size: {
+            config: sizeFlag.config,
+            rods: abacusRods,
+            history: problemHistory,
+            abacusSettings: abacusSettingsOf(
+              planOfPreferences(await loadPreferences(playerId)).plan
+            ),
+          },
+        }
       : {}),
   })
   return {
@@ -608,6 +634,7 @@ async function loadSessionContext(
             config: sizeFlag.config,
             rods: abacusRods,
             history: usesBktTargeting ? problemHistory : null,
+            abacusSettings: request.plan ? abacusSettingsOf(request.plan) : undefined,
           },
         }
       : {}),
@@ -839,10 +866,7 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
         ctx.size && isSizePresentation(partType)
           ? sizePlanOf(ctx.size, partType, settingsOf(spec.part))
           : null
-      const sizeRequest =
-        sizePlan && ctx.size
-          ? partSizeRequestOf(sizePlan, ctx.size, partConstraints.allowedSkills)
-          : undefined
+      const sizeRequest = sizePlan && ctx.size ? partSizeRequestOf(sizePlan) : undefined
 
       const rawPart = await buildSessionPartAsync(
         partNumber,
