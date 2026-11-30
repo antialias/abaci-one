@@ -1,7 +1,8 @@
 /**
  * Naming the slip from the typed answer alone (multiply-divide §9). A slip is
  * named only when exactly one candidate story matches the typed answer; two
- * matching name nothing (the line stays `Not quite.`). Nothing reads the
+ * matching name nothing (the line stays `Not quite.`), but for the one tie
+ * `multiplySlipDetailOf` breaks (rod-off with leading-zero). Nothing reads the
  * board. Pure; the server computes it, never the client.
  */
 
@@ -26,19 +27,15 @@ export interface MultiplySlipDetail {
 }
 
 /**
- * The one story that explains `typed` for `a × b`, or null (right, no story,
- * or more than one). The stories come from the worked steps: the product one
- * rod off (MU-E1); exactly one one-digit partial product placed one rod left,
- * without its 0 (MU-E2); all of one multiplicand digit's products left out
- * (MU-E3). A carry slip is never named.
+ * Every story that explains `typed` for `a × b` (none for the right answer).
+ * The stories come from the worked steps: the product one rod off (MU-E1);
+ * exactly one one-digit partial product placed one rod left, without its 0
+ * (MU-E2); all of one multiplicand digit's products left out (MU-E3). A
+ * carry slip is never a story.
  */
-export function multiplySlipDetailOf(
-  a: number,
-  b: number,
-  typed: number
-): MultiplySlipDetail | null {
+export function multiplyStoriesOf(a: number, b: number, typed: number): MultiplySlipDetail[] {
   const answer = a * b
-  if (typed === answer) return null
+  if (typed === answer) return []
   const stories: Array<{ value: number; detail: MultiplySlipDetail }> = [
     { value: answer * 10, detail: { slip: 'rod-off' } },
   ]
@@ -62,8 +59,25 @@ export function multiplySlipDetailOf(
       digitTotal = 0
     }
   }
-  const matching = stories.filter((s) => s.value === typed)
-  return matching.length === 1 ? matching[0].detail : null
+  return stories.filter((s) => s.value === typed).map((s) => s.detail)
+}
+
+/**
+ * The one story that explains `typed`, or null (right, no story, or more
+ * than one). One tie is broken: an answer both one rod off and a one-digit
+ * product put down without its 0 (2 × 3 typed 60) names `leading-zero`, the
+ * likelier story at those levels (06 put down as 6).
+ */
+export function multiplySlipDetailOf(
+  a: number,
+  b: number,
+  typed: number
+): MultiplySlipDetail | null {
+  const matching = multiplyStoriesOf(a, b, typed)
+  const zero = matching.filter((d) => d.slip === 'leading-zero')
+  const rest = matching.filter((d) => d.slip !== 'leading-zero' && d.slip !== 'rod-off')
+  if (zero.length === 1 && rest.length === 0) return zero[0]
+  return matching.length === 1 ? matching[0] : null
 }
 
 export function multiplySlipOf(a: number, b: number, typed: number): MultiplySlip | null {
@@ -71,25 +85,38 @@ export function multiplySlipOf(a: number, b: number, typed: number): MultiplySli
 }
 
 /**
- * The one story that explains a typed `{ quotient, remainder }`, or null.
- * The quotient one rod off is tested first (DV-E2); a remainder not smaller
+ * Every story that explains a typed `{ quotient, remainder }`, in the order
+ * they are tested: the quotient one rod off (DV-E2); a remainder not smaller
  * than the divisor that still makes the dividend (DV-E1); the right quotient
- * with the remainder left on the rods (DV-E3); the trial quotient left one too
- * high (DV-E4). The four cannot both match one answer.
+ * with the remainder left on the rods (DV-E3); the trial quotient left one
+ * too high (DV-E4). None for the right answer.
  */
+export function divideStoriesOf(
+  dividend: number,
+  divisor: number,
+  typed: { quotient: number; remainder: number }
+): DivideSlip[] {
+  const q = Math.floor(dividend / divisor)
+  const r = dividend % divisor
+  const { quotient, remainder } = typed
+  if (quotient === q && remainder === r) return []
+  const stories: DivideSlip[] = []
+  if ((quotient === q * 10 || quotient * 10 === q) && remainder === r) {
+    stories.push('quotient-rod-off')
+  }
+  if (remainder >= divisor && quotient * divisor + remainder === dividend) {
+    stories.push('remainder-too-big')
+  }
+  if (quotient === q && remainder === 0 && r !== 0) stories.push('remainder-forgotten')
+  if (quotient === q + 1) stories.push('quotient-too-high')
+  return stories
+}
+
+/** The story that explains a typed answer, or null; the four never both match one answer */
 export function divideSlipOf(
   dividend: number,
   divisor: number,
   typed: { quotient: number; remainder: number }
 ): DivideSlip | null {
-  const q = Math.floor(dividend / divisor)
-  const r = dividend % divisor
-  const { quotient, remainder } = typed
-  if (quotient === q && remainder === r) return null
-  if ((quotient === q * 10 || quotient * 10 === q) && remainder === r) return 'quotient-rod-off'
-  if (remainder >= divisor && quotient * divisor + remainder === dividend)
-    return 'remainder-too-big'
-  if (quotient === q && remainder === 0 && r !== 0) return 'remainder-forgotten'
-  if (quotient === q + 1) return 'quotient-too-high'
-  return null
+  return divideStoriesOf(dividend, divisor, typed)[0] ?? null
 }

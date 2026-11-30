@@ -3,10 +3,17 @@
  *
  * Naming the slip from the typed answer (multiply-divide §9, T10): each row
  * of the table names itself and nothing else; an answer two stories explain
- * names nothing; a right answer names nothing.
+ * names nothing, but rod-off tied with leading-zero names leading-zero; a
+ * right answer names nothing.
  */
 import { describe, expect, it } from 'vitest'
-import { divideSlipOf, multiplySlipDetailOf, multiplySlipOf } from '../slips'
+import {
+  divideSlipOf,
+  divideStoriesOf,
+  multiplySlipDetailOf,
+  multiplySlipOf,
+  multiplyStoriesOf,
+} from '../slips'
 
 describe('multiplySlipOf', () => {
   it('names the product one rod off (MU-E1)', () => {
@@ -38,8 +45,46 @@ describe('multiplySlipOf', () => {
     expect(multiplySlipOf(23, 4, 92)).toBe(null)
     // 75 × 4 with the carry lost: 200
     expect(multiplySlipOf(75, 4, 200)).toBe(null)
-    // 2 × 4 typed 80: one rod off, and the 8 put without its 0
-    expect(multiplySlipDetailOf(2, 4, 80)).toBe(null)
+    // 23 × 4 typed 812 and 12 are one story each; a typed 7 is none
+    expect(multiplySlipOf(23, 4, 7)).toBe(null)
+  })
+
+  it('names leading-zero when it ties with rod-off (2 × 3 typed 60, 20 × 3 typed 600)', () => {
+    expect(
+      multiplyStoriesOf(2, 3, 60)
+        .map((d) => d.slip)
+        .sort()
+    ).toEqual(['leading-zero', 'rod-off'])
+    expect(multiplySlipDetailOf(2, 3, 60)).toEqual({
+      slip: 'leading-zero',
+      d: 2,
+      e: 3,
+      product: 6,
+    })
+    expect(multiplySlipOf(2, 4, 80)).toBe('leading-zero')
+    expect(
+      multiplyStoriesOf(20, 3, 600)
+        .map((d) => d.slip)
+        .sort()
+    ).toEqual(['leading-zero', 'rod-off'])
+    expect(multiplySlipOf(20, 3, 600)).toBe('leading-zero')
+  })
+
+  it('names a slip exactly when one story is left after the tie rule', () => {
+    for (let a = 1; a <= 99; a++) {
+      for (let b = 2; b <= 9; b++) {
+        for (const typed of [a * b * 10, a * b + 9 * b, Math.floor((a * b) / 10), a * b + 1]) {
+          const stories = multiplyStoriesOf(a, b, typed)
+          const tie =
+            stories.length === 2 &&
+            stories.some((d) => d.slip === 'rod-off') &&
+            stories.some((d) => d.slip === 'leading-zero')
+          const named = multiplySlipDetailOf(a, b, typed)
+          if (tie) expect(named?.slip).toBe('leading-zero')
+          else expect(named).toEqual(stories.length === 1 ? stories[0] : null)
+        }
+      }
+    }
   })
 })
 
@@ -73,15 +118,12 @@ describe('divideSlipOf', () => {
       for (let divisor = 2; divisor <= Math.min(dividend, 12); divisor++) {
         for (let quotient = 0; quotient <= 70; quotient++) {
           for (let remainder = 0; remainder <= 15; remainder++) {
-            const q = Math.floor(dividend / divisor)
-            const r = dividend % divisor
-            const hits = [
-              (quotient === q * 10 || quotient * 10 === q) && remainder === r,
-              remainder >= divisor && quotient * divisor + remainder === dividend,
-              quotient === q && remainder === 0 && r !== 0,
-              quotient === q + 1,
-            ].filter(Boolean).length
-            if (hits > 1) throw new Error(`${dividend} ÷ ${divisor} as ${quotient} r ${remainder}`)
+            const typed = { quotient, remainder }
+            const stories = divideStoriesOf(dividend, divisor, typed)
+            if (stories.length > 1) {
+              throw new Error(`${dividend} ÷ ${divisor} as ${quotient} r ${remainder}: ${stories}`)
+            }
+            expect(divideSlipOf(dividend, divisor, typed)).toBe(stories[0] ?? null)
           }
         }
       }
