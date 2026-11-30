@@ -127,7 +127,8 @@ export function StepHelp({ worked, problem, abacusRods, onClose, onStep }: StepH
           <AbacusStatic
             value={step.after}
             columns={columns}
-            beadShape={config.beadShape}
+            // The still abacus has no custom shape (as the display dropdown draws it)
+            beadShape={config.beadShape === 'custom' ? 'diamond' : config.beadShape}
             colorScheme={config.colorScheme}
             hideInactiveBeads={config.hideInactiveBeads}
             showNumbers={false}
