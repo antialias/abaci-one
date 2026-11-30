@@ -104,26 +104,15 @@ describe("arithmetic's planner publishes it", () => {
     })
   })
 
-  it("and the skills Flash's explanation counts ready as `facts.solidSkillIds` (multiply-divide §4)", () => {
+  it("and the explanation's skills before vetoes as `facts.solidSkillIds` (multiply-divide §4)", () => {
     const ready = new Set(['basic.directAddition', 'basic.heavenBead'])
-    const withPaced = (paced: { flash?: unknown; listening?: unknown }) =>
-      ({
-        ...ctx(undefined),
-        flash: null,
-        listening: null,
-        ...paced,
-      }) as unknown as ArithmeticContext
-    expect(arithmeticPlanner.facts?.(withPaced({ flash: { readySkillIds: ready } }))).toEqual({
+    const withSolid = (solidSkillIds?: ReadonlySet<string>) =>
+      ({ ...ctx(undefined), solidSkillIds }) as ArithmeticContext
+    expect(arithmeticPlanner.facts?.(withSolid(ready))).toEqual({
       solidSkillIds: ['basic.directAddition', 'basic.heavenBead'],
     })
-    // Listening reads the same explanation when Flash's flag is off
-    expect(arithmeticPlanner.facts?.(withPaced({ listening: { readySkillIds: ready } }))).toEqual({
-      solidSkillIds: ['basic.directAddition', 'basic.heavenBead'],
-    })
-    // No explanation computed (both flags off), or no skill passes: absent
-    expect(arithmeticPlanner.facts?.(withPaced({}))).toEqual({})
-    expect(arithmeticPlanner.facts?.(withPaced({ flash: { readySkillIds: new Set() } }))).toEqual(
-      {}
-    )
+    // No skills loaded, or none passes: absent
+    expect(arithmeticPlanner.facts?.(withSolid(undefined))).toEqual({})
+    expect(arithmeticPlanner.facts?.(withSolid(new Set()))).toEqual({})
   })
 })
