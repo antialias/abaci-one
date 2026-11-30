@@ -5,7 +5,12 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionPart } from '@/db/schema/session-plans'
 import { arithmeticPresentations } from '../arithmetic/presentations'
-import { findPresentation, masteryModeOf, registeredPresentations } from '../presentations'
+import {
+  findPresentation,
+  isSelfPacedTry,
+  masteryModeOf,
+  registeredPresentations,
+} from '../presentations'
 
 const part = (type: SessionPart['type'], useAbacus: boolean) =>
   ({ partNumber: 1, type, useAbacus }) as SessionPart
@@ -21,6 +26,7 @@ describe('arithmetic presentations', () => {
       ['static', 'read_abacus'],
       ['quickfire', null],
       ['chain', null],
+      ['abacus', null],
     ])
   })
 
@@ -37,5 +43,16 @@ describe('arithmetic presentations', () => {
     expect(findPresentation('read_abacus.flash')).toBeUndefined()
     expect(masteryModeOf('read_abacus.flash')).toBe('read_abacus.flash')
     expect(masteryModeOf('linear')).toBe('linear')
+  })
+})
+
+describe('a try of its own kind (multiply-divide T17)', () => {
+  it("a Divide try is self-paced through its own presentation's autoPause, though arithmetic also has an `abacus`", () => {
+    expect(isSelfPacedTry({ payload: { kind: 'divide', presentation: 'abacus' } })).toBe(true)
+    // Arithmetic's abacus, by its kind or by an id alone, is as it was
+    expect(isSelfPacedTry({ payload: { kind: 'arithmetic', presentation: 'abacus' } })).toBe(false)
+    expect(isSelfPacedTry({ payload: { presentation: 'abacus' } })).toBe(false)
+    // A kind no registry knows reads the id across every kind
+    expect(isSelfPacedTry({ payload: { kind: 'newer', presentation: 'quickfire' } })).toBe(true)
   })
 })

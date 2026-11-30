@@ -24,6 +24,7 @@ import type { ProblemGenerationMode } from '../config'
 import type { SessionMode } from '../session-mode'
 import { arithmeticPlanner } from './arithmetic/planner'
 import { countingPlanner } from './counting-by/planner'
+import { dividePlanner } from './divide/planner'
 import { friendsPlanner } from './friends/planner'
 import type { KidFacts, LevelInfo, Standing, StoredPart } from './kind'
 import { readAbacusPlanner } from './read-abacus/planner'
@@ -157,6 +158,7 @@ export const partPlanners: ReadonlyMap<string, AnyPartPlanner> = new Map<string,
   [readAbacusPlanner.kind, readAbacusPlanner as AnyPartPlanner],
   [friendsPlanner.kind, friendsPlanner as AnyPartPlanner],
   [countingPlanner.kind, countingPlanner as AnyPartPlanner],
+  [dividePlanner.kind, dividePlanner as AnyPartPlanner],
 ])
 
 /**

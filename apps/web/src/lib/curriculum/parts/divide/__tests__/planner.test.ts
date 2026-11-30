@@ -1,0 +1,195 @@
+/**
+ * @vitest-environment node
+ *
+ * Divide's planner (multiply-divide T6, §3.4, §4.3, L3): the standing, pure,
+ * driven through the facts (Multiply's level, then the three subtraction
+ * skills; a capped top stays ready, the full top looks mastered); the level
+ * bounded by the rods with SH1; and through the host, on
+ * `EphemeralDatabase`: the flag, and the offer as the host builds it.
+ */
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as schema from '@/db/schema'
+import {
+  createEphemeralDatabase,
+  createTestStudent,
+  type EphemeralDbResult,
+  getCurrentEphemeralDb,
+  setCurrentEphemeralDb,
+} from '@/test/journey-simulator/EphemeralDatabase'
+import type { KidFacts } from '../../kind'
+import type { LevelSession } from '../../ladder'
+import { DIVIDE_NEEDS } from '../../soroban/levels'
+import { DIVIDE_LEVELS } from '../levels'
+
+vi.mock('server-only', () => ({}))
+vi.mock('@/db', () => ({
+  get db() {
+    return getCurrentEphemeralDb()
+  },
+  schema,
+}))
+const flagState = { on: true }
+vi.mock('@/lib/feature-flags', () => ({
+  getFlag: async (key: string) =>
+    key === 'practice_kinds.divide' ? { enabled: flagState.on, config: null } : null,
+  getFlagConfig: async <T>(_key: string, fallback: T) => fallback,
+  getFlagEnabled: async () => false,
+}))
+
+const { buildDividePart, divideLevelInfo, divideStanding } = await import('../planner')
+const { generateSessionPlan } = await import('@/lib/curriculum/session-planner')
+const { getOffers } = await import('../../../plan/offers')
+const { traceOf } = await import('../../../plan/trace')
+
+const KEY = 'divide:abacus'
+const ready: KidFacts = { multiplyLevel: 6, solidSkillIds: [...DIVIDE_NEEDS] }
+
+let day = 1
+const session = (level: number): LevelSession => ({
+  sessionId: `s${day}`,
+  completedAt: new Date(Date.UTC(2026, 9, day++)).toISOString(),
+  level,
+  firstTries: [true, true, true, true, true, true, true],
+})
+
+describe('the standing, pure (T6)', () => {
+  it("not yet by Multiply's level (absent = 1), with its progress (DV2)", () => {
+    expect(divideStanding([], {})).toEqual({
+      state: 'not-yet',
+      code: 'not-ready',
+      reason: 'opens when Multiply reaches level 6. Multiply is at level 1.',
+      progress: { done: 1, of: 6 },
+    })
+    expect(divideStanding([], { multiplyLevel: 5, solidSkillIds: [...DIVIDE_NEEDS] })).toEqual({
+      state: 'not-yet',
+      code: 'not-ready',
+      reason: 'opens when Multiply reaches level 6. Multiply is at level 5.',
+      progress: { done: 5, of: 6 },
+    })
+  })
+
+  it('then not yet by the subtraction skills (DV3)', () => {
+    expect(
+      divideStanding([], {
+        multiplyLevel: 8,
+        solidSkillIds: [DIVIDE_NEEDS[0], 'basic.directAddition'],
+      })
+    ).toEqual({
+      state: 'not-yet',
+      code: 'not-ready',
+      reason: 'opens when taking away on the abacus is solid: 1 of 3 skills.',
+      progress: { done: 1, of: 3 },
+    })
+    expect(divideStanding([], ready)).toEqual({ state: 'ready' })
+  })
+
+  it('a capped top held stays ready, with SH1 on the level; the full top held looks mastered', () => {
+    // 4 rods fit 8 of the 10 levels
+    const at8 = [session(8), session(8), session(8)]
+    const capped = { ...ready, abacusRods: 4 }
+    expect(divideStanding(at8, capped)).toEqual({ state: 'ready' })
+    expect(divideLevelInfo(at8, undefined, capped, 'Fern')).toEqual({
+      level: 8,
+      of: 10,
+      max: 8,
+      label: DIVIDE_LEVELS[7].label,
+      labels: DIVIDE_LEVELS.map((l) => l.label),
+      note: "Levels past 8 need a wider abacus. Fern's abacus is set to 4 rods — if it has more, change it in Abacus Studio.",
+    })
+    const at10 = [session(10), session(10), session(10)]
+    const wide = { ...ready, abacusRods: 5 }
+    expect(divideStanding(at10, wide)).toEqual({
+      state: 'looks-mastered',
+      detail: 'At the top level for three sessions in a row.',
+    })
+    expect(divideLevelInfo(at10, undefined, wide, 'Fern')).not.toHaveProperty('note')
+    // Two at the top is not three
+    expect(divideStanding(at10.slice(0, 2), wide)).toEqual({ state: 'ready' })
+  })
+
+  it('the ladder never climbs past what the rods fit; a nudge past it is held at the cap', () => {
+    const nudge = { level: { level: 10, at: '2026-01-01T00:00:00.000Z' } }
+    expect(divideLevelInfo([], nudge, { ...ready, abacusRods: 4 }, 'Fern').level).toBe(8)
+    expect(divideLevelInfo([], nudge, { ...ready, abacusRods: 5 }, 'Fern').level).toBe(10)
+    // Too narrow for anything past level 2
+    expect(divideLevelInfo([], undefined, { ...ready, abacusRods: 3 }, 'Fern')).toMatchObject({
+      level: 1,
+      max: 2,
+    })
+  })
+
+  it("a part is built for the kid's rods, the level clamped to what fits (§3.4)", () => {
+    const part = buildDividePart({
+      level: 10,
+      minutes: 4,
+      partNumber: 1,
+      facts: { ...ready, abacusRods: 4 },
+      random: () => 0.42,
+    })
+    expect(part).toMatchObject({ kind: 'divide', presentation: 'abacus', estimatedMinutes: 4 })
+    expect(part.content).toMatchObject({ level: 8, rods: 4, showRemainder: true })
+    expect(part.content.items.length).toBeGreaterThanOrEqual(2)
+    const one = buildDividePart({ level: 1, minutes: 2, partNumber: 1, facts: ready })
+    expect(one.content.showRemainder).toBe(false)
+    for (const item of one.content.items) expect(item.dividend % item.divisor).toBe(0)
+  })
+})
+
+describe("Divide's planner through the host", () => {
+  let eph: EphemeralDbResult
+  let n = 0
+  beforeAll(() => {
+    eph = createEphemeralDatabase()
+    setCurrentEphemeralDb(eph.db)
+  })
+  afterAll(() => {
+    setCurrentEphemeralDb(null)
+    eph.cleanup()
+  })
+  beforeEach(() => {
+    flagState.on = true
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+  })
+
+  const divide = { kind: 'divide', presentation: 'abacus', share: 1, gameAfter: true }
+  const arithmetic = { kind: 'arithmetic', presentation: 'abacus', share: 1, gameAfter: true }
+
+  it('flag off: absent from /offers, a stored plan part sits out `off`', async () => {
+    flagState.on = false
+    const { playerId } = await createTestStudent(eph.db, `divide-${++n}`)
+    await eph.db.insert(schema.playerSkillMastery).values({
+      playerId,
+      skillId: 'basic.directAddition',
+      isPracticing: true,
+      practiceLevel: 'visual',
+      lastHadHelp: false,
+      createdAt: new Date(),
+      lastPracticedAt: null,
+    })
+    expect((await getOffers(playerId)).kinds.map((k) => k.kind)).not.toContain('divide')
+    const plan = await generateSessionPlan({
+      playerId,
+      durationMinutes: 10,
+      plan: { parts: [arithmetic, divide] },
+    })
+    expect(plan.parts.map((p) => p.kind ?? 'arithmetic')).toEqual(['arithmetic'])
+    expect(traceOf(plan.summary)!.satOut).toEqual([{ key: KEY, reason: 'off' }])
+  })
+
+  it('flag on: offered as not yet while no Multiply level is published (DV1, DV2)', async () => {
+    const { playerId } = await createTestStudent(eph.db, `divide-${++n}`)
+    const offer = (await getOffers(playerId)).kinds.find((k) => k.key === KEY)
+    expect(offer).toMatchObject({
+      name: 'Divide',
+      family: 'abacus',
+      sentence: 'Divide on the abacus, with remainders.',
+      startingMinutes: 4,
+      standing: {
+        state: 'not-yet',
+        code: 'not-ready',
+        reason: 'opens when Multiply reaches level 6. Multiply is at level 1.',
+      },
+    })
+  })
+})

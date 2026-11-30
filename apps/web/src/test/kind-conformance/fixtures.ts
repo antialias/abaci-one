@@ -4,7 +4,8 @@
  * (`parts/__tests__/fixtures/read-abacus-kind.ts`), which is written against
  * the contract alone and has its own cursor (no retry rounds); and the real
  * Read the abacus (K7, `parts/read-abacus/`); Friends of 5 and 10 (K9,
- * `parts/friends/`); and Counting by (`parts/counting-by/`).
+ * `parts/friends/`); Counting by (`parts/counting-by/`); and Divide
+ * (`parts/divide/`).
  */
 
 import type { ProblemSlot, SessionPart, SlotResult } from '@/db/schema/session-plans'
@@ -14,6 +15,11 @@ import type {
 } from '@/lib/curriculum/parts/__tests__/fixtures/read-abacus-kind'
 import type { ArithmeticItem } from '@/lib/curriculum/parts/arithmetic/state'
 import type { CountingItem, CountingPart } from '@/lib/curriculum/parts/counting-by/content'
+import {
+  type DivideItem,
+  type DividePart,
+  divideAnswerOf,
+} from '@/lib/curriculum/parts/divide/content'
 import {
   type FriendsItem,
   type FriendsPart,
@@ -298,6 +304,43 @@ export const countingFixtures: KindFixtures = {
   payload: () => ({ kind: 'counting_by', presentation: 'chain' }),
   skillsOf: () => [],
   retryRounds: 0,
+  doOverAfterDivulged: 'refused',
+  legacyRow: null,
+}
+
+/**
+ * Divide (multiply-divide T13): divisions with a remainder at level 5
+ * (`p<part>i<item>`). Recorded and not counted (evidence null), so no try
+ * bumps a skill; no legacy rows. A wrong answer is still a well-formed
+ * `{ quotient, remainder }`, as the server refuses anything else.
+ */
+export const divideFixtures: KindFixtures = {
+  part(items, partNumber) {
+    const part: DividePart = {
+      kind: 'divide',
+      presentation: 'abacus',
+      partNumber,
+      content: {
+        level: 5,
+        rods: 4,
+        showRemainder: true,
+        items: Array.from({ length: items }, (_, i) => ({
+          itemId: `p${partNumber}i${i}`,
+          dividend: 41 + 3 * (i % 19),
+          divisor: 2 + (i % 4),
+        })),
+      },
+    }
+    return part
+  },
+  answer(item, correct) {
+    const right = divideAnswerOf(item as DivideItem)
+    return correct ? right : { quotient: right.quotient + 1, remainder: right.remainder }
+  },
+  // The server builds the payload from its content (`snapshotOf`)
+  payload: () => ({ kind: 'divide', presentation: 'abacus' }),
+  skillsOf: () => [],
+  retryRounds: 2,
   doOverAfterDivulged: 'refused',
   legacyRow: null,
 }

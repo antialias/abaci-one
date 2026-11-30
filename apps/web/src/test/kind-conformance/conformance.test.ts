@@ -12,6 +12,7 @@ import * as schema from '@/db/schema'
 import { readAbacusKind } from '@/lib/curriculum/parts/__tests__/fixtures/read-abacus-kind'
 import { arithmeticKind } from '@/lib/curriculum/parts/arithmetic/server'
 import { countingKind } from '@/lib/curriculum/parts/counting-by/server'
+import { divideKind } from '@/lib/curriculum/parts/divide/server'
 import { friendsKind } from '@/lib/curriculum/parts/friends/server'
 import type { AnyPartKind } from '@/lib/curriculum/parts/kind'
 import { readAbacusKind as realReadAbacusKind } from '@/lib/curriculum/parts/read-abacus/server'
@@ -19,6 +20,7 @@ import { getCurrentEphemeralDb } from '../journey-simulator/EphemeralDatabase'
 import {
   arithmeticFixtures,
   countingFixtures,
+  divideFixtures,
   flashFixtures,
   friendsFixtures,
   listeningFixtures,
@@ -80,6 +82,8 @@ conformanceSuite(
   countingFixtures,
   recordSkillAttemptsWithHelp
 )
+// Divide (multiply-divide T13), legacy rows declared `none`
+conformanceSuite(divideKind as unknown as AnyPartKind, divideFixtures, recordSkillAttemptsWithHelp)
 
 describe('the suite can fail (mutation tests)', () => {
   it("a kind whose applyTry ignores a do-over's redemption fails it", async () => {
