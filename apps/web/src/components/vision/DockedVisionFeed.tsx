@@ -133,9 +133,15 @@ export function DockedVisionFeed({
   const {
     isPhoneConnected: remoteIsPhoneConnected,
     latestFrame: remoteLatestFrame,
+    latestAbacusFrame: remoteAbacusFrame,
     subscribe: remoteSubscribe,
     unsubscribe: remoteUnsubscribe,
   } = useRemoteCameraDesktop()
+  // The picture shown: the abacus frame, or the full-desk frame only until the
+  // first abacus frame arrives (so it can be aimed). Reading, column pictures
+  // and observers use remoteAbacusFrame alone; raw frames go only to the
+  // boundary-training capture below.
+  const remoteShownFrame = remoteAbacusFrame ?? remoteLatestFrame
 
   const INFERENCE_INTERVAL_MS = 100 // 10fps
 
@@ -198,7 +204,7 @@ export function DockedVisionFeed({
   }, [videoStream])
 
   // Register vision source for training data capture
-  // Note: We depend on remoteLatestFrame because the <img> element only renders when we have a frame,
+  // Note: We depend on remoteAbacusFrame because the <img> element only renders when we have a frame,
   // so remoteImageRef.current is null until the first frame arrives
   useEffect(() => {
     if (isLocalCamera && videoRef.current && videoStream) {
@@ -207,7 +213,7 @@ export function DockedVisionFeed({
       isRemoteCamera &&
       remoteImageRef.current &&
       remoteIsPhoneConnected &&
-      remoteLatestFrame
+      remoteAbacusFrame
     ) {
       visionSourceRef.current = {
         type: 'image',
@@ -224,7 +230,7 @@ export function DockedVisionFeed({
     isRemoteCamera,
     videoStream,
     remoteIsPhoneConnected,
-    remoteLatestFrame,
+    remoteAbacusFrame,
     visionSourceRef,
   ])
 
@@ -320,7 +326,7 @@ export function DockedVisionFeed({
     if (!ENABLE_AUTO_DETECTION) return
     if (!classifier.isModelLoaded) return
 
-    if (!isRemoteCamera || !remoteIsPhoneConnected || !remoteLatestFrame) {
+    if (!isRemoteCamera || !remoteIsPhoneConnected || !remoteAbacusFrame) {
       return
     }
 
@@ -367,7 +373,7 @@ export function DockedVisionFeed({
   }, [
     isRemoteCamera,
     remoteIsPhoneConnected,
-    remoteLatestFrame,
+    remoteAbacusFrame,
     columnCount,
     stability,
     classifier,
@@ -505,9 +511,9 @@ export function DockedVisionFeed({
             // Convert canvas to JPEG (quality 0.7 for bandwidth)
             imageData = canvas.toDataURL('image/jpeg', 0.7).replace('data:image/jpeg;base64,', '')
           }
-        } else if (isRemoteCamera && remoteLatestFrame) {
+        } else if (isRemoteCamera && remoteAbacusFrame) {
           // Remote camera already sends base64 JPEG
-          imageData = remoteLatestFrame.imageData
+          imageData = remoteAbacusFrame.imageData
         }
 
         if (imageData) {
@@ -531,7 +537,7 @@ export function DockedVisionFeed({
     visionConfig.enabled,
     isLocalCamera,
     isRemoteCamera,
-    remoteLatestFrame,
+    remoteAbacusFrame,
     detectedValue,
     confidence,
     emitVisionFrame,
@@ -841,10 +847,13 @@ export function DockedVisionFeed({
                   }}
                 />
               )}
-              {isRemoteCamera && remoteLatestFrame && (
+              {isRemoteCamera && remoteShownFrame && (
                 <img
+                  // A new element when the first abacus frame replaces the desk view,
+                  // so nothing reads a desk picture still held by the old one
+                  key={remoteAbacusFrame ? 'abacus' : 'desk'}
                   ref={remoteImageRef}
-                  src={`data:image/jpeg;base64,${remoteLatestFrame.imageData}`}
+                  src={`data:image/jpeg;base64,${remoteShownFrame.imageData}`}
                   alt="Phone camera view"
                   className={css({
                     width: '100%',
@@ -874,10 +883,11 @@ export function DockedVisionFeed({
             )}
 
             {/* Remote camera feed */}
-            {isRemoteCamera && remoteLatestFrame && (
+            {isRemoteCamera && remoteShownFrame && (
               <img
+                key={remoteAbacusFrame ? 'abacus' : 'desk'}
                 ref={remoteImageRef}
-                src={`data:image/jpeg;base64,${remoteLatestFrame.imageData}`}
+                src={`data:image/jpeg;base64,${remoteShownFrame.imageData}`}
                 alt="Phone camera view"
                 className={css({
                   width: '100%',
@@ -888,7 +898,7 @@ export function DockedVisionFeed({
             )}
 
             {/* Waiting for remote frames */}
-            {isRemoteCamera && !remoteLatestFrame && remoteIsPhoneConnected && (
+            {isRemoteCamera && !remoteShownFrame && remoteIsPhoneConnected && (
               <div
                 className={css({
                   width: '100%',
