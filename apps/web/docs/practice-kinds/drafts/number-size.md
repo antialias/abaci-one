@@ -139,6 +139,8 @@ export interface ProblemConstraints {
 
 ## N5. Caps: rods, and Visualize and Linear behind Abacus
 
+> **Corrected 2026-11-29 (the groundwork's review):** the kid's own rods are NOT a new column. They are the existing `player_abacus_identity.columns` (migration 0138; Abacus Studio's saved "my abacus", 1–21, written by an explicit save through `PUT /api/players/[id]/abacus-identity`). `abacusRodsOf(playerId)` = that row's `columns` when the kid has one, else the account's `physical_abacus_columns`, else 4. Wherever this file says `players.abacus_rods`, read that record; a grown-up changes it in Abacus Studio.
+
 > **Amended 2026-11-29, the owner's answer:** rods are per kid, not per account (his two kids share an account; one abacus has 4 rods, the other 17). `abacusRodsOf(playerId)` answers the kid's own `players.abacus_rods` when set (a new nullable column, built in the groundwork pull request), else the account's `physical_abacus_columns`, else 4. Where the text below says the cap never bites or points a grown-up at Settings → Abacus, read: the cap is the kid's own, and the line points at the kid's own setting.
 
 ```ts

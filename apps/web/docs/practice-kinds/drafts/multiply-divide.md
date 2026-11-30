@@ -102,7 +102,7 @@ how many rods the kid's abacus has, in the setting that already holds it.
 - **D11 Rods are the kid's own, read through one helper, never changed by the app.** The owner's two kids
   share one account: one abacus has 4 rods, the other is a 17-rod soroban. The kid may use
   `KidFacts.abacusRods` rods, from `abacusRodsOf(playerId)` (`src/lib/curriculum/abacus-rods.ts`, the
-  groundwork PR: the kid's `players.abacus_rods` when set, else the account's old setting, else 4). Both ends
+  groundwork PR: the kid's saved `player_abacus_identity.columns` when there is one, else the account's old setting, else 4). Both ends
   must be good (§3.3). A capped ladder tells the grown-up, in the part's panel, where to say how many rods
   the abacus has (§3.4).
 - **D12 One layout for everyone: the screen holds the second number.** A 17-rod kid could set the
@@ -152,10 +152,12 @@ exactly as `parts/friends/`. Registry lines: `registry.ts`, `planner-registry.ts
 
 ### 3.1 The one helper (groundwork PR; this spec defines none of its own)
 
+> **Corrected 2026-11-29 (the groundwork's review):** the kid's own rods are NOT a new column. They are the existing `player_abacus_identity.columns` (migration 0138; Abacus Studio's saved "my abacus", 1–21, written by an explicit save through `PUT /api/players/[id]/abacus-identity`). `abacusRodsOf(playerId)` = that row's `columns` when the kid has one, else the account's `physical_abacus_columns`, else 4. Wherever this file says `players.abacus_rods`, read that record; a grown-up changes it in Abacus Studio.
+
 ```ts
 // src/lib/curriculum/abacus-rods.ts (server leaf, being built in the groundwork pull request)
 export async function abacusRodsOf(playerId: string): Promise<number>
-//   the kid's own players.abacus_rods when set (new nullable column), else the account's
+//   the kid's own player_abacus_identity.columns when the kid has a row (Abacus Studio's "my abacus"), else the account's
 //   abacus_settings.physical_abacus_columns, else 4
 
 // parts/kind.ts — published by arithmetic's planner from the leaf, as number-size.md N5 has it (one publisher)
@@ -207,9 +209,9 @@ of the soroban; the help's picture draws the rightmost 9 rods of their 17 with t
   carries both.
 - When `fit < levels.length`, `LevelInfo.note` (the same drafts' kind-blind optional field, drawn by
   `LevelPanel` under the labels) is SH1:
-  `Levels past {fit} need a wider abacus. {Name}'s abacus is set to {rods} rods — if it has more, say so
-  in the abacus settings.` with "abacus settings" a link to where the kid's rods are set (the groundwork
-  PR's home for `players.abacus_rods`; until it has a screen, the account's existing slider). Offer, never
+  `Levels past {fit} need a wider abacus. {Name}'s abacus is set to {rods} rods — if it has more, change it
+  in Abacus Studio.` with "Abacus Studio" a link to `/create/abacus` with the kid picked (where the kid's
+  "my abacus" record is saved). Offer, never
   change: the app neither guesses nor alters the setting.
 - **Looks-mastered is only at the full top.** `heldTop` at a capped top does not make a `looks-mastered`
   offer (the right next step is a wider abacus, not removal): standing stays `ready`, and the note says why.
@@ -810,7 +812,7 @@ Each PR leaves main releasable (flags off; nothing user-visible until a flag tur
 
 | PR | Contents | Depends on | Builder |
 |---|---|---|---|
-| **PR 0** (coordinator's groundwork, in flight) | `abacusRodsOf`, `players.abacus_rods`, `KidFacts.abacusRods` | — | — |
+| **PR 0** (coordinator's groundwork, in flight) | `abacusRodsOf` (reads `player_abacus_identity.columns`), `KidFacts.abacusRods` | — | — |
 | **PR 1 Shared leaf** | `parts/soroban/` (board, steps with both engines, slips, generate, kuku line ids) with T1–T5, T7–T10; `NOT_KINDS` gains `soroban`; `KidFacts.solidSkillIds` (arithmetic publishes it from the explanation it computes), `tableFacts`, `multiplyLevel` (types; publishers come with their kinds); `LevelInfo.note` and `LevelInfo.max` + `LevelPanel` draws them (shared with number-size; whichever PR lands first adds them); `ItemFacts.operator`/`remainder` + the two readers (T18); `useItemClock` move (T15); the three flags' migration | PR 0 | one capable builder |
 | **PR 2 Times tables** | the kind folder, registry lines, presets, T6/T11/T12/T13/T14, e2e | PR 1 | builder A |
 | **PR 3 Multiply** | the kind folder (uses `multiplySteps`, slips, generate, the help view), registry lines, preset, tests, e2e | PR 1 | builder B |
@@ -870,7 +872,7 @@ the tier that built it; one review per PR, then ship.
 | DV6 button | `Show me` |
 | DV-S1, DV-Q1 … DV-R3 | as §8.5 |
 | DV-E1 … DV-E4 | as §9 |
-| SH1 cap note | `Levels past {fit} need a wider abacus. {Name}'s abacus is set to {rods} rods — if it has more, say so in the abacus settings.` |
+| SH1 cap note | `Levels past {fit} need a wider abacus. {Name}'s abacus is set to {rods} rods — if it has more, change it in Abacus Studio.` |
 | SH2 looks mastered | = C15 `At the top level for three sessions in a row.` |
 
 ---
@@ -878,7 +880,7 @@ the tier that built it; one review per PR, then ship.
 ## 17. Questions only the owner can answer
 
 1. **The names.** Times tables, Multiply, Divide — or his own.
-2. **Which abacus is each kid's**: set `abacus_rods` for both kids once PR 0 lands (4 and 17), since the
+2. **Which abacus is each kid's**: save each kid's abacus in Abacus Studio (4 and 17 columns), since the
    ladders are bounded by it and nobody else can say.
 3. **Whether a kid with a wide abacus should ever be shown the school's full layout** (the second number set
    at the left). This spec says no, one layout for everyone (D12); it is a setting later if he wants it.
