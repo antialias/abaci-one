@@ -14,12 +14,14 @@
  * With `NUMBER_SIZE_SHOTS=<dir>` a second test photographs, at 390 and 1180
  * wide: a 3-digit Abacus, Visualize and Linear item, the dock abacus and the
  * help overlay with 3-digit terms and a 4-digit answer, the summary card
- * with `Wider`, and the start screen's panel stretching and not ready.
+ * with `Wider`, and the start screen's panel stretching and not ready. The
+ * 390 shots are taken as a phone (touch, a phone's user agent), so the
+ * on-screen keypad shows as on a kid's phone.
  *
  *   PORT=3035 npx playwright test e2e/number-size-part.spec.ts --reporter=line
  */
 import { createClient } from '@libsql/client'
-import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
+import { type APIRequestContext, devices, expect, type Page, test } from '@playwright/test'
 
 const FLAG = 'practice_kinds.number_size'
 const SHOTS = process.env.NUMBER_SIZE_SHOTS
@@ -51,8 +53,8 @@ interface Plan {
   results: Result[]
 }
 
-/** The flag's row before the run, to put back after */
-let flagBefore: { enabled: boolean; config: string | null } = { enabled: false, config: null }
+/** The flag's row as read before the run; null until a read succeeds */
+let flagBefore: { enabled: boolean; config: string | null } | null = null
 
 async function setFlag(request: APIRequestContext) {
   const list = await request.get('/api/admin/feature-flags')
@@ -63,14 +65,17 @@ async function setFlag(request: APIRequestContext) {
   // Migration 0153 seeds the row (off)
   const existing = flags.find((f) => f.key === FLAG)
   expect(existing, `${FLAG} has no row`).toBeTruthy()
+  // Kept before the PATCH, so the restore puts back exactly what was read
+  flagBefore = { enabled: existing!.enabled, config: existing!.config }
   const r = await request.patch(`/api/admin/feature-flags/${FLAG}`, {
     data: { enabled: true, config: { stretchShare: 0.2, minTerms: 0 } },
   })
   expect(r.ok(), await r.text()).toBeTruthy()
-  return { enabled: existing!.enabled, config: existing!.config }
 }
 
+/** Puts back what `setFlag` read; nothing when the read never succeeded */
 async function restoreFlag(request: APIRequestContext) {
+  if (!flagBefore) return
   const r = await request.patch(`/api/admin/feature-flags/${FLAG}`, {
     data: { enabled: flagBefore.enabled, config: flagBefore.config },
   })
@@ -226,7 +231,7 @@ test.describe('Number size in a session (N9.3)', () => {
 
   test.beforeAll(async ({ request }) => {
     test.setTimeout(300_000)
-    flagBefore = await setFlag(request)
+    await setFlag(request)
     playerId = await seedStudent(request, 'Advanced')
     await answerEverythingRight(playerId)
   })
@@ -285,19 +290,42 @@ test.describe('Number size in a session (N9.3)', () => {
     await expect(level.locator('[data-action="level-harder"]')).toBeEnabled()
   })
 
-  test('photographs at 390 and 1180 wide', async ({ page, request }) => {
+  test('photographs at 390 and 1180 wide', async ({ browser, request, baseURL }) => {
     test.skip(!SHOTS, 'NUMBER_SIZE_SHOTS names the folder')
     test.setTimeout(600_000)
     const made: string[] = []
-    const shot = async (name: string, width: number) => {
-      await page.screenshot({ path: `${SHOTS}/${name}-${width}.png` })
+    const phoneOrDesk = async (width: number) => {
+      // 390 as a phone (touch: the on-screen keypad), 1180 as a desktop
+      const context = await browser.newContext({
+        ...(width < 600 ? devices['iPhone 13'] : {}),
+        viewport: { width, height: width < 600 ? 844 : 820 },
+        storageState: 'e2e/.auth/admin.json',
+        baseURL,
+      })
+      const page = await context.newPage()
+      const shot = async (name: string) => {
+        await page.screenshot({ path: `${SHOTS}/${name}-${width}.png` })
+      }
+      const keypad = page.locator('[data-component="numeric-keypad"][data-layout="portrait"]')
+      /** Types digits as the kid would: the keypad on a phone, the keys on a desktop */
+      const type = async (digits: string) => {
+        for (const d of digits) {
+          if (width < 600) await keypad.locator(`[data-skbtn="${d}"]`).tap()
+          else await page.keyboard.press(d)
+        }
+      }
+      const active = page.locator('[data-component="active-session"]')
+      const ready = async () => {
+        await expect(active).toHaveAttribute('data-phase', 'inputting', { timeout: 20000 })
+        await expect(page.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
+        if (width < 600) await expect(keypad).toBeVisible()
+      }
+      return { context, page, shot, type, ready, keypad }
     }
     try {
       for (const width of [390, 1180]) {
-        await page.setViewportSize({ width, height: width < 600 ? 844 : 820 })
-        const active = page.locator('[data-component="active-session"]')
-
-        // A 3-digit Abacus item (help: 3-digit terms, a 4-digit answer), then Visualize, Linear
+        const { context, page, shot, type, ready } = await phoneOrDesk(width)
+        // A 3-digit Abacus item (help: 3-digit terms, a 4-digit answer)
         const abacus = await debugSession(request, {
           preset: 'number-size',
           sizeLevel: 2,
@@ -306,52 +334,27 @@ test.describe('Number size in a session (N9.3)', () => {
         made.push(abacus.playerId)
         await page.goto(abacus.redirectUrl)
         await page.waitForLoadState('networkidle')
-        await expect(active).toHaveAttribute('data-phase', 'inputting', { timeout: 20000 })
-        await expect(page.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
-        await shot('abacus-item', width)
+        await ready()
+        await shot('abacus-item')
         // The dock abacus: the floating abacus docks into the item when tapped
         await page.locator('[data-component="my-abacus"][data-dockable="true"]').click()
         await expect(page.locator('[data-action="undock-abacus"]')).toBeVisible({
           timeout: 15000,
         })
-        await shot('dock', width)
+        await shot('dock')
         // The first prefix sum typed asks for help (the docked abacus steps aside)
-        for (const d of '345') await page.keyboard.press(d)
+        await type('345')
         await expect(page.locator('[data-component="practice-help-overlay"]')).toBeVisible({
           timeout: 15000,
         })
         await expect(page.locator('[data-component="help-abacus"]')).toBeVisible()
         await expect(page.locator('[data-element="help-panel"]')).toBeVisible()
-        await shot('help-overlay', width)
-
-        for (const presentation of ['visualization', 'linear']) {
-          const s = await debugSession(
-            request,
-            {
-              preset: 'number-size',
-              sizeLevel: 2,
-              ...(presentation === 'linear' ? { playerId } : {}),
-            },
-            `?kind=arithmetic&presentation=${presentation}`
-          )
-          if (presentation !== 'linear') made.push(s.playerId)
-          const built = await getPlan(request, s.playerId, s.sessionId)
-          // Level 2 at the top: 3-digit numbers, no stretch
-          expect(built.parts.map((p) => p.size)).toEqual([{ level: 2, digits: 3, stretch: null }])
-          await page.goto(s.redirectUrl)
-          await page.waitForLoadState('networkidle')
-          await expect(active).toHaveAttribute('data-phase', 'inputting', { timeout: 20000 })
-          await expect(page.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
-          await shot(`${presentation}-item`, width)
-          if (presentation === 'linear') {
-            // Leave the seeded kid with no session in progress
-            const r = await request.patch(
-              `/api/curriculum/${playerId}/sessions/plans/${s.sessionId}`,
-              { data: { action: 'abandon' } }
-            )
-            expect(r.ok(), await r.text()).toBeTruthy()
-          }
-        }
+        // The help abacus has faded in over the answer row
+        await expect(page.locator('[data-element="help-area"]')).toHaveCSS('opacity', '1', {
+          timeout: 10000,
+        })
+        await expect(page.locator('[data-element="answer-row"]')).toHaveCSS('opacity', '0')
+        await shot('help-overlay')
 
         // The summary card with Wider
         const sized = await debugSession(request, { preset: 'number-size' })
@@ -360,19 +363,79 @@ test.describe('Number size in a session (N9.3)', () => {
         await summary.getByText(/All Session Problems/).click()
         const n = plan.parts[0].slots.findIndex((x) => x.stretch) + 1
         await openCard(page, n)
-        await shot('summary-wider', width)
+        await shot('summary-wider')
         await page.keyboard.press('Escape')
 
         // The start screen's panel: stretching (the seeded kid), not ready (a new debug kid)
         await openPartPanel(page, playerId, 'arithmetic:abacus')
-        await shot('panel-stretching', width)
+        await shot('panel-stretching')
         const fresh = await debugSession(request, { preset: 'number-size', setupOnly: true })
         made.push(fresh.playerId)
         const notReady = await openPartPanel(page, fresh.playerId, 'arithmetic:abacus')
         await expect(notReady.locator('[data-element="level-cap-note"]')).toContainText(
           'Wider numbers open'
         )
-        await shot('panel-not-ready', width)
+        // The note replaces the fixed line (N6, amended 2026-11-30)
+        await expect(notReady.locator('[data-element="level-note"]')).toHaveCount(0)
+        await shot('panel-not-ready')
+        await context.close()
+      }
+      // After every panel shot: the trio's tries enter the seeded kid's own ladder
+      for (const width of [390, 1180]) {
+        const { context, page, shot, type, ready, keypad } = await phoneOrDesk(width)
+        // Visualize and Linear at 3 digits: behind an Abacus part at level 2,
+        // as in production (the seeded kid: Linear is ready for it)
+        const trio = await debugSession(request, {
+          preset: 'number-size-trio',
+          sizeLevel: 2,
+          playerId,
+        })
+        const built = await getPlan(request, playerId, trio.sessionId)
+        expect(built.parts.map((p) => [p.presentation, p.size])).toEqual(
+          (['abacus', 'visualization', 'linear'] as const).map((p) => [
+            p,
+            { level: 2, digits: 3, stretch: null },
+          ])
+        )
+        await page.goto(trio.redirectUrl)
+        await page.waitForLoadState('networkidle')
+        await ready()
+        const answer = async (part: number) => {
+          const before = (await getPlan(request, playerId, trio.sessionId)).results.length
+          await type(String(built.parts[part].slots[0].problem!.answer))
+          // The keypad has no submit key while the answer submits itself when full
+          const enter = keypad.locator('[data-skbtn="{enter}"]')
+          if (width >= 600) await page.keyboard.press('Enter')
+          else if ((await enter.count()) > 0) await enter.tap()
+          await expect
+            .poll(async () => (await getPlan(request, playerId, trio.sessionId)).results.length, {
+              timeout: 15000,
+            })
+            .toBe(before + 1)
+        }
+        /** Past the part transition (its Continue), to the next part's item */
+        const nextPart = async () => {
+          const transition = page.locator('[data-component="part-transition-screen"]')
+          await expect(transition).toBeVisible({ timeout: 20000 })
+          await transition.locator('[data-action="skip-transition"]').click()
+          await expect(transition).toHaveCount(0, { timeout: 10000 })
+          await ready()
+        }
+        await answer(0)
+        await nextPart()
+        await shot('visualization-item')
+        await answer(1)
+        await nextPart()
+        await expect(page.locator('[data-component="linear-problem"]')).toBeVisible()
+        await shot('linear-item')
+        // Leave the seeded kid with no session in progress
+        const r = await request.patch(
+          `/api/curriculum/${playerId}/sessions/plans/${trio.sessionId}`,
+          { data: { action: 'abandon' } }
+        )
+        expect(r.ok(), await r.text()).toBeTruthy()
+
+        await context.close()
       }
     } finally {
       for (const id of made) await request.delete(`/api/players/${id}`).catch(() => {})
