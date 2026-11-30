@@ -13,6 +13,7 @@ import * as schema from '@/db/schema'
 import { playerSessionPreferences } from '@/db/schema/player-session-preferences'
 import type { CountingPart } from '@/lib/curriculum/parts/counting-by/content'
 import { countingKind } from '@/lib/curriculum/parts/counting-by/server'
+import type { TimesTablesPart } from '@/lib/curriculum/parts/times-tables/content'
 import {
   createEphemeralDatabase,
   createTestStudent,
@@ -278,6 +279,38 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
       const { status, json } = await post({ preset: 'counting-by', paceOverride })
       expect(status).toBe(400)
       expect(json.error).toBe('paceOverride: seconds per addition, over 0 and at most 60')
+    }
+  })
+
+  it('preset times-tables: Times tables alone at level 1, two minutes, built directly (multiply-divide §12.2)', async () => {
+    const { status, json } = await post({ preset: 'times-tables' })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const plan = await planOf(json.sessionId as string)
+    expect(plan.parts.map((p) => [p.kind, p.presentation])).toEqual([['times_tables', 'tables']])
+    expect(plan.gameBreakSettings?.enabled).toBe(false)
+    const part = plan.parts[0] as unknown as TimesTablesPart
+    expect(part.partNumber).toBe(1)
+    expect(part.content.level).toBe(1)
+    // Two minutes at six seconds a line
+    expect(part.content.items).toHaveLength(20)
+
+    const at = await post({ preset: 'times-tables', level: 6, items: 3 })
+    expect(at.status, JSON.stringify(at.json)).toBe(200)
+    const six = (await planOf(at.json.sessionId as string)).parts[0] as unknown as TimesTablesPart
+    expect(six.content.level).toBe(6)
+    expect(six.content.items).toHaveLength(3)
+  })
+
+  it('times-tables: a level outside 1 to 7, or items outside 1 to 64, is a 400', async () => {
+    for (const level of [0, 8, 2.5, '3']) {
+      const { status, json } = await post({ preset: 'times-tables', level })
+      expect(status).toBe(400)
+      expect(json.error).toBe('level: Times tables has levels 1 to 7')
+    }
+    for (const items of [0, 65, 1.5]) {
+      const { status, json } = await post({ preset: 'times-tables', items })
+      expect(status).toBe(400)
+      expect(json.error).toBe('items: 1 to 64')
     }
   })
 

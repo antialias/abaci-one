@@ -172,4 +172,22 @@ describe('SessionHero from the session report', () => {
     expect(statsOf(renderHero(strange).container)['practice-types']).toBe(chips)
     expect(statsOf(renderHero(preK3).container)['practice-types']).toBe(chips)
   })
+
+  // A Times tables part's chip, named by the ordinary id lookup (multiply-divide §11)
+  it('names a Times tables part "Times tables" beside Friends', () => {
+    const report = tenProblemSessionReport()
+    const [row] = report.parts
+    const shared: SessionReport = {
+      ...report,
+      parts: [
+        ...report.parts,
+        { ...row, kind: 'friends', type: null, presentation: 'quickfire' },
+        { ...row, kind: 'times_tables', type: null, presentation: 'tables' },
+      ],
+    }
+    const chips = statsOf(renderHero(shared).container)['practice-types']
+    expect(chips).toContain('Use Abacus')
+    expect(chips).toContain('Friends of 5 and 10')
+    expect(chips).toContain('Times tables')
+  })
 })

@@ -45,6 +45,7 @@ import type { StoredPart } from './kind'
 import { partPresentationLabelOf } from './presentations'
 import { readAbacusSessionKind } from './read-abacus/browser'
 import { findPartKind, kindIdOf, partItemsOf } from './registry'
+import { timesTablesSessionKind } from './times-tables/browser'
 
 const browserKinds: ReadonlyMap<string, AnySessionKind> = new Map([
   [arithmeticSessionKind.id, arithmeticSessionKind as AnySessionKind],
@@ -52,6 +53,7 @@ const browserKinds: ReadonlyMap<string, AnySessionKind> = new Map([
   [readAbacusSessionKind.id, readAbacusSessionKind as unknown as AnySessionKind],
   [friendsSessionKind.id, friendsSessionKind as unknown as AnySessionKind],
   [countingSessionKind.id, countingSessionKind as unknown as AnySessionKind],
+  [timesTablesSessionKind.id, timesTablesSessionKind as unknown as AnySessionKind],
 ])
 
 /** The part's browser half; undefined for a kind this image does not know (the shell shows loading). */
