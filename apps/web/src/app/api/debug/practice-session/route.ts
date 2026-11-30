@@ -711,6 +711,12 @@ async function sizedPartsOf(
  * at level n, built directly as the `counting-by` presets build theirs (no
  * flag, no standing); any other value is a 400.
  *
+ * `paceOverride: s` (a number of seconds, over 0 and at most 60) is the
+ * Counting by part's pace, its seconds per addition, in place of the level's
+ * default: a small one forces the check-in timer to fire soon (counting by
+ * T12). A session without a Counting by part ignores it; any value but
+ * such a number is a 400.
+ *
  * `sizeLevel: n` (1 to the size ladder's steps) builds the preset's Abacus,
  * Visualize and Linear parts at number size level n, as the `number-size`
  * preset builds its part (`sizedPartsOf`; level 2: 3-digit numbers, no
@@ -746,6 +752,20 @@ export const POST = withAuth(
       ) {
         return NextResponse.json(
           { error: `countingAt: Counting by has levels 1 to ${COUNTING_STEPS}` },
+          { status: 400 }
+        )
+      }
+
+      const paceOverride = body.paceOverride as unknown
+      if (
+        paceOverride !== undefined &&
+        (typeof paceOverride !== 'number' ||
+          !Number.isFinite(paceOverride) ||
+          paceOverride <= 0 ||
+          paceOverride > 60)
+      ) {
+        return NextResponse.json(
+          { error: 'paceOverride: seconds per addition, over 0 and at most 60' },
           { status: 400 }
         )
       }
@@ -1004,6 +1024,7 @@ export const POST = withAuth(
             gameAfter: held.gameAfter,
             facts,
             itemCount: 'countingItems' in config ? config.countingItems : undefined,
+            ...(paceOverride !== undefined ? { secondsPerAddition: paceOverride as number } : {}),
           })
           return {
             parts: current.parts.map((part, i) =>

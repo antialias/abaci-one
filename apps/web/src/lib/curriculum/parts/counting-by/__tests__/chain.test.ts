@@ -6,7 +6,16 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { cueHolds, diagnose, expectedOf, placeOnChain, termAt, termsOf, valueAt } from '../chain'
+import {
+  cueHolds,
+  diagnose,
+  expectedOf,
+  nearest,
+  placeOnChain,
+  termAt,
+  termsOf,
+  valueAt,
+} from '../chain'
 import type { ChainRun, CountingItem } from '../content'
 import { COUNTING_STEPS } from '../levels'
 import { drawCountingContent } from '../plan'
@@ -102,6 +111,46 @@ describe('placeOnChain', () => {
     expect(placeOnChain(runningUp, first, 50)).toEqual({ on: false })
     expect(placeOnChain(runningDown, first, 10)).toEqual({ on: true, index: 9 })
     expect(placeOnChain(runningDown, first, 1)).toEqual({ on: false })
+  })
+})
+
+describe('nearest (C79)', () => {
+  it('the closest chain value in the stretch, a tie to the lower value', () => {
+    // 12, 15, 18, 21
+    expect(nearest(byThreeFrom12, passTwenty, 17)).toEqual({ index: 2, value: 18 })
+    expect(nearest(byThreeFrom12, passTwenty, 16)).toEqual({ index: 1, value: 15 })
+    // A tie can only fall between two values an even step apart: by 2, 13 sits between 12 and 14
+    const byTwo: ChainRun = { ...byThreeFrom12, chain: { shape: 'same', step: 2 } }
+    expect(
+      nearest(byTwo, { ...passTwenty, count: 5, cue: { cue: 'pass', target: 21 } }, 13)
+    ).toEqual({ index: 0, value: 12 })
+    // Only within the stretch: far past the cue is its cue's value, far below its start
+    expect(nearest(byThreeFrom12, passTwenty, 99)).toEqual({ index: 3, value: 21 })
+    expect(nearest(byThreeFrom12, { ...passTwenty, from: 1 }, 0)).toEqual({ index: 1, value: 15 })
+  })
+
+  it('counting down, the tie still goes to the lower value', () => {
+    // 30, 27, 24, 21: 25.5 cannot be typed; 22 is nearest 21
+    const below22: CountingItem = { ...passTwenty, cue: { cue: 'pass', target: 22 } }
+    expect(nearest(downByThreeFrom30, below22, 22)).toEqual({ index: 3, value: 21 })
+    const byTwoDown: ChainRun = { ...downByThreeFrom30, chain: { shape: 'same', step: 2 } }
+    // 30, 28, 26: 27 ties 28 and 26, goes to 26
+    expect(
+      nearest(byTwoDown, { ...passTwenty, count: 2, cue: { cue: 'pass', target: 27 } }, 27)
+    ).toEqual({ index: 2, value: 26 })
+  })
+
+  it('the running sum: within the stretch only', () => {
+    const second: CountingItem = {
+      itemId: 'b',
+      run: 0,
+      from: 10,
+      count: 20,
+      cue: { cue: 'count', n: 20 },
+    }
+    // 55, 66, 78, …: 60 is nearest 55 (5 away) over 66 (6 away)
+    expect(nearest(runningUp, second, 60)).toEqual({ index: 10, value: 55 })
+    expect(nearest(runningUp, second, 500)).toEqual({ index: 20, value: 210 })
   })
 })
 

@@ -278,6 +278,12 @@ export interface SessionKind<I, A extends TryClock, O, X extends EntryPhase<A>, 
   observedStateOf(display: unknown): BroadcastState | null
   /** Columns of the watcher's abacus mirror for the item being watched (K5b) */
   mirrorColumnsOf(state: BroadcastState): number
+  /**
+   * A right first try the kind still saw a slip in on the way (Counting by's
+   * timed check-in off the chain, CB4/CB8): the summary lists it greyed, not
+   * as a miss, in these words. Null for a clean try; absent = never.
+   */
+  slipOnTheWayOf?(result: SlotResult): string | null
   ItemView: ComponentType<ItemViewProps<I, A, O, X, Answer>>
   ObserverView: ComponentType<ObserverViewProps>
   TryCard: ComponentType<{ result: SlotResult; presentation: string; isDark: boolean }>
