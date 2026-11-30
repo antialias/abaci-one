@@ -338,10 +338,10 @@ const TOP_GAP = 12
 
 /**
  * The top line (image 5, A25 (21)): centred at the top of the session area,
- * just below the student row's focus strip. The page's session area starts
- * under that strip (its fixed top is an estimate), so the line is drawn in a
- * fixed layer at whichever is lower, the area's top or the chrome's bottom;
- * it covers no chrome and the area's clipping cannot cut it.
+ * just below the student row's focus strip. The line is drawn in a fixed
+ * layer at whichever is lower, the area's top or the chrome's bottom (one
+ * line since the shell stacks the area under the bar, Gitea #51), so it
+ * covers no chrome and the area's clipping cannot cut it.
  */
 function GlitchTopLayer({ children }: { children: ReactNode }) {
   const anchorRef = useRef<HTMLDivElement | null>(null)

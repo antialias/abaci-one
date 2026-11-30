@@ -1067,150 +1067,169 @@ export function PracticeClient({
 
   return (
     <PageWithNav>
-      {/* Practice Sub-Navigation with Session HUD or Game Break HUD */}
-      <PracticeSubNav
-        student={player}
-        pageContext="session"
-        sessionHud={sessionHud}
-        gameBreakHud={gameBreakHud}
-        focusSkills={focusSkills}
-      />
-
-      <main
-        data-component="practice-page"
-        className={`${css({
-          userSelect: 'none',
-          // Fixed positioning to precisely control bounds
+      {/* One fixed column from the app nav's bottom to the viewport's: the
+          session bar at its own height, then the session's box in the rest,
+          so the box starts exactly where the bar ends whatever the bar holds
+          (its focus banner, a wrapped row; Gitea #51). The bar comes first
+          and keeps its z-index, so its popovers and menus open over the box */}
+      <div
+        data-component="practice-shell"
+        className={css({
           position: 'fixed',
-          // Top: main nav (80px) + sub-nav height (~52px mobile, ~60px desktop) + optional focus banner (~24px)
-          top: focusSkills ? { base: '156px', md: '164px' } : { base: '132px', md: '140px' },
+          top: 'var(--app-nav-height)',
           left: 0,
-          // Right: 0 by default, landscape mobile handled via media query below
           right: 0,
-          // Bottom: keypad height on mobile portrait (48px), 0 on desktop
-          // Landscape mobile handled via media query below
-          bottom: { base: '48px', md: 0 },
-          overflow: 'hidden', // Prevent scrolling during practice
-        })} no-text-select`}
+          bottom: 0,
+          display: 'flex',
+          flexDirection: 'column',
+        })}
       >
-        {/* Landscape mobile: keypad is on right (100px) instead of bottom */}
-        <style
-          dangerouslySetInnerHTML={{
-            __html: `
+        {/* Practice Sub-Navigation with Session HUD or Game Break HUD */}
+        <PracticeSubNav
+          student={player}
+          pageContext="session"
+          sessionHud={sessionHud}
+          gameBreakHud={gameBreakHud}
+          focusSkills={focusSkills}
+          placement="column"
+        />
+
+        <main
+          data-component="practice-page"
+          className={`${css({
+            userSelect: 'none',
+            flex: '1 1 0',
+            minHeight: 0,
+            position: 'relative',
+            // Its own layer, as when it was fixed: what is inside (the keypad, overlays) stays under the bar
+            isolation: 'isolate',
+            // The keypad's room: along the bottom on a phone held upright
+            // (48px), none from md up; a short landscape screen below
+            marginBottom: { base: '48px', md: 0 },
+            overflow: 'hidden', // Prevent scrolling during practice
+          })} no-text-select`}
+        >
+          {/* Landscape mobile: keypad is on right (100px) instead of bottom */}
+          <style
+            dangerouslySetInnerHTML={{
+              __html: `
               @media (orientation: landscape) and (max-height: 500px) {
                 [data-component="practice-page"] {
-                  bottom: 0 !important;
-                  right: 100px !important;
+                  margin-bottom: 0 !important;
+                  margin-right: 100px !important;
                 }
               }
             `,
-          }}
-        />
-        <PracticeErrorBoundary studentName={player.name}>
-          {showGameBreakResults && gameBreakResults ? (
-            <GameBreakResultsScreen
-              isVisible={showGameBreakResults}
-              results={gameBreakResults}
-              student={{ name: player.name, emoji: player.emoji }}
-              onComplete={handleGameBreakResultsComplete}
-            />
-          ) : showGameBreak ? (
-            <GameBreakScreen
-              isVisible={showGameBreak}
-              student={{
-                id: player.id,
-                name: player.name,
-                emoji: player.emoji,
-                color: player.color,
-              }}
-              maxDurationMinutes={gameBreakSettings?.maxDurationMinutes ?? 5}
-              startTime={gameBreakStartTime}
-              onComplete={handleGameBreakEnd}
-              selectionMode={gameBreakSettings?.selectionMode ?? 'kid-chooses'}
-              selectedGame={gameBreakSettings?.selectedGame ?? null}
-              gameConfig={gameBreakGameConfig}
-              enabledGames={gameBreakSettings?.enabledGames}
-              onGameSelected={handleGameBreakStarted}
-              onBreakContextChange={setBreakContext}
-              readyObservers={readyObservers}
-            />
-          ) : (
-            <AbacusNoticeGate
-              plan={currentPlan}
-              student={{ name: player.name, emoji: player.emoji, color: player.color }}
-              enabled={!isBrowseMode}
-              // A pause asked for during the notice waits for SessionShell,
-              // which mounts after it; the countdown holds meanwhile
-              paused={manualPauseRequest || (teacherPauseRequest !== null && !teacherResumeRequest)}
-              onShown={handleAbacusNoticeShown}
-              onEnded={sendPartTransitionComplete}
-            >
-              <SessionShell
-                plan={currentPlan}
-                covered={
-                  // The part transition is up, or the end-early question:
-                  // either way the item is not to be answered and its clock stops
-                  endEarlyAsked !== null ||
-                  (transitionKey !== null &&
-                    transitionParts !== null &&
-                    transitionShown?.key === transitionKey)
-                }
-                historicalResults={historicalResults}
+            }}
+          />
+          <PracticeErrorBoundary studentName={player.name}>
+            {showGameBreakResults && gameBreakResults ? (
+              <GameBreakResultsScreen
+                isVisible={showGameBreakResults}
+                results={gameBreakResults}
+                student={{ name: player.name, emoji: player.emoji }}
+                onComplete={handleGameBreakResultsComplete}
+              />
+            ) : showGameBreak ? (
+              <GameBreakScreen
+                isVisible={showGameBreak}
                 student={{
                   id: player.id,
                   name: player.name,
                   emoji: player.emoji,
                   color: player.color,
                 }}
-                onAnswer={handleAnswer}
-                onEndEarly={handleEndEarly}
-                onPause={() => setIsPaused(true)}
-                onResume={handleResume}
-                onTimingUpdate={setTimingData}
-                onBroadcastStateChange={setBroadcastState}
-                isBrowseMode={isBrowseMode}
-                browseIndex={browseIndex}
-                onBrowseIndexChange={setBrowseIndex}
-                teacherControl={teacherControl}
-                onTeacherControlHandled={() => setTeacherControl(null)}
-                teacherPauseRequest={teacherPauseRequest}
-                onTeacherPauseHandled={() => setTeacherPauseRequest(null)}
-                teacherResumeRequest={teacherResumeRequest}
-                onTeacherResumeHandled={() => setTeacherResumeRequest(false)}
-                manualPauseRequest={manualPauseRequest}
-                onManualPauseHandled={() => setManualPauseRequest(false)}
-                redoState={redoState}
-                resyncRequest={resyncRequest}
-                pendingTries={pendingTries}
-                outboxDelayed={outbox.snapshot.delayed}
-                onGlitch={outbox.sendGlitch}
-                notice={notice}
-                onRecordRedo={handleRecordRedo}
-                onRedoComplete={() => setRedoState(null)}
-                onCancelRedo={handleCancelRedo}
-                onResultEdited={() => {
-                  // Invalidate the session plan query to refetch updated results
-                  queryClient.invalidateQueries({
-                    queryKey: sessionPlanKeys.active(studentId),
-                  })
-                }}
+                maxDurationMinutes={gameBreakSettings?.maxDurationMinutes ?? 5}
+                startTime={gameBreakStartTime}
+                onComplete={handleGameBreakEnd}
+                selectionMode={gameBreakSettings?.selectionMode ?? 'kid-chooses'}
+                selectedGame={gameBreakSettings?.selectedGame ?? null}
+                gameConfig={gameBreakGameConfig}
+                enabledGames={gameBreakSettings?.enabledGames}
+                onGameSelected={handleGameBreakStarted}
+                onBreakContextChange={setBreakContext}
+                readyObservers={readyObservers}
               />
-            </AbacusNoticeGate>
-          )}
-          {transitionKey && transitionParts && transitionShown?.key === transitionKey && (
-            <PartTransitionScreen
-              key={transitionShown.key}
-              isVisible
-              previous={transitionParts.previous}
-              next={transitionParts.next}
-              abacusNotice={transitionParts.abacusNotice}
-              countdownStartTime={transitionShown.countdownStartTime}
-              student={{ name: player.name, emoji: player.emoji, color: player.color }}
-              onComplete={handleTransitionScreenDone}
-            />
-          )}
-        </PracticeErrorBoundary>
-      </main>
+            ) : (
+              <AbacusNoticeGate
+                plan={currentPlan}
+                student={{ name: player.name, emoji: player.emoji, color: player.color }}
+                enabled={!isBrowseMode}
+                // A pause asked for during the notice waits for SessionShell,
+                // which mounts after it; the countdown holds meanwhile
+                paused={
+                  manualPauseRequest || (teacherPauseRequest !== null && !teacherResumeRequest)
+                }
+                onShown={handleAbacusNoticeShown}
+                onEnded={sendPartTransitionComplete}
+              >
+                <SessionShell
+                  plan={currentPlan}
+                  covered={
+                    // The part transition is up, or the end-early question:
+                    // either way the item is not to be answered and its clock stops
+                    endEarlyAsked !== null ||
+                    (transitionKey !== null &&
+                      transitionParts !== null &&
+                      transitionShown?.key === transitionKey)
+                  }
+                  historicalResults={historicalResults}
+                  student={{
+                    id: player.id,
+                    name: player.name,
+                    emoji: player.emoji,
+                    color: player.color,
+                  }}
+                  onAnswer={handleAnswer}
+                  onEndEarly={handleEndEarly}
+                  onPause={() => setIsPaused(true)}
+                  onResume={handleResume}
+                  onTimingUpdate={setTimingData}
+                  onBroadcastStateChange={setBroadcastState}
+                  isBrowseMode={isBrowseMode}
+                  browseIndex={browseIndex}
+                  onBrowseIndexChange={setBrowseIndex}
+                  teacherControl={teacherControl}
+                  onTeacherControlHandled={() => setTeacherControl(null)}
+                  teacherPauseRequest={teacherPauseRequest}
+                  onTeacherPauseHandled={() => setTeacherPauseRequest(null)}
+                  teacherResumeRequest={teacherResumeRequest}
+                  onTeacherResumeHandled={() => setTeacherResumeRequest(false)}
+                  manualPauseRequest={manualPauseRequest}
+                  onManualPauseHandled={() => setManualPauseRequest(false)}
+                  redoState={redoState}
+                  resyncRequest={resyncRequest}
+                  pendingTries={pendingTries}
+                  outboxDelayed={outbox.snapshot.delayed}
+                  onGlitch={outbox.sendGlitch}
+                  notice={notice}
+                  onRecordRedo={handleRecordRedo}
+                  onRedoComplete={() => setRedoState(null)}
+                  onCancelRedo={handleCancelRedo}
+                  onResultEdited={() => {
+                    // Invalidate the session plan query to refetch updated results
+                    queryClient.invalidateQueries({
+                      queryKey: sessionPlanKeys.active(studentId),
+                    })
+                  }}
+                />
+              </AbacusNoticeGate>
+            )}
+            {transitionKey && transitionParts && transitionShown?.key === transitionKey && (
+              <PartTransitionScreen
+                key={transitionShown.key}
+                isVisible
+                previous={transitionParts.previous}
+                next={transitionParts.next}
+                abacusNotice={transitionParts.abacusNotice}
+                countdownStartTime={transitionShown.countdownStartTime}
+                student={{ name: player.name, emoji: player.emoji, color: player.color }}
+                onComplete={handleTransitionScreenDone}
+              />
+            )}
+          </PracticeErrorBoundary>
+        </main>
+      </div>
 
       {endEarlyAsked && (
         <EndEarlyConfirm

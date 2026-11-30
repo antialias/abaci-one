@@ -478,6 +478,8 @@ export function DivideItemView({
         flexDirection: 'column',
         gap: { base: '0.75rem', md: '1rem' },
         padding: { base: '0.5rem', md: '1rem' },
+        // Tighter on a short screen, with the area's own gaps below (Gitea #51)
+        '@media (max-height: 600px)': { gap: '0.25rem', padding: '0.25rem' },
         maxWidth: '600px',
         margin: '0 auto',
         height: '100%',
@@ -535,8 +537,10 @@ export function DivideItemView({
                   maxWidth: '26rem',
                   textAlign: 'center',
                   fontSize: '1rem',
-                  // Picture 4: the line sits well clear of the problem
+                  // Picture 4: the line sits well clear of the problem (less so
+                  // on a short screen, so Show me stays in view at 375 x 548)
                   marginBottom: { base: '1.25rem', md: '1.5rem' },
+                  '@media (max-height: 600px)': { marginBottom: '0.5rem' },
                   color: isDark ? 'gray.400' : 'gray.600',
                 })}
               >
