@@ -69,6 +69,27 @@ export function getStepSkillsCacheStats(): CacheStats {
   }
 }
 
+// Step counters for the generation benchmark: how many term choices were
+// attempted, and how many found no valid candidate at all.
+// Also counts the sampled path's step analyses, which bypass the memo.
+let candidateSteps = 0
+let emptyCandidateSteps = 0
+let sampledAnalyses = 0
+
+/**
+ * Term choices attempted, those with no valid candidate, and step analyses
+ * made on the sampled path (outside the memo), since the last reset
+ */
+export function getCandidateStepStats(): { steps: number; empty: number; sampledAnalyses: number } {
+  return { steps: candidateSteps, empty: emptyCandidateSteps, sampledAnalyses }
+}
+
+export function resetCandidateStepStats(): void {
+  candidateSteps = 0
+  emptyCandidateSteps = 0
+  sampledAnalyses = 0
+}
+
 /**
  * Memoized version of analyzeStepSkills.
  *
@@ -134,6 +155,75 @@ export interface ProblemConstraints {
    * This ensures every term exercises real skills (no trivial direct additions).
    */
   minComplexityBudgetPerTerm?: number
+  /**
+   * The first term's own range (a wide lead term). Absent, or equal to
+   * `numberRange`, means the first term comes from `numberRange` like the rest.
+   */
+  firstTermRange?: { min: number; max: number }
+  /**
+   * Draw this many candidate terms per sign at random (uniform, with
+   * replacement, then deduplicated) instead of enumerating the whole range,
+   * capped at the range's size. Absent, or not a finite integer >= 1, means
+   * enumerate, which makes no random call of its own. Sampled steps are
+   * analyzed without the step-skills memo, so wide ranges don't grow it.
+   */
+  sampleCandidates?: number
+}
+
+/**
+ * The range term `termIndex` (0-based) is drawn from: `firstTermRange` for the
+ * first term when it is set and differs from `numberRange`, else `numberRange`.
+ */
+export function termRangeFor(
+  constraints: ProblemConstraints,
+  termIndex: number
+): { min: number; max: number } {
+  const first = constraints.firstTermRange
+  if (
+    termIndex === 0 &&
+    first !== undefined &&
+    (first.min !== constraints.numberRange.min || first.max !== constraints.numberRange.max)
+  ) {
+    return first
+  }
+  return constraints.numberRange
+}
+
+/**
+ * `sampleCandidates` as the generator uses it: a finite integer >= 1, or
+ * undefined (enumerate) for anything else.
+ */
+export function effectiveSampleCandidates(
+  sampleCandidates: number | undefined
+): number | undefined {
+  if (sampleCandidates === undefined) return undefined
+  return Number.isInteger(sampleCandidates) && sampleCandidates >= 1 ? sampleCandidates : undefined
+}
+
+/**
+ * The candidate term values for one sign: every value of `range` in order, or,
+ * with a valid `sampleCandidates`, that many uniform draws (with replacement,
+ * at most the range's size), deduplicated and in ascending order. Only the
+ * sampled form calls `Math.random`.
+ */
+export function candidateTermValues(
+  range: { min: number; max: number },
+  sampleCandidates: number | undefined
+): number[] {
+  const { min, max } = range
+  const draws = effectiveSampleCandidates(sampleCandidates)
+  if (draws === undefined) {
+    const values: number[] = []
+    for (let term = min; term <= max; term++) values.push(term)
+    return values
+  }
+  const span = max - min + 1
+  if (span <= 0) return []
+  const drawn = new Set<number>()
+  for (let i = 0, n = Math.min(draws, span); i < n; i++) {
+    drawn.add(min + Math.floor(Math.random() * span))
+  }
+  return [...drawn].sort((a, b) => a - b)
 }
 
 /**
@@ -626,7 +716,8 @@ function generateSequence(
       i === termCount - 1, // isLastTerm
       allowSubtraction,
       costCalculator,
-      previousTerm // Pass previous term to avoid immediate inverses
+      previousTerm, // Pass previous term to avoid immediate inverses
+      i
     )
 
     if (result === null) return null // Couldn't find valid term
@@ -832,9 +923,14 @@ function collectValidTerms(
   allowedSkills: SkillSet,
   forbiddenSkills: Partial<SkillSet> | undefined,
   allowSubtraction: boolean,
-  costCalculator?: SkillCostCalculator
+  costCalculator: SkillCostCalculator | undefined,
+  termIndex: number
 ): { meetsMinBudget: TermWithSkills[]; belowMinBudget: TermWithSkills[] } {
-  const { min, max } = constraints.numberRange
+  const range = termRangeFor(constraints, termIndex)
+  const { sampleCandidates } = constraints
+  // The memo suits today's enumerated ranges; a sampled wide range has an
+  // effectively unbounded key space, so its steps are analyzed fresh.
+  const sampled = effectiveSampleCandidates(sampleCandidates) !== undefined
   const maxBudget = constraints.maxComplexityBudgetPerTerm
   const minBudget = constraints.minComplexityBudgetPerTerm
 
@@ -848,9 +944,12 @@ function collectValidTerms(
     // Skip if result would be negative (for subtraction)
     if (isSubtraction && newValue < 0) return
 
-    // Get skills for this operation (memoized for performance)
+    // Get skills for this operation (memoized when enumerating)
     const signedTerm = isSubtraction ? -term : term
-    const stepSkills = analyzeStepSkillsMemoized(currentValue, signedTerm, newValue)
+    if (sampled) sampledAnalyses++
+    const stepSkills = sampled
+      ? analyzeStepSkills(currentValue, signedTerm, newValue)
+      : analyzeStepSkillsMemoized(currentValue, signedTerm, newValue)
 
     // Check if the step uses only allowed skills (and no forbidden skills)
     const usesValidSkills = stepSkills.every((skillPath) => {
@@ -885,14 +984,14 @@ function collectValidTerms(
     }
   }
 
-  // Try each possible ADDITION term value
-  for (let term = min; term <= max; term++) {
+  // Try each candidate ADDITION term value
+  for (const term of candidateTermValues(range, sampleCandidates)) {
     processTerm(term, false)
   }
 
-  // Try each possible SUBTRACTION term value (if allowed)
+  // Try each candidate SUBTRACTION term value (if allowed); sampled afresh
   if (allowSubtraction) {
-    for (let term = min; term <= max; term++) {
+    for (const term of candidateTermValues(range, sampleCandidates)) {
       processTerm(term, true)
     }
   }
@@ -929,16 +1028,19 @@ function findValidNextTermWithTrace(
   isLastTerm: boolean = false,
   allowSubtraction: boolean = false,
   costCalculator?: SkillCostCalculator,
-  previousTerm?: PreviousTerm
+  previousTerm?: PreviousTerm,
+  /** 0-based index of the term being chosen (the first term may have its own range) */
+  termIndex: number = 0
 ): TermWithSkills | null {
-  // Step 1: Collect all valid terms, categorized by min budget
+  // Step 1: Collect all valid terms (or a sample of them), categorized by min budget
   const { meetsMinBudget, belowMinBudget } = collectValidTerms(
     currentValue,
     constraints,
     allowedSkills,
     forbiddenSkills,
     allowSubtraction,
-    costCalculator
+    costCalculator,
+    termIndex
   )
 
   // Step 2: Choose the best candidate pool
@@ -952,7 +1054,11 @@ function findValidNextTermWithTrace(
     candidates = belowMinBudget
   }
 
-  if (candidates.length === 0) return null
+  candidateSteps++
+  if (candidates.length === 0) {
+    emptyCandidateSteps++
+    return null
+  }
 
   // Step 3: Filter out immediate inverses of the previous term
   // e.g., if previous was +5, don't allow -5; if previous was -3, don't allow +3

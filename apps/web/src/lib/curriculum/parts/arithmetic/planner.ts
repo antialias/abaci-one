@@ -27,6 +27,7 @@ import {
   createSkillCostCalculator,
   type SkillCostCalculator,
 } from '@/utils/skillComplexity'
+import { abacusRodsOf } from '../../abacus-rods'
 import { computeBktFromHistory, type SkillBktResult } from '../../bkt'
 import { computeComfortLevel, computeComfortLevelByMode } from '../../comfort-level'
 import { BKT_INTEGRATION_CONFIG } from '../../config'
@@ -139,6 +140,17 @@ export interface ArithmeticContext {
   widestAnswerDigits?: number
   /** Its fact for other kinds (`KidFacts`, K9), from the skills it loaded; absent with no skills */
   practisingSkillIds?: string[]
+  /**
+   * Its fact for other kinds (`KidFacts`, number size N5), read once per load:
+   * the kid's "my abacus" columns, else the account's setting, else 4
+   */
+  abacusRods?: number
+  /**
+   * Its fact for other kinds (`KidFacts`, counting by CB6.1): the session
+   * load's are the weak skills the session targets; the standing load's are
+   * `identifyWeakSkills` over its BKT results; absent with none
+   */
+  weakSkillIds?: string[]
   /** Flash's (K8); null when its flag is off or no skill is turned on */
   flash: FlashContext | null
   /** Listening's (K10); null when its flag is off or no skill is turned on */
@@ -206,7 +218,7 @@ async function loadPaced(
  * mode; never throws for want of skills.
  */
 async function loadStandingContext(playerId: string): Promise<ArithmeticContext> {
-  const [skillMastery, problemHistory, vetoes, linearFlag, flashFlag, listeningFlag] =
+  const [skillMastery, problemHistory, vetoes, linearFlag, flashFlag, listeningFlag, abacusRods] =
     await Promise.all([
       getAllSkillMastery(playerId),
       getRecentSessionResults(playerId, BKT_INTEGRATION_CONFIG.sessionHistoryDepth),
@@ -214,6 +226,7 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
       getFlag('linear_readiness.enabled'),
       getFlag(FLASH_FLAG),
       getFlag(LISTENING_FLAG),
+      abacusRodsOf(playerId),
     ])
   const linearReadinessEnabled = linearFlag?.enabled ?? false
   const bktResults =
@@ -250,6 +263,8 @@ async function loadStandingContext(playerId: string): Promise<ArithmeticContext>
     session: null,
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
     practisingSkillIds: practisingSkillIdsOf(skillMastery),
+    abacusRods,
+    weakSkillIds: identifyWeakSkills(bktResults),
     flash,
     listening,
   }
@@ -278,6 +293,7 @@ async function loadSessionContext(
     linearReadinessFlag,
     flashFlag,
     listeningFlag,
+    abacusRods,
   ] = await Promise.all([
     getPlayerCurriculum(playerId),
     getAllSkillMastery(playerId),
@@ -293,6 +309,7 @@ async function loadSessionContext(
     getFlag('linear_readiness.enabled'),
     getFlag(FLASH_FLAG),
     getFlag(LISTENING_FLAG),
+    abacusRodsOf(playerId),
   ])
 
   const loadDataMs = performance.now() - loadDataStart
@@ -443,6 +460,7 @@ async function loadSessionContext(
       }),
       noSkills: true,
       session: null,
+      abacusRods,
       flash: null,
       listening: null,
     }
@@ -547,6 +565,9 @@ async function loadSessionContext(
     noSkills: false,
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
     practisingSkillIds: practisingSkillIdsOf(skillMastery),
+    abacusRods,
+    // The weak skills this session targets, so a kind aims where it does
+    weakSkillIds: weakSkills,
     session: {
       avgTimeSeconds,
       activeSkills,
@@ -644,7 +665,7 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
   loadContext: (playerId, _now, request) =>
     request ? loadSessionContext(playerId, request) : loadStandingContext(playerId),
 
-  facts: (ctx) => arithmeticFacts(ctx.widestAnswerDigits, ctx.practisingSkillIds),
+  facts: (ctx) => arithmeticFacts(ctx),
 
   standing: (ctx, presentation) =>
     ctx.noSkills

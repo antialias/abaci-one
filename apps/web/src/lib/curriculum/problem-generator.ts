@@ -115,9 +115,15 @@ export function generateProblemFromConstraints(
 
   const maxDigits = constraints.digitRange?.max || 1
   const maxValue = 10 ** maxDigits - 1
+  // digitRange.min is the FIRST term's minimum digits; later terms keep 1..max.
+  // min 1 gives { 1, maxValue }, equal to numberRange, which the generator
+  // treats as no first-term range at all.
+  const minDigits = constraints.digitRange?.min || 1
 
   const generatorConstraints: GeneratorConstraints = {
     numberRange: { min: 1, max: maxValue },
+    firstTermRange: { min: 10 ** (minDigits - 1), max: maxValue },
+    sampleCandidates: constraints.sampleCandidates,
     minTerms: constraints.termCount?.min || 3,
     maxTerms: constraints.termCount?.max || 5,
     problemCount: 1,

@@ -29,13 +29,25 @@ export function practisingSkillIdsOf(
   return skillMastery.filter((s) => s.practiceLevel !== 'none').map((s) => s.skillId)
 }
 
-/** The facts of a context; a fact it does not hold (or an empty list) is absent */
-export function arithmeticFacts(
-  widestAnswerDigits: number | undefined,
+/** What a load holds toward its facts (each as the load found it) */
+export interface ArithmeticFactInputs {
+  widestAnswerDigits?: number
   practisingSkillIds?: readonly string[]
-): KidFacts {
+  abacusRods?: number
+  weakSkillIds?: readonly string[]
+}
+
+/** The facts of a context; a fact it does not hold (or an empty list) is absent */
+export function arithmeticFacts({
+  widestAnswerDigits,
+  practisingSkillIds,
+  abacusRods,
+  weakSkillIds,
+}: ArithmeticFactInputs): KidFacts {
   return {
     ...(widestAnswerDigits === undefined ? {} : { widestAnswerDigits }),
     ...(practisingSkillIds && practisingSkillIds.length > 0 ? { practisingSkillIds } : {}),
+    ...(abacusRods === undefined ? {} : { abacusRods }),
+    ...(weakSkillIds && weakSkillIds.length > 0 ? { weakSkillIds } : {}),
   }
 }

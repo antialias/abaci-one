@@ -176,6 +176,16 @@ export interface LevelInfo {
    * a level a grown-up nudged to in this visit, before the server reads it
    */
   labels?: readonly string[]
+  /**
+   * A line the level panel shows under the label: how the level moves, or
+   * why it does not yet (number size N6). No reader yet.
+   */
+  note?: string
+  /**
+   * The highest level a grown-up's Harder may set, when below `of` (a cap,
+   * number size N6); absent means `of`. No reader yet.
+   */
+  max?: number
 }
 
 /**
@@ -194,6 +204,24 @@ export interface KidFacts {
    * from the complement skills among them (K9).
    */
   practisingSkillIds?: readonly string[]
+  /**
+   * The rods of the kid's abacus (number size N5): `abacusRodsOf` in
+   * `lib/curriculum/abacus-rods.ts`: the kid's own "my abacus" columns
+   * (`player_abacus_identity`), else the account's camera setting
+   * (`abacus_settings.physical_abacus_columns`), else 4. Published by
+   * arithmetic from both of its loads.
+   */
+  abacusRods?: number
+  /**
+   * The skill ids arithmetic counts as weak (counting by CB6.1), so a kind
+   * aims at the same skills the arithmetic part does. The session load
+   * publishes the weak skills the session itself targets (its
+   * `sessionMode`'s when one supplies them, else `identifyWeakSkills` over
+   * its BKT results); the standing load publishes
+   * `identifyWeakSkills(bktResults)`. Absent where the load has none: no
+   * weak skill, no BKT results, or a classic (non-adaptive) session.
+   */
+  weakSkillIds?: readonly string[]
 }
 
 /** A presentation's name on screen. */
