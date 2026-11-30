@@ -14,7 +14,15 @@
  */
 
 import { animated, useSpring } from '@react-spring/web'
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  forwardRef,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { flushSync } from 'react-dom'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
 import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
@@ -39,6 +47,7 @@ import { useStretchClock } from './useStretchClock'
 import {
   cueButtonWords,
   cueWords,
+  carryOnWords,
   ITS_SET,
   ON_TRACK,
   setGateWords,
@@ -124,17 +133,17 @@ export function needsGate(
 }
 
 /** The digits typed, as the answer box shows them (Read the abacus's box) */
-function AnswerBox({
-  text,
-  verdict,
-  focused,
-  isDark,
-}: {
-  text: string
-  verdict: TryResult | undefined
-  focused: boolean
-  isDark: boolean
-}) {
+const AnswerBox = forwardRef<
+  HTMLOutputElement,
+  {
+    text: string
+    verdict: TryResult | undefined
+    focused: boolean
+    isDark: boolean
+    /** Its accessible name: the question it answers */
+    label: string
+  }
+>(function AnswerBox({ text, verdict, focused, isDark, label }, ref) {
   const border =
     verdict === 'correct'
       ? isDark
@@ -150,10 +159,14 @@ function AnswerBox({
             ? 'gray.600'
             : 'gray.300'
   return (
-    <div
+    <output
+      ref={ref}
       data-element="counting-answer"
       data-verdict={verdict ?? 'none'}
+      aria-label={label}
+      tabIndex={-1}
       className={css({
+        display: 'block',
         minWidth: '6ch',
         minHeight: '3.25rem',
         padding: '0.25rem 1rem',
@@ -181,9 +194,9 @@ function AnswerBox({
       })}
     >
       {text || ' '}
-    </div>
+    </output>
   )
-}
+})
 
 /** A card of words under the answer box: a slip (red) or "on track" (green) */
 function WordsCard({
@@ -255,19 +268,13 @@ function WordsCard({
 }
 
 /** The screens' one big button */
-function BigButton({
-  action,
-  onClick,
-  disabled,
-  children,
-}: {
-  action: string
-  onClick: () => void
-  disabled: boolean
-  children: ReactNode
-}) {
+const BigButton = forwardRef<
+  HTMLButtonElement,
+  { action: string; onClick: () => void; disabled: boolean; children: ReactNode }
+>(function BigButton({ action, onClick, disabled, children }, ref) {
   return (
     <button
+      ref={ref}
       type="button"
       data-action={action}
       onClick={onClick}
@@ -289,7 +296,7 @@ function BigButton({
       {children}
     </button>
   )
-}
+})
 
 /** The timed check-in's clock (picture 5): a plain face, drawn */
 function ClockFace({ isDark }: { isDark: boolean }) {
@@ -343,6 +350,25 @@ const greyLine = (isDark: boolean, size: string) =>
   })
 
 /** A stretch answered: its value in the box and the card that says what it was (CB3) */
+/**
+ * What a stretch's answered card says: the slip as the chain reads it. When
+ * the stored verdict is not the screen's own (the shell's glitch note under
+ * the item explains it), no line built from the screen's reading: only the
+ * way on (C73) to the expected value. Null for a right one.
+ */
+export function answeredWordsOf(
+  run: ChainRun,
+  item: CountingItem,
+  typed: string,
+  result: TryResult
+): { title: string; line?: string; way?: string } | null {
+  if (result !== 'incorrect') return null
+  const value = Number(typed)
+  const read = diagnose(run, item, value)
+  if (read.slip === 'right') return { title: carryOnWords(expectedOf(run, item)) }
+  return slipWords(run, item, value, read)
+}
+
 function AnsweredFace({
   run,
   item,
@@ -356,14 +382,16 @@ function AnsweredFace({
   result: TryResult
   isDark: boolean
 }) {
-  const value = Number(typed)
-  const read = diagnose(run, item, value)
-  // Judged wrong by the server where the screen read it right: a bead astray
-  const slip = read.slip === 'right' ? { slip: 'bead-astray' as const } : read
-  const words = result === 'incorrect' ? slipWords(run, item, value, slip) : null
+  const words = answeredWordsOf(run, item, typed, result)
   return (
     <>
-      <AnswerBox text={typed} verdict={result} focused={false} isDark={isDark} />
+      <AnswerBox
+        text={typed}
+        verdict={result}
+        focused={false}
+        isDark={isDark}
+        label={WHAT_DOES_IT_SHOW}
+      />
       {words ? (
         <WordsCard
           tone="red"
@@ -548,13 +576,19 @@ export function CountingItemView({
     [channel, expected]
   )
 
-  // A timed check-in: placed on the chain at once (display), kept for the check-in
+  // A timed check-in: placed on the chain at once (display), kept for the
+  // check-in. On the chain at or past the target it is the stretch's own
+  // check-in, sent as its answer (CB5.3, amended 2026-11-30)
   const submitTimed = useCallback(
     (at: CountingAttempt) => {
       if (at.userAnswer.length === 0 || !run) return
       const value = Number(at.userAnswer)
-      const atMs = Math.min(MAX_AT_MS, Math.max(0, Math.round(Date.now() - at.startTime)))
       const placed = placeOnChain(run, at.item, value)
+      if (placed.on && placed.index >= at.item.count) {
+        submitCheckIn(at)
+        return
+      }
+      const atMs = Math.min(MAX_AT_MS, Math.max(0, Math.round(Date.now() - at.startTime)))
       update(at.tryId, (prev) => {
         const timed = [...prev.timed, { atMs, value }]
         if (placed.on) {
@@ -578,7 +612,7 @@ export function CountingItemView({
         }
       })
     },
-    [run, update]
+    [run, update, submitCheckIn]
   )
 
   const handleSubmit = useCallback(() => {
@@ -659,6 +693,25 @@ export function CountingItemView({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [hasPhysicalKeyboard, typing, handleBackspace, handleSubmit, handleDigit])
 
+  // Each stage's main control takes the focus as the stage opens, so a
+  // keyboard user is never left on the page body: its button, or the answer
+  // box when the keys are a physical keyboard's
+  const mainButton = useRef<HTMLButtonElement>(null)
+  const answerBox = useRef<HTMLOutputElement>(null)
+  const focusStage = phase.phase === 'inputting' ? stage : null
+  useEffect(() => {
+    if (!focusStage || !listening) return
+    const typed = focusStage === 'entry' || focusStage === 'timed'
+    const target = typed
+      ? hasPhysicalKeyboard === false
+        ? null
+        : answerBox.current
+      : focusStage === 'timed-on'
+        ? null
+        : mainButton.current
+    target?.focus({ preventScroll: true })
+  }, [focusStage, tryId, listening, hasPhysicalKeyboard])
+
   // The slide to the next item, as the other kinds': the shell sets
   // `slidePending` when it starts a transition
   const outgoingRef = useRef<HTMLDivElement>(null)
@@ -706,6 +759,29 @@ export function CountingItemView({
     gap: '1.25rem',
   })
 
+  // Where the kid is now: the stretch's start, or after a timed check-in the
+  // value it placed (on the way) or the one it told them to set (C79)
+  const onValue = attempt.timed.length > 0 ? valueAt(run, attempt.lastIndex) : startValue
+  const typingBox = !settled && (stage === 'entry' || stage === 'timed')
+
+  // What the polite live region reads: the card that answers a check-in, and
+  // the timer's cards (which come from a timer, not a key the kid pressed)
+  let liveWords = ''
+  if (settled) {
+    const words = answeredWordsOf(run, attempt.item, attempt.userAnswer, settled)
+    liveWords = words ? [words.title, words.line, words.way].filter(Boolean).join(' ') : ON_TRACK
+  } else if (stage === 'timed') {
+    liveWords = `${WHERE_ARE_YOU} ${TYPE_WHAT_IT_SHOWS}`
+  } else if (stage === 'timed-on') {
+    liveWords = timedOnWords(run, attempt.item)
+  } else if (stage === 'timed-off') {
+    const off = timedOffWords(
+      attempt.lastTimed?.value ?? 0,
+      attempt.lastTimed?.nearest ?? startValue
+    )
+    liveWords = `${off.title} ${off.line} ${off.way}`
+  }
+
   let face: ReactNode
   if (settled) {
     face = (
@@ -726,7 +802,7 @@ export function CountingItemView({
         <div data-element="counting-gate" className={bigLine(isDark)}>
           {setGateWords(startValue)}
         </div>
-        <BigButton action="counting-set" onClick={onSet} disabled={!listening}>
+        <BigButton ref={mainButton} action="counting-set" onClick={onSet} disabled={!listening}>
           {ITS_SET}
         </BigButton>
       </>
@@ -735,12 +811,12 @@ export function CountingItemView({
     face = (
       <>
         <div data-element="counting-on" className={greyLine(isDark, '1.25rem')}>
-          {youreOnWords(startValue)}
+          {youreOnWords(onValue)}
         </div>
         <div data-element="counting-cue" className={bigLine(isDark)}>
           {cueWords(run, attempt.item)}
         </div>
-        <BigButton action="counting-cue" onClick={onCue} disabled={!listening}>
+        <BigButton ref={mainButton} action="counting-cue" onClick={onCue} disabled={!listening}>
           {cueButtonWords(run, attempt.item)}
         </BigButton>
       </>
@@ -754,7 +830,14 @@ export function CountingItemView({
         <div data-element="counting-ask" className={askLine(isDark)}>
           {WHAT_DOES_IT_SHOW}
         </div>
-        <AnswerBox text={attempt.userAnswer} verdict={undefined} focused={typing} isDark={isDark} />
+        <AnswerBox
+          ref={answerBox}
+          text={attempt.userAnswer}
+          verdict={undefined}
+          focused={typing}
+          isDark={isDark}
+          label={WHAT_DOES_IT_SHOW}
+        />
       </>
     )
   } else if (stage === 'timed') {
@@ -765,7 +848,14 @@ export function CountingItemView({
           {WHERE_ARE_YOU}
         </div>
         <div className={greyLine(isDark, '1.25rem')}>{TYPE_WHAT_IT_SHOWS}</div>
-        <AnswerBox text={attempt.userAnswer} verdict={undefined} focused={typing} isDark={isDark} />
+        <AnswerBox
+          ref={answerBox}
+          text={attempt.userAnswer}
+          verdict={undefined}
+          focused={typing}
+          isDark={isDark}
+          label={WHERE_ARE_YOU}
+        />
       </>
     )
   } else if (stage === 'timed-on') {
@@ -776,6 +866,7 @@ export function CountingItemView({
           verdict="correct"
           focused={false}
           isDark={isDark}
+          label={WHERE_ARE_YOU}
         />
         <WordsCard
           tone="green"
@@ -797,6 +888,7 @@ export function CountingItemView({
           verdict="incorrect"
           focused={false}
           isDark={isDark}
+          label={WHERE_ARE_YOU}
         />
         <WordsCard
           tone="red"
@@ -806,7 +898,12 @@ export function CountingItemView({
           way={off.way}
           isDark={isDark}
         />
-        <BigButton action="counting-set" onClick={onSetAfterTimed} disabled={!listening}>
+        <BigButton
+          ref={mainButton}
+          action="counting-set"
+          onClick={onSetAfterTimed}
+          disabled={!listening}
+        >
           {ITS_SET}
         </BigButton>
       </>
@@ -927,6 +1024,61 @@ export function CountingItemView({
           </div>
         )}
       </div>
+
+      {/* Read aloud: the card that answers the kid, and the timer's card */}
+      <div
+        data-element="counting-live"
+        aria-live="polite"
+        className={css({
+          position: 'absolute',
+          width: '1px',
+          height: '1px',
+          overflow: 'hidden',
+          clip: 'rect(0 0 0 0)',
+          whiteSpace: 'nowrap',
+        })}
+      >
+        {liveWords}
+      </div>
+
+      {/* No keypad on screen: a Submit button says how to send it (as Read the abacus) */}
+      {showInputArea && !isPaused && typingBox && !showOnScreenKeypad && (
+        <div
+          data-section="input-area"
+          className={css({
+            display: 'flex',
+            justifyContent: 'center',
+            flexShrink: 0,
+            marginBottom: '0.75rem',
+            minHeight: '48px',
+          })}
+        >
+          <button
+            type="button"
+            data-action="submit"
+            onClick={handleSubmit}
+            disabled={!typing || attempt.userAnswer.length === 0}
+            className={css({
+              padding: '0.75rem 2rem',
+              fontSize: '1.125rem',
+              fontWeight: 'bold',
+              borderRadius: '8px',
+              border: 'none',
+              cursor: 'pointer',
+              backgroundColor: 'blue.500',
+              color: 'white',
+              _hover: { backgroundColor: 'blue.600' },
+              _disabled: {
+                cursor: 'not-allowed',
+                backgroundColor: isDark ? 'gray.700' : 'gray.300',
+                color: isDark ? 'gray.400' : 'gray.500',
+              },
+            })}
+          >
+            Submit
+          </button>
+        </div>
+      )}
 
       {keypadShown && (
         <div data-section="input-area" className={css({ flexShrink: 0 })}>

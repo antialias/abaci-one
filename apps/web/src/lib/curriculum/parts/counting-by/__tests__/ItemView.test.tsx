@@ -14,7 +14,8 @@ import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
-import { budgetMs } from '../browser/useStretchClock'
+import { answeredWordsOf } from '../browser/ItemView'
+import { budgetMs, IDLE_PAUSE_MS } from '../browser/useStretchClock'
 import type { CountingPart } from '../content'
 
 const spring = vi.hoisted(() => ({ onRest: null as null | (() => void) }))
@@ -99,15 +100,31 @@ type Sent = {
 
 function renderView() {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
+  const onPause = vi.fn()
   const client = new QueryClient()
   const plan = countingPlan()
   render(
     <QueryClientProvider client={client}>
-      <SessionShell plan={plan} student={student} onAnswer={onAnswer} onEndEarly={vi.fn()} />
+      <SessionShell
+        plan={plan}
+        student={student}
+        onAnswer={onAnswer}
+        onEndEarly={vi.fn()}
+        onPause={onPause}
+      />
     </QueryClientProvider>
   )
-  return { onAnswer }
+  return { onAnswer, onPause }
 }
+
+const setHidden = (hidden: boolean) =>
+  act(() => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (hidden ? 'hidden' : 'visible'),
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
 
 const root = () => document.querySelector('[data-component="active-session"]')
 const stage = () => root()?.getAttribute('data-stage')
@@ -149,6 +166,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   Reflect.deleteProperty(HTMLElement.prototype, 'offsetWidth')
+  Reflect.deleteProperty(document, 'visibilityState')
 })
 
 describe('CountingItemView', () => {
@@ -272,5 +290,138 @@ describe('CountingItemView', () => {
     type('21')
     press('Enter')
     expect(onAnswer).toHaveBeenCalledTimes(1)
+  })
+
+  it('after a timed check-in the prompt names where the kid is now: on the way, and after C79', () => {
+    renderView()
+    tap('counting-set')
+    tick(budgetMs(6, 3))
+    type('15')
+    press('Enter')
+    tick(1500)
+    expect(stage()).toBe('prompt')
+    expect(text('counting-on')).toBe("You're on 15.")
+    // The second timer: 2 additions left from 15
+    tick(budgetMs(6, 2))
+    expect(stage()).toBe('timed')
+    type('17')
+    press('Enter')
+    expect(stage()).toBe('timed-off')
+    tap('counting-set')
+    expect(text('counting-on')).toBe("You're on 18.")
+  })
+
+  it('a timed check-in at the target is the stretch check-in, sent as its answer', () => {
+    const { onAnswer } = renderView()
+    tap('counting-set')
+    tick(budgetMs(6, 3))
+    type('21')
+    press('Enter')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({ slotId: 'c0', studentAnswer: 21 })
+    expect(onAnswer.mock.calls[0][0].payload).toEqual({
+      kind: 'counting_by',
+      presentation: 'chain',
+    })
+    expect(text('counting-on-track')).toBe('On track, keep going.')
+  })
+
+  it('a timed check-in past the target is sent too, and judged one too many', () => {
+    const { onAnswer } = renderView()
+    tap('counting-set')
+    tick(budgetMs(6, 3))
+    type('24')
+    press('Enter')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0].studentAnswer).toBe(24)
+    expect(text('counting-slip')).toContain('One too many.')
+  })
+
+  it('the idle pause: a timed card left 90 s pauses the session once, as an auto-timeout', () => {
+    const { onPause } = renderView()
+    tap('counting-set')
+    tick(budgetMs(6, 3))
+    expect(stage()).toBe('timed')
+    tick(IDLE_PAUSE_MS - 1)
+    expect(onPause).not.toHaveBeenCalled()
+    tick(1)
+    expect(onPause).toHaveBeenCalledTimes(1)
+    expect(onPause.mock.calls[0][0]).toMatchObject({ reason: 'auto-timeout' })
+    tick(10 * IDLE_PAUSE_MS)
+    expect(onPause).toHaveBeenCalledTimes(1)
+  })
+
+  it('the clock stops while the tab is hidden and re-arms in full when it shows again', () => {
+    renderView()
+    tap('counting-set')
+    tick(40_000)
+    setHidden(true)
+    tick(100_000)
+    expect(stage()).toBe('prompt')
+    setHidden(false)
+    tick(budgetMs(6, 3) - 1)
+    expect(stage()).toBe('prompt')
+    tick(1)
+    expect(stage()).toBe('timed')
+  })
+
+  it('a live region reads the timer card and the answer card', () => {
+    renderView()
+    tap('counting-set')
+    expect(text('counting-live')).toBe('')
+    tick(budgetMs(6, 3))
+    expect(text('counting-live')).toBe('Where are you now? Type what your abacus shows.')
+    type('15')
+    press('Enter')
+    expect(text('counting-live')).toBe('On track. Keep going until you pass 20.')
+    tick(1500)
+    tap('counting-cue')
+    type('24')
+    press('Enter')
+    expect(text('counting-live')).toBe('One too many. You passed 20 at 21. Set 21 and carry on.')
+    const live = document.querySelector('[data-element="counting-live"]')
+    expect(live?.getAttribute('aria-live')).toBe('polite')
+  })
+
+  it('focus moves to each stage main control; the answer box is named by its question', () => {
+    renderView()
+    const focused = () => document.activeElement
+    expect(focused()?.getAttribute('data-action')).toBe('counting-set')
+    tap('counting-set')
+    expect(focused()?.getAttribute('data-action')).toBe('counting-cue')
+    tap('counting-cue')
+    expect(focused()?.getAttribute('data-element')).toBe('counting-answer')
+    expect(focused()?.getAttribute('aria-label')).toBe('What does your abacus show?')
+  })
+
+  it('with no on-screen keypad a Submit button sends the check-in', () => {
+    const { onAnswer } = renderView()
+    tap('counting-set')
+    expect(document.querySelector('[data-action="submit"]')).toBeNull()
+    tap('counting-cue')
+    const submit = document.querySelector('[data-action="submit"]') as HTMLButtonElement
+    expect(submit.textContent).toBe('Submit')
+    expect(submit.disabled).toBe(true)
+    type('21')
+    tap('submit')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('answeredWordsOf: the stored verdict against the screen own reading', () => {
+  const run = { chain: { shape: 'same' as const, step: 3 }, direction: 'up' as const, start: 12 }
+  const item = {
+    itemId: 'c0',
+    run: 0,
+    from: 0,
+    count: 3,
+    cue: { cue: 'pass' as const, target: 20 },
+  }
+  it('stored wrong where the screen read right: only the way on, nothing from the reading', () => {
+    expect(answeredWordsOf(run, item, '21', 'incorrect')).toEqual({ title: 'Set 21 and carry on.' })
+  })
+  it('a slip the screen read: its three lines; a right one: none', () => {
+    expect(answeredWordsOf(run, item, '24', 'incorrect')?.line).toBe('You passed 20 at 21.')
+    expect(answeredWordsOf(run, item, '21', 'correct')).toBeNull()
   })
 })
