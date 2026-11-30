@@ -515,6 +515,17 @@ test.describe('The practice shell (Gitea #51)', () => {
       await page.getByRole('button', { name: 'Start Quiz' }).tap({ timeout: 30000 })
       const digits = '[data-element="on-screen-digits"] button'
       await expect.poll(() => allOnScreen(page, digits), { timeout: 60000 }).toBe('on screen')
+      // The answer screen fits the break's width: nothing runs past its right edge
+      const playing = page.locator('[data-component="game-break-screen"][data-phase="playing"]')
+      expect(
+        await playing.evaluate((box) =>
+          [box, ...Array.from(box.querySelectorAll('*'))]
+            .filter((e) => e.scrollWidth > e.clientWidth + 1)
+            .filter((e) => getComputedStyle(e).overflowX !== 'visible')
+            .map((e) => `${e.tagName} ${e.clientWidth}/${e.scrollWidth}`)
+        ),
+        'no sideways scroll in the answer screen'
+      ).toEqual([])
       const typed = page.locator('[data-element="typed-input"]')
       const counts = page.locator('[data-element="quiz-counts"]')
       const before = await counts.innerText()
