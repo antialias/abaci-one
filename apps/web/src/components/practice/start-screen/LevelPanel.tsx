@@ -78,7 +78,9 @@ export function LevelPanel({ level, of, label, note, max, onNudge }: LevelPanelP
       >
         {label}
       </div>
-      {note && (
+      {/* A kind's note is its whole account of how the level moves, in place
+          of the fixed line; a kind with none keeps the fixed line */}
+      {note ? (
         <div
           data-element="level-cap-note"
           className={css({ fontSize: '0.8125rem' })}
@@ -86,14 +88,15 @@ export function LevelPanel({ level, of, label, note, max, onNudge }: LevelPanelP
         >
           {note}
         </div>
+      ) : (
+        <div
+          data-element="level-note"
+          className={css({ fontSize: '0.8125rem' })}
+          style={{ color: isDark ? '#9ca3af' : '#6b7280' }}
+        >
+          Moves up by itself after 9 right out of 10.
+        </div>
       )}
-      <div
-        data-element="level-note"
-        className={css({ fontSize: '0.8125rem' })}
-        style={{ color: isDark ? '#9ca3af' : '#6b7280' }}
-      >
-        Moves up by itself after 9 right out of 10.
-      </div>
     </div>
   )
 }

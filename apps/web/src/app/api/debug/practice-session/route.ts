@@ -14,9 +14,11 @@ import { withAuth } from '@/lib/auth/withAuth'
 import {
   approveSessionPlan,
   generateSessionPlan,
+  getSessionPlan,
   initializeStudent,
   startSessionPlan,
 } from '@/lib/curriculum'
+import { buildSizedParts, SIZE_STEPS } from '@/lib/curriculum/parts/arithmetic/planner'
 import { FLASH_STEPS } from '@/lib/curriculum/parts/arithmetic/presentations/flash-anzan/levels'
 import {
   LISTENING_STEPS,
@@ -86,6 +88,16 @@ interface Preset {
    * `level` (1 to 7) and `items` (1 to 64) override it for this preset.
    */
   timesTablesAt?: number
+  /**
+   * The preset's Abacus, Visualize and Linear parts are built again at this
+   * number size level (N9.3), through arithmetic's own build, with the kid
+   * planted ready: their skills in practice taken as solid, no length rule.
+   * No flag, no history, so a new debug kid gets wider problems. `sizeShare`
+   * is the stretch share (the flag's `stretchShare`). The dev route only;
+   * the body's `sizeLevel` overrides it.
+   */
+  sizeAt?: number
+  sizeShare?: number
 }
 
 /**
@@ -426,6 +438,52 @@ const PRESETS = {
       useAdaptiveSelection: false,
     } satisfies GameBreakSettings,
   },
+  /**
+   * Abacus alone at number size level 1, four problems, two of them stretch
+   * problems into 3-digit numbers (N9.3; the 2nd and the 4th, purposes
+   * unshuffled), the part's `size` written; no game break. Built through
+   * arithmetic's own build (`sizeAt`), whatever the flag.
+   */
+  'number-size': {
+    durationMinutes: 2,
+    parts: [{ kind: 'arithmetic', presentation: 'abacus', gameAfter: false }],
+    overrideProblemsPerPart: 4,
+    sizeAt: 1,
+    sizeShare: 0.5,
+    gameBreakSettings: {
+      enabled: false,
+      maxDurationMinutes: 0,
+      selectionMode: 'kid-chooses' as const,
+      selectedGame: null,
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
+  /**
+   * Abacus, Visualize and Linear at number size (N9.3), one problem each, no
+   * game break: Visualize and Linear go wider only behind Abacus, as in
+   * production, so `sizeLevel: 2` here builds all three 3-digit. Linear runs
+   * only for a kid it is ready for.
+   */
+  'number-size-trio': {
+    durationMinutes: 3,
+    parts: [
+      { kind: 'arithmetic', presentation: 'abacus', gameAfter: false },
+      { kind: 'arithmetic', presentation: 'visualization', gameAfter: false },
+      { kind: 'arithmetic', presentation: 'linear', gameAfter: false },
+    ],
+    overrideProblemsPerPart: 1,
+    sizeAt: 1,
+    sizeShare: 0.5,
+    gameBreakSettings: {
+      enabled: false,
+      maxDurationMinutes: 0,
+      selectionMode: 'kid-chooses' as const,
+      selectedGame: null,
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  },
   /** 1 part (abacus only), 1 problem, no game break */
   minimal: {
     durationMinutes: 1,
@@ -600,6 +658,15 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
  *
  * `preset: 'times-tables'` takes `level` (1 to 7) and `items` (1 to 64) for
  * its Times tables part; any other value is a 400.
+ *
+ * `sizeLevel: n` (1 to the size ladder's steps) builds the preset's Abacus,
+ * Visualize and Linear parts at number size level n, as the `number-size`
+ * preset builds its part (`buildSizedParts`, arithmetic's planner's own build; level 2: 3-digit numbers, no
+ * stretch; Visualize and Linear only beside an Abacus part, as in
+ * production: `number-size-trio`). With `playerId` it builds for that kid (a
+ * seeded one: Linear runs only for a kid it is ready for), and that kid's
+ * own ladder then counts the session: its stretch tries, once played, are
+ * that kid's size history.
  */
 export const POST = withAuth(
   async (req: NextRequest) => {
@@ -659,6 +726,20 @@ export const POST = withAuth(
         if (!whole(timesTablesBody.items, 64)) {
           return NextResponse.json({ error: 'items: 1 to 64' }, { status: 400 })
         }
+      }
+
+      const sizeLevelBody = body.sizeLevel as unknown
+      if (
+        sizeLevelBody !== undefined &&
+        (typeof sizeLevelBody !== 'number' ||
+          !Number.isInteger(sizeLevelBody) ||
+          sizeLevelBody < 1 ||
+          sizeLevelBody > SIZE_STEPS)
+      ) {
+        return NextResponse.json(
+          { error: `sizeLevel: number size has levels 1 to ${SIZE_STEPS}` },
+          { status: 400 }
+        )
       }
 
       if (body.breaks !== undefined && typeof body.breaks !== 'boolean') {
@@ -943,7 +1024,23 @@ export const POST = withAuth(
         })
       }
 
-      // 5d. Override the first problem if custom terms were provided
+      // 5d. The Abacus, Visualize and Linear parts at a number size level (N9.3)
+      const sizeAt =
+        (sizeLevelBody as number | undefined) ?? ('sizeAt' in config ? config.sizeAt : undefined)
+      if (sizeAt !== undefined) {
+        const held = (await getSessionPlan(plan.id))?.parts ?? plan.parts
+        const sized = await buildSizedParts(player.id, held, {
+          level: sizeAt,
+          share: 'sizeShare' in config ? config.sizeShare : undefined,
+          durationMinutes: config.durationMinutes,
+          problemsPerPart: config.overrideProblemsPerPart,
+        })
+        await setPlanFields(plan.id, (current) => ({
+          parts: current.parts.map((part) => sized.get(part.partNumber) ?? part),
+        }))
+      }
+
+      // 5e. Override the first problem if custom terms were provided
       if (overrideProblemTerms && overrideProblemTerms.length > 0) {
         const customProblem: GeneratedProblem = {
           terms: overrideProblemTerms,

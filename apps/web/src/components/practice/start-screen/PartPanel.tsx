@@ -42,21 +42,30 @@ export function shownLevel(
   const info = view.offer?.level
   if (!info) return null
   // The ladder's cap and its line, when the kind gives them (absent: as before)
-  const cap = {
-    ...(info.note === undefined ? {} : { note: info.note }),
-    ...(info.max === undefined ? {} : { max: info.max }),
-  }
+  const max = info.max === undefined ? {} : { max: info.max }
+  const note = info.note === undefined ? {} : { note: info.note }
   const set = levelSettingOf(view.part.settings)
   const before = initialPlan.parts.find(
     (p) => p.kind === view.part.kind && p.presentation === view.part.presentation
   )
   const setBefore = levelSettingOf(before?.settings)
-  if (set && set.at !== setBefore?.at) {
+  // A level above the cap is one the server will not build (number size: Visualize
+  // set to 2, then Abacus eased to 1): the server's own level, label and note stand
+  if (set && set.at !== setBefore?.at && set.level <= (info.max ?? info.of)) {
     // A kind that lists its labels names the nudged level; else only the kid's own has one
     const label = info.labels?.[set.level - 1] ?? (set.level === info.level ? info.label : null)
-    return { level: set.level, of: info.of, label, ...cap }
+    // The note is the server's line for the level it reported (number size N6:
+    // "every fifth problem reaches into 3-digit numbers"), so a level chosen here
+    // shows it only when they agree; the refetch after the save brings it back
+    return {
+      level: set.level,
+      of: info.of,
+      label,
+      ...(set.level === info.level ? note : {}),
+      ...max,
+    }
   }
-  return { level: info.level, of: info.of, label: info.label, ...cap }
+  return { level: info.level, of: info.of, label: info.label, ...note, ...max }
 }
 
 function levelSettingOf(settings: unknown): LevelSetting | null {

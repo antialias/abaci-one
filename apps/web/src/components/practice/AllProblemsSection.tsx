@@ -29,6 +29,7 @@ import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import { css } from '../../../styled-system/css'
 import { calculateAutoPauseInfo, formatMs } from './autoPauseCalculator'
+import { WiderTag } from './WiderTag'
 
 export interface AllProblemsSectionProps {
   /** The session plan: the problems themselves */
@@ -328,6 +329,7 @@ function ProblemDetailPopover({
             >
               {purposeInfo.emoji} {purposeInfo.label}
             </span>
+            <WiderTag slot={slot} isDark={isDark} />
           </div>
           <button
             type="button"
