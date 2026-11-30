@@ -86,8 +86,8 @@ export function multiplySlipOf(a: number, b: number, typed: number): MultiplySli
 
 /**
  * Every story that explains a typed `{ quotient, remainder }`, in the order
- * they are tested: the quotient one rod off (DV-E2); a remainder not smaller
- * than the divisor that still makes the dividend (DV-E1); the right quotient
+ * they are tested: the quotient one rod off (DV-E2); a remainder at least
+ * the divisor and less than twice it that still makes the dividend (DV-E1); the right quotient
  * with the remainder left on the rods (DV-E3); the trial quotient left one
  * too high (DV-E4). None for the right answer.
  */
@@ -104,7 +104,12 @@ export function divideStoriesOf(
   if ((quotient === q * 10 || quotient * 10 === q) && remainder === r) {
     stories.push('quotient-rod-off')
   }
-  if (remainder >= divisor && quotient * divisor + remainder === dividend) {
+  // Only one divisor too many in the remainder: the line says it fits one more time
+  if (
+    remainder >= divisor &&
+    remainder < 2 * divisor &&
+    quotient * divisor + remainder === dividend
+  ) {
     stories.push('remainder-too-big')
   }
   if (quotient === q && remainder === 0 && r !== 0) stories.push('remainder-forgotten')
