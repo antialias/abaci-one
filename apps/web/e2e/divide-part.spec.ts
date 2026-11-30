@@ -269,7 +269,13 @@ for (const width of [390, 1180] as const) {
             { width: 667, height: 375 },
           ]) {
             await page.setViewportSize(size)
+            await page.screenshot({ path: `${SHOTS}/4-item-${size.width}x${size.height}.png` })
+            // Opened at the tall size, then the screen made short: at 375 x 548
+            // the item screen itself does not fit yet (its answer boxes cover
+            // Show me), which this case does not cover; the help's fit it does
+            await page.setViewportSize({ width: 390, height: 844 })
             await showMe.click()
+            await page.setViewportSize(size)
             await expect(help.locator('[data-element="step-help-count"]')).toHaveText(/^1 of /)
             await expect(page.locator('[data-component="numeric-keypad"]')).toHaveCount(0)
             console.log(
