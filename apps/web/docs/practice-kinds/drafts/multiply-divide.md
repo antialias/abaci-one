@@ -5,8 +5,12 @@ built the way K7–K10 were (a folder, three registry lines, a flag off by defau
 pedagogy is `research-multiply-divide-method.md` and `research-curriculum-order.md` in this folder; where this
 spec departs from the sources it says so and why (D7, D11).
 
-**Names are the owner's to confirm.** This spec uses *Times tables*, *Multiply* and *Divide* as working names
-(kind ids `times_tables`, `multiply`, `divide`). Nothing else in the app is renamed.
+**Names and screens accepted by the owner, 2026-11-29 ("yes these are good"):** *Times tables*, *Multiply*
+and *Divide* (kind ids `times_tables`, `multiply`, `divide`), and the six screen concepts in
+`../design/multiply-divide/` (1 multiply, 2 divide with a remainder, 3 a wrong answer names the slip, 4 the
+problem comes back with Show me, 5 one step of Show me, 6 times tables against the clock). The concepts are
+the layout spec for the browser work; in picture 5 the beads are a sketch (the real picture is `HelpAbacus`,
+bead-exact), and picture 6's keypad also has Backspace. Nothing else in the app is renamed.
 
 **The owner's words** this answers: "abacus multiplication and division drills"; "look up online how it's taught
 using soroban pedagogy"; "Order: all at once, but we make the problems according to their skill and accuracy
@@ -128,7 +132,7 @@ how many rods the kid's abacus has, in the setting that already holds it.
 |---|---|---|---|
 | kind / presentation | `times_tables` / `quickfire` | `multiply` / `abacus` | `divide` / `abacus` |
 | plan key | `times_tables:quickfire` | `multiply:abacus` | `divide:abacus` |
-| label (owner to confirm) | Times tables | Multiply | Divide |
+| label | Times tables | Multiply | Divide |
 | emoji (owner to confirm) | 🔢 | ✖️ | ➗ |
 | family | abacus | abacus | abacus |
 | startingMinutes | 2 | 4 | 4 |
@@ -879,7 +883,7 @@ the tier that built it; one review per PR, then ship.
 
 ## 17. Questions only the owner can answer
 
-1. **The names.** Times tables, Multiply, Divide — or his own.
+1. **The names.** Answered 2026-11-29: Times tables, Multiply, Divide.
 2. **Which abacus is each kid's**: save each kid's abacus in Abacus Studio (4 and 17 columns), since the
    ladders are bounded by it and nobody else can say.
 3. **Whether a kid with a wide abacus should ever be shown the school's full layout** (the second number set
