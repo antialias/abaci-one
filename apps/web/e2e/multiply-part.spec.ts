@@ -393,7 +393,7 @@ test.describe('Multiply in a session (T19)', () => {
       await expect(page.locator('[data-component="retry-transition-screen"]')).toHaveCount(0, {
         timeout: 10000,
       })
-      await page.screenshot({ path: `${SHOTS}/4-retry-390-r3.png` })
+      await shots(page, '4-retry')
 
       // An iPhone SE with Safari's bars in, and the same phone turned
       for (const size of [
@@ -408,7 +408,7 @@ test.describe('Multiply in a session (T19)', () => {
           await expect(page.locator('[data-component="retry-transition-screen"]')).toHaveCount(0, {
             timeout: 10000,
           })
-          await page.screenshot({ path: `${SHOTS}/4-retry-375x548-r3.png` })
+          await shots(page, '4-retry', '4-retry-375x548')
           const lastTime = s.locator('[data-element="multiply-last-time"]')
           await expectDisjoint({
             ...((await lastTime.count()) > 0 ? { 'last time': lastTime } : {}),
