@@ -24,7 +24,11 @@ import {
 } from '@/lib/curriculum/parts/arithmetic/presentations/listening/levels'
 import { buildListeningPart } from '@/lib/curriculum/parts/arithmetic/presentations/listening/planner'
 import { buildCountingPart, COUNTING_STEPS } from '@/lib/curriculum/parts/counting-by/planner'
-import { buildMultiplyPart, MULTIPLY_STEPS } from '@/lib/curriculum/parts/multiply/planner'
+import {
+  buildMultiplyPart,
+  MULTIPLY_STEPS,
+  tooFewRodsOf,
+} from '@/lib/curriculum/parts/multiply/planner'
 import { loadPlanners } from '@/lib/curriculum/parts/planner-registry'
 import { partKinds } from '@/lib/curriculum/parts/registry'
 import { weightsFromPlan } from '@/lib/curriculum/plan/practice-plan'
@@ -607,9 +611,11 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
  * flag, no standing); any other value is a 400.
  *
  * `multiplyAt: n` (1 to 8) replaces the last part with a Multiply part at
- * level n, and `multiplyRods: r` (3 to 30) builds it for r rods, as the
- * `multiply` preset builds its own (no flag, no standing; a level past what
- * the rods fit is held at the top they fit); any other value is a 400.
+ * level n, and `multiplyRods: r` (1 to 21, §12.2) builds it for r rods, as
+ * the `multiply` preset builds its own (no flag, no standing; a level past
+ * what the rods fit is held at the top they fit); any other value is a 400.
+ * Rods too few for level 1 build no part: the last part stays, and the
+ * answer's `multiplyNotBuilt` is the standing's sentence (MU7).
  */
 export const POST = withAuth(
   async (req: NextRequest) => {
@@ -659,11 +665,11 @@ export const POST = withAuth(
         multiplyRodsBody !== undefined &&
         (typeof multiplyRodsBody !== 'number' ||
           !Number.isInteger(multiplyRodsBody) ||
-          multiplyRodsBody < 3 ||
-          multiplyRodsBody > 30)
+          multiplyRodsBody < 1 ||
+          multiplyRodsBody > 21)
       ) {
         return NextResponse.json(
-          { error: 'multiplyRods: a whole number of rods, 3 to 30' },
+          { error: 'multiplyRods: a whole number of rods, 1 to 21' },
           { status: 400 }
         )
       }
@@ -921,6 +927,7 @@ export const POST = withAuth(
       const multiplyAt =
         (multiplyAtBody as number | undefined) ??
         ('multiplyAt' in config ? config.multiplyAt : undefined)
+      let multiplyNotBuilt: string | undefined
       if (multiplyAt !== undefined) {
         const { facts } = await loadPlanners(
           player.id,
@@ -932,23 +939,26 @@ export const POST = withAuth(
           (multiplyRodsBody as number | undefined) ??
           ('multiplyRods' in config ? config.multiplyRods : undefined) ??
           facts.abacusRods
-        await setPlanFields(plan.id, (current) => {
-          const last = current.parts.length - 1
-          const held = current.parts[last]
-          const multiply = buildMultiplyPart({
-            level: multiplyAt,
-            minutes: config.durationMinutes / current.parts.length,
-            partNumber: held.partNumber,
-            gameAfter: held.gameAfter,
-            facts: { ...facts, abacusRods: rods },
-            itemCount: 'multiplyItems' in config ? config.multiplyItems : undefined,
+        // Never an empty part: too few rods for level 1 leaves the last part
+        multiplyNotBuilt = tooFewRodsOf({ ...facts, abacusRods: rods }, player.name)
+        if (multiplyNotBuilt === undefined)
+          await setPlanFields(plan.id, (current) => {
+            const last = current.parts.length - 1
+            const held = current.parts[last]
+            const multiply = buildMultiplyPart({
+              level: multiplyAt,
+              minutes: config.durationMinutes / current.parts.length,
+              partNumber: held.partNumber,
+              gameAfter: held.gameAfter,
+              facts: { ...facts, abacusRods: rods },
+              itemCount: 'multiplyItems' in config ? config.multiplyItems : undefined,
+            })
+            return {
+              parts: current.parts.map((part, i) =>
+                i === last ? (multiply as unknown as typeof part) : part
+              ),
+            }
           })
-          return {
-            parts: current.parts.map((part, i) =>
-              i === last ? (multiply as unknown as typeof part) : part
-            ),
-          }
-        })
       }
 
       // 5d. Override the first problem if custom terms were provided
@@ -982,6 +992,7 @@ export const POST = withAuth(
         sessionId: plan.id,
         preset,
         redirectUrl: `/practice/${player.id}?debug=1`,
+        ...(multiplyNotBuilt !== undefined ? { multiplyNotBuilt } : {}),
       })
     } catch (error) {
       console.error('[debug/practice-session] Failed:', error)

@@ -25,12 +25,17 @@ function isoOf(value: Date | string): string {
   return typeof value === 'string' ? new Date(value).toISOString() : value.toISOString()
 }
 
+/** A session of the part, with the top its part was built under (absent: uncapped) */
+export interface MultiplySession extends LevelSession {
+  top?: number
+}
+
 /** Rows newest first → the sessions of `presentation`, at most 12 */
 export function multiplySessionsOf(
   rows: readonly HistoryRow[],
   presentation: string
-): LevelSession[] {
-  const sessions: LevelSession[] = []
+): MultiplySession[] {
+  const sessions: MultiplySession[] = []
   for (const row of rows) {
     if (sessions.length >= HISTORY_SESSIONS) break
     if (!row.completedAt) continue
@@ -51,11 +56,13 @@ export function multiplySessionsOf(
       .map((t) => t.isCorrect)
     // Ended before the part was reached (or every try excluded): not a session of it
     if (firstTries.length === 0) continue
+    const content = multiplyContentOf(row.parts[partIndex])
     sessions.push({
       sessionId: row.id,
       completedAt: isoOf(row.completedAt),
-      level: multiplyContentOf(row.parts[partIndex]).level,
+      level: content.level,
       firstTries,
+      ...(typeof content.top === 'number' ? { top: content.top } : {}),
     })
   }
   return sessions

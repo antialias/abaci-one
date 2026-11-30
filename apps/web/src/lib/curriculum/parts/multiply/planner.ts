@@ -22,11 +22,13 @@ import { MULTIPLY_LEVELS, MULTIPLY_STEPS, multiplyLevel } from './levels'
 import {
   drawMultiplyContent,
   type MultiplyFacts,
+  MULTIPLY_MIN_RODS,
   multiplyItemCount,
   multiplyTopOf,
   rodsOf,
   rodsTopOf,
   skillsTopOf,
+  tooFewRods,
 } from './plan'
 import { parseMultiplySettings } from './presentations'
 
@@ -35,6 +37,14 @@ export const MULTIPLY_FLAG = 'practice_kinds.multiply'
 /** MU2 */
 const notReadyReason = (done: number) =>
   `opens when adding on the abacus is solid: ${done} of 3 skills.`
+
+/** MU7 (amended 2026-11-30): an abacus too narrow for level 1 */
+export const tooFewRodsReason = (name: string, rods: number) =>
+  `Multiply needs an abacus with at least ${MULTIPLY_MIN_RODS} rods; ${name}'s has ${rods}.`
+
+/** MU7 when the kid's abacus is too narrow for level 1 (no part can be built); else undefined */
+export const tooFewRodsOf = (facts: MultiplyFacts, name: string): string | undefined =>
+  tooFewRods(facts) ? tooFewRodsReason(name, rodsOf(facts)) : undefined
 
 /** SH2 = C15 */
 const HELD_TOP_DETAIL = 'At the top level for three sessions in a row.'
@@ -102,6 +112,8 @@ const solidNeeds = (facts: KidFacts) =>
  * skills'.
  */
 export function capNoteOf(facts: MultiplyFacts, name: string): string | undefined {
+  // Too narrow for level 1: the standing says so, and no level opens past it
+  if (tooFewRods(facts)) return undefined
   const top = multiplyTopOf(facts)
   if (top >= MULTIPLY_STEPS) return undefined
   return rodsTopOf(facts) <= skillsTopOf(facts)
@@ -153,14 +165,24 @@ export const multiplyPlanner: PartPlanner<MultiplyContext, MultiplyPart> = {
     return { history, name }
   },
 
-  // Divide opens on it (§4.3): the ladder's level, no nudge; absent with no history
+  // Divide opens on it (§4.3): the ladder's level, no nudge, never past the
+  // top the newest part was built under (a level the kid has not played);
+  // absent with no history
   facts(ctx): KidFacts {
-    return ctx.history.length > 0
-      ? { multiplyLevel: nextLevel(ctx.history, 1, MULTIPLY_STEPS) }
-      : {}
+    if (ctx.history.length === 0) return {}
+    const level = nextLevel(ctx.history, 1, MULTIPLY_STEPS)
+    const top = ctx.history[0].top
+    return { multiplyLevel: top === undefined ? level : Math.min(level, top) }
   },
 
   standing(ctx, _presentation, facts: KidFacts): Standing {
+    if (tooFewRods(facts)) {
+      return {
+        state: 'not-yet',
+        reason: tooFewRodsReason(ctx.name, rodsOf(facts)),
+        code: 'not-ready',
+      }
+    }
     const done = solidNeeds(facts)
     if (done < MULTIPLY_NEEDS.length) {
       return {
@@ -190,9 +212,10 @@ export const multiplyPlanner: PartPlanner<MultiplyContext, MultiplyPart> = {
     }
   },
 
-  // `secondsPerItem` has no facts, so it reads the uncapped ladder (the estimate only)
-  secondsPerItem: (ctx, _presentation, settings) =>
-    multiplyLevel(levelNow(ctx, settings, MULTIPLY_STEPS)).secondsPerItem,
+  // The level the kid will play: capped as the level panel's is
+  secondsPerItem: (ctx, _presentation, settings, facts) =>
+    multiplyLevel(levelNow(ctx, settings, facts ? multiplyTopOf(facts) : MULTIPLY_STEPS))
+      .secondsPerItem,
 
   outline(spec, _ctx, request): PartOutline[] {
     return [
@@ -208,6 +231,8 @@ export const multiplyPlanner: PartPlanner<MultiplyContext, MultiplyPart> = {
   },
 
   async plan(spec, _ctx, request): Promise<PlannedPart<MultiplyPart>[]> {
+    // Never an empty part: an abacus too narrow for level 1 builds none
+    if (tooFewRods(request.facts)) return []
     const start = performance.now()
     const part = buildMultiplyPart({
       level: spec.level?.level ?? 1,

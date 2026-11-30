@@ -11,6 +11,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { KidFacts } from '../../kind'
 import type { LevelSession } from '../../ladder'
+import type { MultiplySession } from '../history'
 import { MULTIPLY_NEEDS } from '../../soroban/levels'
 
 vi.mock('server-only', () => ({}))
@@ -26,6 +27,20 @@ const level = (...args: Parameters<NonNullable<Planner['level']>>) =>
   (multiplyPlanner.level as NonNullable<Planner['level']>)(...args) as NonNullable<
     ReturnType<NonNullable<Planner['level']>>
   >
+const secondsPerItem = (...args: Parameters<NonNullable<Planner['secondsPerItem']>>) =>
+  (multiplyPlanner.secondsPerItem as NonNullable<Planner['secondsPerItem']>)(...args)
+type PlanArgs = Parameters<Planner['plan']>
+const planAt = (f: KidFacts) =>
+  multiplyPlanner.plan(
+    {
+      level: { level: 1 },
+      minutes: 4,
+      firstPartNumber: 1,
+      part: { kind: 'multiply', presentation: 'multiply' },
+    } as unknown as PlanArgs[0],
+    ctx() as PlanArgs[1],
+    { facts: f } as unknown as PlanArgs[2]
+  )
 const standing = (...args: Parameters<NonNullable<Planner['standing']>>) =>
   (multiplyPlanner.standing as NonNullable<Planner['standing']>)(...args)
 const TEN = 'tenComplements.9=10-1'
@@ -36,7 +51,7 @@ const session = (level: number, right: number, i = 0): LevelSession => ({
   level,
   firstTries: Array.from({ length: 10 }, (_, k) => k < right),
 })
-const ctx = (history: LevelSession[] = []) => ({ history, name: 'Fern' })
+const ctx = (history: MultiplySession[] = []) => ({ history, name: 'Fern' })
 const facts = (over: Partial<KidFacts> = {}): KidFacts => ({
   solidSkillIds: NEEDS,
   practisingSkillIds: [TEN],
@@ -123,5 +138,42 @@ describe("Multiply's facts for Divide (KidFacts.multiplyLevel)", () => {
     expect(multiplyPlanner.facts?.(ctx())).toEqual({})
     expect(multiplyPlanner.facts?.(ctx([session(4, 10)]))).toEqual({ multiplyLevel: 5 })
     expect(multiplyPlanner.facts?.(ctx([session(4, 7)]))).toEqual({ multiplyLevel: 4 })
+  })
+})
+
+describe('an abacus too narrow for level 1 (MU7, amended 2026-11-30)', () => {
+  it('rods 1 and 2: not yet with a true sentence, no "Levels past" note, no part; 3 rods build one', async () => {
+    for (const abacusRods of [1, 2]) {
+      const narrow = facts({ abacusRods })
+      expect(standing(ctx(), 'multiply', narrow)).toEqual({
+        state: 'not-yet',
+        reason: `Multiply needs an abacus with at least 3 rods; Fern's has ${abacusRods}.`,
+        code: 'not-ready',
+      })
+      expect(level(ctx(), 'multiply', undefined, narrow)).not.toHaveProperty('note')
+      expect(capNoteOf(narrow, 'Fern')).toBeUndefined()
+      expect(await planAt(narrow)).toEqual([])
+    }
+    const three = facts({ abacusRods: 3 })
+    expect(standing(ctx(), 'multiply', three)).toEqual({ state: 'ready' })
+    const [part] = await planAt(three)
+    expect(part.content).toMatchObject({ level: 1, rods: 3, top: 2 })
+    expect(part.content.items.length).toBeGreaterThan(0)
+  })
+})
+
+describe('the estimate and the published level read the cap', () => {
+  it('a 17-rod kid at level 8 moved to 4 rods: the estimate is level 6’s', () => {
+    const atEight = ctx([session(8, 7, 0)])
+    expect(secondsPerItem(atEight, 'multiply', undefined, facts({ abacusRods: 17 }))).toBe(60)
+    expect(secondsPerItem(atEight, 'multiply', undefined, facts({ abacusRods: 4 }))).toBe(40)
+  })
+
+  it('held at 4 with 9 of 10 right publishes 4, not a level never played; uncapped publishes 5', () => {
+    const held: MultiplySession = { ...session(4, 9, 0), top: 4 }
+    expect(multiplyPlanner.facts?.(ctx([held]))).toEqual({ multiplyLevel: 4 })
+    expect(multiplyPlanner.facts?.(ctx([{ ...held, top: 6 }]))).toEqual({ multiplyLevel: 5 })
+    // A part stored before `top`: uncapped
+    expect(multiplyPlanner.facts?.(ctx([session(4, 9, 0)]))).toEqual({ multiplyLevel: 5 })
   })
 })

@@ -37,10 +37,16 @@ export const rodsTopOf = (facts: MultiplyFacts): number => levelsFit(MULTIPLY_LE
 export const skillsTopOf = (facts: MultiplyFacts): number =>
   multiplySkillFit(allowedSkillsOf(facts))
 
+/** The fewest rods any level fits on: level 1's */
+export const MULTIPLY_MIN_RODS = MULTIPLY_LEVELS[0].rodsFor
+
+/** Whether the kid's abacus is too narrow for level 1 (no part can be built) */
+export const tooFewRods = (facts: MultiplyFacts): boolean => rodsTopOf(facts) < 1
+
 /**
  * The top of the kid's ladder: `min(fit(rods), multiplySkillFit(allowed))`
- * (amendment 11), at least 1 (an abacus too narrow for level 1 builds a part
- * with no items)
+ * (amendment 11), at least 1 (an abacus too narrow for level 1 is `tooFewRods`,
+ * which the standing says and the plan builds no part for)
  */
 export const multiplyTopOf = (facts: MultiplyFacts): number =>
   Math.max(1, Math.min(rodsTopOf(facts), skillsTopOf(facts)))
@@ -75,5 +81,5 @@ export function drawMultiplyContent(
     random,
     newId
   )
-  return { level, rods, items }
+  return { level, rods, items, top: Math.max(1, Math.min(top, MULTIPLY_STEPS)) }
 }

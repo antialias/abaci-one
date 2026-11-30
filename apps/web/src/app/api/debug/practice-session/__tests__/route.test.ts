@@ -290,13 +290,30 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     expect(eight.content).toMatchObject({ level: 8, rods: 5 })
   })
 
-  it('multiplyAt outside 1 to 8, or multiplyRods outside 3 to 30, is a 400', async () => {
+  it('rods too few for level 1 build no Multiply part (MU7); 3 rods build level 1', async () => {
+    for (const multiplyRods of [1, 2]) {
+      const { status, json } = await post({ preset: 'multiply', multiplyAt: 1, multiplyRods })
+      expect(status, JSON.stringify(json)).toBe(200)
+      expect(json.multiplyNotBuilt).toMatch(
+        new RegExp(`^Multiply needs an abacus with at least 3 rods; .+'s has ${multiplyRods}\\.$`)
+      )
+      const plan = await planOf(json.sessionId as string)
+      expect(plan.parts.map((p) => p.kind)).toEqual(['arithmetic'])
+    }
+    const three = await post({ preset: 'multiply', multiplyAt: 1, multiplyRods: 3 })
+    expect(three.json.multiplyNotBuilt).toBeUndefined()
+    const part = (await planOf(three.json.sessionId as string)).parts[0] as unknown as MultiplyPart
+    expect(part.content).toMatchObject({ level: 1, rods: 3, top: 2 })
+    expect(part.content.items.length).toBeGreaterThan(0)
+  })
+
+  it('multiplyAt outside 1 to 8, or multiplyRods outside 1 to 21, is a 400', async () => {
     for (const multiplyAt of [0, 9, 2.5, '3']) {
       const { status, json } = await post({ preset: 'multiply', multiplyAt })
       expect(status).toBe(400)
       expect(json.error).toBe('multiplyAt: Multiply has levels 1 to 8')
     }
-    for (const multiplyRods of [2, 31, 4.5]) {
+    for (const multiplyRods of [0, 22, 4.5]) {
       const { status } = await post({ preset: 'multiply', multiplyRods })
       expect(status).toBe(400)
     }

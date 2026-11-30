@@ -28,6 +28,12 @@ export interface MultiplyContent {
   /** The rods the part was built for (`facts.abacusRods`); the help's picture reads it */
   rods: number
   items: MultiplyItem[]
+  /**
+   * The top level the kid's rods and bead skills reached when the part was
+   * built (amendment 11); the level Multiply publishes never passes it.
+   * Absent on a part built before it was stored: uncapped.
+   */
+  top?: number
 }
 
 export interface MultiplyPart extends StoredPart {

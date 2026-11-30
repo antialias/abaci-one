@@ -892,6 +892,7 @@ the tier that built it; one review per PR, then ship.
 | MU3 levels | as L2 |
 | MU4 button | `Show me` (on an item that has come back) |
 | MU5 / DV7 last time | `Last time: {slip line}` |
+| MU7 not yet, too few rods | `Multiply needs an abacus with at least {min} rods; {name}'s has {rods}.` (Amended 2026-11-30: when the kid's rods fit no level, `fit(rods) = 0`; `{min}` is level 1's `rodsFor`. No `Levels past…` note goes with it, and the planner builds no part.) |
 | MU-S1, MU-A1 … MU-R1 | as §8.5 |
 | MU-E1 … MU-E3 | as §9 |
 | DV1 sentence | `Divide on the abacus, with remainders.` |
