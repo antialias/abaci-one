@@ -93,7 +93,7 @@ describe('the standing, pure (T6)', () => {
     const ctx = { history: [], tableFacts: null }
     expect(timesTablesPlanner.standing(ctx, 'tables', {})).toEqual({ state: 'ready' })
     expect(
-      timesTablesPlanner.standing(ctx, 'tables', { practisingSkillIds: [], solidSkillIds: [] })
+      timesTablesPlanner.standing(ctx, 'tables', { practisingSkillIds: [], learnedSkillIds: [] })
     ).toEqual({ state: 'ready' })
   })
 })

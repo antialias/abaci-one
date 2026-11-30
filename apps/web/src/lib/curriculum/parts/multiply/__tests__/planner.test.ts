@@ -9,6 +9,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
+import { explainLinearReadinessFromEvidence } from '../../../linear-readiness'
 import type { KidFacts } from '../../kind'
 import type { LevelSession } from '../../ladder'
 import type { MultiplySession } from '../history'
@@ -53,7 +54,7 @@ const session = (level: number, right: number, i = 0): LevelSession => ({
 })
 const ctx = (history: MultiplySession[] = []) => ({ history, name: 'Fern' })
 const facts = (over: Partial<KidFacts> = {}): KidFacts => ({
-  solidSkillIds: NEEDS,
+  learnedSkillIds: NEEDS,
   practisingSkillIds: [TEN],
   abacusRods: 5,
   ...over,
@@ -61,17 +62,40 @@ const facts = (over: Partial<KidFacts> = {}): KidFacts => ({
 
 describe("Multiply's standing (T6)", () => {
   it('not yet at 0 and 2 of 3 (MU2), ready at 3', () => {
-    expect(standing(ctx(), 'multiply', facts({ solidSkillIds: [] }))).toEqual({
+    expect(standing(ctx(), 'multiply', facts({ learnedSkillIds: [] }))).toEqual({
       state: 'not-yet',
       reason: 'opens when adding on the abacus is solid: 0 of 3 skills.',
       code: 'not-ready',
       progress: { done: 0, of: 3 },
     })
-    expect(standing(ctx(), 'multiply', facts({ solidSkillIds: NEEDS.slice(0, 2) }))).toMatchObject({
+    expect(
+      standing(ctx(), 'multiply', facts({ learnedSkillIds: NEEDS.slice(0, 2) }))
+    ).toMatchObject({
       state: 'not-yet',
       progress: { done: 2, of: 3 },
     })
     expect(standing(ctx(), 'multiply', facts())).toEqual({ state: 'ready' })
+  })
+
+  it('opens on learned skills, not on Linear readiness (the readout, 2026-11-30)', () => {
+    // Mastered and well practised, but under Linear's recent accuracy: learned, not Linear-ready
+    const learnedOf = (ids: readonly string[]) => {
+      const explanation = explainLinearReadinessFromEvidence({
+        evidenceBySkill: new Map(
+          ids.map((id) => [id, { isSolid: false, advancesFrontier: true, opportunities: 800 }])
+        ),
+        activeSkillIds: new Set(ids),
+        vetoedCategories: new Set(),
+      })
+      expect(explanation.readyBeforeVetoSkillIds.size).toBe(0)
+      return [...explanation.learnedSkillIds]
+    }
+    expect(standing(ctx(), 'multiply', facts({ learnedSkillIds: learnedOf(NEEDS) }))).toEqual({
+      state: 'ready',
+    })
+    expect(
+      standing(ctx(), 'multiply', facts({ learnedSkillIds: learnedOf(NEEDS.slice(0, 1)) }))
+    ).toMatchObject({ state: 'not-yet', progress: { done: 1, of: 3 } })
   })
 
   it('a held capped top stays ready, with SH1 on the level; the full held top looks mastered', () => {

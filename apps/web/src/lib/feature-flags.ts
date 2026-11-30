@@ -11,6 +11,7 @@
 
 import { and, eq } from 'drizzle-orm'
 import { db, schema } from '@/db'
+import { parseFlagConfig as parseConfig } from '@/lib/feature-flag-config'
 import { createRedisClient } from '@/lib/redis'
 
 const REDIS_CHANNEL = 'featureflags:changed'
@@ -114,15 +115,6 @@ async function loadUserOverrides(
     map.set(row.flagKey, { enabled: row.enabled, config: row.config })
   }
   return map
-}
-
-function parseConfig(raw: string | null): unknown {
-  if (!raw) return null
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return raw
-  }
 }
 
 /**

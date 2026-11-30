@@ -64,6 +64,23 @@ requests **PR**. A builder or a reviewer cites these.
 15. **The help's picture** is the board's rightmost `max(rodsOf(problem), 4)` rods, at most 9, the left edge
     faded when the board is wider; it takes no `abacusRods`.
 
+**Amended from the real-kid readout (§4.4, T20), 2026-11-30:**
+16. **The gates read learned skills, not Linear's members.** The readout showed kids with long histories
+    at "not yet, 1 of 3" for Multiply (and Divide the same): `solidSkillIds` was the explanation's
+    `readyBeforeVetoSkillIds`, Linear's MEMBERSHIP test (mastery + volume + recent accuracy over the last
+    15 problems holding the skill). Every problem holds `basic.directAddition`, so its "recent accuracy"
+    is the kid's accuracy on whole, harder problems (0.53 for a kid at pKnown 0.995 over 800
+    opportunities, far past Basic). Membership answers "may this skill go into number sentences"; the
+    gates ask "does the kid know these bead moves", which is the frontier's requirement, per skill. The
+    explanation now carries `learnedSkillIds` (every skill in practice with real evidence meeting the
+    policy's frontier requirement, mastery + volume by default, whatever its stage or the frontier), and
+    the fact is renamed `KidFacts.learnedSkillIds` (`solidSkillIds` below reads as it); the generator's
+    `ProblemInputs.solid` is `learned`, and the dev route's `facts.solid` is `facts.learned` (the old name
+    still read). It contains Linear's set whenever the frontier requirement is no stricter than
+    membership (the default). The gates' sentences are unchanged. Number size keeps its own
+    `solidSkillIds` (the membership set, right there). Risk 3's `practiceLevel: 'visual'` fallback is
+    superseded by this.
+
 ---
 
 ## 0. In one paragraph
@@ -259,8 +276,8 @@ of the soroban; the help's picture draws the rightmost 9 rods of their 17 with t
 // parts/kind.ts — facts arithmetic and the new kinds publish (additive)
 export interface KidFacts {
   …
-  /** Skills that pass the per-skill test Linear and Flash use (`readyBeforeVetoSkillIds`); absent when none */
-  solidSkillIds?: readonly string[]
+  /** Skills the kid has learned (mastery + volume, the explanation's `learnedSkillIds`; amendment 16); absent when none */
+  learnedSkillIds?: readonly string[]
   /** Kuku facts by standing from the Times tables history (`'3x4'`); absent without a history */
   tableFacts?: { known: readonly string[]; shaky: readonly string[] }
   /** Multiply's level by its ladder (`nextLevel`, no nudge); absent with no Multiply history = 1 */
@@ -268,8 +285,9 @@ export interface KidFacts {
 }
 ```
 
-- `solidSkillIds` is published by arithmetic from the Linear readiness explanation it already computes for
-  Flash's standing (A28.7, A33 (3)): the set before vetoes. Nothing new is measured.
+- `learnedSkillIds` is published by arithmetic from the Linear readiness explanation it already computes
+  (A28.7, A33 (3)): the skills meeting the frontier requirement, not Linear's members (amendment 16).
+  Nothing new is measured.
 - `tableFacts` is published by the Times tables planner from its history (§4.1).
 - `multiplyLevel` is published by Multiply's planner.
 
@@ -291,7 +309,7 @@ drill, allowed in Multiply and Divide). `known` is unchanged.
 ```ts
 const MULTIPLY_NEEDS = ['basic.directAddition', 'basic.heavenBead', 'basic.simpleCombinations'] as const
 multiplyStanding(ctx, facts): Standing
-//   solid = MULTIPLY_NEEDS.filter(id => facts.solidSkillIds?.includes(id))
+//   solid = MULTIPLY_NEEDS.filter(id => facts.learnedSkillIds?.includes(id))
 //   solid.length < 3 → { state: 'not-yet', code: 'not-ready', reason: MU2, progress: { done: solid.length, of: 3 } }
 //   heldTop(history, fit) && fit === MULTIPLY_LEVELS.length → looks-mastered (SH2)
 //   else ready
@@ -310,7 +328,7 @@ app can only avoid lines the drill has shown shaky.
 const DIVIDE_NEEDS = ['basic.directSubtraction', 'basic.heavenBeadSubtraction', 'basic.simpleCombinationsSub'] as const
 const DIVIDE_NEEDS_MULTIPLY_LEVEL = 6     // Multiply's "1×2" step: the kid has done 2×1 with carries
 divideStanding(ctx, facts): Standing
-//   solid = DIVIDE_NEEDS ∩ facts.solidSkillIds; level = facts.multiplyLevel ?? 1
+//   solid = DIVIDE_NEEDS ∩ facts.learnedSkillIds; level = facts.multiplyLevel ?? 1
 //   level < 6 → not-yet, code 'not-ready', reason DV2 (names the Multiply level), progress { done: min(level, 6), of: 6 }
 //   else solid.length < 3 → not-yet, reason DV3, progress { done: solid.length, of: 3 }
 //   heldTop at the full top → looks-mastered; else ready
@@ -399,7 +417,7 @@ placeholder); at level 1 there is no box and the answer is the quotient alone. T
 export interface ProblemInputs {
   level: MultiplyLevel | DivideLevel
   rods: number                                   // facts.abacusRods (the level already fits, §3)
-  solid: ReadonlySet<string>                     // facts.solidSkillIds
+  learned: ReadonlySet<string>                   // facts.learnedSkillIds
   practising: ReadonlySet<string>                // facts.practisingSkillIds (K9's fact)
   tableFacts: { known: ReadonlySet<string>; shaky: ReadonlySet<string> } | null
   count: number
@@ -771,7 +789,7 @@ the real-kid readout (§4.4) and photographs.
 `times-tables`, `multiply`, `divide`: one part of the kind, built directly (no standing, no flag, as the
 `listening` preset builds its part), 2 minutes, a game break off. Body options: `level` (1 … steps),
 `rods` (1 … 21, the value the part is built with; it does not touch the kid's setting), `playerId` (the
-viewer's own kid, else a fresh debug kid), `facts` (`{ solid?: string[]; practising?: string[] }` to drive
+viewer's own kid, else a fresh debug kid), `facts` (`{ learned?: string[]; practising?: string[] }` to drive
 the generator). The e2e specs use them.
 
 ### 12.3 Storage (I5–I9)
@@ -852,7 +870,7 @@ Each PR leaves main releasable (flags off; nothing user-visible until a flag tur
 | PR | Contents | Depends on | Builder |
 |---|---|---|---|
 | **PR 0** (coordinator's groundwork, in flight) | `abacusRodsOf` (reads `player_abacus_identity.columns`), `KidFacts.abacusRods` | — | — |
-| **PR 1 Shared leaf** | `parts/soroban/` (board, steps with both engines, slips, generate, kuku line ids) with T1–T5, T7–T10; `NOT_KINDS` gains `soroban`; `KidFacts.solidSkillIds` (arithmetic publishes it from the explanation it computes), `tableFacts`, `multiplyLevel` (types; publishers come with their kinds); `LevelInfo.note` and `LevelInfo.max` + `LevelPanel` draws them (shared with number-size; whichever PR lands first adds them); `ItemFacts.operator`/`remainder` + the two readers (T18); `useItemClock` move (T15); the three flags' migration | PR 0 | one capable builder |
+| **PR 1 Shared leaf** | `parts/soroban/` (board, steps with both engines, slips, generate, kuku line ids) with T1–T5, T7–T10; `NOT_KINDS` gains `soroban`; `KidFacts.solidSkillIds`, now `learnedSkillIds` (amendment 16; arithmetic publishes it from the explanation it computes), `tableFacts`, `multiplyLevel` (types; publishers come with their kinds); `LevelInfo.note` and `LevelInfo.max` + `LevelPanel` draws them (shared with number-size; whichever PR lands first adds them); `ItemFacts.operator`/`remainder` + the two readers (T18); `useItemClock` move (T15); the three flags' migration | PR 0 | one capable builder |
 | **PR 2 Times tables** | the kind folder, registry lines, presets, T6/T11/T12/T13/T14, e2e | PR 1 | builder A |
 | **PR 3 Multiply** | the kind folder (uses `multiplySteps`, slips, generate, the help view), registry lines, preset, tests, e2e | PR 1 | builder B |
 | **PR 4 Divide** | the kind folder (`divideSteps`, the two-box answer, the revise help), registry lines, preset, tests, e2e | PR 1 (reads `multiplyLevel`; absent = level 1 = not yet, so it builds and tests without PR 3) | builder C |
@@ -876,9 +894,9 @@ the tier that built it; one review per PR, then ship.
    filters to ≤ 1 (T3). If the filter starves a level, the level draws from exact mode (no revise step)
    and loses the lesson, not the session.
 3. **Solid-skill facts for a kid with little arithmetic history**: `solidSkillIds` may be empty for a kid
-   who plainly adds, locking Multiply out. The readout (§4.4) catches it; the fallback is to count a skill
-   with `practiceLevel: 'visual'` as solid for MULTIPLY_NEEDS/DIVIDE_NEEDS (a grown-up marked it) — a one-line
-   change in the standing, decided from the readout, before the flag turns.
+   who plainly adds, locking Multiply out. The readout (§4.4) caught it, for kids with long histories too;
+   amendment 16 (the gates read `learnedSkillIds`) is the fix, and supersedes the `practiceLevel: 'visual'`
+   fallback once named here.
 4. **Per-kid rods depend on PR 0**; until it lands, the kinds build against the account's setting through
    the same fact name, and the two owner kids both read 4. Nothing else in this spec moves.
 5. **Three new tiles on the start screen at once** lengthen the + Add list; K6b's list already scrolls.
@@ -938,4 +956,4 @@ the tier that built it; one review per PR, then ship.
   non-empty" is the check, and an empty list on a product step is treated by the filter as outside the
   allowed set.
 - The readiness explanation's `readyBeforeVetoSkillIds` includes `basic.*` skills for real kids (the
-  readout, §4.4, is the check; risk 3 names the fallback).
+  readout, §4.4, found it often does not; amendment 16 moved the gates to `learnedSkillIds`).

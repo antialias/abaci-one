@@ -124,20 +124,19 @@ describe('Flash on the skill ladder (K8)', () => {
     await drop(plan.id)
   })
 
-  it("publishes the explanation's skills before vetoes as solidSkillIds whatever the flags (multiply-divide §4)", async () => {
+  it("publishes the explanation's learned skills as learnedSkillIds whatever the flags (multiply-divide §4)", async () => {
     const playerId = ids.get('Advanced')!
     const flashOn = await arithmeticPlanner.loadContext(playerId, new Date())
     flagState.flash = false
     const allOff = await arithmeticPlanner.loadContext(playerId, new Date())
     expect(allOff.flash).toBeNull()
     expect(allOff.listening).toBeNull()
-    expect([...(allOff.solidSkillIds ?? [])].sort()).toEqual(
-      [...flashOn.flash!.readySkillIds].sort()
-    )
-    expect(allOff.solidSkillIds!.size).toBeGreaterThan(0)
-    // Flash reads the one copy
-    expect(flashOn.solidSkillIds).toBe(flashOn.flash!.readySkillIds)
-    expect(arithmeticPlanner.facts!(allOff).solidSkillIds).toEqual([...allOff.solidSkillIds!])
+    const learned = allOff.learnedSkillIds ?? new Set<string>()
+    expect(learned.size).toBeGreaterThan(0)
+    expect([...(flashOn.learnedSkillIds ?? [])].sort()).toEqual([...learned].sort())
+    // Linear's membership set, Flash's, is inside it
+    for (const id of flashOn.flash!.readySkillIds) expect(learned.has(id), id).toBe(true)
+    expect(arithmeticPlanner.facts!(allOff).learnedSkillIds).toEqual([...allOff.learnedSkillIds!])
   })
 
   it('Beginner: not yet, with the frontier line', async () => {

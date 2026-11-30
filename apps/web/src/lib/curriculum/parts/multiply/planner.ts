@@ -104,7 +104,7 @@ function levelNow(ctx: MultiplyContext, settings: unknown, top: number): number 
 
 /** The three gate skills that are solid (§4.2) */
 const solidNeeds = (facts: KidFacts) =>
-  MULTIPLY_NEEDS.filter((id) => facts.solidSkillIds?.includes(id)).length
+  MULTIPLY_NEEDS.filter((id) => facts.learnedSkillIds?.includes(id)).length
 
 /**
  * Why the ladder stops below its top, for the level panel (§3.4, amendment

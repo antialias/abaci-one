@@ -4,7 +4,7 @@
  * the three subtraction skills are solid; looks mastered only at the full
  * top), its level on the shared ladder bounded by the kid's rods, its pace,
  * and its parts. Reads `KidFacts.multiplyLevel` (Multiply's planner
- * publishes it; absent = level 1), `solidSkillIds`, `practisingSkillIds`,
+ * publishes it; absent = level 1), `learnedSkillIds`, `practisingSkillIds`,
  * `tableFacts` and `abacusRods`. Server-only: it reads the database.
  */
 
@@ -101,7 +101,7 @@ export function divideStanding(
       },
     }
   }
-  const solid = DIVIDE_NEEDS.filter((id) => facts.solidSkillIds?.includes(id)).length
+  const solid = DIVIDE_NEEDS.filter((id) => facts.learnedSkillIds?.includes(id)).length
   if (solid < DIVIDE_NEEDS.length) {
     return {
       state: 'not-yet',

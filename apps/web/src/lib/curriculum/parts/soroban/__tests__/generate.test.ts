@@ -57,7 +57,7 @@ const ALL_SKILLS = Object.entries(createEmptySkillSet()).flatMap(([category, ski
 const inputs = (over: Partial<ProblemInputs> = {}): ProblemInputs => ({
   level: 1,
   rods: 4,
-  solid: new Set(),
+  learned: new Set(),
   practising: new Set(),
   tableFacts: null,
   count: 24,
@@ -98,9 +98,9 @@ describe('multiplyItems (T7)', () => {
 
   it('uses only allowed skills on product steps, and leans to the practising ones', () => {
     const practising = new Set(['tenComplements.8=10-2', 'tenComplements.6=10-4'])
-    const solid = new Set([...MULTIPLY_NEEDS, 'fiveComplements.4=5-1', 'fiveComplements.3=5-2'])
-    const items = multiplyItems(inputs({ level: 5, solid, practising }), seeded(7), counter())
-    const allowed = new Set([...solid, ...practising])
+    const learned = new Set([...MULTIPLY_NEEDS, 'fiveComplements.4=5-1', 'fiveComplements.3=5-2'])
+    const items = multiplyItems(inputs({ level: 5, learned, practising }), seeded(7), counter())
+    const allowed = new Set([...learned, ...practising])
     let aimed = 0
     for (const item of items) {
       for (const step of productSteps(workMultiply(item))) {
@@ -119,7 +119,7 @@ describe('multiplyItems (T7)', () => {
           inputs({
             level,
             rods,
-            solid: new Set(ALL_SKILLS),
+            learned: new Set(ALL_SKILLS),
             tableFacts: { known: new Set(), shaky },
           }),
           seeded(rods * 100 + level),
@@ -138,7 +138,7 @@ describe('multiplyItems (T7)', () => {
 
   it('never carries at level 4 (T4), whatever the kid may do', () => {
     const items = multiplyItems(
-      inputs({ level: 4, solid: new Set(ALL_SKILLS) }),
+      inputs({ level: 4, learned: new Set(ALL_SKILLS) }),
       seeded(4),
       counter()
     )
@@ -173,12 +173,12 @@ describe('Multiply level 5 means carries', () => {
   })
 
   it('every level-5 item carries, within the allowed skills when it can', () => {
-    for (const [solid, practising] of [
+    for (const [learned, practising] of [
       [new Set(ALL_SKILLS), new Set<string>()],
       [new Set<string>(), new Set(ALL_SKILLS.filter((s) => s.startsWith('tenComplements.')))],
     ]) {
-      const items = multiplyItems(inputs({ level: 5, solid, practising }), seeded(5), counter())
-      const allowed = new Set([...solid, ...practising, ...MULTIPLY_NEEDS])
+      const items = multiplyItems(inputs({ level: 5, learned, practising }), seeded(5), counter())
+      const allowed = new Set([...learned, ...practising, ...MULTIPLY_NEEDS])
       for (const item of items) {
         expect(carrying(item)).toBe(true)
         expect(item.relaxed).toBeUndefined()
@@ -192,7 +192,7 @@ describe('Multiply level 5 means carries', () => {
   it('without a carrying problem inside the skills, takes any carrying one and marks it relaxed', () => {
     // A ten complement no problem uses: the ladder reaches 5, nothing passes
     const items = multiplyItems(
-      inputs({ level: 5, solid: new Set(['tenComplements.none']) }),
+      inputs({ level: 5, learned: new Set(['tenComplements.none']) }),
       seeded(3),
       counter()
     )
@@ -233,13 +233,17 @@ describe('the level and the rods (never throws, always fits)', () => {
   })
 
   it('Multiply 7 and Divide 9 at 4 rods come down to what 4 rods hold', () => {
-    const solid = new Set(ALL_SKILLS)
-    for (const item of multiplyItems(inputs({ level: 7, rods: 4, solid }), seeded(7), counter())) {
+    const learned = new Set(ALL_SKILLS)
+    for (const item of multiplyItems(
+      inputs({ level: 7, rods: 4, learned }),
+      seeded(7),
+      counter()
+    )) {
       expect(
         rodsOf({ op: 'multiply', multiplicand: item.a, multiplier: item.b })
       ).toBeLessThanOrEqual(4)
     }
-    for (const item of divideItems(inputs({ level: 9, rods: 4, solid }), seeded(9), counter())) {
+    for (const item of divideItems(inputs({ level: 9, rods: 4, learned }), seeded(9), counter())) {
       expect(
         rodsOf({ op: 'divide', dividend: item.dividend, divisor: item.divisor })
       ).toBeLessThanOrEqual(4)
@@ -248,7 +252,7 @@ describe('the level and the rods (never throws, always fits)', () => {
 
   it('an abacus too narrow for level 1 gets no items', () => {
     for (const rods of [0, 1, 2]) {
-      expect(multiplyItems(inputs({ rods, solid: new Set(ALL_SKILLS) }))).toEqual([])
+      expect(multiplyItems(inputs({ rods, learned: new Set(ALL_SKILLS) }))).toEqual([])
       expect(divideItems(inputs({ rods }))).toEqual([])
     }
   })
@@ -257,8 +261,8 @@ describe('the level and the rods (never throws, always fits)', () => {
     const levels: unknown[] = [-1, 0, ...MULTIPLY_LEVELS.map((l) => l.level), 9, 10, 11, 12, 2.5]
     for (let rods = 1; rods <= 17; rods++) {
       for (const level of levels) {
-        for (const solid of [new Set<string>(), new Set(ALL_SKILLS)]) {
-          const p = inputs({ level: level as number, rods, solid, count: 4 })
+        for (const learned of [new Set<string>(), new Set(ALL_SKILLS)]) {
+          const p = inputs({ level: level as number, rods, learned, count: 4 })
           const m = multiplyItems(p, seeded(rods), counter())
           const d = divideItems(p, seeded(rods), counter())
           expect(m).toHaveLength(levelsFit(MULTIPLY_LEVELS, rods) === 0 ? 0 : 4)
@@ -301,7 +305,7 @@ describe('divideItems (T7)', () => {
   it('keeps each level’s revision rule: none to 6, exactly one at 7, at most one at 10', () => {
     for (const level of [6, 7, 10]) {
       const items = divideItems(
-        inputs({ level, rods: 5, solid: new Set(ALL_SKILLS) }),
+        inputs({ level, rods: 5, learned: new Set(ALL_SKILLS) }),
         seeded(level),
         counter()
       )
@@ -318,7 +322,7 @@ describe('divideItems (T7)', () => {
     for (const rods of [3, 4, 5, 17]) {
       for (let level = 1; level <= levelsFit(DIVIDE_LEVELS, rods); level++) {
         const items = divideItems(
-          inputs({ level, rods, solid: new Set(ALL_SKILLS) }),
+          inputs({ level, rods, learned: new Set(ALL_SKILLS) }),
           seeded(rods * 100 + level),
           counter()
         )
@@ -341,10 +345,10 @@ describe('divideItems (T7)', () => {
 describe('never throws (T7)', () => {
   it('for any level × rods ≥ rodsFor, any facts', async () => {
     const factSets = [
-      { solid: new Set<string>(), practising: new Set<string>() },
-      { solid: new Set(ALL_SKILLS), practising: new Set(['tenComplementsSub.-7=+3-10']) },
+      { learned: new Set<string>(), practising: new Set<string>() },
+      { learned: new Set(ALL_SKILLS), practising: new Set(['tenComplementsSub.-7=+3-10']) },
       // Every line shaky: the filter passes nothing; a part is still built
-      { solid: new Set(ALL_SKILLS), practising: new Set<string>(), shakyAll: true },
+      { learned: new Set(ALL_SKILLS), practising: new Set<string>(), shakyAll: true },
     ]
     const everyLine = new Set<string>()
     for (let a = 2; a <= 9; a++) for (let b = 2; b <= 9; b++) everyLine.add(`${a}x${b}`)
@@ -370,7 +374,7 @@ describe('never throws (T7)', () => {
 
 describe('determinism (T8)', () => {
   it('the same inputs and source give the same items; another source others', () => {
-    const p = inputs({ level: 8, rods: 5, solid: new Set(ALL_SKILLS) })
+    const p = inputs({ level: 8, rods: 5, learned: new Set(ALL_SKILLS) })
     const pick = (items: MultiplyItem[]) => items.map((i) => [i.a, i.b])
     expect(pick(multiplyItems(p, seeded(1), counter()))).toEqual(
       pick(multiplyItems(p, seeded(1), counter()))
@@ -378,7 +382,7 @@ describe('determinism (T8)', () => {
     expect(pick(multiplyItems(p, seeded(1), counter()))).not.toEqual(
       pick(multiplyItems(p, seeded(2), counter()))
     )
-    const d = inputs({ level: 10, rods: 5, solid: new Set(ALL_SKILLS) })
+    const d = inputs({ level: 10, rods: 5, learned: new Set(ALL_SKILLS) })
     const pickD = (items: DivideItem[]) => items.map((i) => [i.dividend, i.divisor])
     expect(pickD(divideItems(d, seeded(1), counter()))).toEqual(
       pickD(divideItems(d, seeded(1), counter()))
@@ -393,19 +397,19 @@ describe('determinism (T8)', () => {
 
 describe('the budget (T9)', () => {
   it('times a 24-item part at Multiply 8 and at Divide 10 (printed, not asserted)', async () => {
-    const solid = new Set(ALL_SKILLS)
+    const learned = new Set(ALL_SKILLS)
     const practising = new Set(['tenComplements.9=10-1', 'tenComplementsSub.-9=+1-10'])
     // Warm up the shapes and the engine's modules
-    multiplyItems(inputs({ level: 8, rods: 5, solid, count: 2 }), seeded(99), counter())
-    divideItems(inputs({ level: 10, rods: 5, solid, count: 2 }), seeded(99), counter())
+    multiplyItems(inputs({ level: 8, rods: 5, learned, count: 2 }), seeded(99), counter())
+    divideItems(inputs({ level: 10, rods: 5, learned, count: 2 }), seeded(99), counter())
     const times: Record<string, number[]> = { 'Multiply 8': [], 'Divide 10': [] }
     for (let run = 0; run < 5; run++) {
       let t = performance.now()
-      multiplyItems(inputs({ level: 8, rods: 5, solid, practising }), seeded(run), counter())
+      multiplyItems(inputs({ level: 8, rods: 5, learned, practising }), seeded(run), counter())
       times['Multiply 8'].push(performance.now() - t)
       await yieldToRunner()
       t = performance.now()
-      divideItems(inputs({ level: 10, rods: 5, solid, practising }), seeded(run), counter())
+      divideItems(inputs({ level: 10, rods: 5, learned, practising }), seeded(run), counter())
       times['Divide 10'].push(performance.now() - t)
       await yieldToRunner()
     }

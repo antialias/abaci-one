@@ -99,6 +99,7 @@ describe('getLinearReadinessState', () => {
       },
       readySkillIds: new Set<string>(),
       readyBeforeVetoSkillIds: new Set(BASIC),
+      learnedSkillIds: new Set(BASIC),
       frontierSkills: [],
       pendingSkills: [],
     }

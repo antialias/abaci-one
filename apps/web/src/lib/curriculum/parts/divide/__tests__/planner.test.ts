@@ -18,6 +18,7 @@ import {
   getCurrentEphemeralDb,
   setCurrentEphemeralDb,
 } from '@/test/journey-simulator/EphemeralDatabase'
+import { explainLinearReadinessFromEvidence } from '../../../linear-readiness'
 import type { KidFacts } from '../../kind'
 import type { LevelSession } from '../../ladder'
 import { DIVIDE_NEEDS } from '../../soroban/levels'
@@ -51,7 +52,7 @@ const { traceOf } = await import('../../../plan/trace')
 const { kindOnWithNeeds } = await import('../../planner-registry')
 
 const KEY = 'divide:divide'
-const ready: KidFacts = { multiplyLevel: 6, solidSkillIds: [...DIVIDE_NEEDS] }
+const ready: KidFacts = { multiplyLevel: 6, learnedSkillIds: [...DIVIDE_NEEDS] }
 
 let day = 1
 const session = (level: number): LevelSession => ({
@@ -69,7 +70,7 @@ describe('the standing, pure (T6)', () => {
       reason: 'opens when Multiply reaches level 6. Multiply is at level 1.',
       progress: { done: 1, of: 6 },
     })
-    expect(divideStanding([], { multiplyLevel: 5, solidSkillIds: [...DIVIDE_NEEDS] })).toEqual({
+    expect(divideStanding([], { multiplyLevel: 5, learnedSkillIds: [...DIVIDE_NEEDS] })).toEqual({
       state: 'not-yet',
       code: 'not-ready',
       reason: 'opens when Multiply reaches level 6. Multiply is at level 5.',
@@ -81,7 +82,7 @@ describe('the standing, pure (T6)', () => {
     expect(
       divideStanding([], {
         multiplyLevel: 8,
-        solidSkillIds: [DIVIDE_NEEDS[0], 'basic.directAddition'],
+        learnedSkillIds: [DIVIDE_NEEDS[0], 'basic.directAddition'],
       })
     ).toEqual({
       state: 'not-yet',
@@ -90,6 +91,27 @@ describe('the standing, pure (T6)', () => {
       progress: { done: 1, of: 3 },
     })
     expect(divideStanding([], ready)).toEqual({ state: 'ready' })
+  })
+
+  it('opens on learned skills, not on Linear readiness (the readout, 2026-11-30)', () => {
+    // Mastered and well practised, but under Linear's recent accuracy: learned, not Linear-ready
+    const learnedOf = (ids: readonly string[]) => {
+      const explanation = explainLinearReadinessFromEvidence({
+        evidenceBySkill: new Map(
+          ids.map((id) => [id, { isSolid: false, advancesFrontier: true, opportunities: 800 }])
+        ),
+        activeSkillIds: new Set(ids),
+        vetoedCategories: new Set(),
+      })
+      expect(explanation.readyBeforeVetoSkillIds.size).toBe(0)
+      return [...explanation.learnedSkillIds]
+    }
+    expect(
+      divideStanding([], { multiplyLevel: 6, learnedSkillIds: learnedOf(DIVIDE_NEEDS) })
+    ).toEqual({ state: 'ready' })
+    expect(
+      divideStanding([], { multiplyLevel: 6, learnedSkillIds: learnedOf(DIVIDE_NEEDS.slice(0, 1)) })
+    ).toMatchObject({ state: 'not-yet', progress: { done: 1, of: 3 } })
   })
 
   it('a capped top held stays ready, with SH1 on the level; the full top held looks mastered', () => {

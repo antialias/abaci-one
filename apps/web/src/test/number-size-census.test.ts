@@ -41,7 +41,7 @@ vi.mock('../db', () => ({
 }))
 
 const { numberSizeCensus, formatCensus } = await import('../../scripts/number-size-census-core')
-const { censusDbFile } = await import('../../scripts/number-size-census')
+const { censusDbFile } = await import('../../scripts/census-entry')
 const { openReadOnlyDb } = await import('../../scripts/census-readonly-db')
 
 describe('the number size census (N9.4)', () => {

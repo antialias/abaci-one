@@ -15,7 +15,7 @@ import { MULTIPLY_LEVELS, MULTIPLY_STEPS, multiplyLevel } from './levels'
 /** The facts a Multiply part is built from */
 export type MultiplyFacts = Pick<
   KidFacts,
-  'abacusRods' | 'solidSkillIds' | 'practisingSkillIds' | 'tableFacts'
+  'abacusRods' | 'learnedSkillIds' | 'practisingSkillIds' | 'tableFacts'
 >
 
 /** The kid's rods (the leaf's default, 4, when none is published) */
@@ -24,7 +24,7 @@ export const rodsOf = (facts: MultiplyFacts): number => facts.abacusRods ?? DEFA
 /** The bead skills a problem's product steps may use (§6.1): solid, practising, the gate's three */
 export function allowedSkillsOf(facts: MultiplyFacts): Set<string> {
   return new Set([
-    ...(facts.solidSkillIds ?? []),
+    ...(facts.learnedSkillIds ?? []),
     ...(facts.practisingSkillIds ?? []),
     ...MULTIPLY_NEEDS,
   ])
@@ -71,7 +71,7 @@ export function drawMultiplyContent(
     {
       level,
       rods,
-      solid: new Set(facts.solidSkillIds ?? []),
+      learned: new Set(facts.learnedSkillIds ?? []),
       practising: new Set(facts.practisingSkillIds ?? []),
       tableFacts: facts.tableFacts
         ? { known: new Set(facts.tableFacts.known), shaky: new Set(facts.tableFacts.shaky) }
