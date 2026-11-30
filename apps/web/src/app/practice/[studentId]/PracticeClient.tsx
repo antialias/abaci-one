@@ -119,6 +119,7 @@ import {
   type TeacherPauseRequest,
   useSessionBroadcast,
 } from '@/hooks/useSessionBroadcast'
+import { useHasPhysicalKeyboard } from '@/hooks/useDeviceCapabilities'
 import { useSessionMode } from '@/hooks/useSessionMode'
 import {
   isQuietFlowEventFailure,
@@ -145,23 +146,20 @@ interface PracticeClientProps {
 
 /**
  * A phone held sideways (Gitea #54), while a session is on screen: the
- * session has the whole screen. The site's top bar steps aside and the shell
- * starts at the top (the session bar keeps "Back to dashboard"); the keypad
- * keeps the right-hand column from top to bottom, and the shell (bar and
- * box) ends at its left edge while it is on screen and uses the full width
- * when it is not; the bar's rows lose some vertical padding (its tap targets
- * keep their size). Pure CSS keyed on what is mounted, nothing measured:
+ * session has the whole screen. The site's top bar steps aside (the page's
+ * `PageWithNav stepAsideOnShortLandscape`) and the shell starts at the top
+ * (the session bar keeps "Back to dashboard"). On a device that types on the
+ * on-screen keypad the shell (bar and box) ends at the keypad's column for
+ * the whole practice part, whether or not the keypad is mounted at the
+ * moment (between items, paused, help open), so nothing moves sideways from
+ * item to item; it takes the full width on a device with a keyboard and in
+ * the game break (`data-keypad-column`). The bar's rows lose some vertical
+ * padding (its tap targets keep their size). Nothing measured, no `:has()`:
  * every other page and every other screen size are untouched.
  */
 const SHORT_LANDSCAPE_SESSION_CSS = `
 @media (orientation: landscape) and (max-height: 500px) {
-  :root:has([data-component="practice-shell"]) {
-    --app-nav-height: 0px;
-  }
-  body:has([data-component="practice-shell"]) [data-component="app-nav-bar"] {
-    display: none;
-  }
-  [data-component="practice-shell"]:has([data-component="numeric-keypad"][data-layout="landscape"]) {
+  [data-component="practice-shell"][data-keypad-column="reserved"] {
     right: ${LANDSCAPE_KEYPAD_WIDTH}px;
   }
   [data-component="practice-page"] {
@@ -299,6 +297,16 @@ export function PracticeClient({
   const flowState = currentPlan.flowState ?? 'practicing'
   const showGameBreak = flowState === 'break_pending' || flowState === 'break_active'
   const showGameBreakResults = flowState === 'break_results'
+
+  // The keypad's column on a sideways phone (Gitea #54): kept for the whole
+  // practice part on a device that types on the on-screen keypad (the kinds'
+  // own test, latched as they latch it), so the shell does not move sideways
+  // as the keypad comes and goes between items; the game break has the width
+  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
+  const onScreenKeypadRef = useRef(false)
+  if (hasPhysicalKeyboard === false) onScreenKeypadRef.current = true
+  const keypadColumn =
+    onScreenKeypadRef.current && !showGameBreak && !showGameBreakResults ? 'reserved' : 'none'
 
   // The break the kid is in, from the plan's break list (its start while
   // pending is when the flow entered the break, §10 P6b-3); the legacy break
@@ -1106,7 +1114,7 @@ export function PracticeClient({
     : undefined
 
   return (
-    <PageWithNav>
+    <PageWithNav stepAsideOnShortLandscape>
       <style dangerouslySetInnerHTML={{ __html: SHORT_LANDSCAPE_SESSION_CSS }} />
       {/* One fixed column from the app nav's bottom to the viewport's: the
           session bar at its own height, then the session's box in the rest,
@@ -1115,6 +1123,7 @@ export function PracticeClient({
           and keeps its z-index, so its popovers and menus open over the box */}
       <div
         data-component="practice-shell"
+        data-keypad-column={keypadColumn}
         className={css({
           position: 'fixed',
           top: 'var(--app-nav-height)',

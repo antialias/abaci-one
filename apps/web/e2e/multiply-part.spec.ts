@@ -444,6 +444,19 @@ test.describe('Multiply in a session (T19)', () => {
         await expect(help.locator('[data-element="step-help-count"]')).toHaveText(/^2 of /)
         for (const action of ['step-help-close', 'step-help-back', 'step-help-next'])
           await expectReachable(page, action)
+        // Turned, the help's Back and Next are the card's bottom right, by the
+        // floating abacus button: Next's right end is Next, not the button
+        if (size.width === 667) {
+          const nextEnd = await help.locator('[data-action="step-help-next"]').evaluate((next) => {
+            const r = next.getBoundingClientRect()
+            const hit = document.elementFromPoint(r.right - 4, r.top + r.height / 2)
+            return {
+              isNext: !!hit && next.contains(hit),
+              hit: hit?.closest('[data-component]')?.getAttribute('data-component') ?? null,
+            }
+          })
+          expect(nextEnd.isNext, `Next's right end: ${JSON.stringify(nextEnd)}`).toBe(true)
+        }
         await help.locator('[data-action="step-help-close"]').click()
         await expect(help).toHaveCount(0)
       }

@@ -42,6 +42,12 @@ interface PageWithNavProps {
   children: React.ReactNode
   // Custom nav slot content (for non-game pages like vision-training)
   navSlot?: React.ReactNode
+  /**
+   * On a short landscape screen (a phone held sideways) the site's top bar
+   * steps aside and the page starts at the top: the page has its own way
+   * back (the practice session's bar; Gitea #54). Other screens: no change
+   */
+  stepAsideOnShortLandscape?: boolean
   // Game state for turn indicator
   currentPlayerId?: string
   playerScores?: Record<string, number>
@@ -96,6 +102,7 @@ export function PageWithNav({
   customModeEmoji,
   customModeColor,
   navSlot,
+  stepAsideOnShortLandscape = false,
 }: PageWithNavProps) {
   // In preview mode, render just the children without navigation
   const previewMode = useContext(PreviewModeContext)
@@ -145,8 +152,15 @@ export function PageWithNav({
   // `with-fixed-nav` CSS class to handle the offset themselves.
   return (
     <>
-      <AppNavBar navSlot={navSlot ?? null} />
-      <div style={{ paddingTop: 'var(--app-nav-height)' }}>{children}</div>
+      <AppNavBar navSlot={navSlot ?? null} stepAsideOnShortLandscape={stepAsideOnShortLandscape} />
+      {/* `data-nav-step-aside`: globals.css zeroes the nav height for this
+          page on a short landscape screen */}
+      <div
+        data-nav-step-aside={stepAsideOnShortLandscape ? 'short-landscape' : undefined}
+        style={{ paddingTop: 'var(--app-nav-height)' }}
+      >
+        {children}
+      </div>
     </>
   )
 }

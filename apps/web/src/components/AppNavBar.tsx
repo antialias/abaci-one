@@ -61,6 +61,8 @@ function useOptionalHomeHero(): HomeHeroContextValue {
 interface AppNavBarProps {
   variant?: 'full' | 'minimal'
   navSlot?: React.ReactNode
+  /** Hidden on a short landscape screen (`PageWithNav`'s prop; globals.css) */
+  stepAsideOnShortLandscape?: boolean
 }
 
 /**
@@ -1281,7 +1283,9 @@ function MinimalNav({
   toggleFullscreen,
   exitFullscreen,
   router,
+  stepAside,
 }: {
+  stepAside?: 'short-landscape'
   isFullscreen: boolean
   isArcadePage: boolean
   pathname: string | null
@@ -1294,6 +1298,7 @@ function MinimalNav({
     <header
       data-component="app-nav-bar"
       data-variant="minimal"
+      data-step-aside={stepAside}
       style={{
         position: 'fixed',
         top: '16px',
@@ -1378,7 +1383,12 @@ function MinimalNav({
   )
 }
 
-export function AppNavBar({ variant = 'full', navSlot }: AppNavBarProps) {
+export function AppNavBar({
+  variant = 'full',
+  navSlot,
+  stepAsideOnShortLandscape = false,
+}: AppNavBarProps) {
+  const stepAside = stepAsideOnShortLandscape ? ('short-landscape' as const) : undefined
   const pathname = usePathname()
   const router = useRouter()
   const isArcadePage = pathname?.startsWith('/arcade')
@@ -1417,6 +1427,7 @@ export function AppNavBar({ variant = 'full', navSlot }: AppNavBarProps) {
         toggleFullscreen={toggleFullscreen}
         exitFullscreen={exitFullscreen}
         router={router}
+        stepAside={stepAside}
       />
     )
   }
@@ -1429,6 +1440,7 @@ export function AppNavBar({ variant = 'full', navSlot }: AppNavBarProps) {
       <header
         data-component="app-nav-bar"
         data-variant="full"
+        data-step-aside={stepAside}
         style={{
           // Set active nav height for content to use
           ['--app-nav-height' as any]: 'var(--app-nav-height-full)',

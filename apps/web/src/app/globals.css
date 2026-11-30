@@ -18,6 +18,18 @@
   color-scheme: dark;
 }
 
+/* A page that asks the site's top bar to step aside on a short landscape
+   screen (a phone held sideways; `PageWithNav stepAsideOnShortLandscape`,
+   Gitea #54): the bar is hidden and that page starts at the top */
+@media (orientation: landscape) and (max-height: 500px) {
+  [data-component="app-nav-bar"][data-step-aside="short-landscape"] {
+    display: none !important;
+  }
+  [data-nav-step-aside="short-landscape"] {
+    --app-nav-height: 0px;
+  }
+}
+
 /* Utility class for pages with fixed nav */
 .with-fixed-nav {
   padding-top: var(--app-nav-height, 80px);
