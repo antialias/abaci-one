@@ -10,25 +10,13 @@ export function InputPhase() {
     'neutral'
   )
 
-  // Use keyboard state from parent state instead of local state
-  const { hasPhysicalKeyboard, testingMode, showOnScreenKeyboard } = state
+  const { testingMode } = state
 
-  // Use shared keyboard detection hook
-  const detectedKeyboard = useHasPhysicalKeyboard()
-
-  // Sync detected keyboard state to provider (unless testing mode overrides)
-  useEffect(() => {
-    if (testingMode) {
-      // Testing mode overrides keyboard detection - don't sync
-      return
-    }
-    if (detectedKeyboard !== null) {
-      dispatch({
-        type: 'SET_PHYSICAL_KEYBOARD',
-        hasKeyboard: detectedKeyboard,
-      })
-    }
-  }, [detectedKeyboard, testingMode, dispatch])
+  // Whether this device has a keyboard decides the on-screen digits. Read
+  // straight from the detection hook: the provider's `dispatch` is a no-op
+  // stub, so a value synced to its state never arrived and a touch phone
+  // never got its digits
+  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
 
   const acceptCorrectNumber = useCallback(
     (number: number) => {
@@ -650,6 +638,7 @@ export function InputPhase() {
       {/* Simple fixed keyboard bar - appears when needed, no hiding of game elements */}
       {(hasPhysicalKeyboard === false || testingMode) && state.guessesRemaining > 0 && (
         <div
+          data-element="on-screen-digits"
           style={{
             position: 'fixed',
             bottom: 0,

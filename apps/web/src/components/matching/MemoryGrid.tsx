@@ -42,15 +42,20 @@ export function computeCardSize(
 }
 
 // Grid calculation utilities
-function calculateOptimalGrid(cards: number, aspectRatio: number, config: any) {
+export function calculateOptimalGrid(cards: number, aspectRatio: number, config: any) {
   // For consistent grid layout, we need to ensure r×c = totalCards
   // Choose columns based on viewport, then calculate exact rows needed
 
   let targetColumns
   const width = typeof window !== 'undefined' ? window.innerWidth : 1024
+  const height = typeof window !== 'undefined' ? window.innerHeight : 768
 
   // Choose column count based on viewport
-  if (aspectRatio >= 1.6 && width >= 1200) {
+  if (aspectRatio >= 1.33 && height <= 500) {
+    // A phone held sideways (Gitea #54): few rows, so the cards stay big
+    // enough to fit the short screen
+    targetColumns = config.landscapeColumns || config.desktopColumns || 6
+  } else if (aspectRatio >= 1.6 && width >= 1200) {
     // Ultra-wide: prefer wider grids
     targetColumns = config.landscapeColumns || config.desktopColumns || 6
   } else if (aspectRatio >= 1.33 && width >= 768) {

@@ -126,6 +126,9 @@ export function GenericSetupPhase<
         minHeight: 0,
         height: isCompact ? '100%' : 'auto',
         overflow: isCompact ? 'hidden' : 'auto',
+        // A phone held sideways (Gitea #54): the settings scroll, the start
+        // button below stays on screen
+        '@media (orientation: landscape) and (max-height: 500px)': { overflowY: 'auto' },
       })}
     >
       <div
@@ -370,6 +373,13 @@ export function GenericSetupPhase<
             borderTop: isCompact ? 'none' : '1px solid rgba(0,0,0,0.1)',
             margin: isCompact ? '0' : '0 -16px -12px -16px',
             padding: isCompact ? '0' : { base: '12px 16px', md: '16px' },
+            ...(isCompact && {
+              '@media (orientation: landscape) and (max-height: 500px)': {
+                position: 'sticky',
+                background: 'rgba(255,255,255,0.95)',
+                paddingBlock: '8px',
+              },
+            }),
           })}
         >
           <button

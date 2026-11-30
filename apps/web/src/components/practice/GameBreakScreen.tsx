@@ -311,6 +311,18 @@ export function GameBreakScreen({
           width: '100%',
           height: '100%',
           overflow: 'hidden',
+          // A phone held sideways (Gitea #54): a game's screen taller than the
+          // room scrolls from its top instead of being cut. As a column, a
+          // game's `flex: 1` root takes this box's height, so a game with its
+          // own scroller scrolls there; anything else scrolls here. A game
+          // that fills its box (a map, a number line) never overflows, so it
+          // gets no scrollbar and its drags stay its own
+          '@media (orientation: landscape) and (max-height: 500px)': {
+            display: 'flex',
+            flexDirection: 'column',
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
+          },
         })}
       >
         <GameLayoutProvider mode="container">

@@ -1,4 +1,5 @@
 import { AbacusReact, useAbacusConfig } from '@soroban/abacus-react'
+import { css } from '../../../../styled-system/css'
 import { useMemoryQuiz } from '../Provider'
 import { DIFFICULTY_LEVELS, type DifficultyLevel, type QuizCard } from '../types'
 
@@ -325,6 +326,15 @@ export function SetupPhase() {
             width: '100%',
             maxWidth: '200px',
           }}
+          // A phone held sideways (Gitea #54): the settings scroll under it
+          className={css({
+            '@media (orientation: landscape) and (max-height: 500px)': {
+              position: 'sticky',
+              bottom: '0',
+              alignSelf: 'center',
+              flexShrink: 0,
+            },
+          })}
           onClick={handleStartQuiz}
         >
           Start Quiz

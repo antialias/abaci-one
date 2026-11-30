@@ -331,6 +331,12 @@ export function SetupPhase() {
         data-action="start-game"
         onClick={startGame}
         className={css({
+          // A phone held sideways (Gitea #54): the settings scroll under it
+          '@media (orientation: landscape) and (max-height: 500px)': {
+            position: 'sticky',
+            bottom: '0',
+            zIndex: 1,
+          },
           width: '100%',
           py: '4',
           px: '6',

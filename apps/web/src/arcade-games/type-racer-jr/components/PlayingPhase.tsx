@@ -93,6 +93,18 @@ export function PlayingPhase() {
         p: '4',
         flex: 1,
         position: 'relative',
+        // A phone held sideways (Gitea #54): the word on the left, the
+        // keyboard beside it, so both are on screen
+        '@media (orientation: landscape) and (max-height: 500px)': {
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 3fr)',
+          alignContent: 'center',
+          justifyItems: 'center',
+          gap: '2',
+          p: '2',
+          '& > [data-component="OnScreenKeyboard"]': { gridColumn: '2', gridRow: '1 / span 5' },
+          '& [data-element="word-emoji"]': { fontSize: '48px' },
+        },
       })}
     >
       {/* Timer bar for beat-the-clock */}
@@ -152,6 +164,7 @@ export function PlayingPhase() {
         {/* Emoji */}
         {currentWord && (
           <div
+            data-element="word-emoji"
             className={css({
               display: 'flex',
               justifyContent: 'center',
