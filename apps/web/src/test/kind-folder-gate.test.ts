@@ -156,6 +156,23 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string; typeOnly?:
   },
 }
 
+/**
+ * A file's second exemption, for a second folder and its own reason: the
+ * gate allows and checks it as it does the file's first
+ */
+const FOLDER_EXEMPT_ALSO: Record<string, { modules: string[]; why: string }> = {
+  'app/api/debug/practice-session/route.ts': {
+    modules: [`${PARTS}/counting-by/planner`],
+    why: "the debug route builds a Counting by part at a chosen level, past the standing gate and the flag, for e2e and photos, through the planner's own build (counting by CB9)",
+  },
+}
+
+/** The folder modules a file may import: its exemption's and its second's */
+const exemptModules = (file: string): string[] => [
+  ...(FOLDER_EXEMPT[file]?.modules ?? []),
+  ...(FOLDER_EXEMPT_ALSO[file]?.modules ?? []),
+]
+
 // ============================================================================
 // Reading imports
 // ============================================================================
@@ -478,7 +495,7 @@ describe('kind-folder gate: a kind folder is imported only by the registries and
       const hits = folderImports(relative, read(relative), kinds)
       if (hits.length === 0 || REGISTRIES.has(relative)) continue
       imported.set(relative, new Set(hits.map((h) => h.target)))
-      const allowed = FOLDER_EXEMPT[relative]?.modules ?? []
+      const allowed = exemptModules(relative)
       for (const hit of hits) {
         if (!allowed.includes(hit.target)) offenders.push(`${relative} ${hit.line}:${hit.spec}`)
       }
@@ -492,8 +509,11 @@ describe('kind-folder gate: a kind folder is imported only by the registries and
     expect(breaches).toEqual([])
     expect(Object.values(FOLDER_EXEMPT).filter((e) => e.typeOnly)).toHaveLength(3)
     // Each exemption still imports each module it names: a fixed import leaves the list
-    const stale = Object.entries(FOLDER_EXEMPT).flatMap(([file, { modules }]) =>
-      modules.filter((m) => !imported.get(file)?.has(m)).map((m) => `${file} -> ${m}`)
+    const stale = [...Object.keys(FOLDER_EXEMPT), ...Object.keys(FOLDER_EXEMPT_ALSO)].flatMap(
+      (file) =>
+        exemptModules(file)
+          .filter((m) => !imported.get(file)?.has(m))
+          .map((m) => `${file} -> ${m}`)
     )
     expect(stale).toEqual([])
     // 13, and the seven readers of arithmetic's planning tables (K6a-2 moved
