@@ -39,16 +39,10 @@ export function findPresentation(id: string): Presentation | undefined {
  * false; K8's Flash): its response time measures the screen's clock, not the
  * kid's pace, so no pace, timing-review or auto-pause statistic reads it. A
  * try whose payload names no presentation, or one no registry knows, is not.
- * The presentation is the try's own kind's (`payload.kind`) where it has one.
  */
 export function isSelfPacedTry(result: { payload?: unknown }): boolean {
-  const payload = result.payload as { kind?: unknown; presentation?: unknown } | null | undefined
-  const id = payload?.presentation
-  if (typeof id !== 'string') return false
-  // The try's own kind's presentation first: two kinds may share an id; a
-  // payload without a known kind reads the id across every kind, as before
-  const own = typeof payload?.kind === 'string' ? partKinds.get(payload.kind) : undefined
-  return (own?.presentations.get(id) ?? findPresentation(id))?.autoPause === false
+  const id = (result.payload as { presentation?: unknown } | null | undefined)?.presentation
+  return typeof id === 'string' && findPresentation(id)?.autoPause === false
 }
 
 /**
