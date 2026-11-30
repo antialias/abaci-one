@@ -87,6 +87,8 @@ def jitter(colour, spread):
 
 
 def setup_render():
+    # Start from an empty scene, not this machine's startup file (default cube, light, camera).
+    bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     try:
