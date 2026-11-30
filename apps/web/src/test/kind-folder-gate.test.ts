@@ -524,7 +524,8 @@ describe('kind-folder gate: a kind folder is imported only by the registries and
     // them, R7; K6b moved the max-terms selector into arithmetic's folder);
     // K6a-1's two standing readers now go through the planner registry
     expect(Object.keys(FOLDER_EXEMPT)).toHaveLength(21)
-  })
+    // A walk of the whole tree: over a second on a laptop, several under CI's coverage run
+  }, 60_000)
 })
 
 describe('server-half gate: parts/<kind>/server.ts reaches no .tsx and nothing in @/db at runtime', () => {
@@ -615,7 +616,7 @@ describe('planner-registry gate (K6a): imported by three modules', () => {
     const sources: Record<string, string> = {}
     for (const full of sourceFiles(SRC)) sources[rel(full)] = fs.readFileSync(full, 'utf8')
     expect(plannerRegistryProblems(sources)).toEqual([])
-  })
+  }, 60_000)
 
   it("fails on a 'use client' module that reaches the planner side through any chain", () => {
     const planted = (extra: Record<string, string>) => {
@@ -665,7 +666,7 @@ describe('planner-registry gate (K6a): imported by three modules', () => {
       files.filter((f) => !isTestFile(f) && directiveOf(read(f)) === 'use client').length
     ).toBeGreaterThan(500)
     expect(clientPlannerReach(files, read)).toEqual([])
-  })
+  }, 60_000)
 
   it('the registry reaches neither the host (no cycle) nor a module the seed script cannot load', () => {
     const reached = new Set<string>()
