@@ -270,6 +270,7 @@ export function AbacusVisionBridge({
     latestFrame: remoteLatestFrame,
     latestRawFrame: remoteLatestRawFrame,
     latestCroppedFrame: remoteLatestCroppedFrame,
+    latestAbacusFrame: remoteLatestAbacusFrame,
     frameRate: remoteFrameRate,
     frameMode: remoteFrameMode,
     videoDimensions: remoteVideoDimensions,
@@ -287,6 +288,16 @@ export function AbacusVisionBridge({
     getPersistedSessionId: remoteGetPersistedSessionId,
     clearSession: remoteClearSession,
   } = useRemoteCameraDesktop()
+  // The frame numbers are read from. In auto mode the phone crops, so a raw
+  // (full-desk) frame, sent only as boundary-training data, is not read, and
+  // with no live cropped frame nothing is read. In manual mode, once the
+  // calibration is saved the phone crops with the desktop's corners, and the
+  // reading below then applies remoteCalibration again to that already-cut
+  // picture; that behaviour is unchanged here.
+  const remoteReadFrame =
+    remoteCalibrationMode === 'auto' ? remoteLatestAbacusFrame : remoteLatestFrame
+  // Shown when not calibrating: the frame read, or the desk until one arrives
+  const remoteViewFrame = remoteReadFrame ?? remoteLatestFrame
 
   // Refs for stable access in animation effects (avoid stale closures)
   const remoteSendCalibrationRef = useRef(remoteSendCalibration)
@@ -620,7 +631,7 @@ export function AbacusVisionBridge({
   // Process remote camera frames through CV pipeline
   useEffect(() => {
     // Only process when using phone camera and connected
-    if (cameraSource !== 'phone' || !remoteIsPhoneConnected || !remoteLatestFrame) {
+    if (cameraSource !== 'phone' || !remoteIsPhoneConnected || !remoteReadFrame) {
       return
     }
 
@@ -679,7 +690,7 @@ export function AbacusVisionBridge({
   }, [
     cameraSource,
     remoteIsPhoneConnected,
-    remoteLatestFrame,
+    remoteReadFrame,
     remoteIsCalibrating,
     remoteCalibrationMode,
     remoteCalibration,
@@ -1319,10 +1330,19 @@ export function AbacusVisionBridge({
                 {(() => {
                   const frameToShow = remoteIsCalibrating
                     ? remoteLatestRawFrame || remoteLatestFrame
-                    : remoteLatestFrame
+                    : remoteViewFrame
                   if (frameToShow) {
                     return (
                       <img
+                        // A new element when the view switches between the desk and
+                        // the abacus, so nothing reads a picture the old one still holds
+                        key={
+                          remoteIsCalibrating
+                            ? 'calibrating'
+                            : frameToShow === remoteReadFrame
+                              ? 'read'
+                              : 'view'
+                        }
                         ref={remoteImageRef}
                         src={`data:image/jpeg;base64,${frameToShow.imageData}`}
                         alt="Remote camera view"
