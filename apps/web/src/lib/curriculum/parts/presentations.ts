@@ -117,7 +117,7 @@ export function kindPresentationLabelOf(
   id: string,
   style: PresentationStyle | 'full' = 'full'
 ): PresentationLabel {
-  const presentation = partKinds.get(kind ?? 'arithmetic')?.presentations.get(id)
+  const presentation = partKinds.get(kindIdOf({ kind }))?.presentations.get(id)
   if (!presentation) return presentationLabelOf(id, style)
   return { id, ...nameIn(presentation, style), registered: true }
 }
