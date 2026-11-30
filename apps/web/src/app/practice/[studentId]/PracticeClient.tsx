@@ -165,6 +165,12 @@ const SHORT_LANDSCAPE_SESSION_CSS = `
   [data-component="practice-page"] {
     margin-bottom: 0;
   }
+  /* Browse: the problem and its "practice this problem" are taller than the
+     short box (which never scrolls), so the browse view scrolls in it */
+  [data-component="practice-page"] > [data-component="browse-mode-view"] {
+    height: 100%;
+    overflow-y: auto;
+  }
   [data-component="practice-shell"] [data-element="sub-nav-main-row"] {
     padding-top: 2px;
     padding-bottom: 2px;
