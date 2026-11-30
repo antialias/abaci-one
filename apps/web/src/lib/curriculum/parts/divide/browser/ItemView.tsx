@@ -487,7 +487,11 @@ export function DivideItemView({
       <SorobanProblemArea
         helpOpen={helpOpen && worked !== null}
         isDark={isDark}
-        className={css({ gap: { base: '1.5rem', md: '2rem' } })}
+        // Tighter on a short screen, so Show me is in view at 375 x 548 (type and tap targets keep their size)
+        className={css({
+          gap: { base: '1.5rem', md: '2rem' },
+          '@media (max-height: 600px)': { gap: '0.25rem' },
+        })}
       >
         {/* The shell's do-over banner */}
         {banner}
@@ -567,6 +571,7 @@ export function DivideItemView({
                       flexDirection: 'column',
                       alignItems: 'center',
                       gap: { base: '1.5rem', md: '2rem' },
+                      '@media (max-height: 600px)': { gap: '0.25rem' },
                     })}
                   >
                     <DivideProblemLine
@@ -596,6 +601,7 @@ export function DivideItemView({
                     flexDirection: 'column',
                     alignItems: 'center',
                     gap: { base: '1.5rem', md: '2rem' },
+                    '@media (max-height: 600px)': { gap: '0.25rem' },
                   })}
                 >
                   <DivideProblemLine problem={attempt.item} isDark={isDark} size="item" />

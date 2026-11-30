@@ -19,7 +19,7 @@
  *   PORT=3037 ~/.local/bin/agent-ops run -- npx playwright test e2e/multiply-part.spec.ts
  */
 import { type APIRequestContext, devices, expect, type Page, test } from '@playwright/test'
-import { expectReachable, helpLayout } from './step-help-fit'
+import { expectDisjoint, expectReachable, helpLayout } from './step-help-fit'
 
 const FLAG = 'practice_kinds.multiply'
 const SHOTS = process.env.MU_SHOTS_DIR
@@ -390,6 +390,10 @@ test.describe('Multiply in a session (T19)', () => {
       }
       const again = await nextProblem(page)
       expect(again.itemId).toBe(first.itemId)
+      await expect(page.locator('[data-component="retry-transition-screen"]')).toHaveCount(0, {
+        timeout: 10000,
+      })
+      await page.screenshot({ path: `${SHOTS}/4-retry-390-r3.png` })
 
       // An iPhone SE with Safari's bars in, and the same phone turned
       for (const size of [
@@ -398,6 +402,23 @@ test.describe('Multiply in a session (T19)', () => {
       ]) {
         await page.setViewportSize(size)
         const s = session(page)
+        if (size.height === 548) {
+          // The retry's item drawn apart: nothing squeezed over Show me
+          await expect(s.locator('[data-action="show-me"]')).toBeEnabled()
+          await expect(page.locator('[data-component="retry-transition-screen"]')).toHaveCount(0, {
+            timeout: 10000,
+          })
+          await page.screenshot({ path: `${SHOTS}/4-retry-375x548-r3.png` })
+          const lastTime = s.locator('[data-element="multiply-last-time"]')
+          await expectDisjoint({
+            ...((await lastTime.count()) > 0 ? { 'last time': lastTime } : {}),
+            problem: s.locator(
+              '[data-element="problem-container"] [data-element="multiply-problem"]'
+            ),
+            boxes: s.locator('[data-element="problem-container"] [data-element="multiply-answer"]'),
+            'Show me': s.locator('[data-action="show-me"]'),
+          })
+        }
         await s.locator('[data-action="show-me"]').click()
         const help = s.locator('[data-component="step-help"]')
         await expect(help.locator('[data-element="step-help-count"]')).toHaveText(/^1 of /)

@@ -14,7 +14,14 @@
  *   PORT=3038 npx playwright test e2e/divide-part.spec.ts --reporter=line
  */
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
-import { expectReachable, helpLayout } from './step-help-fit'
+import {
+  expectDisjoint,
+  expectInViewNoScroll,
+  expectReachable,
+  expectReachableEl,
+  helpLayout,
+  scrollAreaToTop,
+} from './step-help-fit'
 
 const FLAG = 'practice_kinds.divide'
 const SHOTS = process.env.DIVIDE_SHOTS_DIR ?? '/tmp/divide-shots'
@@ -269,13 +276,35 @@ for (const width of [390, 1180] as const) {
             { width: 667, height: 375 },
           ]) {
             await page.setViewportSize(size)
-            await page.screenshot({ path: `${SHOTS}/4-item-${size.width}x${size.height}.png` })
-            // Opened at the tall size, then the screen made short: at 375 x 548
-            // the item screen itself does not fit yet (its answer boxes cover
-            // Show me), which this case does not cover; the help's fit it does
-            await page.setViewportSize({ width: 390, height: 844 })
+            // The retry's item at the short size: its parts drawn apart, Show
+            // me reached (in view with no scroll at 375 x 548), and from the
+            // top the badge and the last-time line below the session bar
+            const s = session(page)
+            const shown = `${size.width}x${size.height}`
+            const last = s.locator('[data-element="divide-last-time"]')
+            const parts = {
+              'last time': last,
+              problem: s.locator(
+                '[data-element="problem-container"] [data-element="divide-problem"]'
+              ),
+              boxes: s.locator('[data-element="problem-container"] [data-element="divide-answer"]'),
+              'Show me': showMe,
+            }
+            await expect(showMe).toBeEnabled()
+            await page.screenshot({ path: `${SHOTS}/4-item-${shown}.png` })
+            await expectDisjoint(parts)
+            if (size.height >= 548) await expectInViewNoScroll(page, showMe, 'Show me')
+            await expectReachableEl(page, showMe, 'Show me')
+            if (size.height < 548)
+              await page.screenshot({ path: `${SHOTS}/4-item-${shown}-at-show-me.png` })
+            await scrollAreaToTop(page)
+            for (const [name, el] of [
+              ['retry badge', s.locator('[data-element="retry-indicator"]')],
+              ['last time', last],
+            ] as const)
+              await expectReachableEl(page, el, name)
+            await expectReachableEl(page, showMe, 'Show me')
             await showMe.click()
-            await page.setViewportSize(size)
             await expect(help.locator('[data-element="step-help-count"]')).toHaveText(/^1 of /)
             await expect(page.locator('[data-component="numeric-keypad"]')).toHaveCount(0)
             console.log(

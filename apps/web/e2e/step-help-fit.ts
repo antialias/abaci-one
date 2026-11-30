@@ -1,9 +1,10 @@
 /**
- * The open Show me help on a short screen, shared by the soroban kinds'
- * specs (Multiply, Divide): the boxes that decide its fit, and a control
- * reached as a finger reaches it. Not a spec of its own.
+ * The soroban kinds' item and Show me help on a short screen, shared by
+ * their specs (Multiply, Divide): the boxes that decide the help's fit, a
+ * control reached as a finger reaches it, and the item's parts drawn apart.
+ * Not a spec of its own.
  */
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 /** The boxes that decide the help's fit, for the log and the checks */
 export async function helpLayout(page: Page) {
@@ -45,9 +46,20 @@ export async function helpLayout(page: Page) {
  * bar, abacus button or keypad over it)
  */
 export async function expectReachable(page: Page, action: string) {
-  const el = page.locator(
-    `[data-component="active-session"] [data-component="step-help"] [data-action="${action}"]`
+  await expectReachableEl(
+    page,
+    page.locator(
+      `[data-component="active-session"] [data-component="step-help"] [data-action="${action}"]`
+    ),
+    action
   )
+}
+
+/**
+ * Anything on the item screen can be reached: scrolled into view if need be,
+ * then on screen and the one thing under its centre
+ */
+export async function expectReachableEl(page: Page, el: Locator, action: string) {
   await el.scrollIntoViewIfNeeded()
   await expect(async () => {
     const { width, height } = page.viewportSize()!
@@ -80,4 +92,47 @@ export async function expectReachable(page: Page, action: string) {
     })
     expect(onTop.ok, `${action} is not covered: ${JSON.stringify(onTop)}`).toBe(true)
   }).toPass({ timeout: 5000 })
+}
+
+/** The named parts of the item drawn apart: no two boxes overlap */
+export async function expectDisjoint(parts: Record<string, Locator>) {
+  const boxes = await Promise.all(
+    Object.entries(parts).map(async ([name, el]) => {
+      const b = await el.boundingBox()
+      expect(b, `${name} is drawn`).not.toBeNull()
+      return { name, b: b! }
+    })
+  )
+  for (let i = 0; i < boxes.length; i++)
+    for (let j = i + 1; j < boxes.length; j++) {
+      const { name: m, b: a } = boxes[i]
+      const { name: n, b } = boxes[j]
+      const apart =
+        a.x + a.width <= b.x + 0.5 ||
+        b.x + b.width <= a.x + 0.5 ||
+        a.y + a.height <= b.y + 0.5 ||
+        b.y + b.height <= a.y + 0.5
+      expect(apart, `${m} ${JSON.stringify(a)} and ${n} ${JSON.stringify(b)} overlap`).toBe(true)
+    }
+}
+
+/** On screen as it is now, no scroll: inside the viewport and below the session bar */
+export async function expectInViewNoScroll(page: Page, el: Locator, name: string) {
+  const { height } = page.viewportSize()!
+  const bar = (await page.locator('[data-component="practice-sub-nav"]').boundingBox())!
+  const b = (await el.boundingBox())!
+  expect(b.y, `${name} below the session bar`).toBeGreaterThanOrEqual(bar.y + bar.height - 1)
+  expect(b.y + b.height, `${name} on screen`).toBeLessThanOrEqual(height + 1)
+  const area = page.locator('[data-section="problem-area"]')
+  expect(await area.evaluate((e) => e.scrollTop), `${name} without a scroll`).toBe(0)
+  // Inside the area's own box too, not cut off at its foot
+  const a = (await area.boundingBox())!
+  expect(b.y + b.height, `${name} inside the area`).toBeLessThanOrEqual(a.y + a.height + 1)
+}
+
+/** The area scrolled back to its top */
+export async function scrollAreaToTop(page: Page) {
+  await page.locator('[data-section="problem-area"]').evaluate((e) => {
+    e.scrollTop = 0
+  })
 }
