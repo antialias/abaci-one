@@ -178,12 +178,13 @@ export interface LevelInfo {
   labels?: readonly string[]
   /**
    * A line the level panel shows under the label: how the level moves, or
-   * why it does not yet (number size N6). No reader yet.
+   * why it does not yet (number size N6), for the kid's own level: the start
+   * screen's `LevelPanel` draws it, and none for a level nudged in this visit.
    */
   note?: string
   /**
    * The highest level a grown-up's Harder may set, when below `of` (a cap,
-   * number size N6); absent means `of`. No reader yet.
+   * number size N6); absent means `of`. `LevelPanel` disables Harder there.
    */
   max?: number
 }
