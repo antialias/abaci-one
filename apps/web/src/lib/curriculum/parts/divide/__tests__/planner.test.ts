@@ -8,6 +8,7 @@
  * `EphemeralDatabase`: the flag, and the offer as the host builds it.
  */
 
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as schema from '@/db/schema'
 import {
@@ -37,7 +38,9 @@ vi.mock('@/lib/feature-flags', () => ({
   getFlagEnabled: async () => false,
 }))
 
-const { buildDividePart, divideLevelInfo, divideStanding } = await import('../planner')
+const { buildDividePart, divideLevelInfo, dividePlanner, divideStanding } = await import(
+  '../planner'
+)
 const { generateSessionPlan } = await import('@/lib/curriculum/session-planner')
 const { getOffers } = await import('../../../plan/offers')
 const { traceOf } = await import('../../../plan/trace')
@@ -119,6 +122,48 @@ describe('the standing, pure (T6)', () => {
     })
   })
 
+  it('an abacus too narrow for level 1 is not ready, with a true sentence, whatever else stands', () => {
+    for (const abacusRods of [1, 2]) {
+      expect(divideStanding([], { ...ready, abacusRods })).toEqual({
+        state: 'not-yet',
+        code: 'not-ready',
+        reason: 'Divide needs an abacus with at least 3 rods.',
+      })
+    }
+    expect(divideStanding([], { abacusRods: 2 })).toMatchObject({
+      reason: 'Divide needs an abacus with at least 3 rods.',
+    })
+    expect(divideStanding([], { ...ready, abacusRods: 3 })).toEqual({ state: 'ready' })
+  })
+
+  it("the context's rods decide the level, its note, the pace, and never an empty part", async () => {
+    const at10 = [session(10)]
+    const ctx = { history: at10, name: 'Fern', rods: 4 }
+    // The facts say 17 rods; the context read 4: the context's answer everywhere
+    const facts = { ...ready, abacusRods: 17 }
+    expect(dividePlanner.level!(ctx, 'divide', undefined, facts)).toMatchObject({
+      level: 8,
+      max: 8,
+    })
+    expect(dividePlanner.level!(ctx, 'divide', undefined, facts)?.note).toContain('4 rods')
+    expect(dividePlanner.standing(ctx, 'divide', facts)).toEqual({ state: 'ready' })
+    expect(dividePlanner.secondsPerItem!(ctx, 'divide', undefined)).toBe(
+      DIVIDE_LEVELS[7].secondsPerItem
+    )
+    const narrow = { ...ctx, rods: 2 }
+    const spec = {
+      part: { kind: 'divide', presentation: 'divide', share: 1, gameAfter: false },
+      firstPartNumber: 1,
+      minutes: 4,
+      fraction: 1,
+      level: null,
+    }
+    const request = { facts } as Parameters<typeof dividePlanner.plan>[2]
+    expect(dividePlanner.standing(narrow, 'divide', facts)).toMatchObject({ state: 'not-yet' })
+    expect(dividePlanner.outline(spec, narrow, request)).toEqual([])
+    expect(await dividePlanner.plan(spec, narrow, request)).toEqual([])
+  })
+
   it("a part is built for the kid's rods, the level clamped to what fits (§3.4)", () => {
     const part = buildDividePart({
       level: 10,
@@ -175,6 +220,42 @@ describe("Divide's planner through the host", () => {
     })
     expect(plan.parts.map((p) => p.kind ?? 'arithmetic')).toEqual(['arithmetic'])
     expect(traceOf(plan.summary)!.satOut).toEqual([{ key: KEY, reason: 'off' }])
+  })
+
+  it("reads the kid's own rods: a 3-rod abacus caps the offer at 2 with SH1; 2 rods is not ready", async () => {
+    const { playerId } = await createTestStudent(eph.db, `divide-${++n}`)
+    await eph.db
+      .insert(schema.playerAbacusIdentity)
+      .values({ playerId, columns: 3, updatedAt: Date.now() })
+    const three = (await getOffers(playerId)).kinds.find((k) => k.key === KEY)
+    expect(three?.level).toMatchObject({ level: 1, max: 2 })
+    expect(three?.level?.note).toContain('3 rods')
+    expect(three?.secondsPerItem).toBe(DIVIDE_LEVELS[0].secondsPerItem)
+    await eph.db
+      .update(schema.playerAbacusIdentity)
+      .set({ columns: 2 })
+      .where(eq(schema.playerAbacusIdentity.playerId, playerId))
+    await eph.db.insert(schema.playerSkillMastery).values({
+      playerId,
+      skillId: 'basic.directAddition',
+      isPracticing: true,
+      practiceLevel: 'visual',
+      lastHadHelp: false,
+      createdAt: new Date(),
+      lastPracticedAt: null,
+    })
+    const two = (await getOffers(playerId)).kinds.find((k) => k.key === KEY)
+    expect(two?.standing).toEqual({
+      state: 'not-yet',
+      code: 'not-ready',
+      reason: 'Divide needs an abacus with at least 3 rods.',
+    })
+    const plan = await generateSessionPlan({
+      playerId,
+      durationMinutes: 10,
+      plan: { parts: [arithmetic, divide] },
+    })
+    expect(plan.parts.map((p) => p.kind ?? 'arithmetic')).toEqual(['arithmetic'])
   })
 
   it('flag on: offered as not yet while no Multiply level is published (DV1, DV2)', async () => {

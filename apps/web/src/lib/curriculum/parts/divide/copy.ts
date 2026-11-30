@@ -21,6 +21,9 @@ export const notYetBySkills = (done: number) =>
   `opens when taking away on the abacus is solid: ${done} of 3 skills.`
 
 /** DV5, once per part at level 2 */
+/** The standing when not even level 1 fits the kid's abacus (review 2026-11-30; the spec has no row) */
+export const notYetByRods = (rods: number) => `Divide needs an abacus with at least ${rods} rods.`
+
 export const REMAINDER_NOTE = 'Some of these leave a remainder.'
 
 /** DV6 */

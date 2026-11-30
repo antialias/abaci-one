@@ -10,13 +10,14 @@
 
 import { and, desc, eq } from 'drizzle-orm'
 import { db, schema } from '@/db'
+import { abacusRodsOf } from '../../abacus-rods'
 import { slimPartsSql } from '../../session-report-batch'
 import type { KidFacts, LevelInfo, Standing } from '../kind'
 import { heldTop, type LevelSession, nextLevel } from '../ladder'
 import type { PartOutline, PartPlanner, PlannedPart } from '../planner-registry'
 import { DIVIDE_NEEDS } from '../soroban/levels'
 import { DIVIDE_KIND, DIVIDE_PRESENTATION, type DividePart } from './content'
-import { capNote, HELD_TOP_DETAIL, notYetByMultiply, notYetBySkills } from './copy'
+import { capNote, HELD_TOP_DETAIL, notYetByMultiply, notYetByRods, notYetBySkills } from './copy'
 import { divideSessionsOf, type HistoryRow } from './history'
 import { DIVIDE_LEVELS, DIVIDE_STEPS, divideLevel } from './levels'
 import { divideContent, divideFit, rodsOfFacts } from './plan'
@@ -35,7 +36,15 @@ export interface DivideContext {
   history: LevelSession[]
   /** The kid's name, for the cap note (SH1) */
   name: string
+  /** The rods of the kid's abacus (`abacusRodsOf`), which every answer below is for */
+  rods: number
 }
+
+/** The facts with the rods the context read: the level offered, its note, pace and part agree */
+const withRods = (ctx: DivideContext, facts: KidFacts): KidFacts => ({
+  ...facts,
+  abacusRods: ctx.rods,
+})
 
 async function loadHistory(playerId: string): Promise<LevelSession[]> {
   const rows = await db
@@ -69,6 +78,11 @@ async function loadName(playerId: string): Promise<string> {
  * top stays ready, and the panel's note says why, §3.4)
  */
 export function divideStanding(history: readonly LevelSession[], facts: KidFacts): Standing {
+  // An abacus too narrow for level 1: nothing to run, whatever else stands
+  const fit = divideFit(rodsOfFacts(facts))
+  if (fit === 0) {
+    return { state: 'not-yet', code: 'not-ready', reason: notYetByRods(DIVIDE_LEVELS[0].rodsFor) }
+  }
   const multiplyLevel = facts.multiplyLevel ?? 1
   if (multiplyLevel < DIVIDE_NEEDS_MULTIPLY_LEVEL) {
     return {
@@ -90,7 +104,6 @@ export function divideStanding(history: readonly LevelSession[], facts: KidFacts
       progress: { done: solid, of: DIVIDE_NEEDS.length },
     }
   }
-  const fit = divideFit(rodsOfFacts(facts))
   return fit === DIVIDE_STEPS && heldTop(history, DIVIDE_STEPS)
     ? { state: 'looks-mastered', detail: HELD_TOP_DETAIL }
     : { state: 'ready' }
@@ -173,20 +186,26 @@ export const dividePlanner: PartPlanner<DivideContext, DividePart> = {
   flag: DIVIDE_FLAG,
 
   async loadContext(playerId) {
-    const [history, name] = await Promise.all([loadHistory(playerId), loadName(playerId)])
-    return { history, name }
+    const [history, name, rods] = await Promise.all([
+      loadHistory(playerId),
+      loadName(playerId),
+      abacusRodsOf(playerId),
+    ])
+    return { history, name, rods }
   },
 
-  standing: (ctx, _presentation, facts) => divideStanding(ctx.history, facts),
+  standing: (ctx, _presentation, facts) => divideStanding(ctx.history, withRods(ctx, facts)),
 
   level: (ctx, _presentation, settings, facts) =>
-    divideLevelInfo(ctx.history, settings, facts, ctx.name),
+    divideLevelInfo(ctx.history, settings, withRods(ctx, facts), ctx.name),
 
-  // No facts here: the ladder's own level (a capped kid's history never ran past the cap)
+  // The level the part will run: the ladder's, held at what the rods fit
   secondsPerItem: (ctx, _presentation, settings) =>
-    divideLevel(levelNow(ctx.history, settings, DIVIDE_STEPS)).secondsPerItem,
+    divideLevel(levelNow(ctx.history, settings, divideFit(ctx.rods))).secondsPerItem,
 
-  outline(spec, _ctx, request): PartOutline[] {
+  outline(spec, ctx, request): PartOutline[] {
+    // Never an empty part: an abacus too narrow for level 1 has none
+    if (divideFit(ctx.rods) === 0) return []
     const level = spec.level?.level ?? 1
     return [
       {
@@ -196,14 +215,15 @@ export const dividePlanner: PartPlanner<DivideContext, DividePart> = {
     ]
   },
 
-  async plan(spec, _ctx, request): Promise<PlannedPart<DividePart>[]> {
+  async plan(spec, ctx, request): Promise<PlannedPart<DividePart>[]> {
+    if (divideFit(ctx.rods) === 0) return []
     const start = performance.now()
     const part = buildDividePart({
       level: spec.level?.level ?? 1,
       minutes: spec.minutes,
       partNumber: spec.firstPartNumber,
       gameAfter: spec.part.gameAfter,
-      facts: request.facts,
+      facts: withRods(ctx, request.facts),
       itemCount: request.overrideProblemsPerPart,
     })
     request.onProgress?.({
