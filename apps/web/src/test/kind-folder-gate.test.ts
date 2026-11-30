@@ -33,8 +33,12 @@ import { describe, expect, it } from 'vitest'
 
 const SRC = path.resolve(__dirname, '..')
 const PARTS = 'lib/curriculum/parts'
-/** Folders of `parts/` that are not kinds */
-const NOT_KINDS = new Set(['cursor', '__tests__'])
+/**
+ * Folders of `parts/` that are not kinds: `soroban` is the leaf Times tables,
+ * Multiply and Divide share (multiply-divide D13), imported by kinds, never
+ * importing one
+ */
+const NOT_KINDS = new Set(['cursor', '__tests__', 'soroban'])
 /** The registries: the one place a kind is named (`registry.ts`; K5 adds the browser one, K6a the planner one) */
 const REGISTRIES = new Set([
   `${PARTS}/registry.ts`,
@@ -538,6 +542,31 @@ describe('server-half gate: parts/<kind>/server.ts reaches no .tsx and nothing i
     for (const server of servers) {
       expect(serverHazards(server, read), server).toEqual([])
     }
+  })
+})
+
+describe('the shared soroban leaf (multiply-divide D13, T15)', () => {
+  const SOROBAN = `${PARTS}/soroban`
+  const modules = () =>
+    fs
+      .readdirSync(path.join(SRC, SOROBAN))
+      .filter((f) => /\.ts$/.test(f))
+      .map((f) => `${SOROBAN}/${f}`)
+
+  it('is not a kind, and imports no kind folder', () => {
+    expect(kindFolders()).not.toContain(SOROBAN)
+    const kinds = kindFolders()
+    for (const file of modules()) expect(folderReach(file, read(file), kinds), file).toEqual([])
+  })
+
+  it('is safe for a server half: no .tsx and nothing in @/db at runtime', () => {
+    expect(modules()).toContain(`${SOROBAN}/steps.ts`)
+    for (const file of modules()) expect(serverHazards(file, read), file).toEqual([])
+  })
+
+  it('the item clock lives in the session components, not in a kind folder', () => {
+    expect(fs.existsSync(path.join(SRC, 'components/practice/session/useItemClock.ts'))).toBe(true)
+    expect(fs.existsSync(path.join(SRC, `${PARTS}/friends/browser/useItemClock.ts`))).toBe(false)
   })
 })
 
