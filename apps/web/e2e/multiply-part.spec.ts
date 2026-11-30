@@ -132,18 +132,12 @@ async function expectHelpFits(page: Page) {
     const card = (await help.boundingBox())!
     expect(card.y, 'the card starts below the session bar').toBeGreaterThanOrEqual(top - 1)
     expect(card.y + card.height, 'the card ends on screen').toBeLessThanOrEqual(height + 1)
-    // The step's words: whole on a 390 × 844 phone; on a shorter one the
-    // picture shrinks first, and a long step's words scroll in at least
-    // three lines' room
+    // The step's words show whole: nothing on the card is clipped
     const say = help.locator('[data-element="step-help-say"]')
-    const words = await say.evaluate((e) => ({ shown: e.clientHeight, whole: e.scrollHeight }))
-    if (height < 800) {
-      expect(words.shown, 'three lines of the words').toBeGreaterThanOrEqual(
-        Math.min(60, words.whole)
-      )
-    } else {
-      expect(words.whole - words.shown, 'the words show whole').toBeLessThanOrEqual(1)
-    }
+    expect(
+      await say.evaluate((e) => e.scrollHeight - e.clientHeight),
+      'the words show whole'
+    ).toBeLessThanOrEqual(1)
     const fab = page.locator('[data-component="my-abacus"][data-mode="button"]')
     const button = (await fab.count()) > 0 ? await fab.boundingBox() : null
     for (const el of ['step-help-close', 'step-help-back', 'step-help-next']
@@ -154,6 +148,74 @@ async function expectHelpFits(page: Page) {
       expect(box.y + box.height).toBeLessThanOrEqual(height + 1)
       if (button) expect(overlaps(box, button), 'clear of the floating abacus').toBe(false)
     }
+  }).toPass({ timeout: 5000 })
+}
+
+/** The boxes that decide the help's fit, for the log and the checks */
+async function helpLayout(page: Page) {
+  return page.evaluate(() => {
+    const box = (sel: string) => {
+      const el = document.querySelector(sel)
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return {
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+      }
+    }
+    const area = document.querySelector<HTMLElement>('[data-section="problem-area"]')
+    return {
+      viewport: { w: window.innerWidth, h: window.innerHeight },
+      bar: box('[data-component="practice-sub-nav"]'),
+      page: box('[data-component="practice-page"]'),
+      area: box('[data-section="problem-area"]'),
+      areaScroll: area ? { scroll: area.scrollHeight, client: area.clientHeight } : null,
+      card: box('[data-component="step-help"]'),
+      picture: box('[data-element="step-help-picture"]'),
+      scale: document.querySelector<HTMLElement>('[data-element="step-help-picture"]')?.dataset
+        .scale,
+      close: box('[data-action="step-help-close"]'),
+      back: box('[data-action="step-help-back"]'),
+      next: box('[data-action="step-help-next"]'),
+      fab: box('[data-component="my-abacus"][data-mode="button"]'),
+      keypad: box('[data-component="numeric-keypad"]'),
+    }
+  })
+}
+
+/**
+ * A control of the open help can be reached: scrolled into view if need be,
+ * then inside the viewport and the one thing under its centre (no session
+ * bar, abacus button or keypad over it)
+ */
+async function expectReachable(page: Page, action: string) {
+  const el = session(page).locator(`[data-component="step-help"] [data-action="${action}"]`)
+  await el.scrollIntoViewIfNeeded()
+  await expect(async () => {
+    const { width, height } = page.viewportSize()!
+    const b = (await el.boundingBox())!
+    expect(b.y, `${action} top on screen`).toBeGreaterThanOrEqual(0)
+    expect(b.y + b.height, `${action} bottom on screen`).toBeLessThanOrEqual(height + 1)
+    expect(b.x + b.width, `${action} right on screen`).toBeLessThanOrEqual(width + 1)
+    // Reached as a finger reaches it: every box scrolled to show it is one a
+    // finger can scroll (not a clipped one scrolled by script)
+    const clippedScroll = await el.evaluate((node) => {
+      for (let p = node.parentElement; p; p = p.parentElement) {
+        const y = getComputedStyle(p).overflowY
+        if (p.scrollTop > 0 && y !== 'auto' && y !== 'scroll')
+          return p.dataset.component ?? p.tagName
+      }
+      return null
+    })
+    expect(clippedScroll, `${action} not behind a clipped box`).toBeNull()
+    const onTop = await el.evaluate((node) => {
+      const r = node.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return hit !== null && (hit === node || node.contains(hit))
+    })
+    expect(onTop, `${action} is not covered`).toBe(true)
   }).toPass({ timeout: 5000 })
 }
 
@@ -374,6 +436,64 @@ test.describe('Multiply in a session (T19)', () => {
       request,
     }) => {
       await levelFive(page, request, true)
+    })
+
+    test('short screens: the help scrolls, and ✕, Back and Next can all be reached', async ({
+      page,
+      request,
+    }) => {
+      const created = await request.post('/api/debug/practice-session', {
+        data: { preset: 'multiply', multiplyAt: 8, multiplyRods: 5 },
+      })
+      expect(created.ok(), await created.text()).toBeTruthy()
+      const { playerId, sessionId, redirectUrl } = await created.json()
+      const ids = { playerId, planId: sessionId as string }
+      await toFirstProblem(page, redirectUrl)
+      const first = await nextProblem(page)
+      await typeAnswer(page, request, ids, first.answer + 1)
+      for (let i = 0; i < 3; i++) {
+        const next = await nextProblem(page)
+        await typeAnswer(page, request, ids, next.answer)
+      }
+      const again = await nextProblem(page)
+      expect(again.itemId).toBe(first.itemId)
+
+      // An iPhone SE with Safari's bars in, and the same phone turned
+      for (const size of [
+        { width: 375, height: 548 },
+        { width: 667, height: 375 },
+      ]) {
+        await page.setViewportSize(size)
+        const s = session(page)
+        await s.locator('[data-action="show-me"]').click()
+        const help = s.locator('[data-component="step-help"]')
+        await expect(help.locator('[data-element="step-help-count"]')).toHaveText(/^1 of /)
+        await expect(page.locator('[data-component="numeric-keypad"]')).toHaveCount(0)
+        console.log(
+          `help layout ${size.width}x${size.height}`,
+          JSON.stringify(await helpLayout(page))
+        )
+        // It opens at its top: the close button shows without a scroll
+        const close = (await help.locator('[data-action="step-help-close"]').boundingBox())!
+        const bar = (await page.locator('[data-component="practice-sub-nav"]').boundingBox())!
+        expect(close.y, 'the close button below the session bar').toBeGreaterThanOrEqual(
+          bar.y + bar.height - 1
+        )
+        await shots(page, '5-show-me', `5-show-me-${size.width}x${size.height}`)
+        // Nothing on the card is clipped: the card and its words show whole
+        // (the area scrolls to them)
+        for (const el of [help, help.locator('[data-element="step-help-say"]')])
+          expect(await el.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1)
+        // Next, reached as a kid reaches it, then each control
+        await expectReachable(page, 'step-help-next')
+        await help.locator('[data-action="step-help-next"]').click()
+        await expect(help.locator('[data-element="step-help-count"]')).toHaveText(/^2 of /)
+        for (const action of ['step-help-close', 'step-help-back', 'step-help-next'])
+          await expectReachable(page, action)
+        await help.locator('[data-action="step-help-close"]').click()
+        await expect(help).toHaveCount(0)
+      }
+      await page.setViewportSize(PHONE.viewport)
     })
 
     for (const [at, rods] of [

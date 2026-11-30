@@ -232,6 +232,11 @@ export function MultiplyItemView({
   const tryId = attempt?.tryId
   const [helpFor, setHelpFor] = useState<string | null>(null)
   const helpOpen = helpFor !== null && helpFor === tryId
+  // The help opens at its top, wherever the area was last scrolled to
+  const areaRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (helpOpen && areaRef.current) areaRef.current.scrollTop = 0
+  }, [helpOpen])
 
   // Digit entry, over the phase the shell's lifecycle holds
   const setAnswer = useCallback(
@@ -438,6 +443,7 @@ export function MultiplyItemView({
       })}
     >
       <div
+        ref={areaRef}
         data-section="problem-area"
         className={css({
           display: 'flex',
@@ -453,13 +459,21 @@ export function MultiplyItemView({
           borderRadius: '16px',
           boxShadow: 'md',
           overflow: 'hidden',
-          // The help fills the area from its top, its picture sized to fit
-          // (StepHelp). On a phone it starts below the session bar (which is
-          // taller than the shell's fixed top allows for) and ends above the
-          // floating abacus button
+          // The help fills the area from its top, its picture sized to the
+          // room (StepHelp). Where it is still taller than the area (a short
+          // phone, a phone turned) the area scrolls, so the close button,
+          // the words, Back and Next can always be reached; nothing is
+          // clipped (an earlier commit, 02789c3fa, said the area no longer
+          // scrolled: it clipped instead). The floating abacus button's room
+          // is StepHelp's, beside Back/Next. The 1.75rem on top compensates
+          // for the shell placing this box under the session bar, which is
+          // taller than the shell's fixed top allows; it goes when Gitea #51
+          // gives the shell the bar's real height
           '&[data-help="open"]': {
             justifyContent: 'flex-start',
-            padding: { base: '1.75rem 0.25rem 5rem', md: '1.5rem 2rem' },
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
+            padding: { base: '1.75rem 0.25rem 0.5rem', md: '1.5rem 2rem' },
           },
         })}
         data-help={helpOpen ? 'open' : 'closed'}
