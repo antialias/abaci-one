@@ -167,7 +167,9 @@ describe('levels, caps and notes (N1, N3, N5)', () => {
   it('the request and the stored size: today’s part at level 1 without stretch', () => {
     const notReady = ctx([], { ready: false })
     const plan = sizePlanOf(notReady, 'abacus', undefined)
-    expect(partSizeRequestOf(plan, notReady, { basic: { directAddition: true } })).toBeUndefined()
+    expect(
+      partSizeRequestOf(plan, notReady, { basic: { directAddition: true } } as never)
+    ).toBeUndefined()
     expect(partSizeOf(plan, undefined, [{}, {}])).toBeUndefined()
   })
   it('stretch skills stay within the part’s own allowed skills', () => {
@@ -175,7 +177,7 @@ describe('levels, caps and notes (N1, N3, N5)', () => {
     const plan = sizePlanOf(size, 'abacus', undefined)
     const request = partSizeRequestOf(plan, size, {
       basic: { directAddition: true, heavenBead: true, simpleCombinations: true },
-    })
+    } as never)
     expect(request).toEqual({
       digits: 2,
       stretch: {
@@ -184,7 +186,9 @@ describe('levels, caps and notes (N1, N3, N5)', () => {
         allowedSkills: { basic: { directAddition: true, heavenBead: true } },
       },
     })
-    expect(partSizeRequestOf(plan, size, { fiveComplements: { '4=5-1': true } })).toBeUndefined()
+    expect(
+      partSizeRequestOf(plan, size, { fiveComplements: { '4=5-1': true } } as never)
+    ).toBeUndefined()
     expect(partSizeOf(plan, request, [{ stretch: { digits: 3 } }, {}])).toEqual({
       level: 1,
       digits: 2,

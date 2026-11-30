@@ -106,17 +106,32 @@ export function sizeEntry(input: {
   if (solidSkillIds.size === 0) return noSolidSkills(frontier)
   if (history === null) return lengthEntry(0, 0, config.minTerms)
   if (config.minTerms <= 0) return { ready: true }
-  const window: boolean[] = []
+  const { count, right } = lengthWindowOf(history, presentation, config.minTerms)
+  if (count >= LADDER.window && right >= LADDER.up) return { ready: true }
+  return lengthEntry(count, right, config.minTerms)
+}
+
+/**
+ * The length rule's window: the newest `LADDER.window` counted first tries in
+ * the presentation on problems of `minTerms` or more numbers, and how many
+ * were right
+ */
+export function lengthWindowOf(
+  history: readonly SizeHistoryTry[],
+  presentation: SizePresentation,
+  minTerms: number
+): { count: number; right: number } {
+  let count = 0
+  let right = 0
   for (const row of history) {
-    if (window.length >= LADDER.window) break
+    if (count >= LADDER.window) break
     if (row.presentation !== presentation || !isFirstTry(row)) continue
     const terms = row.problem?.terms
-    if (!Array.isArray(terms) || terms.length < config.minTerms) continue
-    window.push(row.isCorrect === true)
+    if (!Array.isArray(terms) || terms.length < minTerms) continue
+    count++
+    if (row.isCorrect === true) right++
   }
-  const right = window.filter(Boolean).length
-  if (window.length >= LADDER.window && right >= LADDER.up) return { ready: true }
-  return lengthEntry(window.length, right, config.minTerms)
+  return { count, right }
 }
 
 const NUMBER_WORDS: Record<number, string> = {
