@@ -5,13 +5,18 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionPart } from '@/db/schema/session-plans'
 import { arithmeticPresentations } from '../arithmetic/presentations'
-import { findPresentation, masteryModeOf, registeredPresentations } from '../presentations'
+import {
+  findPresentation,
+  isSelfPacedTry,
+  masteryModeOf,
+  registeredPresentations,
+} from '../presentations'
 
 const part = (type: SessionPart['type'], useAbacus: boolean) =>
   ({ partNumber: 1, type, useAbacus }) as SessionPart
 
 describe('arithmetic presentations', () => {
-  it('registers abacus, visualization, linear, each its own mastery mode, and Flash, Listening, Friends and Counting by, none (K8, K10, K9, CB9)', () => {
+  it('registers abacus, visualization, linear, each its own mastery mode, and Flash, Listening, Friends, Counting by and Times tables, none (K8, K10, K9, CB9, multiply-divide T14)', () => {
     expect(registeredPresentations().map((p) => [p.id, p.masteryMode])).toEqual([
       ['abacus', 'abacus'],
       ['visualization', 'visualization'],
@@ -21,6 +26,7 @@ describe('arithmetic presentations', () => {
       ['static', 'read_abacus'],
       ['quickfire', null],
       ['chain', null],
+      ['quickfire', null],
     ])
   })
 
@@ -37,5 +43,15 @@ describe('arithmetic presentations', () => {
     expect(findPresentation('read_abacus.flash')).toBeUndefined()
     expect(masteryModeOf('read_abacus.flash')).toBe('read_abacus.flash')
     expect(masteryModeOf('linear')).toBe('linear')
+  })
+})
+
+describe('Times tables (multiply-divide T17)', () => {
+  it('its tries pace themselves (autoPause false, no host rule): out of every pace reader', () => {
+    expect(
+      isSelfPacedTry({ payload: { kind: 'times_tables', presentation: 'quickfire', level: 6 } })
+    ).toBe(true)
+    const own = registeredPresentations().filter((p) => p.label === 'Times tables')
+    expect(own.map((p) => [p.id, p.autoPause, p.masteryMode])).toEqual([['quickfire', false, null]])
   })
 })

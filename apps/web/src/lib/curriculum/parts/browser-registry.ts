@@ -44,12 +44,14 @@ import type { StoredPart } from './kind'
 import { partPresentationLabelOf } from './presentations'
 import { readAbacusSessionKind } from './read-abacus/browser'
 import { findPartKind, kindIdOf, partItemsOf } from './registry'
+import { timesTablesSessionKind } from './times-tables/browser'
 
 const browserKinds: ReadonlyMap<string, AnySessionKind> = new Map([
   [arithmeticSessionKind.id, arithmeticSessionKind as AnySessionKind],
   // `unknown`: its entry phases are `never` (it has none), which `any` is not assignable to
   [readAbacusSessionKind.id, readAbacusSessionKind as unknown as AnySessionKind],
   [friendsSessionKind.id, friendsSessionKind as unknown as AnySessionKind],
+  [timesTablesSessionKind.id, timesTablesSessionKind as unknown as AnySessionKind],
 ])
 
 /** The part's browser half; undefined for a kind this image does not know (the shell shows loading). */

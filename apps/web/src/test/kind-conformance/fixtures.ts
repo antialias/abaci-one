@@ -4,7 +4,8 @@
  * (`parts/__tests__/fixtures/read-abacus-kind.ts`), which is written against
  * the contract alone and has its own cursor (no retry rounds); and the real
  * Read the abacus (K7, `parts/read-abacus/`); Friends of 5 and 10 (K9,
- * `parts/friends/`); and Counting by (`parts/counting-by/`).
+ * `parts/friends/`); Counting by (`parts/counting-by/`); and Times tables
+ * (`parts/times-tables/`).
  */
 
 import type { ProblemSlot, SessionPart, SlotResult } from '@/db/schema/session-plans'
@@ -24,6 +25,11 @@ import type {
   ReadAbacusPart as RealReadAbacusPart,
 } from '@/lib/curriculum/parts/read-abacus/content'
 import { readAbacusItemOf } from '@/lib/curriculum/parts/read-abacus/plan'
+import {
+  type TimesTablesItem,
+  type TimesTablesPart,
+  timesTablesAnswerOf,
+} from '@/lib/curriculum/parts/times-tables/content'
 import type { KindFixtures } from './suite'
 
 const SKILLS = ['basic.directAddition']
@@ -298,6 +304,41 @@ export const countingFixtures: KindFixtures = {
   payload: () => ({ kind: 'counting_by', presentation: 'chain' }),
   skillsOf: () => [],
   retryRounds: 0,
+  doOverAfterDivulged: 'refused',
+  legacyRow: null,
+}
+
+/**
+ * Times tables (multiply-divide T13): kuku lines 2×2 … 9×9 answered with the
+ * product (`p<part>i<item>`), level 6 (a clock). Recorded and not counted
+ * (evidence null), so no try bumps a skill; no legacy rows. A wrong answer is
+ * still a number of one or two digits, as the server refuses anything else.
+ */
+export const timesTablesFixtures: KindFixtures = {
+  part(items, partNumber) {
+    const part: TimesTablesPart = {
+      kind: 'times_tables',
+      presentation: 'quickfire',
+      partNumber,
+      content: {
+        level: 6,
+        items: Array.from({ length: items }, (_, i) => ({
+          itemId: `p${partNumber}i${i}`,
+          a: 2 + (i % 8),
+          b: 2 + (Math.floor(i / 8) % 8),
+        })),
+      },
+    }
+    return part
+  },
+  answer(item, correct) {
+    const answer = timesTablesAnswerOf(item as TimesTablesItem)
+    return correct ? answer : answer + 1
+  },
+  // The server builds the payload from its content (`snapshotOf`)
+  payload: () => ({ kind: 'times_tables', presentation: 'quickfire' }),
+  skillsOf: () => [],
+  retryRounds: 2,
   doOverAfterDivulged: 'refused',
   legacyRow: null,
 }
