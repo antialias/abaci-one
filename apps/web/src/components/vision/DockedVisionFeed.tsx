@@ -5,6 +5,11 @@ import { AbacusReact } from '@soroban/abacus-react'
 import { useMyAbacus } from '@/contexts/MyAbacusContext'
 import { useFrameStability } from '@/hooks/useFrameStability'
 import { useMarkerDetection } from '@/hooks/useMarkerDetection'
+import {
+  useAcceptedValue,
+  useCropReadTrigger,
+  usePhoneCropReader,
+} from '@/hooks/usePhoneCropReader'
 import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { useColumnClassifier } from '@/hooks/useColumnClassifier'
 import { usePassiveBoundaryCapture } from '@/hooks/usePassiveBoundaryCapture'
@@ -105,6 +110,14 @@ export function DockedVisionFeed({
 
   // Stability tracking for detected values (hook must be called unconditionally)
   const stability = useFrameStability()
+  // `stability` and `classifier` are new objects each render; these are stable
+  const { pushFrame, currentConfidence, reset: resetStability } = stability
+  const { isModelLoaded, classifyColumns } = classifier
+
+  // Reads each phone crop once, and forgets reads when a marker is lost. This
+  // can't tell Auto mode from a laptop calibration, but doesn't need to: with
+  // a saved calibration the phone never sends raw frames without corners.
+  const { onFrame: onRemoteFrame, claimRead } = usePhoneCropReader({ onForget: resetStability })
 
   // Determine camera source from explicit activeCameraSource field
   const isLocalCamera = visionConfig.activeCameraSource === 'local'
@@ -136,7 +149,7 @@ export function DockedVisionFeed({
     latestAbacusFrame: remoteAbacusFrame,
     subscribe: remoteSubscribe,
     unsubscribe: remoteUnsubscribe,
-  } = useRemoteCameraDesktop()
+  } = useRemoteCameraDesktop({ onFrame: onRemoteFrame })
   // The picture shown: the abacus frame, or the full-desk frame only until the
   // first abacus frame arrives (so it can be aimed). Reading, column pictures
   // and observers use remoteAbacusFrame alone; raw frames go only to the
@@ -320,18 +333,14 @@ export function DockedVisionFeed({
     }
   }, [visionConfig.calibration, stability, classifier])
 
-  // Process remote camera frames for detection (only when enabled)
-  useEffect(() => {
+  // Read the phone's crop as a number (only when enabled). Each crop is read
+  // once, and the phone sends at most about 10 a second, so no rate limit here.
+  const readRemoteCrop = useCallback(() => {
     // Skip detection when feature is disabled or model not ready
     if (!ENABLE_AUTO_DETECTION) return
-    if (!classifier.isModelLoaded) return
+    if (!isModelLoaded) return
 
     if (!isRemoteCamera || !remoteIsPhoneConnected || !remoteAbacusFrame) {
-      return
-    }
-
-    const now = performance.now()
-    if (now - lastInferenceTimeRef.current < INFERENCE_INTERVAL_MS) {
       return
     }
 
@@ -340,21 +349,17 @@ export function DockedVisionFeed({
       return
     }
 
-    // Prevent concurrent inference
-    if (isInferringRef.current) return
-    isInferringRef.current = true
-    lastInferenceTimeRef.current = now
+    const isStillValid = claimRead(remoteAbacusFrame)
+    if (!isStillValid) return
 
     // Phone sends pre-cropped frames in auto mode, so no calibration needed
     const columnImages = processImageFrame(image, null, columnCount)
-    if (columnImages.length === 0) {
-      isInferringRef.current = false
-      return
-    }
+    if (columnImages.length === 0) return
 
     // Use ML-based digit classification (async)
-    classifier.classifyColumns(columnImages).then((results) => {
-      isInferringRef.current = false
+    return classifyColumns(columnImages).then((results) => {
+      // A marker was lost during the read: the result must not count or show
+      if (!isStillValid()) return
       if (!results || results.digits.length === 0) return
 
       // Extract digits and minimum confidence
@@ -368,16 +373,19 @@ export function DockedVisionFeed({
       const value = digitsToNumber(digits)
 
       // Push to stability buffer
-      stability.pushFrame(value, minConfidence)
+      pushFrame(value, minConfidence)
     })
   }, [
     isRemoteCamera,
     remoteIsPhoneConnected,
     remoteAbacusFrame,
     columnCount,
-    stability,
-    classifier,
+    isModelLoaded,
+    classifyColumns,
+    claimRead,
+    pushFrame,
   ])
+  const triggerRemoteRead = useCropReadTrigger(readRemoteCrop)
 
   // Passive boundary capture: save raw frames with detected corners for training
   // This runs when the phone is in raw mode and sending marker detection data
@@ -446,24 +454,17 @@ export function DockedVisionFeed({
     classifier.isModelLoaded,
   ])
 
-  // Handle stable value changes (only when auto-detection is enabled)
-  useEffect(() => {
-    // Skip value updates when feature is disabled
-    if (!ENABLE_AUTO_DETECTION) return
-
-    if (stability.stableValue !== null && stability.stableValue !== detectedValue) {
-      setDetectedValue(stability.stableValue)
-      setConfidence(stability.currentConfidence)
-      setDockedValue(stability.stableValue)
-      onValueDetected?.(stability.stableValue)
-    }
-  }, [
-    stability.stableValue,
-    stability.currentConfidence,
-    detectedValue,
-    setDockedValue,
-    onValueDetected,
-  ])
+  // Handle newly accepted values (only when auto-detection is enabled)
+  const handleAcceptedValue = useCallback(
+    (value: number) => {
+      setDetectedValue(value)
+      setConfidence(currentConfidence)
+      setDockedValue(value)
+      onValueDetected?.(value)
+    },
+    [currentConfidence, setDockedValue, onValueDetected]
+  )
+  useAcceptedValue(stability, handleAcceptedValue, ENABLE_AUTO_DETECTION)
 
   // Show a subtle hint to try mirror mode when detection has been stable
   // Once shown, keep it visible until dismissed or mirror mode enabled
@@ -854,6 +855,7 @@ export function DockedVisionFeed({
                   key={remoteAbacusFrame ? 'abacus' : 'desk'}
                   ref={remoteImageRef}
                   src={`data:image/jpeg;base64,${remoteShownFrame.imageData}`}
+                  onLoad={triggerRemoteRead}
                   alt="Phone camera view"
                   className={css({
                     width: '100%',
@@ -888,6 +890,7 @@ export function DockedVisionFeed({
                 key={remoteAbacusFrame ? 'abacus' : 'desk'}
                 ref={remoteImageRef}
                 src={`data:image/jpeg;base64,${remoteShownFrame.imageData}`}
+                onLoad={triggerRemoteRead}
                 alt="Phone camera view"
                 className={css({
                   width: '100%',

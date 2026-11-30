@@ -5,6 +5,11 @@ import type { ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAbacusVision } from '@/hooks/useAbacusVision'
 import { useFrameStability } from '@/hooks/useFrameStability'
+import {
+  useAcceptedValue,
+  useCropReadTrigger,
+  usePhoneCropReader,
+} from '@/hooks/usePhoneCropReader'
 import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { analyzeColumns, analysesToDigits } from '@/lib/vision/beadDetector'
 import { processImageFrame } from '@/lib/vision/frameProcessor'
@@ -264,6 +269,16 @@ export function AbacusVisionBridge({
     onValueDetected,
   })
 
+  // Stability tracking for remote frames (a new object each render; its functions are stable)
+  const remoteStability = useFrameStability()
+  const { pushFrame: remotePushFrame, reset: resetRemoteStability } = remoteStability
+
+  // Reads each phone crop once, and in auto mode forgets reads when a marker is lost
+  const { onFrame: onRemoteFrame, claimRead: claimRemoteRead } = usePhoneCropReader({
+    onForget: resetRemoteStability,
+    forgetOnMarkerLoss: remoteCalibrationMode === 'auto',
+  })
+
   // Remote camera hook - destructure to get stable function references
   const {
     isPhoneConnected: remoteIsPhoneConnected,
@@ -287,7 +302,7 @@ export function AbacusVisionBridge({
     setRemoteTorch,
     getPersistedSessionId: remoteGetPersistedSessionId,
     clearSession: remoteClearSession,
-  } = useRemoteCameraDesktop()
+  } = useRemoteCameraDesktop({ onFrame: onRemoteFrame })
   // The frame numbers are read from. In auto mode the phone crops, so a raw
   // (full-desk) frame, sent only as boundary-training data, is not read, and
   // with no live cropped frame nothing is read. In manual mode, once the
@@ -304,16 +319,6 @@ export function AbacusVisionBridge({
   remoteSendCalibrationRef.current = remoteSendCalibration
   const columnCountRef = useRef(columnCount)
   columnCountRef.current = columnCount
-
-  // Stability tracking for remote frames
-  const remoteStability = useFrameStability()
-
-  // Track last stable value for remote camera to avoid duplicate callbacks
-  const lastRemoteStableValueRef = useRef<number | null>(null)
-
-  // Throttle remote frame processing
-  const lastRemoteInferenceTimeRef = useRef<number>(0)
-  const REMOTE_INFERENCE_INTERVAL_MS = 100 // 10fps
 
   // Track last reported configuration to avoid redundant callbacks
   const lastReportedCameraRef = useRef<string | null>(null)
@@ -628,8 +633,9 @@ export function AbacusVisionBridge({
     }
   }, [cameraSource, remoteCalibration, onConfigurationChange])
 
-  // Process remote camera frames through CV pipeline
-  useEffect(() => {
+  // Read the phone's frame through the CV pipeline. Each frame is read once,
+  // and the phone sends at most about 10 a second, so no rate limit here.
+  const readRemoteFrame = useCallback(() => {
     // Only process when using phone camera and connected
     if (cameraSource !== 'phone' || !remoteIsPhoneConnected || !remoteReadFrame) {
       return
@@ -645,18 +651,14 @@ export function AbacusVisionBridge({
       return
     }
 
-    // Throttle processing
-    const now = performance.now()
-    if (now - lastRemoteInferenceTimeRef.current < REMOTE_INFERENCE_INTERVAL_MS) {
-      return
-    }
-    lastRemoteInferenceTimeRef.current = now
-
     // Get image element
     const image = remoteImageRef.current
     if (!image || !image.complete || image.naturalWidth === 0) {
       return
     }
+
+    // The read below is synchronous, so no marker can be lost during it
+    if (!claimRemoteRead(remoteReadFrame)) return
 
     // Determine calibration to use
     // In auto mode (cropped frames), no calibration needed - phone already cropped
@@ -686,7 +688,8 @@ export function AbacusVisionBridge({
     )
 
     // Push to stability buffer
-    remoteStability.pushFrame(detectedValue, minConfidence)
+    remotePushFrame(detectedValue, minConfidence)
+    return undefined
   }, [
     cameraSource,
     remoteIsPhoneConnected,
@@ -695,20 +698,13 @@ export function AbacusVisionBridge({
     remoteCalibrationMode,
     remoteCalibration,
     columnCount,
-    remoteStability,
+    claimRemoteRead,
+    remotePushFrame,
   ])
+  const triggerRemoteRead = useCropReadTrigger(readRemoteFrame)
 
-  // Notify when remote stable value changes
-  useEffect(() => {
-    if (
-      cameraSource === 'phone' &&
-      remoteStability.stableValue !== null &&
-      remoteStability.stableValue !== lastRemoteStableValueRef.current
-    ) {
-      lastRemoteStableValueRef.current = remoteStability.stableValue
-      onValueDetected(remoteStability.stableValue)
-    }
-  }, [cameraSource, remoteStability.stableValue, onValueDetected])
+  // Notify when a new remote value is accepted
+  useAcceptedValue(remoteStability, onValueDetected, cameraSource === 'phone')
 
   // Load OpenCV when calibrating (local or remote)
   useEffect(() => {
@@ -1345,6 +1341,7 @@ export function AbacusVisionBridge({
                         }
                         ref={remoteImageRef}
                         src={`data:image/jpeg;base64,${frameToShow.imageData}`}
+                        onLoad={triggerRemoteRead}
                         alt="Remote camera view"
                         className={css({
                           maxWidth: '100%',

@@ -15,6 +15,8 @@ export interface UseFrameStabilityReturn {
   currentValue: number | null
   /** Current average confidence */
   currentConfidence: number
+  /** How many times reset() has run; changes together with the cleared values */
+  generation: number
 
   /** Feed new detection result */
   pushFrame: (value: number, confidence: number) => void
@@ -41,6 +43,11 @@ export function useFrameStability(
   const [isHandDetected, setIsHandDetected] = useState(false)
   const [currentValue, setCurrentValue] = useState<number | null>(null)
   const [currentConfidence, setCurrentConfidence] = useState(0)
+  const [generation, setGeneration] = useState(0)
+
+  // The real count; the state above is only for display. Counting in a state
+  // updater could accept a value after a reset, as updaters run at render.
+  const consecutiveFramesRef = useRef(0)
 
   // Track last detected value for comparison
   const lastValueRef = useRef<number | null>(null)
@@ -70,17 +77,16 @@ export function useFrameStability(
 
       // Check if value matches previous
       if (value === lastValueRef.current) {
-        setConsecutiveFrames((prev) => {
-          const next = prev + 1
-          // Check if we've reached stability threshold
-          if (next >= mergedConfig.minConsecutiveFrames) {
-            setStableValue(value)
-          }
-          return next
-        })
+        consecutiveFramesRef.current += 1
+        setConsecutiveFrames(consecutiveFramesRef.current)
+        // Check if we've reached stability threshold
+        if (consecutiveFramesRef.current >= mergedConfig.minConsecutiveFrames) {
+          setStableValue(value)
+        }
       } else {
         // Value changed, reset counter
         lastValueRef.current = value
+        consecutiveFramesRef.current = 1
         setConsecutiveFrames(1)
         // Clear stable value since we're seeing a new value
         setStableValue(null)
@@ -125,6 +131,7 @@ export function useFrameStability(
       // If hand detected, reset stability
       if (handDetected) {
         setStableValue(null)
+        consecutiveFramesRef.current = 0
         setConsecutiveFrames(0)
         lastValueRef.current = null
       }
@@ -139,7 +146,9 @@ export function useFrameStability(
    * Reset all stability tracking
    */
   const reset = useCallback(() => {
+    setGeneration((g) => g + 1)
     setStableValue(null)
+    consecutiveFramesRef.current = 0
     setConsecutiveFrames(0)
     setIsHandDetected(false)
     setCurrentValue(null)
@@ -155,6 +164,7 @@ export function useFrameStability(
     isHandDetected,
     currentValue,
     currentConfidence,
+    generation,
     pushFrame,
     pushFrameData,
     reset,
