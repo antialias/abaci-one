@@ -45,6 +45,25 @@ export function DivideFeedback({
   isDark: boolean
 }) {
   const { head, slip, line } = divideFeedbackOf(problem, said, showAnswer, showRemainder)
+  return <DivideFeedbackCard head={head} slip={slip} line={line} isDark={isDark} />
+}
+
+/**
+ * The miss's card as drawn: its first line, and the slip line in its two
+ * weights. The kid's (`DivideFeedback`) and the watcher's, which takes the
+ * slip the server stored.
+ */
+export function DivideFeedbackCard({
+  head,
+  slip,
+  line,
+  isDark,
+}: {
+  head: string
+  slip: DivideSlip | null
+  line: string | null
+  isDark: boolean
+}) {
   const [strong, rest] = line ? slipParts(line) : ['', '']
   return (
     <div
@@ -66,7 +85,7 @@ export function DivideFeedback({
     >
       <div className={css({ fontSize: '1.5rem', fontWeight: 'bold' })}>{head}</div>
       {line && (
-        <div data-element="divide-slip" data-slip={slip ?? undefined}>
+        <div data-element="divide-slip" data-slip={slip ?? undefined} data-line={line}>
           <div
             data-element="divide-slip-strong"
             className={css({

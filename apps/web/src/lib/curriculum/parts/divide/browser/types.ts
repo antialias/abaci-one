@@ -6,6 +6,9 @@ import type { TryClock, TryResult } from '@/components/practice/session/useTryLi
 import type { DivideSlip } from '../../soroban/slips'
 import type { DivideProblem } from '../content'
 
+/** Rounds a wrong try can be retried in (the server's cursor: two); a miss in the last shows the answer */
+export const DIVIDE_MAX_ROUNDS = 2
+
 /** An item the shell shows: the part's item, where it is, and its round */
 export interface DivideTryItem {
   partIndex: number

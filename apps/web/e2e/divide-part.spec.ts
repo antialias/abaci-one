@@ -220,9 +220,13 @@ for (const width of [390, 1180] as const) {
         await expect(feedback.locator('button')).toHaveCount(0)
         await page.screenshot({ path: `${SHOTS}/3-wrong-answer-names-the-slip-${width}.png` })
         // The watcher's slip line: the one the server stored
-        await expect(watched.locator('[data-element="divide-watch-slip"]')).toHaveText(slipLine, {
-          timeout: 10_000,
-        })
+        await expect(watched.locator('[data-element="divide-slip"]')).toHaveAttribute(
+          'data-line',
+          slipLine,
+          {
+            timeout: 10_000,
+          }
+        )
         await watcher.screenshot({ path: `${SHOTS}/watcher-slip-${width}.png` })
         await watcher.close()
 

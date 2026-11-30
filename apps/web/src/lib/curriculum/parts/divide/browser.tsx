@@ -22,7 +22,12 @@ import { DivideItemCard } from './browser/ItemCard'
 import { DivideItemView } from './browser/ItemView'
 import { DivideObserverView, observedProblemOf } from './browser/ObserverView'
 import { DivideTryCard } from './browser/TryCard'
-import type { DivideAttempt, DivideOutgoing, DivideTryItem } from './browser/types'
+import {
+  DIVIDE_MAX_ROUNDS,
+  type DivideAttempt,
+  type DivideOutgoing,
+  type DivideTryItem,
+} from './browser/types'
 import {
   DIVIDE_KIND,
   type DivideAnswer,
@@ -34,9 +39,6 @@ import {
   isDivideAnswer,
   sameAnswer,
 } from './content'
-
-/** Rounds a wrong try can be retried in (the server's cursor: two) */
-const MAX_ROUNDS = 2
 
 /** What the check reads: an attempt's item */
 type Checked = { item?: DivideProblem }
@@ -140,7 +142,7 @@ export const divideSessionKind: SessionKind<
 > = {
   id: DIVIDE_KIND,
   check,
-  maxRounds: MAX_ROUNDS,
+  maxRounds: DIVIDE_MAX_ROUNDS,
   tryItems: {
     attemptOf: (item) => ({
       ...item,

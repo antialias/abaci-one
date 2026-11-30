@@ -15,7 +15,9 @@ import { css } from '../../../../../../styled-system/css'
 import type { DivideSlip } from '../../soroban/slips'
 import { type DivideProblem, dividePayloadSlip } from '../content'
 import { slipLineOf } from '../copy'
+import { DivideFeedbackCard, divideFeedbackOf } from './Feedback'
 import { DivideAnswerBoxes, DivideProblemLine } from './Problem'
+import { DIVIDE_MAX_ROUNDS } from './types'
 
 /** The division a broadcast carries; null when it holds none */
 export function observedProblemOf(
@@ -51,6 +53,9 @@ export function DivideObserverView({ state, isDark, aside, itemRef, note }: Obse
       ? { quotient: Number(quotient), remainder: remainder === '' ? 0 : Number(remainder) }
       : null
   const slipLine = problem && slip && typed ? slipLineOf(slip, problem, typed) : null
+  // What the kid sees: a miss in the last round shows the answer (the shell's `round >= maxRounds`)
+  const showAnswer = state.item.round >= DIVIDE_MAX_ROUNDS
+  const head = problem ? divideFeedbackOf(problem, typed, showAnswer, shows !== false).head : ''
   return (
     <div
       data-component="divide-observer-view"
@@ -103,29 +108,17 @@ export function DivideObserverView({ state, isDark, aside, itemRef, note }: Obse
         {aside}
       </div>
 
-      {judged && problem && (
+      {judged && problem && verdict === 'correct' && (
         <PracticeFeedback
-          isCorrect={verdict === 'correct'}
+          isCorrect
           correctAnswer={state.currentProblem.answer}
           showCorrectAnswer={false}
         />
       )}
 
-      {/* The slip the server named, once it stored the try (§7.4); nothing before */}
-      {judged && verdict === 'incorrect' && problem && slipLine && (
-        <div
-          data-element="divide-watch-slip"
-          data-slip={slip ?? undefined}
-          className={css({
-            maxWidth: '24rem',
-            textAlign: 'center',
-            fontSize: '1rem',
-            fontWeight: 'bold',
-            color: isDark ? 'gray.100' : 'gray.900',
-          })}
-        >
-          {slipLine}
-        </div>
+      {/* A miss: the kid's card, with the slip the server named once it stored the try (§7.4) */}
+      {judged && problem && verdict === 'incorrect' && (
+        <DivideFeedbackCard head={head} slip={slip} line={slipLine} isDark={isDark} />
       )}
 
       {note}

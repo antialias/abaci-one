@@ -90,7 +90,8 @@ function watched(over: Partial<BroadcastState>, stored?: { slip: string | null }
 describe('DivideObserverView (§7.4)', () => {
   const view = (state: BroadcastState) =>
     render(<DivideObserverView state={state} presentation="divide" isDark={false} />).container
-  const slipOf = (c: Element) => q(c, '[data-element="divide-watch-slip"]')
+  const slipOf = (c: Element) =>
+    q(c, '[data-component="divide-feedback"] [data-element="divide-slip"]')
 
   it('right: the verdict, no slip line', () => {
     const c = view(watched({ studentAnswer: '21 r 2', isCorrect: true }, { slip: null }))
@@ -103,8 +104,35 @@ describe('DivideObserverView (§7.4)', () => {
     const c = view(
       watched({ studentAnswer: '20 r 6', isCorrect: false }, { slip: 'remainder-too-big' })
     )
-    expect(slipOf(c)?.textContent).toBe(SLIP_LINE)
+    expect(slipOf(c)?.getAttribute('data-line')).toBe(SLIP_LINE)
     expect(slipOf(c)?.getAttribute('data-slip')).toBe('remainder-too-big')
+    expect(q(c, '[data-component="divide-feedback"]')?.textContent).toMatch(/^Not quite\./)
+  })
+
+  it('in the last round, what the kid sees: the answer, and the stored slip line', () => {
+    const last = { partIndex: 0, itemId: 'd0', doOver: false, round: 2 }
+    const c = view(
+      watched(
+        { studentAnswer: '20 r 6', isCorrect: false, item: last },
+        { slip: 'remainder-too-big' }
+      )
+    )
+    const card = q(c, '[data-component="divide-feedback"]')
+    expect(card?.textContent).toMatch(/^The answer was 21 r 2/)
+    expect(slipOf(c)?.getAttribute('data-line')).toBe(SLIP_LINE)
+    // The kid's card, drawn from the same words
+    const kid = render(
+      <DivideFeedback problem={problem} said={slipped} showAnswer showRemainder isDark={false} />
+    ).container
+    expect(card?.textContent).toBe(kid.textContent)
+    // An earlier round: not yet
+    const one = { ...last, round: 1 }
+    expect(
+      q(
+        view(watched({ studentAnswer: '20 r 6', isCorrect: false, item: one })),
+        '[data-component="divide-feedback"]'
+      )?.textContent
+    ).toBe('Not quite.')
   })
 
   it("the server's slip, not a recomputation", () => {
