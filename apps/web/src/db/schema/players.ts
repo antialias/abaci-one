@@ -121,6 +121,14 @@ export const players = sqliteTable(
      * Codes expire after 7 days — expired codes are rejected at link time.
      */
     familyCodeGeneratedAt: integer('family_code_generated_at', { mode: 'timestamp' }),
+
+    /**
+     * Rods on this kid's own abacus (1-30), set by a grown-up; null = nobody
+     * has said yet. Two kids of one account can have different abaci, which
+     * the account's `abacus_settings.physical_abacus_columns` cannot say.
+     * Read through `abacusRodsOf` (lib/curriculum/abacus-rods.ts).
+     */
+    abacusRods: integer('abacus_rods'),
   },
   (table) => ({
     /** Index for fast lookups by userId */

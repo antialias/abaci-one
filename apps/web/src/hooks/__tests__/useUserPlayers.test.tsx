@@ -36,6 +36,7 @@ describe('useUserPlayers hooks', () => {
     birthday: null,
     familyCode: 'FAM-123456',
     familyCodeGeneratedAt: null,
+    abacusRods: null,
   }
 
   const mockPlayerWithSkillData: StudentWithSkillData = {
@@ -104,6 +105,7 @@ describe('useUserPlayers hooks', () => {
       birthday: null,
       familyCode: 'FAM-NEW123',
       familyCodeGeneratedAt: null,
+      abacusRods: null,
     }
 
     describe('optimistic updates', () => {

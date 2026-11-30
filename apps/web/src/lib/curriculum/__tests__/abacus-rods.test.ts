@@ -1,12 +1,14 @@
 /**
  * @vitest-environment node
  *
- * The rods a kid may use (number size N5): the account's
- * `abacus_settings.physical_abacus_columns`, 4 with no settings row; and
- * the widest term that leaves a rod for the answer. Arithmetic's two loads
- * publish the rods as a fact.
+ * The rods a kid may use (number size N5): the kid's own
+ * `players.abacus_rods`, else the account's
+ * `abacus_settings.physical_abacus_columns`, else 4; and the widest term
+ * that leaves a rod for the answer. Arithmetic's two loads publish the
+ * rods as a fact, per kid.
  */
 
+import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as schema from '@/db/schema'
 import {
@@ -58,7 +60,7 @@ describe('abacusRodsOf', () => {
     expect(await abacusRodsOf(playerId)).toBe(7)
   })
 
-  it("is the account's, so every kid of the account reads the same", async () => {
+  it("is the account's for every kid of the account that has not said", async () => {
     await ephemeralDb.db.insert(schema.abacusSettings).values({ userId, physicalAbacusColumns: 9 })
     await ephemeralDb.db.insert(schema.players).values({
       id: 'rods-sibling',
@@ -70,6 +72,54 @@ describe('abacusRodsOf', () => {
       createdAt: new Date(),
     })
     expect(await abacusRodsOf('rods-sibling')).toBe(9)
+  })
+
+  it("is the kid's own rods over the account's", async () => {
+    await ephemeralDb.db.insert(schema.abacusSettings).values({ userId, physicalAbacusColumns: 5 })
+    await ephemeralDb.db
+      .update(schema.players)
+      .set({ abacusRods: 17 })
+      .where(eq(schema.players.id, playerId))
+    expect(await abacusRodsOf(playerId)).toBe(17)
+  })
+
+  it("is the kid's own rods with no account row", async () => {
+    await ephemeralDb.db
+      .update(schema.players)
+      .set({ abacusRods: 13 })
+      .where(eq(schema.players.id, playerId))
+    expect(await abacusRodsOf(playerId)).toBe(13)
+  })
+
+  it("falls back from a cleared kid's rods to the account's, then to 4", async () => {
+    await ephemeralDb.db
+      .update(schema.players)
+      .set({ abacusRods: null })
+      .where(eq(schema.players.id, playerId))
+    expect(await abacusRodsOf(playerId)).toBe(4)
+    await ephemeralDb.db.insert(schema.abacusSettings).values({ userId, physicalAbacusColumns: 7 })
+    expect(await abacusRodsOf(playerId)).toBe(7)
+  })
+
+  it('gives two kids of one account their own numbers, as `facts.abacusRods`', async () => {
+    await ephemeralDb.db.insert(schema.abacusSettings).values({ userId, physicalAbacusColumns: 4 })
+    await ephemeralDb.db
+      .update(schema.players)
+      .set({ abacusRods: 17 })
+      .where(eq(schema.players.id, playerId))
+    await ephemeralDb.db.insert(schema.players).values({
+      id: 'rods-sibling',
+      userId,
+      name: 'Sibling',
+      emoji: '🧪',
+      color: '#4F46E5',
+      isActive: true,
+      createdAt: new Date(),
+    })
+    const factsOf = async (id: string) =>
+      arithmeticPlanner.facts?.(await arithmeticPlanner.loadContext(id, new Date()))
+    expect((await factsOf(playerId))?.abacusRods).toBe(17)
+    expect((await factsOf('rods-sibling'))?.abacusRods).toBe(4)
   })
 
   it("is published by arithmetic's standing load as `facts.abacusRods`", async () => {

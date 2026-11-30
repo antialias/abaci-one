@@ -91,6 +91,7 @@ export function PracticeGameModeProvider({
         birthday: null,
         familyCode: null,
         familyCodeGeneratedAt: null,
+        abacusRods: null,
       },
     ],
     [student, playerId]

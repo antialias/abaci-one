@@ -33,6 +33,7 @@ function makePlayer(
     isExpungeable: false,
     familyCode: null,
     familyCodeGeneratedAt: null,
+    abacusRods: null,
   }
 }
 
