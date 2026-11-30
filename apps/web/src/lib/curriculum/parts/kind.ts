@@ -176,6 +176,16 @@ export interface LevelInfo {
    * a level a grown-up nudged to in this visit, before the server reads it
    */
   labels?: readonly string[]
+  /**
+   * A line the level panel shows under the label: how the level moves, or
+   * why it does not yet (number size N6). No reader yet.
+   */
+  note?: string
+  /**
+   * The highest level a grown-up's Harder may set, when below `of` (a cap,
+   * number size N6); absent means `of`. No reader yet.
+   */
+  max?: number
 }
 
 /**
@@ -194,6 +204,18 @@ export interface KidFacts {
    * from the complement skills among them (K9).
    */
   practisingSkillIds?: readonly string[]
+  /**
+   * The rods of the kid's abacus (number size N5): `abacusRodsOf` in
+   * `lib/curriculum/abacus-rods.ts`, the account's setting or its default 4,
+   * not a measured fact about the kid's abacus. Published by arithmetic.
+   */
+  abacusRods?: number
+  /**
+   * The skill ids arithmetic's BKT counts as weak (`identifyWeakSkills`,
+   * confidently low P(known)); absent with no BKT results or none weak
+   * (counting by CB6.1). Published by arithmetic.
+   */
+  weakSkillIds?: readonly string[]
 }
 
 /** A presentation's name on screen. */

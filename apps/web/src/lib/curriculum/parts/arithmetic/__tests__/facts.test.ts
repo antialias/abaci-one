@@ -3,8 +3,10 @@
  *
  * Arithmetic's facts for other kinds (A28.7 `KidFacts`, K7, K9):
  * `widestAnswerDigits`, the digits of the widest answer among its recent
- * counted tries; and `practisingSkillIds`, the skills in practice. Each
- * absent with none, and with no skill turned on.
+ * counted tries; `practisingSkillIds`, the skills in practice;
+ * `abacusRods`, the account's rods (number size N5); and `weakSkillIds`,
+ * what `identifyWeakSkills` answers (counting by CB6.1). Each absent with
+ * none, and with no skill turned on.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { practisingSkillIdsOf, widestAnswerDigitsOf } from '../facts'
@@ -47,7 +49,8 @@ describe("arithmetic's planner publishes it", () => {
   const ctx = (
     widestAnswerDigits: number | undefined,
     noSkills = false,
-    practisingSkillIds?: string[]
+    practisingSkillIds?: string[],
+    more: { abacusRods?: number; weakSkillIds?: string[] } = {}
   ) =>
     ({
       standing: {},
@@ -55,6 +58,7 @@ describe("arithmetic's planner publishes it", () => {
       session: null,
       widestAnswerDigits,
       practisingSkillIds,
+      ...more,
     }) as unknown as ArithmeticContext
 
   it('as `facts.widestAnswerDigits`', () => {
@@ -71,6 +75,31 @@ describe("arithmetic's planner publishes it", () => {
     expect(arithmeticPlanner.facts?.(ctx(2, false, ['fiveComplements.4=5-1']))).toEqual({
       widestAnswerDigits: 2,
       practisingSkillIds: ['fiveComplements.4=5-1'],
+    })
+  })
+
+  it('and the rods as `facts.abacusRods` (number size N5)', () => {
+    expect(arithmeticPlanner.facts?.(ctx(undefined, true, undefined, { abacusRods: 4 }))).toEqual({
+      abacusRods: 4,
+    })
+  })
+
+  it('and the weak skills as `facts.weakSkillIds` (counting by CB6.1)', () => {
+    expect(
+      arithmeticPlanner.facts?.(
+        ctx(2, false, ['basic.+1'], { abacusRods: 5, weakSkillIds: ['basic.+1'] })
+      )
+    ).toEqual({
+      widestAnswerDigits: 2,
+      practisingSkillIds: ['basic.+1'],
+      abacusRods: 5,
+      weakSkillIds: ['basic.+1'],
+    })
+  })
+
+  it('and no weak skills when there are none', () => {
+    expect(arithmeticPlanner.facts?.(ctx(2, false, undefined, { weakSkillIds: [] }))).toEqual({
+      widestAnswerDigits: 2,
     })
   })
 })
