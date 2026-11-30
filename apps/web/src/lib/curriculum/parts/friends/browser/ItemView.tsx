@@ -29,7 +29,7 @@ import { FRIENDS_KIND, FRIENDS_PRESENTATION, friendsAnswerOf, friendsContentOf }
 import { friendsLevel } from '../levels'
 import { FriendsSentence } from './Sentence'
 import type { FriendsAttempt, FriendsOutgoing, FriendsTryItem } from './types'
-import { useItemClock } from './useItemClock'
+import { useItemClock } from '@/components/practice/session/useItemClock'
 
 /** C56 */
 export const TIME_UP = "Time's up."
