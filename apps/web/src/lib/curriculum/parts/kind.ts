@@ -222,6 +222,29 @@ export interface KidFacts {
    * weak skill, no BKT results, or a classic (non-adaptive) session.
    */
   weakSkillIds?: readonly string[]
+  /**
+   * The skill ids that pass the per-skill test Linear and Flash use (the
+   * linear-readiness explanation's `readyBeforeVetoSkillIds`, the set before
+   * the teacher's vetoes), so Multiply and Divide open on named skills
+   * (multiply-divide §4). Arithmetic publishes it from the explanation its
+   * load already computed for Flash or Listening; absent when the load
+   * computed none (both their flags off) or no skill passes.
+   */
+  solidSkillIds?: readonly string[]
+  /**
+   * The kuku facts by standing from the Times tables history, by line id
+   * (`'3x4'`: 3 fours; both orders are lines): `known` = the last three
+   * first tries of the line all right, `shaky` = seen and not known
+   * (multiply-divide §4.1). Absent without a history. Published by the
+   * Times tables planner.
+   */
+  tableFacts?: { known: readonly string[]; shaky: readonly string[] }
+  /**
+   * Multiply's level on its ladder (`nextLevel`, no nudge); absent with no
+   * Multiply history, which reads as 1 (multiply-divide §4.3). Published by
+   * Multiply's planner; Divide opens on it.
+   */
+  multiplyLevel?: number
 }
 
 /** A presentation's name on screen. */
@@ -270,6 +293,13 @@ export interface ItemFacts {
   /** The numbers the item shows, in order (arithmetic: the problem's terms) */
   operands: number[]
   answer: number
+  /**
+   * How the operands combine; absent = `+`, a sum (every kind before
+   * multiply-divide §11). `answer` is the product, or the quotient.
+   */
+  operator?: '×' | '÷'
+  /** A division's remainder; absent = none */
+  remainder?: number
   /** Why the planner chose the item (focus, review, a challenge…) */
   purpose?: string
 }

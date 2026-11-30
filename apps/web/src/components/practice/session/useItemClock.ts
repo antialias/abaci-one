@@ -1,7 +1,9 @@
 'use client'
 
 /**
- * Friends of 5 and 10's clock (A34.1, levels 2 and 3): time is up `limitMs`
+ * A per-item clock shared by the kinds that time an item (multiply-divide
+ * §7.1 moved it here from Friends' folder: Friends of 5 and 10 at levels 2
+ * and 3, Times tables at levels 6 and 7). Time is up `limitMs`
  * after the item started showing. It runs only while `running` (the item is
  * showing and listening); if it stops before time is up, the next start is
  * in full and counts a replay. A new `runKey` (another try) starts afresh.
