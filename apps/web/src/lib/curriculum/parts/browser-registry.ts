@@ -33,6 +33,7 @@ import {
   arithmeticSlotsOf,
 } from './arithmetic/result-view'
 import { countingSessionKind } from './counting-by/browser'
+import { divideSessionKind } from './divide/browser'
 import { friendsSessionKind } from './friends/browser'
 import {
   type CellsPlan,
@@ -56,6 +57,7 @@ const browserKinds: ReadonlyMap<string, AnySessionKind> = new Map([
   [countingSessionKind.id, countingSessionKind as unknown as AnySessionKind],
   [timesTablesSessionKind.id, timesTablesSessionKind as unknown as AnySessionKind],
   [multiplySessionKind.id, multiplySessionKind as unknown as AnySessionKind],
+  [divideSessionKind.id, divideSessionKind as unknown as AnySessionKind],
 ])
 
 /** The part's browser half; undefined for a kind this image does not know (the shell shows loading). */

@@ -103,6 +103,17 @@ export interface TryRow {
   practiceOnly: boolean
   excluded: boolean
   answer: number
+  /**
+   * The answer as a screen prints it, from the try's kind (`answerTextOf`),
+   * when the number alone does not say it; absent = print `answer`
+   */
+  answerText?: string
+  /**
+   * The right answer as a screen prints it, from the try's kind
+   * (`rightAnswerTextOf`), when the item's number alone does not say it;
+   * absent = print the item's answer
+   */
+  rightAnswerText?: string
   /** The try's contribution to active time; null when it has no timing sample */
   effectiveMs: number | null
   recordedAt: number | null
@@ -833,11 +844,29 @@ export function buildSessionReport(input: SessionReportInput): SessionReport {
       practiceOnly: t.practiceOnly,
       excluded: isExcludedTry(t.result),
       answer: t.answer,
+      ...answerTextField(plan, t),
       effectiveMs: effectiveMsOf(t),
       recordedAt: msOf(t.recordedAt),
     })),
     glitches: glitchesOf(input.glitches),
   }
+}
+
+/**
+ * The try's answer texts from its kind, as optional fields (each absent when
+ * the number says it): what was typed, and the right answer
+ */
+function answerTextField(
+  plan: Pick<SessionPlan, 'parts'>,
+  t: Try
+): { answerText?: string; rightAnswerText?: string } {
+  const part = plan.parts[t.partIndex]
+  const kind = part ? findPartKind(part) : undefined
+  if (!kind) return {}
+  const record = { result: t.result, outcome: t.outcome, payload: t.payload }
+  const text = kind.answerTextOf?.(record)
+  const right = kind.rightAnswerTextOf?.(record)
+  return { ...(text ? { answerText: text } : {}), ...(right ? { rightAnswerText: right } : {}) }
 }
 
 // ============================================================================
