@@ -213,9 +213,16 @@ async function expectReachable(page: Page, action: string) {
     const onTop = await el.evaluate((node) => {
       const r = node.getBoundingClientRect()
       const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
-      return hit !== null && (hit === node || node.contains(hit))
+      const area = node.closest('[data-help]')
+      return {
+        ok: hit !== null && (hit === node || node.contains(hit)),
+        hit: hit?.closest('[data-component]')?.getAttribute('data-component') ?? hit?.tagName,
+        y: Math.round(r.y),
+        areaTop: area ? Math.round(area.getBoundingClientRect().y) : null,
+        scrollTop: area?.scrollTop ?? null,
+      }
     })
-    expect(onTop, `${action} is not covered`).toBe(true)
+    expect(onTop.ok, `${action} is not covered: ${JSON.stringify(onTop)}`).toBe(true)
   }).toPass({ timeout: 5000 })
 }
 

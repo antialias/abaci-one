@@ -468,12 +468,17 @@ export function MultiplyItemView({
           // is StepHelp's, beside Back/Next. The 1.75rem on top compensates
           // for the shell placing this box under the session bar, which is
           // taller than the shell's fixed top allows; it goes when Gitea #51
-          // gives the shell the bar's real height
+          // gives the shell the bar's real height. The same strip is told to
+          // the browser as scroll padding, so a scroll to a control (focus, a
+          // screen reader, scrollIntoView) stops below the bar, not under it.
+          // A step change keeps the scroll where it is: Next stays under the
+          // finger that pressed it
           '&[data-help="open"]': {
             justifyContent: 'flex-start',
             overflowY: 'auto',
             overscrollBehavior: 'contain',
             padding: { base: '1.75rem 0.25rem 0.5rem', md: '1.5rem 2rem' },
+            scrollPaddingTop: { base: '1.75rem', md: '1.5rem' },
           },
         })}
         data-help={helpOpen ? 'open' : 'closed'}
