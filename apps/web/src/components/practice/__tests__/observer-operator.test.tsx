@@ -134,7 +134,7 @@ describe("the kid's answer as typed (TryRow.answerText)", () => {
     const live = render(<LiveResultsPanel report={report} results={typed} isDark={false} />)
     expect(textOf(live.container)).toContain('86 ÷ 4 = 21 r 2said 21 r 6')
     const inline = render(
-      <LiveSessionReportInline report={report} results={typed} isDark={false} />
+      <LiveSessionReportInline report={report} results={typed} isDark={false} onBack={vi.fn()} />
     )
     expect(textOf(inline.container)).toContain('said 21 r 6')
   })
