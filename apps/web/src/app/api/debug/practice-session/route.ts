@@ -7,8 +7,7 @@ import {
   type PracticePlan,
   playerSessionPreferences,
 } from '@/db/schema/player-session-preferences'
-import { DEFAULT_PLAN_CONFIG } from '@/db/schema/session-plan-helpers'
-import type { GameBreakSettings, GeneratedProblem, SessionPart } from '@/db/schema/session-plans'
+import type { GameBreakSettings, GeneratedProblem } from '@/db/schema/session-plans'
 import { subscriptions } from '@/db/schema/subscriptions'
 import { PRACTICE_APPROVED_GAMES } from '@/lib/arcade/practice-approved-game-list'
 import { withAuth } from '@/lib/auth/withAuth'
@@ -19,22 +18,15 @@ import {
   initializeStudent,
   startSessionPlan,
 } from '@/lib/curriculum'
-import { DEFAULT_PROBLEM_GENERATION_MODE } from '@/lib/curriculum/config'
-import { arithmeticPlanner } from '@/lib/curriculum/parts/arithmetic/planner'
+import { buildSizedParts, SIZE_STEPS } from '@/lib/curriculum/parts/arithmetic/planner'
 import { FLASH_STEPS } from '@/lib/curriculum/parts/arithmetic/presentations/flash-anzan/levels'
 import {
   LISTENING_STEPS,
   listeningLevel,
 } from '@/lib/curriculum/parts/arithmetic/presentations/listening/levels'
 import { buildListeningPart } from '@/lib/curriculum/parts/arithmetic/presentations/listening/planner'
-import {
-  DEFAULT_SIZE_CONFIG,
-  isSizePresentation,
-} from '@/lib/curriculum/parts/arithmetic/size/entry'
-import { SIZE_STEPS } from '@/lib/curriculum/parts/arithmetic/size/levels'
-import { sizeContextOf } from '@/lib/curriculum/parts/arithmetic/size/planner'
 import { buildCountingPart, COUNTING_STEPS } from '@/lib/curriculum/parts/counting-by/planner'
-import { type LoadRequest, loadPlanners } from '@/lib/curriculum/parts/planner-registry'
+import { loadPlanners } from '@/lib/curriculum/parts/planner-registry'
 import { partKinds } from '@/lib/curriculum/parts/registry'
 import {
   buildTimesTablesPart,
@@ -627,90 +619,6 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
 }
 
 /**
- * The session's Abacus, Visualize and Linear parts built again at a number
- * size level (N9.3) by arithmetic's own planner: its session load, then its
- * `plan` with a size context planted ready (the kid's skills in practice as
- * the solid set, no length rule, no ladder history) and the level as a
- * grown-up's nudge on every one of those parts. Visualize and Linear's cap
- * reads the plan's own Abacus part, as in production: without one they stay
- * at the kid's Abacus level. So the size rules (`sizePlanOf`: the cap, the stretch count and
- * slots, the part's `size`) are arithmetic's, not a copy. Visualize and
- * Linear stay behind Abacus as the planner keeps them: at level 1 they do
- * not stretch.
- */
-async function sizedPartsOf(
-  playerId: string,
-  parts: readonly SessionPart[],
-  opts: { level: number; share: number; durationMinutes: number; problemsPerPart: number }
-): Promise<Map<number, SessionPart>> {
-  const nudge = { level: { level: opts.level, at: new Date().toISOString() } }
-  const planParts = parts
-    .filter((p) => isSizePresentation(p.presentation ?? p.type))
-    .map((p) => ({
-      part: {
-        kind: 'arithmetic',
-        presentation: p.presentation ?? p.type,
-        share: 1,
-        gameAfter: p.gameAfter ?? true,
-        // Linear's settings hold its abacus choice beside the nudge; without
-        // one its parser drops the whole value
-        settings:
-          (p.presentation ?? p.type) === 'linear' ? { abacus: 'automatic', ...nudge } : nudge,
-      },
-      partNumber: p.partNumber,
-      minutes: p.estimatedMinutes,
-    }))
-  const request: LoadRequest = {
-    plan: { parts: planParts.map((p) => p.part) },
-    durationMinutes: opts.durationMinutes,
-    config: DEFAULT_PLAN_CONFIG,
-    problemGenerationMode: DEFAULT_PROBLEM_GENERATION_MODE,
-    // The stretch slots at their fixed places (every round(1 / share)-th)
-    shufflePurposes: false,
-    comfortAdjustment: 0,
-    overrideProblemsPerPart: opts.problemsPerPart,
-  }
-  const loaded = await arithmeticPlanner.loadContext(playerId, new Date(), request)
-  const skillMastery = await db
-    .select()
-    .from(schema.playerSkillMastery)
-    .where(eq(schema.playerSkillMastery.playerId, playerId))
-  const practising = skillMastery.filter((s) => s.practiceLevel !== 'none').map((s) => s.skillId)
-  const ctx = {
-    ...loaded,
-    size: sizeContextOf({
-      config: { ...DEFAULT_SIZE_CONFIG, stretchShare: opts.share, minTerms: 0 },
-      rods: loaded.abacusRods ?? 4,
-      rows: [],
-      explanation: { readyBeforeVetoSkillIds: new Set(practising), frontier: null },
-      skillMastery,
-      linearReadySkillIds: null,
-      history: [],
-      // Production's rule: the head's cap reads the plan's own Abacus part, so
-      // a plan with none keeps Visualize and Linear behind the kid's Abacus
-      abacusSettings: planParts.find((p) => p.part.presentation === 'abacus')?.part.settings,
-    }),
-  }
-  const facts = arithmeticPlanner.facts?.(ctx) ?? {}
-  const built = new Map<number, SessionPart>()
-  for (const p of planParts) {
-    const [part] = await arithmeticPlanner.plan(
-      {
-        part: p.part,
-        firstPartNumber: p.partNumber,
-        minutes: p.minutes,
-        fraction: 1 / parts.length,
-        level: null,
-      },
-      ctx,
-      { ...request, facts }
-    )
-    built.set(p.partNumber, part)
-  }
-  return built
-}
-
-/**
  * POST /api/debug/practice-session
  *
  * Creates a debug practice session atomically:
@@ -753,7 +661,7 @@ async function sizedPartsOf(
  *
  * `sizeLevel: n` (1 to the size ladder's steps) builds the preset's Abacus,
  * Visualize and Linear parts at number size level n, as the `number-size`
- * preset builds its part (`sizedPartsOf`; level 2: 3-digit numbers, no
+ * preset builds its part (`buildSizedParts`, arithmetic's planner's own build; level 2: 3-digit numbers, no
  * stretch; Visualize and Linear only beside an Abacus part, as in
  * production: `number-size-trio`). With `playerId` it builds for that kid (a
  * seeded one: Linear runs only for a kid it is ready for), and that kid's
@@ -1121,9 +1029,9 @@ export const POST = withAuth(
         (sizeLevelBody as number | undefined) ?? ('sizeAt' in config ? config.sizeAt : undefined)
       if (sizeAt !== undefined) {
         const held = (await getSessionPlan(plan.id))?.parts ?? plan.parts
-        const sized = await sizedPartsOf(player.id, held, {
+        const sized = await buildSizedParts(player.id, held, {
           level: sizeAt,
-          share: 'sizeShare' in config ? config.sizeShare : DEFAULT_SIZE_CONFIG.stretchShare,
+          share: 'sizeShare' in config ? config.sizeShare : undefined,
           durationMinutes: config.durationMinutes,
           problemsPerPart: config.overrideProblemsPerPart,
         })
