@@ -21,7 +21,7 @@
 import {
   DIVIDE_LEVELS,
   DIVIDE_NEEDS,
-  fit,
+  fit as levelsFit,
   MULTIPLY_LEVELS,
   MULTIPLY_NEEDS,
   multiplySkillFit,
@@ -319,7 +319,7 @@ export function multiplyItems(
   // Every problem of a level within `fit` fits the rods (`rodsFor` is the level's most)
   const level = clampLevel(
     inputs.level,
-    Math.min(fit(MULTIPLY_LEVELS, inputs.rods), multiplySkillFit(rules.allowed))
+    Math.min(levelsFit(MULTIPLY_LEVELS, inputs.rods), multiplySkillFit(rules.allowed))
   )
   if (level === null) return []
   const shape = multiplyShape(level)
@@ -354,7 +354,7 @@ export function divideItems(
   random: () => number = Math.random,
   newId: () => string = () => crypto.randomUUID()
 ): DivideItem[] {
-  const level = clampLevel(inputs.level, fit(DIVIDE_LEVELS, inputs.rods))
+  const level = clampLevel(inputs.level, levelsFit(DIVIDE_LEVELS, inputs.rods))
   if (level === null) return []
   const shape = divideShape(level)
   const estimate = DIVIDE_LEVELS[level - 1].estimate

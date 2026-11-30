@@ -26,7 +26,7 @@ import {
 import {
   DIVIDE_LEVELS,
   DIVIDE_NEEDS,
-  fit,
+  fit as levelsFit,
   MULTIPLY_LEVELS,
   MULTIPLY_NEEDS,
   multiplySkillFit,
@@ -114,7 +114,7 @@ describe('multiplyItems (T7)', () => {
   it('never needs more rods than the kid has, never repeats running, never draws a shaky line', () => {
     const shaky = new Set(['7x8', '8x7', '6x7', '7x6'])
     for (const rods of [3, 4, 5, 9, 17]) {
-      for (let level = 1; level <= fit(MULTIPLY_LEVELS, rods); level++) {
+      for (let level = 1; level <= levelsFit(MULTIPLY_LEVELS, rods); level++) {
         const items = multiplyItems(
           inputs({
             level,
@@ -261,8 +261,8 @@ describe('the level and the rods (never throws, always fits)', () => {
           const p = inputs({ level: level as number, rods, solid, count: 4 })
           const m = multiplyItems(p, seeded(rods), counter())
           const d = divideItems(p, seeded(rods), counter())
-          expect(m).toHaveLength(fit(MULTIPLY_LEVELS, rods) === 0 ? 0 : 4)
-          expect(d).toHaveLength(fit(DIVIDE_LEVELS, rods) === 0 ? 0 : 4)
+          expect(m).toHaveLength(levelsFit(MULTIPLY_LEVELS, rods) === 0 ? 0 : 4)
+          expect(d).toHaveLength(levelsFit(DIVIDE_LEVELS, rods) === 0 ? 0 : 4)
           for (const item of m) {
             expect(
               rodsOf({ op: 'multiply', multiplicand: item.a, multiplier: item.b })
@@ -315,7 +315,7 @@ describe('divideItems (T7)', () => {
 
   it('never needs more rods than the kid has, never repeats running', () => {
     for (const rods of [3, 4, 5, 17]) {
-      for (let level = 1; level <= fit(DIVIDE_LEVELS, rods); level++) {
+      for (let level = 1; level <= levelsFit(DIVIDE_LEVELS, rods); level++) {
         const items = divideItems(
           inputs({ level, rods, solid: new Set(ALL_SKILLS) }),
           seeded(rods * 100 + level),

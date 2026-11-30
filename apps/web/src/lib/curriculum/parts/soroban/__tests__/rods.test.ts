@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { divideShape, multiplyShape } from '../generate'
-import { DIVIDE_LEVELS, fit, MULTIPLY_LEVELS } from '../levels'
+import { DIVIDE_LEVELS, fit as levelsFit, MULTIPLY_LEVELS } from '../levels'
 import { rodsOf } from '../steps'
 
 describe('rodsFor', () => {
@@ -91,21 +91,21 @@ describe('fit', () => {
   it('is a prefix of both ladders at 3 … 21 rods', () => {
     for (const levels of [MULTIPLY_LEVELS, DIVIDE_LEVELS]) {
       for (let rods = 3; rods <= 21; rods++) {
-        const n = fit(levels, rods)
+        const n = levelsFit(levels, rods)
         levels.forEach((l, i) => expect(l.rodsFor <= rods).toBe(i < n))
       }
     }
   })
 
   it('3 rods fit Multiply 2 and Divide 2; 4 rods Multiply 6 and Divide 8; 5 the whole', () => {
-    expect(fit(MULTIPLY_LEVELS, 3)).toBe(2)
-    expect(fit(DIVIDE_LEVELS, 3)).toBe(2)
-    expect(fit(MULTIPLY_LEVELS, 4)).toBe(6)
-    expect(fit(DIVIDE_LEVELS, 4)).toBe(8)
-    expect(fit(MULTIPLY_LEVELS, 5)).toBe(8)
-    expect(fit(DIVIDE_LEVELS, 5)).toBe(10)
-    expect(fit(MULTIPLY_LEVELS, 17)).toBe(8)
-    expect(fit(MULTIPLY_LEVELS, 2)).toBe(0)
+    expect(levelsFit(MULTIPLY_LEVELS, 3)).toBe(2)
+    expect(levelsFit(DIVIDE_LEVELS, 3)).toBe(2)
+    expect(levelsFit(MULTIPLY_LEVELS, 4)).toBe(6)
+    expect(levelsFit(DIVIDE_LEVELS, 4)).toBe(8)
+    expect(levelsFit(MULTIPLY_LEVELS, 5)).toBe(8)
+    expect(levelsFit(DIVIDE_LEVELS, 5)).toBe(10)
+    expect(levelsFit(MULTIPLY_LEVELS, 17)).toBe(8)
+    expect(levelsFit(MULTIPLY_LEVELS, 2)).toBe(0)
   })
 
   it('the ladders are numbered 1 … n and rod-monotone (D7)', () => {
