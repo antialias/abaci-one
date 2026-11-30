@@ -374,10 +374,15 @@ export function GenericSetupPhase<
             margin: isCompact ? '0' : '0 -16px -12px -16px',
             padding: isCompact ? '0' : { base: '12px 16px', md: '16px' },
             ...(isCompact && {
+              // A solid strip across the card, the options scrolling under it
               '@media (orientation: landscape) and (max-height: 500px)': {
                 position: 'sticky',
-                background: 'rgba(255,255,255,0.95)',
-                paddingBlock: '8px',
+                backgroundColor: 'white',
+                boxShadow: '0 -8px 12px -8px rgba(0, 0, 0, 0.15)',
+                // Edge to edge, and down over the scroller's own foot padding
+                bottom: '-12px',
+                marginInline: '-16px',
+                padding: '8px 16px 12px',
               },
             }),
           })}

@@ -438,7 +438,12 @@ test.describe('The practice shell (Gitea #51)', () => {
           : off.map((b) => `${Math.round(b.top)}-${Math.round(b.bottom)}`).join(' ')
       }, selector)
 
-    async function openBreak(page: Page, request: APIRequestContext, game: string) {
+    async function openBreak(
+      page: Page,
+      request: APIRequestContext,
+      game: string,
+      layout: 'landscape' | 'portrait' = 'landscape'
+    ) {
       const created = await page.request.post('/api/debug/practice-session', {
         data: { preset: 'game-break' },
       })
@@ -466,7 +471,7 @@ test.describe('The practice shell (Gitea #51)', () => {
       if (await notice.isVisible())
         await page.locator('[data-action="continue-abacus-notice"]').click()
       await expect(
-        page.locator('[data-component="numeric-keypad"][data-layout="landscape"]')
+        page.locator(`[data-component="numeric-keypad"][data-layout="${layout}"]`)
       ).toBeVisible()
       await answerArithmetic(page, request, String(playerId), String(sessionId), { touch: true })
       await page.locator('[data-action="skip-transition"]').click({ timeout: 15000 })
@@ -499,6 +504,29 @@ test.describe('The practice shell (Gitea #51)', () => {
           await expect.poll(() => allOnScreen(page, next), { timeout: 60000 }).toBe('on screen')
       })
     }
+
+    test("the break's memory quiz, phone upright: the digits are on screen and a tap enters one", async ({
+      page,
+      request,
+    }) => {
+      test.setTimeout(120_000)
+      await page.setViewportSize({ width: 390, height: 844 })
+      await openBreak(page, request, 'memory-quiz', 'portrait')
+      await page.getByRole('button', { name: 'Start Quiz' }).tap({ timeout: 30000 })
+      const digits = '[data-element="on-screen-digits"] button'
+      await expect.poll(() => allOnScreen(page, digits), { timeout: 60000 }).toBe('on screen')
+      const typed = page.locator('[data-element="typed-input"]')
+      const counts = page.locator('[data-element="quiz-counts"]')
+      const before = await counts.innerText()
+      await page.locator(digits).filter({ hasText: /^7$/ }).tap()
+      // The digit shows in the input, or (a whole number) is taken at once
+      await expect
+        .poll(
+          async () =>
+            (await typed.innerText()).includes('7') || (await counts.innerText()) !== before
+        )
+        .toBe(true)
+    })
 
     test("the break's constant explorer fills its box with no scroll", async ({
       page,

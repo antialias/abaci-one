@@ -442,6 +442,9 @@ export function MemoryGrid<TCard extends { id: string; matched: boolean }>({
         minHeight: 0,
         width: '100%',
         overflow: 'hidden',
+        // A phone held sideways (Gitea #54): a big deck at the cards'
+        // smallest size scrolls rather than being cut
+        '@media (orientation: landscape) and (max-height: 500px)': { overflow: 'auto' },
       })}
     >
       {/* Cards Grid - Consistent r×c Layout */}
@@ -459,7 +462,9 @@ export function MemoryGrid<TCard extends { id: string; matched: boolean }>({
         style={{
           display: 'grid',
           gap: '6px',
-          justifyContent: 'center',
+          // Centred, but a grid wider than its box overflows to the right
+          // only, where a scroll reaches it
+          justifyContent: 'safe center',
           maxWidth: '100%',
           margin: '0 auto',
           padding: '0 8px',

@@ -82,6 +82,9 @@ export function MemoryQuizGame() {
       <div
         style={{
           flex: 1,
+          // The break's box, not the quiz's content, sets the height, so the
+          // quiz scrolls inside it rather than running past the screen's foot
+          height: '100%',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'auto',
