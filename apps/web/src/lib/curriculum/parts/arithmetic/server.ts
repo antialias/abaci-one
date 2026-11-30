@@ -10,7 +10,7 @@
  * either side; the name follows the plan's module layout.
  */
 
-import type { SessionPart, SlotResult, TryEvidence } from '@/db/schema/session-plans'
+import type { ProblemSlot, SessionPart, SlotResult, TryEvidence } from '@/db/schema/session-plans'
 import type { KindTry, KindTryRecord, PartKind, Presentation } from '../kind'
 import {
   arithmeticItemFacts,
@@ -93,6 +93,21 @@ export function arithmeticEvidenceOf(
   const skills: unknown = row.skillsExercised
   if (!Array.isArray(skills)) return null
   return { skills: skills as string[], presentation: arithmeticPresentationOf(part) }
+}
+
+/**
+ * A try's stored payload on an Abacus, Visualize or Linear part: `{ kind }`,
+ * and for a stretch slot (number size N2) `size: { level, digits }`, the
+ * part's level and the slot's width, which the size ladder reads back
+ */
+export function stretchPayloadOf(
+  part: Pick<SessionPart, 'size'> | undefined,
+  slot: Pick<ProblemSlot, 'stretch'> | undefined
+): { kind: 'arithmetic'; size?: { level: number; digits: number } } {
+  const digits = slot?.stretch?.digits
+  if (typeof digits !== 'number') return { kind: 'arithmetic' }
+  const level = part?.size?.level
+  return { kind: 'arithmetic', size: { level: typeof level === 'number' ? level : 1, digits } }
 }
 
 export const arithmeticKind: PartKind<
@@ -210,13 +225,15 @@ export const arithmeticKind: PartKind<
         usedOnScreenAbacus: t.payload.usedOnScreenAbacus === true,
         ...(answered ? {} : { hadHelp: true, helpTrigger: 'manual' as const }),
       },
-      // Flash's and Listening's payloads carry their level and pacing from the part (K8, K10)
+      // Flash's and Listening's payloads carry their level and pacing from the part (K8, K10);
+      // a stretch slot's carries the part's size level and its width (number size N2),
+      // from the stored slot and part, never from what the tab sent
       payload:
         part && isFlashPart(part)
           ? flashPayloadOf(part, t.payload)
           : part && isListeningPart(part)
             ? listeningPayloadOf(part, t.payload)
-            : { kind: 'arithmetic' },
+            : stretchPayloadOf(part, slots[slotIndex]),
     }
   },
 }
