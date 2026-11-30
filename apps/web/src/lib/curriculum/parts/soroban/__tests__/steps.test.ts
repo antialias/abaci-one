@@ -7,6 +7,7 @@
  * every step names (T4).
  */
 import { describe, expect, it } from 'vitest'
+import { yieldToRunner } from '@/test/golden-plan-sample'
 import { createEmptySkillSet } from '@/types/tutorial'
 import { boardValue } from '../board'
 import { boardsOf, divideSteps, multiplySteps, RodsError, rodsOf, type Worked } from '../steps'
@@ -272,6 +273,43 @@ describe('the first-digit estimate (T3)', () => {
     expect(revisedOnce).toBeGreaterThan(0)
     expect(most.get(1)).toBe(5)
     for (let first = 2; first <= 9; first++) expect(most.get(first)).toBeLessThanOrEqual(2)
+  })
+
+  it('sets a 0 without a guess when the window is smaller than the divisor (164 ÷ 15)', () => {
+    const worked = divideSteps(164, 15, 5, 'first-digit')
+    expect(worked.steps.map((s) => s.kind)).toEqual([
+      'set',
+      'quotient',
+      'subtract',
+      'subtract',
+      'read',
+    ])
+    expect(boardsOf(worked)).toEqual([
+      '0 0 1 6 4',
+      '1 0 1 6 4',
+      '1 0 0 6 4',
+      '1 0 0 1 4',
+      '1 0 0 1 4',
+    ])
+    expect(worked.steps[1].say).toBe(
+      '15 fits into 16. Guess how many: 1. Put 1 two rods left of the 1.'
+    )
+    expect(worked.steps[4].say).toBe(
+      "15 doesn't fit into 14: this answer rod stays 0. The answer is on the left: 10. What's left on the right is the remainder: 14."
+    )
+    expect([worked.answer, worked.remainder]).toEqual([10, 14])
+  })
+
+  it('never revises a digit to 0, over every 2- and 3-digit ÷ 2-digit', async () => {
+    for (let dividend = 10; dividend <= 999; dividend++) {
+      for (let divisor = 10; divisor <= Math.min(99, dividend); divisor++) {
+        const worked = divideSteps(dividend, divisor, 5, 'first-digit')
+        for (const step of worked.steps) {
+          if (step.kind === 'revise') expect(step.table?.a).toBeGreaterThan(1)
+        }
+      }
+      if (dividend % 50 === 0) await yieldToRunner()
+    }
   })
 
   it('agrees with the exact mode for one-digit divisors', () => {

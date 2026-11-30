@@ -319,8 +319,9 @@ export function divideSteps(
     const board = work.digits()
     // The window: the (l + 1) rods right of the quotient rod
     const window = rodsNumber(board, p + 1, p + l + 1)
+    // A window smaller than the divisor holds no digit: 0, never a guess (DV-Q3)
     let q =
-      estimate === 'exact'
+      estimate === 'exact' || window < divisor
         ? Math.floor(window / divisor)
         : Math.min(9, Math.floor((10 * board[p + 1] + board[p + 2]) / fs[0]))
     if (q === 0) {
