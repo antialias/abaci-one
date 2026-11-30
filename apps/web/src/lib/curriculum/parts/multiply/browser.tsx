@@ -21,7 +21,12 @@ import { MultiplyItemCard } from './browser/ItemCard'
 import { MultiplyItemView } from './browser/ItemView'
 import { MultiplyObserverView, observedFactOf } from './browser/ObserverView'
 import { MultiplyTryCard } from './browser/TryCard'
-import type { MultiplyAttempt, MultiplyOutgoing, MultiplyTryItem } from './browser/types'
+import {
+  MULTIPLY_MAX_ROUNDS,
+  type MultiplyAttempt,
+  type MultiplyOutgoing,
+  type MultiplyTryItem,
+} from './browser/types'
 import {
   MULTIPLY_KIND,
   type MultiplyFact,
@@ -29,9 +34,6 @@ import {
   multiplyAnswerOf,
   multiplyContentOf,
 } from './content'
-
-/** Rounds a wrong try can be retried in (the server's cursor: two) */
-const MAX_ROUNDS = 2
 
 /** What the check reads: an attempt's item */
 type Checked = { item?: MultiplyFact }
@@ -103,7 +105,7 @@ export const multiplySessionKind: SessionKind<
 > = {
   id: MULTIPLY_KIND,
   check,
-  maxRounds: MAX_ROUNDS,
+  maxRounds: MULTIPLY_MAX_ROUNDS,
   tryItems: {
     attemptOf: (item) => ({ ...item, ...startTryClock(), userAnswer: '' }),
     outgoingOf: (attempt: MultiplyAttempt, result: TryResult) => ({

@@ -4,7 +4,9 @@
  * Multiply's observer view (§7.4): the problem, the kid's typed answer as
  * it grows, the verdict, and the slip line; no board (the app cannot see
  * it). The broadcast is the shared `BroadcastState`: the factors as
- * `currentProblem.terms` `[a, b]`, the product as its `answer`.
+ * `currentProblem.terms` `[a, b]`, the product as its `answer`. The watcher
+ * sees what the kid sees: a miss in the last round shows the answer, as the
+ * shell decides it for the kid (`round >= maxRounds`).
  */
 
 import type { ObserverViewProps } from '@/components/practice/session/sessionKind'
@@ -13,6 +15,7 @@ import { css } from '../../../../../../styled-system/css'
 import { type MultiplyFact, slipLineOfTry } from '../content'
 import { MultiplyFeedback } from './Feedback'
 import { MultiplyProblem } from './ItemView'
+import { MULTIPLY_MAX_ROUNDS } from './types'
 
 /** The problem a broadcast carries; null when it holds none */
 export function observedFactOf(state: Pick<BroadcastState, 'currentProblem'>): MultiplyFact | null {
@@ -26,7 +29,9 @@ export function MultiplyObserverView({ state, isDark, aside, itemRef, note }: Ob
   const judged = state.phase === 'feedback' && state.isCorrect !== null
   const wrong = judged && state.isCorrect === false
   const typed = state.studentAnswer === '' ? null : Number(state.studentAnswer)
-  const slipLine = wrong && fact && typed !== null ? slipLineOfTry(fact, typed) : null
+  const showAnswer = wrong && state.item.round >= MULTIPLY_MAX_ROUNDS
+  const slipLine =
+    wrong && !showAnswer && fact && typed !== null ? slipLineOfTry(fact, typed) : null
   return (
     <div
       data-component="multiply-observer-view"
@@ -108,7 +113,7 @@ export function MultiplyObserverView({ state, isDark, aside, itemRef, note }: Ob
         </div>
       )}
       {wrong && fact && (
-        <MultiplyFeedback answer={fact.a * fact.b} showAnswer={false} slipLine={slipLine} />
+        <MultiplyFeedback answer={fact.a * fact.b} showAnswer={showAnswer} slipLine={slipLine} />
       )}
 
       {note}
