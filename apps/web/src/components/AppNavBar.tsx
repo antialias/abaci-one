@@ -20,6 +20,7 @@ import { useVisualDebug } from '../contexts/VisualDebugContext'
 import type { Subtitle } from '../data/abaciOneSubtitles'
 import { getRandomSubtitle } from '../data/abaciOneSubtitles'
 import { AbacusDisplayDropdown } from './AbacusDisplayDropdown'
+import { useInheritedNavStepAside } from './nav/navStepAside'
 import { ThemeToggle } from './ThemeToggle'
 
 type HomeHeroContextValue = {
@@ -1388,7 +1389,11 @@ export function AppNavBar({
   navSlot,
   stepAsideOnShortLandscape = false,
 }: AppNavBarProps) {
-  const stepAside = stepAsideOnShortLandscape ? ('short-landscape' as const) : undefined
+  // Asked by its page, or by a page above it (a game's nav in the practice
+  // session's game break)
+  const inheritedStepAside = useInheritedNavStepAside()
+  const stepAside =
+    stepAsideOnShortLandscape || inheritedStepAside ? ('short-landscape' as const) : undefined
   const pathname = usePathname()
   const router = useRouter()
   const isArcadePage = pathname?.startsWith('/arcade')

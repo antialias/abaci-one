@@ -7,6 +7,7 @@ import { AppNavBar } from './AppNavBar'
 import type { RosterWarning } from './nav/GameContextNav'
 import type { PlayerBadge } from './nav/types'
 import { PreviewModeContext } from '@/contexts/PreviewModeContext'
+import { NavStepAsideContext, useInheritedNavStepAside } from './nav/navStepAside'
 
 // Lazy load GameContextNav - it pulls in game mode hooks and arcade room components
 // Only loaded when navTitle is provided (arcade games, not practice pages)
@@ -104,6 +105,9 @@ export function PageWithNav({
   navSlot,
   stepAsideOnShortLandscape = false,
 }: PageWithNavProps) {
+  // A page above this one (the practice session, for a game in its break)
+  // may ask its navs to step aside: this page's does too
+  const stepAside = useInheritedNavStepAside() || stepAsideOnShortLandscape
   // In preview mode, render just the children without navigation
   const previewMode = useContext(PreviewModeContext)
   if (previewMode?.isPreview) {
@@ -152,14 +156,14 @@ export function PageWithNav({
   // `with-fixed-nav` CSS class to handle the offset themselves.
   return (
     <>
-      <AppNavBar navSlot={navSlot ?? null} stepAsideOnShortLandscape={stepAsideOnShortLandscape} />
+      <AppNavBar navSlot={navSlot ?? null} stepAsideOnShortLandscape={stepAside} />
       {/* `data-nav-step-aside`: globals.css zeroes the nav height for this
-          page on a short landscape screen */}
+          page on a short landscape screen; a nav beneath it steps aside too */}
       <div
-        data-nav-step-aside={stepAsideOnShortLandscape ? 'short-landscape' : undefined}
+        data-nav-step-aside={stepAside ? 'short-landscape' : undefined}
         style={{ paddingTop: 'var(--app-nav-height)' }}
       >
-        {children}
+        <NavStepAsideContext.Provider value={stepAside}>{children}</NavStepAsideContext.Provider>
       </div>
     </>
   )

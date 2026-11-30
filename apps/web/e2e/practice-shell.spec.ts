@@ -356,6 +356,27 @@ test.describe('The practice shell (Gitea #51)', () => {
         Math.abs(inBreak.shellRight - 667),
         'the game break: the shell spans the screen'
       ).toBeLessThanOrEqual(1)
+      // No nav bar, the site's or a game's own, and the game starts at the
+      // session bar's bottom edge with nothing over it
+      const game = page.locator('[data-component="game-break-screen"][data-phase="playing"]')
+      await expect(game).toBeVisible({ timeout: 20000 })
+      await expect(game.locator('*:visible').first()).toBeVisible({ timeout: 20000 })
+      await expect(page.locator('[data-component="app-nav-bar"]:visible')).toHaveCount(0)
+      const edges = await page.evaluate(() => {
+        const bar = document.querySelector('[data-component="practice-sub-nav"]')!
+        const playing = document.querySelector(
+          '[data-component="game-break-screen"][data-phase="playing"]'
+        )!
+        const barBottom = bar.getBoundingClientRect().bottom
+        const r = playing.getBoundingClientRect()
+        const under = document.elementFromPoint(r.left + r.width / 2, barBottom + 2)
+        return { barBottom, gameTop: r.top, gameOnTop: !!under && playing.contains(under) }
+      })
+      expect(
+        Math.abs(edges.gameTop - edges.barBottom),
+        "the game starts at the session bar's bottom edge"
+      ).toBeLessThanOrEqual(1)
+      expect(edges.gameOnTop, 'nothing lies over the top of the game').toBe(true)
     })
   })
 })
