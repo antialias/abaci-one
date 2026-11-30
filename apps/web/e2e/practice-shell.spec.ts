@@ -12,7 +12,7 @@
  *
  *   PORT=3038 npx @playwright/test test e2e/practice-shell.spec.ts --reporter=line
  */
-import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
+import { type APIRequestContext, devices, expect, type Page, test } from '@playwright/test'
 
 const FLAG = 'practice_kinds.divide'
 let flagBefore: boolean | null = null
@@ -143,5 +143,57 @@ test.describe('The practice shell (Gitea #51)', () => {
       await page.setViewportSize(size)
       await expectBoxUnderBar(page, `banner ${size.width}x${size.height}`)
     }
+  })
+  test.describe('a phone turned, by touch: the keypad is the right-hand column', () => {
+    test.use({
+      viewport: { width: 667, height: 375 },
+      userAgent: devices['iPhone 13'].userAgent,
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+    })
+
+    test('the bar stays over the box: the keypad beside it, the pause screen below it', async ({
+      page,
+    }) => {
+      test.setTimeout(60_000)
+      made.push(await openSession(page, PARTS[0]))
+      const keypad = page.locator('[data-component="numeric-keypad"][data-layout="landscape"]')
+      await expect(keypad).toBeVisible()
+
+      // The mood box sits in the bar's right 100 px, where the keypad's column runs
+      const hit = await page.evaluate(() => {
+        const bar = document.querySelector('[data-component="practice-sub-nav"]')!
+        const mood = document
+          .querySelector('[data-element="session-mood-indicator"]')!
+          .getBoundingClientRect()
+        const pad = document.querySelector(
+          '[data-component="numeric-keypad"][data-layout="landscape"]'
+        )!
+        const x = mood.left + mood.width / 2
+        const y = mood.top + mood.height / 2
+        const el = document.elementFromPoint(x, y)
+        return {
+          inRightColumn: x >= window.innerWidth - 100,
+          inBar: !!el && bar.contains(el),
+          inKeypad: !!el && pad.contains(el),
+        }
+      })
+      expect(hit.inRightColumn, "the mood box is in the keypad's column").toBe(true)
+      expect(hit.inKeypad, 'the mood box is not under the keypad').toBe(false)
+      expect(hit.inBar, 'the mood box is the bar').toBe(true)
+
+      // The pause screen fills the box, not the bar
+      await page.locator('[data-element="session-controls"]').click()
+      await page.getByRole('menuitem', { name: /Pause/ }).click()
+      await expect(page.locator('[data-component="session-paused-modal"]')).toBeVisible()
+      const centre = await page.evaluate(() => {
+        const bar = document.querySelector('[data-component="practice-sub-nav"]')!
+        const b = bar.getBoundingClientRect()
+        const el = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+        return !!el && bar.contains(el)
+      })
+      expect(centre, "the bar's centre is the bar with the pause screen up").toBe(true)
+    })
   })
 })

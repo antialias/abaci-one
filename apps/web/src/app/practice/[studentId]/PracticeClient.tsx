@@ -1101,6 +1101,8 @@ export function PracticeClient({
             flex: '1 1 0',
             minHeight: 0,
             position: 'relative',
+            // Its own layer, as when it was fixed: what is inside (the keypad, overlays) stays under the bar
+            isolation: 'isolate',
             // The keypad's room: along the bottom on a phone held upright
             // (48px), none from md up; a short landscape screen below
             marginBottom: { base: '48px', md: 0 },
