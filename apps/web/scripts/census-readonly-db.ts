@@ -1,8 +1,8 @@
 /**
  * A read-only database for the census scripts: the same `db` and `schema`
  * as `src/db`, over a local SQLite file opened with SQLITE_OPEN_READONLY,
- * so every write through it throws. `number-size-census.ts` puts this
- * module in place of `src/db` for everything the census loads.
+ * so every write through it throws. `census-entry.ts` (`useReadOnlyDb`) puts
+ * this module in place of `src/db` for everything a census script loads.
  *
  * The file comes from `CENSUS_DB_FILE`, which `censusDbFile` has checked.
  */

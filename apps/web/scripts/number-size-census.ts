@@ -15,47 +15,8 @@
  * `DATABASE_URL` is ignored. The rows are the core's (`number-size-census-core.ts`).
  */
 
-import { existsSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import path from 'node:path'
-
-/**
- * The census's database file from its argument: a local path or a `file:`
- * URL to an existing file. Anything with another scheme is refused.
- */
-export function censusDbFile(arg: string | undefined): string {
-  if (!arg)
-    throw new Error('Give the census a database file: number-size-census.ts /path/to/copy.db')
-  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(arg)?.[1]?.toLowerCase()
-  // A Windows drive letter is a path, not a scheme
-  const isDrive = scheme !== undefined && scheme.length === 1
-  if (scheme && scheme !== 'file' && !isDrive) {
-    throw new Error(`The census reads a local database file only, not a ${scheme}: URL`)
-  }
-  const raw = scheme === 'file' ? arg.replace(/^file:(\/\/)?/i, '') : arg
-  const file = path.resolve(raw.split('?')[0])
-  if (!existsSync(file) || !statSync(file).isFile()) {
-    throw new Error(`No database file at ${file}`)
-  }
-  return file
-}
-
-/**
- * Every load of `src/db` (as `@/db` or by a relative path) gets the read-only
- * database instead: the module cache holds it under `src/db`'s own file
- * before anything the census reads is loaded
- */
-function useReadOnlyDb(): void {
-  const load = createRequire(__filename)
-  const target = load.resolve('../src/db')
-  const readOnly = load('./census-readonly-db') as typeof import('./census-readonly-db')
-  load.cache[target] = {
-    id: target,
-    filename: target,
-    loaded: true,
-    exports: readOnly,
-  } as NodeJS.Module
-}
+import { censusDbFile, useReadOnlyDb } from './census-entry'
 
 async function main() {
   const args = process.argv.slice(2)
