@@ -61,7 +61,26 @@ vi.mock('@/components/practice/input/useDeviceDetection', async (importActual) =
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
 
-function multiplyPlan(level: number): SessionPlan {
+/** The retry round: m0 answered wrong, m1 right; m0 comes back */
+const IN_RETRY = {
+  results: [
+    { partNumber: 1, slotId: 'm0', slotIndex: 0, isCorrect: false, studentAnswer: 920 },
+    { partNumber: 1, slotId: 'm1', slotIndex: 1, isCorrect: true, studentAnswer: 56 },
+  ],
+  partStates: {
+    0: {
+      slotIndex: 2,
+      retry: {
+        currentEpoch: 1,
+        pendingRetries: [],
+        currentEpochItems: [{ slotId: 'm0', originalSlotIndex: 0, epochNumber: 1 }],
+        currentRetryIndex: 0,
+      },
+    },
+  },
+}
+
+function multiplyPlan(level: number, over: object = {}): SessionPlan {
   const part: MultiplyPart = {
     kind: 'multiply',
     presentation: 'multiply',
@@ -82,18 +101,36 @@ function multiplyPlan(level: number): SessionPlan {
     currentPartIndex: 0,
     results: [],
     partStates: {},
+    ...over,
   } as unknown as SessionPlan
 }
 
-function renderView(level: number) {
+function renderView(
+  level: number,
+  opts: { plan?: object; redo?: { itemId: string; linearIndex: number } } = {}
+) {
   const onAnswer = vi.fn((_r: unknown) => new Promise<RecordReply | null>(() => {}))
   const onPause = vi.fn()
   const client = new QueryClient()
   render(
     <QueryClientProvider client={client}>
       <SessionShell
-        plan={multiplyPlan(level)}
+        plan={multiplyPlan(level, opts.plan)}
         student={student}
+        redoState={
+          opts.redo
+            ? {
+                isActive: true,
+                partIndex: 0,
+                itemId: opts.redo.itemId,
+                linearIndex: opts.redo.linearIndex,
+                originalResult: IN_RETRY.results[1] as unknown as SlotResult,
+              }
+            : null
+        }
+        onRecordRedo={vi.fn(() => new Promise<RecordReply | null>(() => {}))}
+        onRedoComplete={vi.fn()}
+        onCancelRedo={vi.fn()}
         onAnswer={onAnswer}
         onEndEarly={vi.fn()}
         onPause={onPause}
@@ -159,6 +196,60 @@ describe('MultiplyItemView — its own idle pause (T17)', () => {
       hadHelp: false,
       payload: { kind: 'multiply', presentation: 'multiply' },
     })
+  })
+})
+
+describe('Show me (MU4): only on an item that came back', () => {
+  const showMe = () => document.querySelector('[data-action="show-me"]')
+  const problem = () =>
+    document.querySelector('[data-element="problem-container"]')?.getAttribute('data-item-id')
+
+  it('absent on a first try', () => {
+    renderView(5)
+    tick(5_000)
+    expect(problem()).toBe('m0')
+    expect(showMe()).toBeNull()
+  })
+
+  it('present on a retry', () => {
+    renderView(5, { plan: IN_RETRY })
+    tick(5_000)
+    expect(problem()).toBe('m0')
+    expect(showMe()).not.toBeNull()
+  })
+
+  it('absent on a redo, even of the item that came back', () => {
+    renderView(5, { plan: IN_RETRY, redo: { itemId: 'm0', linearIndex: 0 } })
+    tick(5_000)
+    expect(problem()).toBe('m0')
+    // The do-over, not the retry: no retry badge, no Show me
+    expect(document.querySelector('[data-element="retry-indicator"]')).toBeNull()
+    expect(showMe()).toBeNull()
+  })
+})
+
+describe('the idle clock and the tab', () => {
+  const setHidden = (hidden: boolean) =>
+    act(() => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => (hidden ? 'hidden' : 'visible'),
+      })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  afterEach(() => setHidden(false))
+
+  it('pauses while the tab is hidden, and starts over when it shows', () => {
+    const { onPause } = renderView(1)
+    tick(60_000)
+    setHidden(true)
+    tick(200_000)
+    expect(onPause).not.toHaveBeenCalled()
+    setHidden(false)
+    tick(89_999)
+    expect(onPause).not.toHaveBeenCalled()
+    tick(1)
+    expect(onPause).toHaveBeenCalledTimes(1)
   })
 })
 
