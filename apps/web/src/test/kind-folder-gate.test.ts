@@ -166,7 +166,7 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string; typeOnly?:
  */
 const FOLDER_EXEMPT_ALSO: Record<string, { modules: string[]; why: string }> = {
   'app/api/debug/practice-session/route.ts': {
-    modules: [`${PARTS}/counting-by/planner`, `${PARTS}/divide/debug`],
+    modules: [`${PARTS}/counting-by/planner`, `${PARTS}/divide/planner`],
     why: "the debug route builds a Counting by part (counting by CB9) and a Divide part (multiply-divide §12.2) at a chosen level, past the standing gate and the flag, for e2e and photos, through the planner's own build",
   },
 }
