@@ -4,7 +4,15 @@
  * Expired vision recordings are removed from disk and the database, against
  * an in-memory SQLite and a temp uploads folder.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'fs'
 import { tmpdir } from 'os'
 import * as fsPromises from 'fs/promises'
 import { join } from 'path'
@@ -290,5 +298,96 @@ describe('VisionRecorder.cleanupExpiredRecordings: safety', () => {
     expect(await recorder.cleanupExpiredRecordings(NOW)).toBe(1)
     expect(await ids()).toEqual([])
     expect(existsSync(dir)).toBe(false)
+  })
+})
+
+describe('VisionRecorder.cleanupExpiredRecordings: folders whose rows are gone', () => {
+  const OLD_S = NOW_S - 8 * DAY_S // past the 7-day retention
+  const RECENT_S = NOW_S - DAY_S
+
+  /** Set mtime (and atime) in unix seconds */
+  const age = (p: string, s: number) => utimesSync(p, s, s)
+
+  /** A row-less session folder with one metadata file, all aged to `s` */
+  function orphan(player: string, session: string, s: number) {
+    const dir = join(uploadDir, player, session)
+    mkdirSync(dir, { recursive: true })
+    const meta = join(dir, 'problem_001_e0_a1.meta.json')
+    writeFileSync(meta, '{}')
+    age(meta, s)
+    age(dir, s)
+    return dir
+  }
+
+  it('removes an old row-less session folder, and its player folder left empty', async () => {
+    const dir = orphan('player-1', 'gone-session', OLD_S)
+
+    expect(await recorder.cleanupExpiredRecordings(NOW)).toBe(0)
+    expect(existsSync(dir)).toBe(false)
+    expect(existsSync(join(uploadDir, 'player-1'))).toBe(false)
+    expect(String(vi.mocked(console.log).mock.calls.at(-1)?.[0])).toMatch(
+      /removed 1 session folders/
+    )
+  })
+
+  it('keeps a row-less session folder with a recently modified file', async () => {
+    const dir = orphan('player-1', 'recent', OLD_S)
+    age(join(dir, 'problem_001_e0_a1.meta.json'), RECENT_S)
+
+    await recorder.cleanupExpiredRecordings(NOW)
+    expect(existsSync(join(dir, 'problem_001_e0_a1.meta.json'))).toBe(true)
+  })
+
+  it('keeps an old session folder whose frames folder was modified recently', async () => {
+    const dir = orphan('player-1', 'frames-recent', OLD_S)
+    const frames = join(dir, 'problem_002_e0_a1.frames')
+    mkdirSync(frames)
+    age(frames, RECENT_S)
+    age(dir, OLD_S)
+
+    await recorder.cleanupExpiredRecordings(NOW)
+    expect(existsSync(frames)).toBe(true)
+  })
+
+  it('keeps a session this process is recording, even when its folder looks old', async () => {
+    recorder.startSession('live-session', 'player-1')
+    const dir = orphan('player-1', 'live-session', OLD_S)
+
+    await recorder.cleanupExpiredRecordings(NOW)
+    expect(existsSync(join(dir, 'problem_001_e0_a1.meta.json'))).toBe(true)
+  })
+
+  it('neither follows nor removes a symlinked player or session folder', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'vision-outside-'))
+    try {
+      // outside/p/s looks exactly like an old row-less session folder
+      const target = join(outside, 'p', 's')
+      mkdirSync(target, { recursive: true })
+      writeFileSync(join(target, 'keep.json'), '{}')
+      age(join(target, 'keep.json'), OLD_S)
+      age(target, OLD_S)
+
+      // A player-level link to a folder of old sessions, and a session-level link
+      symlinkSync(join(outside, 'p'), join(uploadDir, 'linked-player'))
+      mkdirSync(join(uploadDir, 'player-2'))
+      symlinkSync(target, join(uploadDir, 'player-2', 'linked-session'))
+
+      await recorder.cleanupExpiredRecordings(NOW)
+      expect(existsSync(join(target, 'keep.json'))).toBe(true)
+      expect(existsSync(join(uploadDir, 'linked-player'))).toBe(true)
+      expect(existsSync(join(uploadDir, 'player-2', 'linked-session'))).toBe(true)
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  it('removes an old, empty session folder', async () => {
+    const dir = join(uploadDir, 'player-1', 'empty-session')
+    mkdirSync(dir, { recursive: true })
+    age(dir, OLD_S)
+
+    await recorder.cleanupExpiredRecordings(NOW)
+    expect(existsSync(dir)).toBe(false)
+    expect(existsSync(join(uploadDir, 'player-1'))).toBe(false)
   })
 })

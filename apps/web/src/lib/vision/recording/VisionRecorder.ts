@@ -1,6 +1,7 @@
 import { createId } from '@paralleldrive/cuid2'
 import { eq, inArray, lt } from 'drizzle-orm'
-import { mkdir, rm, rmdir, stat, writeFile } from 'fs/promises'
+import type { Dirent } from 'fs'
+import { lstat, mkdir, readdir, rm, rmdir, stat, writeFile } from 'fs/promises'
 import path from 'path'
 import { db } from '@/db'
 import {
@@ -960,24 +961,42 @@ export class VisionRecorder {
   }
 
   /**
-   * Delete recordings past their expiry (retentionDays after they started):
-   * the video, its frames folder and its metadata file, then the database
-   * rows, then the session and player folders if they are left empty.
+   * Delete recordings past their expiry, in two passes.
    *
-   * Rows of any status go, including ones stuck in 'recording' (their
+   * Rows pass: for each row past expires_at (retentionDays after its problem
+   * started), the video, its frames folder and its metadata file, then the
+   * database rows, then the session and player folders if they are left
+   * empty. Rows of any status go, including ones stuck in 'recording' (their
    * frames folder goes with them). Work is per session folder: a session
    * with no folder on disk costs no file calls, and rows are deleted in
    * bulk. A row whose files could not be removed is kept for the next run.
-   * Several replicas running this at once is harmless: removing a missing
-   * file or deleting a gone row does nothing.
+   *
+   * Disk pass: session folders whose rows are already gone (deleting a
+   * practice session cascades its rows away and leaves its files). Each
+   * uploadDir/<player>/<session> folder is removed whole once the folder and
+   * every entry directly in it were last modified more than retentionDays
+   * ago, rows or not, then player folders left empty. This is safe for rows:
+   * a problem's row is inserted just after its frames folder is created in
+   * the session folder, and expires retentionDays later; recording frames,
+   * writing its metadata or removing its empty frames folder all touch the
+   * session folder or an entry in it, so a folder untouched for retentionDays
+   * can only hold expired rows. The folder itself is stat'ed before its
+   * entries are read (the folder may be on NFS). A folder that cannot be
+   * read is kept for the next run.
+   *
+   * Both passes skip sessions this process is recording. Several replicas
+   * running this at once is harmless: removing a missing file or deleting a
+   * gone row does nothing.
    *
    * Nothing outside uploadDir/<player>/<session> is ever touched: a row whose
    * player id, session id or file name is not one plain path segment is
-   * deleted from the database without touching the disk. If uploadDir
+   * deleted from the database without touching the disk, and the disk pass
+   * only enters real folders (never a symlink) with plain names. If uploadDir
    * itself is missing (wrong working directory, missing mount) nothing is
    * deleted at all. One summary line is logged per run.
    *
-   * @returns how many rows were deleted
+   * @returns how many rows were deleted (folders removed by the disk pass
+   *   are in the summary line)
    */
   async cleanupExpiredRecordings(now: Date = new Date()): Promise<number> {
     const uploadDir = path.resolve(this.config.uploadDir)
@@ -1090,14 +1109,63 @@ export class VisionRecorder {
       deletedCount += result.rowsAffected
     }
 
-    const keptCount = kept.filesNotRemoved + kept.folderUnreadable
-    if (deletedCount > 0 || keptCount > 0) {
+    // Disk pass: session folders untouched for retentionDays, rows or not
+    const cutoffMs = now.getTime() - this.config.retentionDays * 24 * 60 * 60 * 1000
+    const isOld = async (p: string) => (await lstat(p)).mtimeMs < cutoffMs
+    let foldersRemoved = 0
+    let foldersUnreadable = 0
+    let players: Dirent[] = []
+    try {
+      players = await readdir(uploadDir, { withFileTypes: true })
+    } catch (error) {
+      foldersUnreadable++
+      firstError ??= error
+    }
+    for (const player of players) {
+      if (!player.isDirectory() || !isPlainSegment(player.name)) continue
+      const playerDir = path.join(uploadDir, player.name)
+      let sessions: Dirent[]
+      try {
+        sessions = await readdir(playerDir, { withFileTypes: true })
+      } catch (error) {
+        foldersUnreadable++
+        firstError ??= error
+        continue
+      }
+      let removedHere = false
+      for (const session of sessions) {
+        if (!session.isDirectory() || !isPlainSegment(session.name)) continue
+        if (this.activeSessions.has(session.name)) continue
+        const sessionDir = path.join(playerDir, session.name)
+        try {
+          if (!(await isOld(sessionDir))) continue
+          let allOld = true
+          for (const entry of await readdir(sessionDir)) {
+            if (!(await isOld(path.join(sessionDir, entry)))) {
+              allOld = false
+              break
+            }
+          }
+          if (!allOld) continue
+          await rm(sessionDir, { recursive: true, force: true })
+          foldersRemoved++
+          removedHere = true
+        } catch (error) {
+          foldersUnreadable++
+          firstError ??= error
+        }
+      }
+      if (removedHere) await rmdir(playerDir).catch(() => {})
+    }
+
+    const keptCount = kept.filesNotRemoved + kept.folderUnreadable + foldersUnreadable
+    if (deletedCount > 0 || keptCount > 0 || foldersRemoved > 0) {
       const keptText =
         keptCount > 0
-          ? `; kept ${keptCount} for the next run (${kept.filesNotRemoved} whose files could not be removed, ${kept.folderUnreadable} in folders that could not be read; first error: ${firstError instanceof Error ? firstError.message : String(firstError)})`
+          ? `; kept ${keptCount} for the next run (${kept.filesNotRemoved} whose files could not be removed, ${kept.folderUnreadable} in folders that could not be read, ${foldersUnreadable} old folders that could not be read or removed; first error: ${firstError instanceof Error ? firstError.message : String(firstError)})`
           : ''
       const unsafeText = unsafe > 0 ? ` (${unsafe} with an unsafe path, disk untouched)` : ''
-      const line = `[VisionRecorder] Expired-recordings cleanup: deleted ${deletedCount} rows${unsafeText}${keptText}`
+      const line = `[VisionRecorder] Expired-recordings cleanup: deleted ${deletedCount} rows${unsafeText}${keptText}; removed ${foldersRemoved} session folders untouched for ${this.config.retentionDays} days`
       if (keptCount > 0) console.warn(line)
       else console.log(line)
     }
