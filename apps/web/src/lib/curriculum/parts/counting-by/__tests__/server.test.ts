@@ -261,7 +261,6 @@ describe('the kind, pure', () => {
     expect(countingKind.itemFacts?.(content)[1]).toEqual({
       operands: [21, 3, 3, 3],
       answer: 30,
-      purpose: 'counting',
     })
     // The second run's story and facts are its own
     const f = { ...record(23), outcome: 'answered' as const, payload: payloadOf('f', 23) }
@@ -273,7 +272,6 @@ describe('the kind, pure', () => {
     expect(countingKind.itemFacts?.(content)[5]).toEqual({
       operands: [7, 4, 4, 4, 4],
       answer: 23,
-      purpose: 'counting',
     })
   })
 

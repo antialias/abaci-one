@@ -41,11 +41,21 @@ export interface ProblemToReviewProps {
 /**
  * Attention reason badge
  */
-function ReasonBadge({ reason, isDark }: { reason: AttentionReason; isDark: boolean }) {
+function ReasonBadge({
+  reason,
+  isDark,
+  slipOnTheWay,
+}: {
+  reason: AttentionReason
+  isDark: boolean
+  /** The kind's words for a slip on the way */
+  slipOnTheWay?: string
+}) {
   const config = {
     incorrect: { label: 'Incorrect', color: 'red', emoji: '❌' },
     slow: { label: 'Slow', color: 'yellow', emoji: '⏱️' },
     'help-used': { label: 'Help used', color: 'orange', emoji: '💡' },
+    'slip-on-the-way': { label: slipOnTheWay ?? '', color: 'gray', emoji: '⏱' },
   }[reason]
 
   return (
@@ -135,6 +145,8 @@ export function ProblemToReview({
   const { result, slot, part, problemNumber, reasons } = problem
   const partName = partPresentationLabelOf(part, 'summary')
   const isIncorrect = !result.isCorrect
+  // Listed only for a slip on the way: greyed, not a miss (Counting by, CB8)
+  const greyed = !isIncorrect && reasons.every((r) => r === 'slip-on-the-way')
 
   // Calculate auto-pause stats for timing info
   const autoPauseInfo = calculateAutoPauseInfo(allResultsBeforeThis)
@@ -153,6 +165,7 @@ export function ProblemToReview({
     <div
       data-component="problem-to-review"
       data-problem-number={problemNumber}
+      data-greyed={greyed}
       className={css({
         display: 'flex',
         flexDirection: 'column',
@@ -162,16 +175,24 @@ export function ProblemToReview({
           ? isDark
             ? 'red.700'
             : 'red.200'
-          : isDark
-            ? 'yellow.700'
-            : 'yellow.200',
+          : greyed
+            ? isDark
+              ? 'gray.700'
+              : 'gray.200'
+            : isDark
+              ? 'yellow.700'
+              : 'yellow.200',
         backgroundColor: isIncorrect
           ? isDark
             ? 'red.900/30'
             : 'red.50'
-          : isDark
-            ? 'yellow.900/30'
-            : 'yellow.50',
+          : greyed
+            ? isDark
+              ? 'gray.800'
+              : 'gray.50'
+            : isDark
+              ? 'yellow.900/30'
+              : 'yellow.50',
         overflow: 'hidden',
       })}
     >
@@ -250,7 +271,12 @@ export function ProblemToReview({
             })}
           >
             {reasons.map((reason) => (
-              <ReasonBadge key={reason} reason={reason} isDark={isDark} />
+              <ReasonBadge
+                key={reason}
+                reason={reason}
+                isDark={isDark}
+                slipOnTheWay={problem.slipOnTheWay}
+              />
             ))}
           </div>
 
