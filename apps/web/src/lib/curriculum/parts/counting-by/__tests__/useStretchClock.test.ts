@@ -39,8 +39,12 @@ const tick = (ms: number) =>
     vi.advanceTimersByTime(ms)
   })
 
-beforeEach(() => vi.useFakeTimers())
-afterEach(() => vi.useRealTimers())
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('budgetMs (CB5.2)', () => {
   it('twice the pace for the additions left plus 10 s, never under 20 s', () => {
