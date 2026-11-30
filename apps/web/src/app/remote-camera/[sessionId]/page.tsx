@@ -71,7 +71,6 @@ export default function RemoteCameraPage() {
     disconnect,
     startSending,
     stopSending,
-    updateCalibration,
     setFrameMode,
     emitTorchState,
     setDetectedCorners,
@@ -229,23 +228,14 @@ export default function RemoteCameraPage() {
         setDesktopIsCalibrating(false)
         desktopIsCalibratingRef.current = false
       }
-      // Update the calibration for the sending loop
-      if (isSending) {
-        updateCalibration(desktopCalibration)
-      }
+      // The sending loop's copy is set and cleared by the hook's socket
+      // handlers. Setting it here too could undo a clear that came in between.
     } else if (usingDesktopCalibration) {
       // Desktop cleared calibration - go back to auto-detection
       setUsingDesktopCalibration(false)
       setCalibration(null)
     }
-  }, [
-    desktopCalibration,
-    desktopColumnCount,
-    frameMode,
-    isSending,
-    updateCalibration,
-    usingDesktopCalibration,
-  ])
+  }, [desktopCalibration, desktopColumnCount, frameMode, usingDesktopCalibration])
 
   // Auto-detect markers (always runs unless using desktop calibration)
   useEffect(() => {

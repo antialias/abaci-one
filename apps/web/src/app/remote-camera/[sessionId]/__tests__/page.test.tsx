@@ -4,7 +4,7 @@
  * fakes; step() plays one video frame.
  */
 import { act, render, screen, waitFor } from '@testing-library/react'
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalibrationGrid, QuadCorners } from '@/types/vision'
 
@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   visible: null as unknown,
   frameNo: 0,
   grid: null as unknown,
+  onCommit: null as (() => void) | null,
   rectify: vi.fn(),
 }))
 
@@ -80,6 +81,7 @@ vi.mock('@/components/vision/VisionCameraFeed', () => ({
     onVideoReady: (width: number, height: number) => void
   }) => {
     h.grid = props.calibration
+    useLayoutEffect(() => h.onCommit?.())
     const { videoRef, onVideoReady } = props
     useEffect(() => {
       videoRef(h.video)
@@ -146,6 +148,7 @@ describe('remote camera page', () => {
     h.frameNo = 0
     h.visible = null
     h.grid = null
+    h.onCommit = null
     h.rectify.mockReturnValue('cut')
     h.video = document.createElement('video')
     Object.defineProperties(h.video, {
@@ -185,7 +188,7 @@ describe('remote camera page', () => {
       const sent = step(null)
       expect(croppedOf(sent)).toEqual([])
       expect(h.rectify).not.toHaveBeenCalled()
-      // The whole desk, without corners (so never training data)
+      // The whole desk, without corners (so never saved passively)
       expect(sent).toEqual([
         expect.objectContaining({
           mode: 'raw',
@@ -246,6 +249,24 @@ describe('remote camera page', () => {
       // Laptop corners come in 640-wide picture units; the video is 1280 wide
       expect(h.rectify.mock.calls[0][1]).toEqual(quad(80, 60, 400, 300))
     }
+  })
+
+  it('goes back to Auto when the laptop clears a calibration just as it renders', async () => {
+    await openPage()
+    const handler = (event: string) => {
+      const calls = h.socket.on.mock.calls.filter(([name]) => name === event)
+      return calls[calls.length - 1][1]
+    }
+    // After the commit that has the calibration, before that commit's effects
+    h.onCommit = () => {
+      h.onCommit = null
+      handler('remote-camera:clear-calibration')()
+    }
+    laptopSends('remote-camera:set-calibration', { corners: quad(40, 30, 200, 150) })
+    expect(h.onCommit).toBeNull()
+
+    step(A)
+    expect(h.rectify.mock.calls.map(([, corners]) => corners)).toEqual([A])
   })
 
   it('while the laptop calibrates, sends raw frames and the preview without markers', async () => {

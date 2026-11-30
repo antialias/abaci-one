@@ -11,7 +11,7 @@ export type FrameMode = 'raw' | 'cropped'
 /** LocalStorage key for persisting session ID */
 const STORAGE_KEY = 'remote-camera-session-id'
 
-export interface RemoteCameraFrame {
+interface RemoteCameraFrame {
   imageData: string // Base64 JPEG
   timestamp: number
   mode?: FrameMode // What mode the frame was captured in
@@ -62,14 +62,6 @@ export function pickAbacusFrame<F extends { mode?: FrameMode; timestamp?: number
   if (!latestCroppedFrame) return null
   const lag = Number(latestFrame.timestamp) - Number(latestCroppedFrame.timestamp)
   return Number.isFinite(lag) && lag <= ABACUS_FRAME_MAX_LAG_MS ? latestCroppedFrame : null
-}
-
-interface UseRemoteCameraDesktopOptions {
-  /**
-   * Called with every frame as it arrives, before any state update. React can
-   * batch frames, so the state below may never show some of them.
-   */
-  onFrame?: (frame: RemoteCameraFrame) => void
 }
 
 interface UseRemoteCameraDesktopReturn {
@@ -131,14 +123,7 @@ interface UseRemoteCameraDesktopReturn {
  * cropped abacus images from the connected phone.
  * Supports sending calibration commands to the phone.
  */
-export function useRemoteCameraDesktop({
-  onFrame,
-}: UseRemoteCameraDesktopOptions = {}): UseRemoteCameraDesktopReturn {
-  const onFrameRef = useRef(onFrame)
-  useEffect(() => {
-    onFrameRef.current = onFrame
-  }, [onFrame])
-
+export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
   const [socket, setSocket] = useState<Socket | null>(null)
   const [isConnected, setIsConnected] = useState(false)
   const [isPhoneConnected, setIsPhoneConnected] = useState(false)
@@ -260,8 +245,6 @@ export function useRemoteCameraDesktop({
     }
 
     const handleFrame = (frame: RemoteCameraFrame) => {
-      onFrameRef.current?.(frame)
-
       // Always update the generic latest frame
       setLatestFrame(frame)
       frameTimestamps.current.push(Date.now())

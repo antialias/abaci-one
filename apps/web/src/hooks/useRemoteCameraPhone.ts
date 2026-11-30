@@ -692,8 +692,11 @@ export function useRemoteCameraPhone(
    * mode or with a laptop calibration (the send loop sends those).
    *
    * With a marker hidden it sends the whole desk without corners, as before
-   * the markers are first found: never training data, but the laptop only
-   * drops its last cut-out once newer raw frames arrive (pickAbacusFrame).
+   * the markers are first found. Having no corners marks it as not for passive
+   * saving, so this path never saves it as training data; an admin's manual
+   * Capture on a training page can still use whichever frame is showing. It's
+   * sent because the laptop only drops its last cut-out once newer raw frames
+   * arrive (pickAbacusFrame).
    */
   const sendAutoFrame = useCallback(
     (frame: HTMLCanvasElement, corners: QuadCorners | null) => {

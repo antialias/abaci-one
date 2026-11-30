@@ -5,11 +5,7 @@ import { AbacusReact } from '@soroban/abacus-react'
 import { useMyAbacus } from '@/contexts/MyAbacusContext'
 import { useFrameStability } from '@/hooks/useFrameStability'
 import { useMarkerDetection } from '@/hooks/useMarkerDetection'
-import {
-  useAcceptedValue,
-  useCropReadTrigger,
-  usePhoneCropReader,
-} from '@/hooks/usePhoneCropReader'
+import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
 import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { useColumnClassifier } from '@/hooks/useColumnClassifier'
 import { usePassiveBoundaryCapture } from '@/hooks/usePassiveBoundaryCapture'
@@ -111,13 +107,9 @@ export function DockedVisionFeed({
   // Stability tracking for detected values (hook must be called unconditionally)
   const stability = useFrameStability()
   // `stability` and `classifier` are new objects each render; these are stable
-  const { pushFrame, currentConfidence, reset: resetStability } = stability
+  const { pushFrame } = stability
   const { isModelLoaded, classifyColumns } = classifier
-
-  // Reads each phone crop once, and forgets reads when a marker is lost. This
-  // can't tell Auto mode from a laptop calibration, but doesn't need to: with
-  // a saved calibration the phone never sends raw frames without corners.
-  const { onFrame: onRemoteFrame, claimRead } = usePhoneCropReader({ onForget: resetStability })
+  const claimFrame = useClaimFrame()
 
   // Determine camera source from explicit activeCameraSource field
   const isLocalCamera = visionConfig.activeCameraSource === 'local'
@@ -149,7 +141,7 @@ export function DockedVisionFeed({
     latestAbacusFrame: remoteAbacusFrame,
     subscribe: remoteSubscribe,
     unsubscribe: remoteUnsubscribe,
-  } = useRemoteCameraDesktop({ onFrame: onRemoteFrame })
+  } = useRemoteCameraDesktop()
   // The picture shown: the abacus frame, or the full-desk frame only until the
   // first abacus frame arrives (so it can be aimed). Reading, column pictures
   // and observers use remoteAbacusFrame alone; raw frames go only to the
@@ -349,32 +341,36 @@ export function DockedVisionFeed({
       return
     }
 
-    const isStillValid = claimRead(remoteAbacusFrame)
-    if (!isStillValid) return
+    // Prevent concurrent inference
+    if (isInferringRef.current) return
+    if (!claimFrame(remoteAbacusFrame)) return
 
     // Phone sends pre-cropped frames in auto mode, so no calibration needed
     const columnImages = processImageFrame(image, null, columnCount)
     if (columnImages.length === 0) return
 
     // Use ML-based digit classification (async)
-    return classifyColumns(columnImages).then((results) => {
-      // A marker was lost during the read: the result must not count or show
-      if (!isStillValid()) return
-      if (!results || results.digits.length === 0) return
+    isInferringRef.current = true
+    return classifyColumns(columnImages)
+      .then((results) => {
+        if (!results || results.digits.length === 0) return
 
-      // Extract digits and minimum confidence
-      const { digits, confidences } = results
-      const minConfidence = Math.min(...confidences)
+        // Extract digits and minimum confidence
+        const { digits, confidences } = results
+        const minConfidence = Math.min(...confidences)
 
-      // Store column digits for AbacusMirror display
-      setColumnDigits(digits)
+        // Store column digits for AbacusMirror display
+        setColumnDigits(digits)
 
-      // Convert to number
-      const value = digitsToNumber(digits)
+        // Convert to number
+        const value = digitsToNumber(digits)
 
-      // Push to stability buffer
-      pushFrame(value, minConfidence)
-    })
+        // Push to stability buffer
+        pushFrame(value, minConfidence)
+      })
+      .finally(() => {
+        isInferringRef.current = false
+      })
   }, [
     isRemoteCamera,
     remoteIsPhoneConnected,
@@ -382,7 +378,7 @@ export function DockedVisionFeed({
     columnCount,
     isModelLoaded,
     classifyColumns,
-    claimRead,
+    claimFrame,
     pushFrame,
   ])
   const triggerRemoteRead = useCropReadTrigger(readRemoteCrop)
@@ -454,17 +450,24 @@ export function DockedVisionFeed({
     classifier.isModelLoaded,
   ])
 
-  // Handle newly accepted values (only when auto-detection is enabled)
-  const handleAcceptedValue = useCallback(
-    (value: number) => {
-      setDetectedValue(value)
-      setConfidence(currentConfidence)
-      setDockedValue(value)
-      onValueDetected?.(value)
-    },
-    [currentConfidence, setDockedValue, onValueDetected]
-  )
-  useAcceptedValue(stability, handleAcceptedValue, ENABLE_AUTO_DETECTION)
+  // Handle stable value changes (only when auto-detection is enabled)
+  useEffect(() => {
+    // Skip value updates when feature is disabled
+    if (!ENABLE_AUTO_DETECTION) return
+
+    if (stability.stableValue !== null && stability.stableValue !== detectedValue) {
+      setDetectedValue(stability.stableValue)
+      setConfidence(stability.currentConfidence)
+      setDockedValue(stability.stableValue)
+      onValueDetected?.(stability.stableValue)
+    }
+  }, [
+    stability.stableValue,
+    stability.currentConfidence,
+    detectedValue,
+    setDockedValue,
+    onValueDetected,
+  ])
 
   // Show a subtle hint to try mirror mode when detection has been stable
   // Once shown, keep it visible until dismissed or mirror mode enabled

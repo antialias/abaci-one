@@ -5,18 +5,23 @@
  * and the picture decoding are fakes. A crop's fake picture is its number.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useLayoutEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   socket: { id: 'laptop', on: vi.fn(), off: vi.fn(), emit: vi.fn(), disconnect: vi.fn() },
   /** Each classifier read, so a test can hold one open */
   hold: false,
-  release: [] as (() => void)[],
+  release: [] as ((failed?: boolean) => void)[],
   decoded: true,
   processImageFrame: vi.fn(),
   accepted: vi.fn(),
   noop: () => {},
   visionSourceRef: { current: null },
+  source: 'phone',
+  video: null as unknown as HTMLVideoElement,
+  localCalibration: {},
+  processVideoFrame: vi.fn(),
 }))
 
 vi.mock('socket.io-client', () => ({ io: () => h.socket }))
@@ -24,10 +29,10 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
   useMyAbacus: () => ({
     visionConfig: {
       enabled: true,
-      activeCameraSource: 'phone',
+      activeCameraSource: h.source,
       remoteCameraSessionId: 'camera-session',
-      cameraDeviceId: null,
-      calibration: null,
+      cameraDeviceId: 'desk-camera',
+      calibration: h.source === 'local' ? h.localCalibration : null,
       showMirrorMode: false,
     },
     setDockedValue: h.noop,
@@ -50,7 +55,7 @@ const classifyColumns = (columns: { digit: number }[]) => {
   const digits = columns.map((c) => c.digit)
   const result = { digits, confidences: digits.map(() => 0.95) }
   if (!h.hold) return Promise.resolve(result)
-  return new Promise((resolve) => h.release.push(() => resolve(result)))
+  return new Promise((resolve) => h.release.push((failed) => resolve(failed ? null : result)))
 }
 vi.mock('@/hooks/useColumnClassifier', () => ({
   // A new object each render with stable functions, like the real hook
@@ -58,7 +63,7 @@ vi.mock('@/hooks/useColumnClassifier', () => ({
 }))
 vi.mock('@/lib/vision/frameProcessor', () => ({
   processImageFrame: h.processImageFrame,
-  processVideoFrame: () => [],
+  processVideoFrame: h.processVideoFrame,
   digitsToNumber: (digits: number[]) => Number(digits.join('')),
 }))
 vi.mock('@/lib/vision/beadDetector', () => ({
@@ -89,7 +94,12 @@ vi.mock('@/hooks/useAbacusVision', () => {
   return { useAbacusVision: () => vision }
 })
 vi.mock('@soroban/abacus-react', () => ({ AbacusReact: () => null }))
-vi.mock('../VisionCameraFeed', () => ({ VisionCameraFeed: () => null }))
+vi.mock('../VisionCameraFeed', () => ({
+  VisionCameraFeed: ({ videoRef }: { videoRef?: (el: HTMLVideoElement) => void }) => {
+    useLayoutEffect(() => videoRef?.(h.video))
+    return null
+  },
+}))
 vi.mock('../RemoteCameraQRCode', () => ({ RemoteCameraQRCode: () => null }))
 vi.mock('../CalibrationQuadEditor', () => ({ CalibrationQuadEditor: () => null }))
 vi.mock('../VisionStatusIndicator', () => ({ VisionStatusIndicator: () => null }))
@@ -118,6 +128,11 @@ const desk = (detectedCorners: typeof corners | null) => ({
   detectedCorners,
 })
 const markerLost = () => desk(null)
+/** Desk frames until the laptop drops its last crop and shows the desk */
+const longPause = () => {
+  time += 1500
+  return markerLost()
+}
 const training = () => desk(corners)
 
 function emitToLaptop(event: string, data: unknown) {
@@ -181,6 +196,7 @@ beforeEach(() => {
   h.hold = false
   h.release = []
   h.decoded = true
+  h.source = 'phone'
   localStorage.setItem('remote-camera-session-id', 'camera-session')
   h.processImageFrame.mockImplementation((img: HTMLImageElement, _grid, columnCount: number) =>
     img.src
@@ -235,49 +251,30 @@ describe.each(cases)('$name, $columnCount columns', ({ ui, columnCount, value })
     expect(acceptedValues()).toEqual([value])
   })
 
-  it('does not combine reads from before and after a marker loss', async () => {
+  it('keeps counting through raw frames without corners', async () => {
     await open(ui(columnCount))
-    await send(crop(value))
-    await send(crop(value))
-    await send(markerLost())
-    await send(crop(value))
-    expect(acceptedValues()).toEqual([])
-    await send(crop(value))
-    expect(acceptedValues()).toEqual([])
-    await send(crop(value))
+    for (let i = 0; i < 3; i++) {
+      expect(acceptedValues()).toEqual([])
+      await send(markerLost())
+      await send(crop(value))
+      await send(markerLost(), training())
+    }
+    expect(reads()).toBe(3)
     expect(acceptedValues()).toEqual([value])
   })
 
-  it('notices a loss even when React never renders its frame', async () => {
-    await open(ui(columnCount))
-    await send(crop(value))
-    await send(crop(value))
-    await send(markerLost(), training(), crop(value))
-    expect(reads()).toBe(3)
-    expect(acceptedValues()).toEqual([])
-  })
-
-  it('does not read a crop first rendered after the loss that followed it', async () => {
-    await open(ui(columnCount))
-    await send(crop(value), markerLost())
-    await send(crop(value))
-    await send(crop(value))
-    expect(reads()).toBe(2)
-    expect(acceptedValues()).toEqual([])
-  })
-
-  it('accepts the same number again after a loss, only after three fresh crops', async () => {
+  it('does not report an accepted number again after a pause', async () => {
     const view = await open(ui(columnCount))
     for (let i = 0; i < 3; i++) await send(crop(value))
     expect(acceptedValues()).toEqual([value])
 
     await send(markerLost())
+    await send(longPause())
+    expect(screen.getByAltText<HTMLImageElement>(/camera view/).src).toContain('desk')
     await act(async () => view.rerender(ui(columnCount)))
-    await send(crop(value))
-    await send(crop(value))
+    for (let i = 0; i < 4; i++) await send(crop(value))
+    expect(reads()).toBe(7)
     expect(acceptedValues()).toEqual([value])
-    await send(crop(value))
-    expect(acceptedValues()).toEqual([value, value])
   })
 
   it('reads a crop when its picture finishes decoding', async () => {
@@ -297,37 +294,91 @@ describe.each(cases)('$name, $columnCount columns', ({ ui, columnCount, value })
   })
 })
 
+describe('docked feed', () => {
+  it.each([
+    { columnCount: 2, value: 64 },
+    { columnCount: 8, value: 70935128 },
+  ])('accepts the number from crops alone ($columnCount columns)', async ({
+    columnCount,
+    value,
+  }) => {
+    await open(places[0].ui(columnCount))
+    for (let i = 0; i < 3; i++) await send(crop(value))
+    expect(acceptedValues()).toEqual([value])
+  })
+})
+
 describe('docked feed: a read still running', () => {
   it.each([
     { columnCount: 4, value: 6038 },
     { columnCount: 9, value: 271604935 },
-  ])('when a marker is lost is ignored ($columnCount columns)', async ({ columnCount, value }) => {
+  ])('is followed by a read of the crop that arrived meanwhile ($columnCount columns)', async ({
+    columnCount,
+    value,
+  }) => {
     await open(places[0].ui(columnCount))
-    await send(crop(value))
-    await send(crop(value))
     h.hold = true
     await send(crop(value))
-    await send(markerLost())
-    h.hold = false
-    await act(async () => h.release[0]())
-    expect(acceptedValues()).toEqual([])
-
     await send(crop(value))
-    await send(crop(value))
-    expect(acceptedValues()).toEqual([])
-    await send(crop(value))
-    expect(acceptedValues()).toEqual([value])
-  })
-
-  it('is followed by a read of the crop that arrived meanwhile', async () => {
-    await open(places[0].ui(5))
-    h.hold = true
-    await send(crop(81402))
-    await send(crop(81402))
     expect(reads()).toBe(1)
     h.hold = false
     await act(async () => h.release[0]())
     expect(reads()).toBe(2)
+  })
+
+  it('does not block later reads when it finds nothing', async () => {
+    await open(places[0].ui(6))
+    h.hold = true
+    await send(crop(918364))
+    h.hold = false
+    await act(async () => h.release[0](true))
+    for (let i = 0; i < 3; i++) await send(crop(918364))
+    expect(reads()).toBe(4)
+    expect(acceptedValues()).toEqual([918364])
+  })
+})
+
+describe('docked feed: the local camera', () => {
+  it.each([
+    { columnCount: 3, value: 572 },
+    { columnCount: 8, value: 70935128 },
+  ])('reads as usual while a phone still streams ($columnCount columns)', async ({
+    columnCount,
+    value,
+  }) => {
+    h.source = 'local'
+    const track = { stop: h.noop }
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) },
+    })
+    h.video = document.createElement('video')
+    Object.defineProperty(h.video, 'readyState', { value: 4 })
+    Object.defineProperty(h.video, 'srcObject', { value: null, writable: true })
+    h.processVideoFrame.mockImplementation(() =>
+      String(value)
+        .split('')
+        .map((digit) => ({ digit: Number(digit) }))
+    )
+    // Each video frame runs the waiting callbacks once
+    let callbacks: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => callbacks.push(cb))
+    const videoFrame = () =>
+      act(async () => {
+        const due = callbacks
+        callbacks = []
+        clock += 200
+        for (const cb of due) cb(clock)
+      })
+
+    await open(places[0].ui(columnCount))
+    for (let i = 0; i < 5; i++) {
+      await send(crop(1), markerLost())
+      await videoFrame()
+    }
+    expect(h.processVideoFrame.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(reads()).toBe(0)
+    expect(acceptedValues()).toEqual([value])
   })
 })
 
@@ -335,7 +386,7 @@ describe('manual calibration', () => {
   it.each([
     { columnCount: 2, value: 64 },
     { columnCount: 7, value: 3150927 },
-  ])('setup screen: a raw frame without corners resets nothing ($columnCount columns)', async ({
+  ])('setup screen: raw frames without corners change nothing ($columnCount columns)', async ({
     columnCount,
     value,
   }) => {
@@ -361,18 +412,6 @@ describe('manual calibration', () => {
     // Batched with the next crop, so the desk itself is never read
     await send(markerLost(), crop(value))
     expect(reads()).toBe(3)
-    expect(acceptedValues()).toEqual([value])
-  })
-
-  it.each([
-    { columnCount: 2, value: 64 },
-    { columnCount: 8, value: 70935128 },
-  ])('docked feed: accepts the number from crops alone ($columnCount columns)', async ({
-    columnCount,
-    value,
-  }) => {
-    await open(places[0].ui(columnCount))
-    for (let i = 0; i < 3; i++) await send(crop(value))
     expect(acceptedValues()).toEqual([value])
   })
 })
