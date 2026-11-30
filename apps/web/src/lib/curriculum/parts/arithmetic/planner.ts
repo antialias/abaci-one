@@ -140,11 +140,15 @@ export interface ArithmeticContext {
   widestAnswerDigits?: number
   /** Its fact for other kinds (`KidFacts`, K9), from the skills it loaded; absent with no skills */
   practisingSkillIds?: string[]
-  /** Its fact for other kinds (`KidFacts`, number size N5): the account's rods, read once per load */
+  /**
+   * Its fact for other kinds (`KidFacts`, number size N5), read once per load:
+   * the kid's "my abacus" columns, else the account's setting, else 4
+   */
   abacusRods?: number
   /**
-   * Its fact for other kinds (`KidFacts`, counting by CB6.1): `identifyWeakSkills`
-   * over the BKT results the load computed; absent with none
+   * Its fact for other kinds (`KidFacts`, counting by CB6.1): the session
+   * load's are the weak skills the session targets; the standing load's are
+   * `identifyWeakSkills` over its BKT results; absent with none
    */
   weakSkillIds?: string[]
   /** Flash's (K8); null when its flag is off or no skill is turned on */
@@ -562,9 +566,8 @@ async function loadSessionContext(
     widestAnswerDigits: widestAnswerDigitsOf(problemHistory),
     practisingSkillIds: practisingSkillIdsOf(skillMastery),
     abacusRods,
-    // The BKT results computed above (adaptive modes only), not the
-    // sessionMode's pre-computed weak skills the session targets
-    weakSkillIds: identifyWeakSkills(bktResults),
+    // The weak skills this session targets, so a kind aims where it does
+    weakSkillIds: weakSkills,
     session: {
       avgTimeSeconds,
       activeSkills,

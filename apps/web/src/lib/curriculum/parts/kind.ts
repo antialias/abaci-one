@@ -206,14 +206,20 @@ export interface KidFacts {
   practisingSkillIds?: readonly string[]
   /**
    * The rods of the kid's abacus (number size N5): `abacusRodsOf` in
-   * `lib/curriculum/abacus-rods.ts`, the account's setting or its default 4,
-   * not a measured fact about the kid's abacus. Published by arithmetic.
+   * `lib/curriculum/abacus-rods.ts`: the kid's own "my abacus" columns
+   * (`player_abacus_identity`), else the account's camera setting
+   * (`abacus_settings.physical_abacus_columns`), else 4. Published by
+   * arithmetic from both of its loads.
    */
   abacusRods?: number
   /**
-   * The skill ids arithmetic's BKT counts as weak (`identifyWeakSkills`,
-   * confidently low P(known)); absent with no BKT results or none weak
-   * (counting by CB6.1). Published by arithmetic.
+   * The skill ids arithmetic counts as weak (counting by CB6.1), so a kind
+   * aims at the same skills the arithmetic part does. The session load
+   * publishes the weak skills the session itself targets (its
+   * `sessionMode`'s when one supplies them, else `identifyWeakSkills` over
+   * its BKT results); the standing load publishes
+   * `identifyWeakSkills(bktResults)`. Absent where the load has none: no
+   * weak skill, no BKT results, or a classic (non-adaptive) session.
    */
   weakSkillIds?: readonly string[]
 }

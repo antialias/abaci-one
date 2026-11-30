@@ -4,9 +4,10 @@
  * Arithmetic's facts for other kinds (A28.7 `KidFacts`, K7, K9):
  * `widestAnswerDigits`, the digits of the widest answer among its recent
  * counted tries; `practisingSkillIds`, the skills in practice;
- * `abacusRods`, the account's rods (number size N5); and `weakSkillIds`,
- * what `identifyWeakSkills` answers (counting by CB6.1). Each absent with
- * none, and with no skill turned on.
+ * `abacusRods`, the kid's "my abacus" columns, else the account's
+ * setting, else 4 (number size N5); and `weakSkillIds`, the weak skills
+ * the session targets, or `identifyWeakSkills` in the standing load
+ * (counting by CB6.1). Each absent with none, and with no skill turned on.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { practisingSkillIdsOf, widestAnswerDigitsOf } from '../facts'

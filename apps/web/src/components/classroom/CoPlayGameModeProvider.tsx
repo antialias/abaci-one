@@ -62,7 +62,6 @@ export function CoPlayGameModeProvider({
         birthday: null,
         familyCode: null,
         familyCodeGeneratedAt: null,
-        abacusRods: null,
       },
     ],
     [player, playerId]

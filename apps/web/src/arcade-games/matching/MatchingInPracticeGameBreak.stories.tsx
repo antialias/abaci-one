@@ -94,7 +94,6 @@ const mockDBPlayer: DBPlayer = {
   isExpungeable: false,
   familyCode: null,
   familyCodeGeneratedAt: null,
-  abacusRods: null,
   birthday: null,
 }
 

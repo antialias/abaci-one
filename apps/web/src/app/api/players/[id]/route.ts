@@ -3,7 +3,6 @@ import { NextResponse } from 'next/server'
 import { db, schema } from '@/db'
 import { withAuth } from '@/lib/auth/withAuth'
 import { isParentOf } from '@/lib/classroom/access-control'
-import { isAbacusRods, MAX_ABACUS_RODS, MIN_ABACUS_RODS } from '@/lib/curriculum/abacus-rods'
 import { getUserId } from '@/lib/viewer'
 import { normalizeBirthdayInput } from '@/lib/playerAge'
 
@@ -26,20 +25,6 @@ export const PATCH = withAuth(async (request, { params }) => {
       }
     }
 
-    // The kid's own abacus rods: an integer in range, or null to clear
-    if (
-      body.abacusRods !== undefined &&
-      body.abacusRods !== null &&
-      !isAbacusRods(body.abacusRods)
-    ) {
-      return NextResponse.json(
-        {
-          error: `abacusRods must be an integer from ${MIN_ABACUS_RODS} to ${MAX_ABACUS_RODS}, or null`,
-        },
-        { status: 400 }
-      )
-    }
-
     // Check authorization: owner or linked parent
     const authorized = await isParentOf(userId, id)
     if (!authorized) {
@@ -57,7 +42,6 @@ export const PATCH = withAuth(async (request, { params }) => {
         ...(body.isArchived !== undefined && { isArchived: body.isArchived }),
         ...(body.notes !== undefined && { notes: body.notes }),
         ...(normalizedBirthday !== undefined && { birthday: normalizedBirthday }),
-        ...(body.abacusRods !== undefined && { abacusRods: body.abacusRods }),
       })
       .where(eq(schema.players.id, id))
       .returning()
