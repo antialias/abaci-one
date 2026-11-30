@@ -121,8 +121,9 @@ function times(count: number, of: number): string {
   return `${count} ${of}s`
 }
 
-/** "3 fours are 12", "1 four is 4" */
-const tableLine = (a: number, b: number) => `${times(a, b)} ${a === 1 ? 'is' : 'are'} ${a * b}`
+/** "3 fours are 12", "1 four is 4": a table line in number words, for the help and the slips */
+export const tableLine = (a: number, b: number) =>
+  `${times(a, b)} ${a === 1 ? 'is' : 'are'} ${a * b}`
 
 const hasCarry = (skills: readonly string[]) =>
   skills.some((s) => s.startsWith('tenComplements.') || s === 'advanced.cascadingCarry')
