@@ -277,7 +277,8 @@ describe('the level and the rods (never throws, always fits)', () => {
       }
       await yieldToRunner()
     }
-  })
+    // A sweep: about 1.5 s on a laptop, over the 5 s default under CI's coverage run
+  }, 120_000)
 })
 
 describe('divideItems (T7)', () => {
@@ -363,7 +364,8 @@ describe('never throws (T7)', () => {
       }
       await yieldToRunner()
     }
-  })
+    // A sweep too: room for CI's coverage run
+  }, 120_000)
 })
 
 describe('determinism (T8)', () => {
