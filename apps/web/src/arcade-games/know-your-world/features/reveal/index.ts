@@ -10,5 +10,4 @@ export {
   type UseGiveUpRevealReturn,
   type GiveUpReveal,
   type ZoomTarget,
-  type ButtonPosition,
 } from './useGiveUpReveal'

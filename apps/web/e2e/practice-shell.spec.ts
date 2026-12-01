@@ -415,7 +415,7 @@ test.describe('The practice shell (Gitea #51)', () => {
       {
         game: 'know-your-world',
         start: (p) => p.locator('[data-action="start-game"]'),
-        // Its prompt (its map keeps room for an arcade nav; left as it is)
+        // Its prompt (the map itself: its own test below)
         play: '[data-element="floating-prompt"]',
       },
     ]
@@ -475,6 +475,7 @@ test.describe('The practice shell (Gitea #51)', () => {
       ).toBeVisible()
       await answerArithmetic(page, request, String(playerId), String(sessionId), { touch: true })
       await page.locator('[data-action="skip-transition"]').click({ timeout: 15000 })
+      return { sessionId: String(sessionId) }
     }
 
     for (const { game, start, play, next } of BREAK_GAMES) {
@@ -504,6 +505,224 @@ test.describe('The practice shell (Gitea #51)', () => {
           await expect.poll(() => allOnScreen(page, next), { timeout: 60000 }).toBe('on screen')
       })
     }
+
+    test("the break's know-your-world: the map has the box, and a tap on it finds", async ({
+      page,
+      request,
+    }) => {
+      test.setTimeout(120_000)
+      await openBreak(page, request, 'know-your-world')
+      // Only the biggest countries, so the one to find is a finger's size (a
+      // tiny one, Lebanon or Lesotho, is a matter of the game's own precision)
+      await page.locator('button[title="Show only Major"]').tap({ timeout: 30000 })
+      await expect(page.locator('[data-option][data-in-range="true"]')).toHaveCount(1)
+      await page.locator('[data-action="start-game"]').tap()
+      const prompt = '[data-element="floating-prompt"]'
+      await expect.poll(() => allOnScreen(page, prompt), { timeout: 15000 }).toBe('on screen')
+      // The map is drawn in the room the break gives it: it reaches from the
+      // prompt's room (the map's safe zone top) down to the bottom of its box,
+      // with nothing kept for an arcade nav. Sideways the world map is limited
+      // by height, so its drawn height is that whole room.
+      const layout = () =>
+        page.evaluate(() => {
+          const box = document.querySelector(
+            '[data-component="game-break-screen"][data-phase="playing"]'
+          )!
+          const map = document.querySelector('[data-component="map-renderer"]')!
+          const promptBox = document.querySelector('[data-element="floating-prompt"]')!
+          let top = Infinity
+          let bottom = -Infinity
+          for (const path of Array.from(
+            document.querySelectorAll('[data-component="map-renderer"] path[data-region-id]')
+          )) {
+            const r = path.getBoundingClientRect()
+            if (r.width < 1) continue
+            top = Math.min(top, r.top)
+            bottom = Math.max(bottom, r.bottom)
+          }
+          const b = box.getBoundingClientRect()
+          const m = map.getBoundingClientRect()
+          const room = m.height - Number(map.getAttribute('data-safe-zone-top'))
+          return {
+            shortOfRoom: Math.round(room - (bottom - top)),
+            clearOfPrompt: promptBox.getBoundingClientRect().bottom <= top + 1,
+            inBox: top >= b.top - 1 && bottom <= b.bottom + 1,
+            // The game is the box's size: a drag on the map has nothing to scroll
+            boxScrolls: box.scrollHeight > box.clientHeight + 1,
+          }
+        })
+      await expect
+        .poll(async () => (await layout()).shortOfRoom, { timeout: 15000 })
+        .toBeLessThanOrEqual(2)
+      expect(await layout()).toMatchObject({ clearOfPrompt: true, inBox: true, boxScrolls: false })
+
+      // A finger on the region the prompt asks for finds it
+      const remaining = page.locator('[data-element="remaining-count"]')
+      const before = await remaining.innerText()
+      const target = page.locator(
+        `[data-component="map-renderer"] path[data-region-id="${await page
+          .locator(prompt)
+          .getAttribute('data-prompt-region')}"]`
+      )
+      // The map eases into place: aim once it is still
+      let last = ''
+      await expect
+        .poll(async () => {
+          const box = JSON.stringify(await target.boundingBox())
+          const still = box === last
+          last = box
+          return still
+        })
+        .toBe(true)
+      const at = await page.evaluate(() => {
+        const id = document
+          .querySelector('[data-element="floating-prompt"]')!
+          .getAttribute('data-prompt-region')
+        const path = document.querySelector(
+          `[data-component="map-renderer"] path[data-region-id="${id}"]`
+        ) as SVGPathElement
+        // The point deepest inside the region's own fill: its box's middle may
+        // be sea, or an island of it (Spain's Canaries)
+        const b = path.getBBox()
+        const N = 30
+        const inside: { x: number; y: number }[] = []
+        const outside: { x: number; y: number }[] = []
+        for (let i = 0; i <= N; i++)
+          for (let j = 0; j <= N; j++) {
+            const p = { x: b.x + (b.width * i) / N, y: b.y + (b.height * j) / N }
+            ;(path.isPointInFill(new DOMPoint(p.x, p.y)) ? inside : outside).push(p)
+          }
+        let best = { x: 0, y: 0, d: -1 }
+        for (const p of inside) {
+          const d = Math.min(
+            Number.POSITIVE_INFINITY,
+            ...outside.map((q) => Math.hypot(p.x - q.x, p.y - q.y))
+          )
+          if (d > best.d) best = { ...p, d }
+        }
+        const s = new DOMPoint(best.x, best.y).matrixTransform(path.getScreenCTM()!)
+        return { x: s.x, y: s.y, found: best.d >= 0 }
+      })
+      expect(at.found, 'a point inside the region to find').toBe(true)
+      await page.touchscreen.tap(at.x, at.y)
+      // Found: the count drops
+      await expect(remaining).not.toHaveText(before, { timeout: 15000 })
+    })
+
+    for (const [width, height, layout] of [
+      [667, 375, 'landscape'],
+      [390, 844, 'portrait'],
+    ] as const) {
+      test(`the break's know-your-world at ${width}x${height}: a finger dragged on the map magnifies the spot under it`, async ({
+        page,
+        request,
+      }) => {
+        test.setTimeout(120_000)
+        await page.setViewportSize({ width, height })
+        await openBreak(page, request, 'know-your-world', layout)
+        await page.locator('[data-action="start-game"]').tap({ timeout: 30000 })
+        const map = page.locator('[data-component="map-renderer"]')
+        await expect(page.locator('[data-element="floating-prompt"]')).toBeVisible()
+        // The map's middle, below the prompt's room: the game's box sits
+        // under the practice bar, so page and box coordinates differ here
+        const from = await map.evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          const top = r.top + Number(el.getAttribute('data-safe-zone-top'))
+          return { x: r.left + r.width / 2 - 30, y: (top + r.bottom) / 2 }
+        })
+        const cdp = await page.context().newCDPSession(page)
+        const touch = (type: string, x: number, y: number) =>
+          cdp.send('Input.dispatchTouchEvent', {
+            type,
+            touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+          })
+        await touch('touchStart', from.x, from.y)
+        const to = { x: from.x + 60, y: from.y + 10 }
+        for (let i = 1; i <= 6; i++)
+          await touch('touchMove', from.x + (60 * i) / 6, from.y + (10 * i) / 6)
+        // The magnifier's mark on the map is centred on the finger
+        const indicator = page.locator('[data-element="magnifier-indicator"]')
+        await expect
+          .poll(async () => {
+            const b = await indicator.boundingBox()
+            if (!b) return 'no magnifier'
+            return Math.round(Math.hypot(b.x + b.width / 2 - to.x, b.y + b.height / 2 - to.y))
+          })
+          .toBeLessThanOrEqual(3)
+        await touch('touchEnd', to.x, to.y)
+      })
+    }
+
+    test("the break's know-your-world: a finger resting on the map leaves the hidden magnifier out of the tap", async ({
+      page,
+      request,
+    }) => {
+      test.setTimeout(120_000)
+      await page.setViewportSize({ width: 667, height: 375 })
+      await openBreak(page, request, 'know-your-world', 'landscape')
+      await page.locator('[data-action="start-game"]').tap({ timeout: 30000 })
+      const map = page.locator('[data-component="map-renderer"]')
+      await expect(page.locator('[data-element="floating-prompt"]')).toBeVisible()
+      const at = await map.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        const top = r.top + Number(el.getAttribute('data-safe-zone-top'))
+        return { x: r.left + r.width / 2, y: (top + r.bottom) / 2 }
+      })
+      // A finger down mounts the magnifier, unseen until the finger moves.
+      // Unseen, it must let the tap through to the region under it: its
+      // resting place (the box's top-left) can reach under the finger, and
+      // a tap on Canada there found nothing
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+      const magnifier = page.locator('[data-element="magnifier"]')
+      await expect(magnifier).toBeAttached()
+      await expect(magnifier).toHaveCSS('opacity', '0')
+      await expect(magnifier).toHaveCSS('pointer-events', 'none')
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    })
+
+    test("know-your-world in a break, watched through a share link: the map shows in the watcher's view", async ({
+      page,
+      request,
+      browser,
+    }) => {
+      test.setTimeout(120_000)
+      await page.setViewportSize({ width: 390, height: 844 })
+      const { sessionId } = await openBreak(page, request, 'know-your-world', 'portrait')
+      await page.locator('[data-action="start-game"]').tap({ timeout: 30000 })
+      await expect(page.locator('[data-element="floating-prompt"]')).toBeVisible()
+      // The watcher's view grows with its content, so it gives the game no
+      // height: the game must still have one, in its place under the
+      // observer's own header
+      const share = await page.request.post(`/api/sessions/${sessionId}/share`, {
+        data: { expiresIn: '1h' },
+      })
+      expect(share.ok(), await share.text()).toBeTruthy()
+      const { token } = (await share.json()) as { token: string }
+      const watcher = await browser.newContext({
+        storageState: { cookies: [], origins: [] },
+        viewport: { width: 390, height: 844 },
+      })
+      try {
+        const view = await watcher.newPage()
+        await view.goto(`/observe/${token}`)
+        const spectator = view.locator('[data-element="game-break-spectator"]')
+        const map = spectator.locator('[data-component="map-renderer"]')
+        await expect(map).toBeAttached({ timeout: 30000 })
+        const boxes = async () => {
+          const s = await spectator.boundingBox()
+          const m = await map.boundingBox()
+          if (!s || !m) return 'not drawn'
+          return {
+            mapTall: m.height >= 300,
+            inSpectator: m.y >= s.y - 1 && m.y + m.height <= s.y + s.height + 1,
+          }
+        }
+        await expect.poll(boxes, { timeout: 15000 }).toEqual({ mapTall: true, inSpectator: true })
+      } finally {
+        await watcher.close()
+      }
+    })
 
     test("the break's memory quiz, phone upright: the digits are on screen and a tap enters one", async ({
       page,

@@ -4,6 +4,7 @@ import { useCallback, useMemo } from 'react'
 import * as Select from '@radix-ui/react-select'
 import { css } from '@styled/css'
 import { useTheme } from '@/contexts/ThemeContext'
+import { BOX_UI_TOP, useInOwnBox } from '../features/shared/layout'
 import { useKnowYourWorld } from '../Provider'
 import { DrillDownMapSelector } from './DrillDownMapSelector'
 import { ALL_REGION_SIZES, ASSISTANCE_LEVELS, getFilteredMapDataBySizesSync } from '../maps'
@@ -105,6 +106,10 @@ const GAME_MODE_OPTIONS = [
 
 export function SetupPhase() {
   const { resolvedTheme } = useTheme()
+  const inOwnBox = useInOwnBox()
+  // In a box of its own the row of cards may be narrower than three full
+  // cards (a phone held sideways): the cards shrink to fit the box
+  const cardFitStyle = inOwnBox ? ({ minWidth: 0, overflow: 'hidden' } as const) : undefined
   const isDark = resolvedTheme === 'dark'
   const { state, startGame, setMap, setMode, setRegionSizes, setAssistanceLevel, setContinent } =
     useKnowYourWorld()
@@ -215,11 +220,14 @@ export function SetupPhase() {
     <div
       data-component="setup-phase"
       className={css({
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
+        // The arcade page: the whole viewport, under the arcade's nav. A box
+        // of its own: the box, and nothing kept for a nav. Where the box has no
+        // height to give (a grown-up watching the break: that view grows with
+        // its content) the game takes half the viewport's height, which fits
+        // the observer's modal; a break's box is always taller than that
+        ...(inOwnBox
+          ? { position: 'relative', width: '100%', height: '100%', minHeight: '50vh' }
+          : { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0 }),
         overflow: 'hidden',
         zIndex: 0,
       })}
@@ -250,8 +258,21 @@ export function SetupPhase() {
           gap: '2',
           zIndex: 50,
         })}
+        style={
+          inOwnBox
+            ? {
+                // Across the box's top, within its sides
+                top: BOX_UI_TOP,
+                left: BOX_UI_TOP,
+                right: BOX_UI_TOP,
+                transform: 'none',
+                pointerEvents: 'none',
+              }
+            : undefined
+        }
       >
         <div
+          style={inOwnBox ? { pointerEvents: 'auto', maxWidth: '100%' } : undefined}
           className={css({
             display: 'flex',
             flexDirection: { base: 'column', sm: 'row' },
@@ -269,7 +290,7 @@ export function SetupPhase() {
             value={state.gameMode}
             onValueChange={(value) => setMode(value as 'cooperative' | 'race' | 'turn-based')}
           >
-            <Select.Trigger className={cardTriggerStyles}>
+            <Select.Trigger className={cardTriggerStyles} style={cardFitStyle}>
               <span
                 className={css({
                   fontSize: { base: 'lg', sm: '2xl' },
@@ -359,7 +380,7 @@ export function SetupPhase() {
               setAssistanceLevel(value as 'learning' | 'guided' | 'helpful' | 'standard' | 'none')
             }
           >
-            <Select.Trigger className={cardTriggerStyles}>
+            <Select.Trigger className={cardTriggerStyles} style={cardFitStyle}>
               <span
                 className={css({
                   fontSize: { base: 'lg', sm: '2xl' },
@@ -402,6 +423,12 @@ export function SetupPhase() {
                     lineHeight: 'tight',
                     display: { base: 'none', sm: 'block' },
                   })}
+                  // One line where the card has shrunk to fit a box of its own
+                  style={
+                    inOwnBox
+                      ? { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
+                      : undefined
+                  }
                 >
                   {selectedAssistance?.description}
                 </div>
@@ -528,6 +555,7 @@ export function SetupPhase() {
               },
             })}
             style={{
+              ...cardFitStyle,
               background: regionTheme.gradient,
             }}
             onMouseEnter={(e) => {

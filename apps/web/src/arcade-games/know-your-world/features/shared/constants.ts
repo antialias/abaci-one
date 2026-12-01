@@ -44,12 +44,23 @@ export const MIN_ZOOM = 1
 // ============================================================================
 
 /**
- * Safe zone margins - areas reserved for floating UI elements.
- * These define where findable regions should remain visible.
+ * Room kept at the top for the arcade's nav, which floats over the game's
+ * full-viewport map. Where the game sits in a box of its own (a practice
+ * break) there is no nav above it: see `getSafeZoneMargins` in `./layout`.
+ */
+export const NAV_HEIGHT_OFFSET = 150
+
+/** Room kept below the nav for the floating prompt (name input + controls row) */
+export const PROMPT_RESERVE = 140
+
+/**
+ * Safe zone margins on the arcade page - areas reserved for floating UI
+ * elements. These define where findable regions should remain visible.
+ * The game reads them through `getSafeZoneMargins(mode)`.
  */
 export const SAFE_ZONE_MARGINS: SafeZoneMargins = {
   /** Space for nav (~150px) + floating prompt (~140px with name input + controls row) */
-  top: 290,
+  top: NAV_HEIGHT_OFFSET + PROMPT_RESERVE,
   /** Controls now in floating prompt, no right margin needed */
   right: 0,
   /** Error banner can overlap map */
@@ -57,11 +68,6 @@ export const SAFE_ZONE_MARGINS: SafeZoneMargins = {
   /** Progress at top-left is small, doesn't need full-height margin */
   left: 0,
 }
-
-/**
- * Navigation bar height offset for button positioning
- */
-export const NAV_HEIGHT_OFFSET = 150
 
 // ============================================================================
 // Animation Constants
