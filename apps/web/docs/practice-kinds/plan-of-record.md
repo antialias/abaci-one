@@ -1202,6 +1202,7 @@ export interface PlanTrace {
 | C60 | Listening's card | `Ready to listen?` · `Turn the sound up, then tap.` · button `Start` |
 | C61 | Listening's card, loading | `Getting the sounds…` |
 | C62 | Listening's card, no sound | `Sound isn't working on this device.` · button `Try again` |
+| C63 | Read the abacus, levels 5 and 6, the button in the hidden picture's place (A38) | `Again` |
 
 Retired copy: `PRACTICE MODES`, `×2`, `Ready for number sentences`, `Turn on number sentences`, `Number sentences unlock when…`, `See what's needed` (the dashboard panel keeps its own), `Number sentences are not available yet.`, the collapsed summary's `🧮 32 🧠 12 📝 12`.
 
@@ -1448,3 +1449,23 @@ The owner's first try on an iPhone (Safari): the first tap on Start showed "Gett
 - **One fetch serves every wait, and no wait can spoil another's.** A fetch ends with the wait that started it (its limit, or its view going away). A second wait on the same chain or clip used to get the first one's failure and fall to the browser's speech; it now asks again under its own wait (only then: a clip that is not there is asked for once). The latest prepare says how the part is said; one ended for another changes nothing. React's development double mount made this happen on every load once the fetch moved out of the tap.
 
 **Still only a real phone can show:** whether one tap is now enough on the owner's iPhone, and everything in A37.1's list.
+
+### A38: Read the abacus: Again, and the flash waits for the slide (2026-12-01)
+
+The owner, after trying levels 5 and 6 with his kids: the picture flashes by too fast, a kid who was not looking is stuck, and the picture's time ran while the item was still sliding into place. Where this and A28.8, §5.2 or K7 differ, this wins.
+
+**1. The flash waits for the slide.** At a level with `hideAfterMs` (5 and 6), the item's picture is not shown while the item slides in. The frame keeps its place (no layout jump) with `data-picture="waiting"`, the picture appears (`shown`) when the slide has ended, and the hide clock counts only from then, so the kid gets the whole 2 s or 1 s on a still picture. The slide's end is the lifecycle's: the slide is the `transitioning` phase (the one `outgoingAttempt` is drawn from), and `completeTransition`, called when the slide's spring comes to rest, ends it. No timer guesses the animation's length. A part's first item (no slide) and a return from a cover or a pause behave as before: the clock counts while the item is showing and holds the time left over a pause. Levels 1 to 4 are unchanged: their picture rides the slide.
+
+**2. Again (C63).** At levels 5 and 6, once the picture has hidden and while the item takes input, a button `Again` (`data-action="read-abacus-again"`, a real `<button>`, at least 44 px each way) sits in the place the hidden picture keeps, so nothing moves and the keypad never covers it. A tap shows the picture once more for the same `hideAfterMs`; it then hides and Again is offered again, any number of times. Digits already typed stay; typing and the on-screen keypad keep working while the picture is up. Again is not there while the picture shows, during the feedback, or while submitting. A pause or cover during a second look holds the time left, as during the first. The frame's `data-again` says how many looks again the try has taken.
+
+**3. Half credit.** The view counts the taps on Again for the try and sends the count with the answer in its client payload as `again`, only when above 0. The server keeps it on the stored try payload (`ReadAbacusPayload.again`) only when it is an integer from 1 to 99; anything else is dropped, not refused. The try stays right or wrong exactly as judged: `isCorrect`, the feedback, the dots and the summary do not change. Toward the level ladder, a right first try that used Again counts half; a wrong one counts 0. The shared ladder now sums credit: `LevelSession.firstTries` is `(boolean | number)[]`, a boolean is 1 or 0 as before, a number is held to 0 to 1, and `right` is the sum, compared as before (`>= up` moves up, `<= down` moves down; the window is still 10 first tries, whatever their credit). So 8 right and 2 right-after-Again is 9 (up), 10 right-after-Again is 5 (down). Only Read the abacus's history gives a number; every other kind's history gives booleans and moves exactly as before. Linear's entry reason (C88) counts its own window of arithmetic rows, not `firstTries`, and is untouched.
+
+**4. The report line.** `describe()` adds `after looking again` to a try that used it: `read 1,234 after looking again`, `read 1,234 as 1,243 after looking again`.
+
+**5. The times stay** 2 s (level 5) and 1 s (level 6).
+
+**6. Old tabs keep working.** `again` is optional everywhere: an old bundle sends none (full credit), and the new bundle reads an old payload's `again` as absent.
+
+**7. The observer** does not mirror hiding: the watcher always sees the picture at levels 5 and 6 (K7), so it shows no second look either. Unchanged.
+
+**Tests.** `read-abacus/__tests__/usePictureClock.test.ts` (waits while sliding, counts from the slide's end, a second look runs the same time and holds over a pause), `read-abacus/__tests__/ItemView.test.tsx` (in the real shell: no picture during the slide at level 5, the picture once it ends, Again only when hidden and taking input, the count sent with the answer, nothing at level 4), `server.test.ts` (`again` kept 1 to 99, dropped otherwise; `describe()`), `__tests__/ladder.test.ts` (credit sums; booleans as before), `history.test.ts` (0.5 and 0), and `e2e/read-abacus-part.spec.ts`'s level-5 test (the second item's picture is `waiting` for as long as the old item is on screen and hides no sooner than 2 s after it appears; Again shows it once more; the stored try carries `again: 1` and is still right).
