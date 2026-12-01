@@ -1401,6 +1401,7 @@ export function GameInfoPanel({
       {/* Background fills left-to-right as progress increases */}
       <div
         data-element="floating-prompt"
+        data-prompt-region={currentRegionId ?? undefined}
         className={css({
           position: 'absolute',
           top: { base: '130px', sm: '150px' },

@@ -511,7 +511,11 @@ test.describe('The practice shell (Gitea #51)', () => {
     }) => {
       test.setTimeout(120_000)
       await openBreak(page, request, 'know-your-world')
-      await page.locator('[data-action="start-game"]').tap({ timeout: 30000 })
+      // Only the biggest countries, so the one to find is a finger's size (a
+      // tiny one, Lebanon or Lesotho, is a matter of the game's own precision)
+      await page.locator('button[title="Show only Major"]').tap({ timeout: 30000 })
+      await expect(page.locator('[data-option][data-in-range="true"]')).toHaveCount(1)
+      await page.locator('[data-action="start-game"]').tap()
       const prompt = '[data-element="floating-prompt"]'
       await expect.poll(() => allOnScreen(page, prompt), { timeout: 15000 }).toBe('on screen')
       // The map is drawn in the room the break gives it, under the prompt
@@ -547,32 +551,57 @@ test.describe('The practice shell (Gitea #51)', () => {
         .toBeGreaterThanOrEqual(160)
       expect(await layout()).toMatchObject({ clearOfPrompt: true, inBox: true, boxScrolls: false })
 
-      // A tap on the map opens the magnifier there; a tap in it is a guess
-      // (counted: a find, or a wrong guess named in the error banner)
+      // A finger on the region the prompt asks for finds it
       const remaining = page.locator('[data-element="remaining-count"]')
       const before = await remaining.innerText()
-      const at = await page.evaluate(() => {
-        let best = { x: 0, y: 0, area: 0 }
-        for (const path of Array.from(
-          document.querySelectorAll('[data-component="map-renderer"] path[data-region-id]')
-        )) {
-          const r = path.getBoundingClientRect()
-          if (r.width * r.height > best.area)
-            best = { x: r.left + r.width / 2, y: r.top + r.height / 2, area: r.width * r.height }
-        }
-        return best
-      })
-      await page.touchscreen.tap(at.x, at.y)
-      const magnifier = page.locator('[data-element="magnifier"]')
-      await expect(magnifier).toBeVisible()
-      const m = (await magnifier.boundingBox())!
-      await page.touchscreen.tap(m.x + m.width / 2, m.y + m.height / 2)
-      const wrong = page.locator('[data-element="floating-error"]')
+      const target = page.locator(
+        `[data-component="map-renderer"] path[data-region-id="${await page
+          .locator(prompt)
+          .getAttribute('data-prompt-region')}"]`
+      )
+      // The map eases into place: aim once it is still
+      let last = ''
       await expect
-        .poll(async () => (await wrong.count()) > 0 || (await remaining.innerText()) !== before, {
-          timeout: 15000,
+        .poll(async () => {
+          const box = JSON.stringify(await target.boundingBox())
+          const still = box === last
+          last = box
+          return still
         })
         .toBe(true)
+      const at = await page.evaluate(() => {
+        const id = document
+          .querySelector('[data-element="floating-prompt"]')!
+          .getAttribute('data-prompt-region')
+        const path = document.querySelector(
+          `[data-component="map-renderer"] path[data-region-id="${id}"]`
+        ) as SVGPathElement
+        // The point deepest inside the region's own fill: its box's middle may
+        // be sea, or an island of it (Spain's Canaries)
+        const b = path.getBBox()
+        const N = 30
+        const inside: { x: number; y: number }[] = []
+        const outside: { x: number; y: number }[] = []
+        for (let i = 0; i <= N; i++)
+          for (let j = 0; j <= N; j++) {
+            const p = { x: b.x + (b.width * i) / N, y: b.y + (b.height * j) / N }
+            ;(path.isPointInFill(new DOMPoint(p.x, p.y)) ? inside : outside).push(p)
+          }
+        let best = { x: 0, y: 0, d: -1 }
+        for (const p of inside) {
+          const d = Math.min(
+            Number.POSITIVE_INFINITY,
+            ...outside.map((q) => Math.hypot(p.x - q.x, p.y - q.y))
+          )
+          if (d > best.d) best = { ...p, d }
+        }
+        const s = new DOMPoint(best.x, best.y).matrixTransform(path.getScreenCTM()!)
+        return { x: s.x, y: s.y, found: best.d >= 0 }
+      })
+      expect(at.found, 'a point inside the region to find').toBe(true)
+      await page.touchscreen.tap(at.x, at.y)
+      // Found: the count drops
+      await expect(remaining).not.toHaveText(before, { timeout: 15000 })
     })
 
     test("the break's memory quiz, phone upright: the digits are on screen and a tap enters one", async ({
