@@ -475,6 +475,7 @@ test.describe('The practice shell (Gitea #51)', () => {
       ).toBeVisible()
       await answerArithmetic(page, request, String(playerId), String(sessionId), { touch: true })
       await page.locator('[data-action="skip-transition"]').click({ timeout: 15000 })
+      return { sessionId: String(sessionId) }
     }
 
     for (const { game, start, play, next } of BREAK_GAMES) {
@@ -651,6 +652,77 @@ test.describe('The practice shell (Gitea #51)', () => {
         await touch('touchEnd', to.x, to.y)
       })
     }
+
+    test("the break's know-your-world: a finger resting on the map leaves the hidden magnifier out of the tap", async ({
+      page,
+      request,
+    }) => {
+      test.setTimeout(120_000)
+      await page.setViewportSize({ width: 667, height: 375 })
+      await openBreak(page, request, 'know-your-world', 'landscape')
+      await page.locator('[data-action="start-game"]').tap({ timeout: 30000 })
+      const map = page.locator('[data-component="map-renderer"]')
+      await expect(page.locator('[data-element="floating-prompt"]')).toBeVisible()
+      const at = await map.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        const top = r.top + Number(el.getAttribute('data-safe-zone-top'))
+        return { x: r.left + r.width / 2, y: (top + r.bottom) / 2 }
+      })
+      // A finger down mounts the magnifier, unseen until the finger moves.
+      // Unseen, it must let the tap through to the region under it: its
+      // resting place (the box's top-left) can reach under the finger, and
+      // a tap on Canada there found nothing
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+      const magnifier = page.locator('[data-element="magnifier"]')
+      await expect(magnifier).toBeAttached()
+      await expect(magnifier).toHaveCSS('opacity', '0')
+      await expect(magnifier).toHaveCSS('pointer-events', 'none')
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    })
+
+    test("know-your-world in a break, watched through a share link: the map shows in the watcher's view", async ({
+      page,
+      request,
+      browser,
+    }) => {
+      test.setTimeout(120_000)
+      await page.setViewportSize({ width: 390, height: 844 })
+      const { sessionId } = await openBreak(page, request, 'know-your-world', 'portrait')
+      await page.locator('[data-action="start-game"]').tap({ timeout: 30000 })
+      await expect(page.locator('[data-element="floating-prompt"]')).toBeVisible()
+      // The watcher's view grows with its content, so it gives the game no
+      // height: the game must still have one, in its place under the
+      // observer's own header
+      const share = await page.request.post(`/api/sessions/${sessionId}/share`, {
+        data: { expiresIn: '1h' },
+      })
+      expect(share.ok(), await share.text()).toBeTruthy()
+      const { token } = (await share.json()) as { token: string }
+      const watcher = await browser.newContext({
+        storageState: { cookies: [], origins: [] },
+        viewport: { width: 390, height: 844 },
+      })
+      try {
+        const view = await watcher.newPage()
+        await view.goto(`/observe/${token}`)
+        const spectator = view.locator('[data-element="game-break-spectator"]')
+        const map = spectator.locator('[data-component="map-renderer"]')
+        await expect(map).toBeAttached({ timeout: 30000 })
+        const boxes = async () => {
+          const s = await spectator.boundingBox()
+          const m = await map.boundingBox()
+          if (!s || !m) return 'not drawn'
+          return {
+            mapTall: m.height >= 300,
+            inSpectator: m.y >= s.y - 1 && m.y + m.height <= s.y + s.height + 1,
+          }
+        }
+        await expect.poll(boxes, { timeout: 15000 }).toEqual({ mapTall: true, inSpectator: true })
+      } finally {
+        await watcher.close()
+      }
+    })
 
     test("the break's memory quiz, phone upright: the digits are on screen and a tap enters one", async ({
       page,

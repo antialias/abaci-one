@@ -220,10 +220,13 @@ export function SetupPhase() {
     <div
       data-component="setup-phase"
       className={css({
-        // The arcade page: the whole viewport, under the arcade's nav. A
-        // practice break: the break's own box, and nothing kept for a nav
+        // The arcade page: the whole viewport, under the arcade's nav. A box
+        // of its own: the box, and nothing kept for a nav. Where the box has no
+        // height to give (a grown-up watching the break: that view grows with
+        // its content) the game takes half the viewport's height, which fits
+        // the observer's modal; a break's box is always taller than that
         ...(inOwnBox
-          ? { position: 'relative', width: '100%', height: '100%' }
+          ? { position: 'relative', width: '100%', height: '100%', minHeight: '50vh' }
           : { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0 }),
         overflow: 'hidden',
         zIndex: 0,

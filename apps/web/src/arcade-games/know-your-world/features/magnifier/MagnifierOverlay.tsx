@@ -71,6 +71,7 @@ export function MagnifierOverlay({
     svgRef,
     containerRef,
     cursorPosition,
+    showMagnifier,
     zoomSpring,
     magnifierSpring,
     parsedViewBox,
@@ -167,8 +168,10 @@ export function MagnifierOverlay({
         })(),
         borderRadius: '12px',
         overflow: 'hidden',
-        // Enable touch events on mobile for panning, but keep mouse events disabled
-        pointerEvents: 'auto',
+        // Touch pans the magnifier while it is shown. Hidden, it is still
+        // mounted (from the first touch on the map) and must not take the tap
+        // meant for the region under it
+        pointerEvents: showMagnifier ? 'auto' : 'none',
         touchAction: 'none', // Prevent browser handling of touch gestures
         zIndex: 100,
         // Box shadow with heat glow when hot/cold is enabled
