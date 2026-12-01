@@ -13,6 +13,9 @@
 .decomposition-measure {
   position: absolute;
   visibility: hidden;
+  /* No size of its own: its scrollWidth still reads the single line, and an
+     ancestor that hides overflow does not get a line it cannot show */
+  width: 0;
   height: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -33,6 +36,12 @@
 .decomposition-line {
   display: block;
   white-space: nowrap;
+}
+
+/* A narrow holder (the practice coach's panel) opts in to a step's line
+   wrapping between its terms rather than running past it */
+.decomposition-wrap-lines .decomposition-line {
+  white-space: normal;
 }
 
 .term {

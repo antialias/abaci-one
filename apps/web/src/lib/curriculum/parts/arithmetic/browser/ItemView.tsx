@@ -923,7 +923,6 @@ export function ArithmeticItemView({
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            justifyContent: 'center',
             gap: { base: '0.75rem', md: '1rem' },
             flex: showAbacusDock ? '1 1 60%' : '1 1 100%',
             minHeight: 0,
@@ -935,21 +934,22 @@ export function ArithmeticItemView({
             backgroundColor: isDark ? 'gray.800' : 'white',
             borderRadius: '16px',
             boxShadow: 'md',
-            overflow: 'hidden',
-            // A phone held sideways (Gitea #54): smaller gaps, and a problem
-            // taller than the box (five numbers) scrolls from its top rather
-            // than being centred out of reach at both ends (the auto margins
-            // centre it when it fits)
+            // Content taller than the card (five numbers on a sideways phone,
+            // the coach's panel under the problem on a narrow one) scrolls
+            // from its top rather than being centred out of reach at both
+            // ends: the auto margins centre it when it fits
+            justifyContent: 'flex-start',
+            overflowX: 'hidden',
+            overflowY: 'auto',
+            '& > :first-child': { marginTop: 'auto' },
+            '& > :last-child': { marginBottom: 'auto' },
+            // A phone held sideways (Gitea #54): smaller gaps and padding
             '@media (orientation: landscape) and (max-height: 500px)': {
-              justifyContent: 'flex-start',
               gap: '0.25rem',
               paddingTop: '0.375rem',
               paddingRight: '0.5rem',
               paddingBottom: '0.375rem',
               paddingLeft: '0.5rem',
-              overflowY: 'auto',
-              '& > :first-child': { marginTop: 'auto' },
-              '& > :last-child': { marginBottom: 'auto' },
             },
           })}
         >
@@ -1068,6 +1068,19 @@ export function ArithmeticItemView({
                   opacity: trackSpring.activeOpacity,
                   position: 'relative' as const,
                 }}
+                // The problem and the coach's panel share a row that wraps:
+                // the panel sits beside the problem where the card has room
+                // for both, and goes under it where it does not. The row is
+                // never wider than the card's content (100cqw of
+                // problem-with-help), so the panel never overflows the card
+                className={css({
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'center',
+                  alignItems: 'flex-start',
+                  gap: '1.5rem',
+                  maxWidth: '100cqw',
+                })}
               >
                 {presentationDisplayOf(currentPart) === 'vertical' ? (
                   <VerticalProblem
@@ -1142,7 +1155,7 @@ export function ArithmeticItemView({
                   />
                 )}
 
-                {/* Help panel - absolutely positioned to the right of the problem.
+                {/* Help panel - beside the problem, or under it when the row wraps.
                     Never render the bead-decomposition coach panel next to a LINEAR
                     problem (help mode can't be entered for linear, so showHelpOverlay
                     is already false — this hard-guarantees it). */}
@@ -1150,10 +1163,12 @@ export function ArithmeticItemView({
                   <div
                     data-element="help-panel"
                     className={css({
-                      position: 'absolute',
-                      left: '100%',
-                      top: 0,
-                      marginLeft: '1.5rem',
+                      position: 'relative',
+                      // 15rem is the narrowest it reads well at (the steps
+                      // wrap a term to a line below it): beside the problem
+                      // only with that much room, else on a row of its own
+                      flex: '1 1 15rem',
+                      minWidth: 0,
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '0.75rem',
@@ -1162,7 +1177,6 @@ export function ArithmeticItemView({
                       borderRadius: '12px',
                       border: '2px solid',
                       borderColor: isDark ? 'blue.700' : 'blue.200',
-                      minWidth: '200px',
                       maxWidth: '280px',
                     })}
                   >
@@ -1243,14 +1257,15 @@ export function ArithmeticItemView({
                       )}
                     >
                       <DecompositionSection
-                        className={css({
+                        // A step's line wraps between its terms rather than
+                        // running past the panel (decomposition.css)
+                        className={`decomposition-wrap-lines ${css({
                           padding: '0.5rem 0.75rem',
                           backgroundColor: isDark ? 'gray.800' : 'white',
                           borderRadius: '8px',
                           border: '1px solid',
                           borderColor: isDark ? 'blue.800' : 'blue.100',
-                          whiteSpace: 'nowrap',
-                        })}
+                        })}`}
                         labelClassName={css({
                           fontSize: '0.625rem',
                           fontWeight: 'bold',
