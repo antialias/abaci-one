@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { heldTop, LADDER, type LevelSession, nextLevel } from '../ladder'
+import {
+  creditOf,
+  type FirstTryCredit,
+  heldTop,
+  LADDER,
+  type LevelSession,
+  nextLevel,
+} from '../ladder'
 
 /** `right` of `of` first tries right, the wrong ones first */
 function tries(right: number, of = 10): boolean[] {
@@ -7,7 +14,7 @@ function tries(right: number, of = 10): boolean[] {
 }
 
 let n = 0
-function session(level: number, firstTries: boolean[], day: number): LevelSession {
+function session(level: number, firstTries: FirstTryCredit[], day: number): LevelSession {
   n += 1
   return {
     sessionId: `s${n}`,
@@ -81,5 +88,44 @@ describe('the shared ladder (A28.8)', () => {
     expect(heldTop([top(3), top(2)], 6)).toBe(false)
     expect(heldTop([top(4), top(3), session(5, tries(7), 2), top(1)], 6)).toBe(false)
     expect(heldTop([session(5, tries(7), 4), top(3), top(2), top(1)], 6)).toBe(false)
+  })
+})
+
+describe('the ladder sums credit (A38): a right try that looked again is half', () => {
+  const again = (n: number): number[] => Array(n).fill(0.5)
+
+  it('8 right and 2 right after Again is 9: up', () => {
+    expect(nextLevel([session(5, [...tries(8, 8), ...again(2)], 10)], 1, 6)).toBe(6)
+  })
+
+  it('10 right after Again is 5: down', () => {
+    expect(nextLevel([session(5, again(10), 10)], 1, 6)).toBe(4)
+  })
+
+  it('a mix that lands between stays', () => {
+    // 6 right + 2 halves + 2 wrong after Again (0) = 7
+    expect(nextLevel([session(5, [...tries(6, 6), ...again(2), 0, 0], 10)], 1, 6)).toBe(5)
+    // 7 right + 3 halves = 8.5: under 9
+    expect(nextLevel([session(5, [...tries(7, 7), ...again(3)], 10)], 1, 6)).toBe(5)
+    // 4 wrong, 5 right + 1 half = 5.5: over 5
+    expect(nextLevel([session(5, [...tries(5, 9), 0.5], 10)], 1, 6)).toBe(5)
+  })
+
+  it('booleans count as before: one each right, none wrong', () => {
+    for (let right = 0; right <= 10; right++) {
+      const expected = right >= 9 ? 4 : right <= 5 ? 2 : 3
+      expect(nextLevel([session(3, tries(right), 10)], 1, 6)).toBe(expected)
+    }
+  })
+
+  it('a number counts in the window as one try, credit or not', () => {
+    // 9 trues and one 0: a full window of 10, 9 right: up
+    expect(nextLevel([session(3, [0, ...tries(9, 9)], 10)], 1, 6)).toBe(4)
+  })
+
+  it('a credit is held to 0 to 1; what is not a number is none', () => {
+    expect([true, false, 0.5, 2, -1, Number.NaN, Number.POSITIVE_INFINITY].map(creditOf)).toEqual([
+      1, 0, 0.5, 1, 0, 0, 0,
+    ])
   })
 })

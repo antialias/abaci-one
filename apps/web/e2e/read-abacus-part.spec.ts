@@ -36,7 +36,7 @@ interface Result {
   studentAnswer: number
   kind?: 'first' | 'retry' | 'do_over'
   round?: number
-  payload?: { kind?: string; level?: number; item?: { value: number } }
+  payload?: { kind?: string; level?: number; item?: { value: number }; again?: number }
 }
 interface Plan {
   id: string
@@ -314,7 +314,7 @@ test.describe('Read the abacus in a session (K7)', () => {
       await request.delete(`/api/players/${playerId}`).catch(() => {})
     }
   })
-  test('level 5 through a part transition: the first picture is still there when it ends', async ({
+  test('level 5: the picture outlasts a part transition, waits for the slide, and Again shows it once more', async ({
     page,
     request,
   }) => {
@@ -348,11 +348,102 @@ test.describe('Read the abacus in a session (K7)', () => {
       // ...and hides once the kid has seen it for its 2 s
       await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 5000 })
 
-      await answerRead(page, true)
+      // Every change of the picture's state from here, with whether the old
+      // item is still sliding out and when, read in the page as it happens
+      await page.evaluate(() => {
+        const log: {
+          picture: string | null
+          value: string | null
+          again: string | null
+          sliding: boolean
+          leaving: string | null
+          at: number
+        }[] = []
+        ;(window as unknown as { readLog: typeof log }).readLog = log
+        let last = ''
+        new MutationObserver(() => {
+          const f = document.querySelector('[data-element="read-abacus-frame"]')
+          const item = document.querySelector('[data-element="problem-container"]')
+          const entry = {
+            picture: f?.getAttribute('data-picture') ?? null,
+            value: item?.getAttribute('data-correct-answer') ?? null,
+            again: f?.getAttribute('data-again') ?? null,
+            sliding: document.querySelector('[data-element="outgoing-problem"]') !== null,
+            leaving:
+              document
+                .querySelector('[data-element="outgoing-picture"]')
+                ?.getAttribute('data-picture') ?? null,
+            at: performance.now(),
+          }
+          const key = `${entry.picture}|${entry.value}|${entry.again}|${entry.sliding}|${entry.leaving}`
+          if (key === last) return
+          last = key
+          log.push(entry)
+        }).observe(document.body, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ['data-picture', 'data-again'],
+        })
+      })
+
+      // Again, in the hidden picture's place, shows it once more for 2 s (A38).
+      // Nothing is asserted inside those 2 s: the page's log says it was shown
+      const again = frame.locator('[data-action="read-abacus-again"]')
+      await expect(again).toHaveText('Again')
+      await again.click()
+      await expect(frame).toHaveAttribute('data-again', '1')
+      await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 5000 })
+      await expect(again).toBeVisible()
+
+      const firstValue = await answerRead(page, true)
+      // The second item: no picture while it slides in, then its whole 2 s
+      await expect(session).toHaveAttribute('data-phase', 'inputting', { timeout: 15000 })
+      await expect(session.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
+      await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 5000 })
+      const secondValue = plan.parts[1].content?.items[1].value
+      const log = (await page.evaluate(
+        () => (window as unknown as { readLog: unknown }).readLog
+      )) as {
+        picture: string
+        value: string
+        again: string
+        sliding: boolean
+        leaving: string
+        at: number
+      }[]
+      // The first item's look again: shown once more, with its count, before it hid
+      const firstLog = log.filter((e) => e.value === String(firstValue))
+      const lookedAt = firstLog.findIndex((e) => e.picture === 'shown' && e.again === '1')
+      expect(lookedAt, JSON.stringify(log)).toBeGreaterThanOrEqual(0)
+      expect(
+        firstLog.slice(lookedAt).some((e) => e.picture === 'hidden'),
+        JSON.stringify(log)
+      ).toBe(true)
+      const second = log.filter((e) => e.value === String(secondValue))
+      const duringSlide = second.filter((e) => e.sliding)
+      expect(duringSlide.length, JSON.stringify(log)).toBeGreaterThan(0)
+      for (const e of duringSlide) expect(e.picture, JSON.stringify(log)).toBe('waiting')
+      // …and the first item's picture is not seen as it slides out
+      for (const e of duringSlide) expect(e.leaving, JSON.stringify(log)).toBe('hidden')
+      const shownAt = second.find((e) => !e.sliding && e.picture === 'shown')
+      const hiddenAt = second.find((e) => e.picture === 'hidden')
+      expect(shownAt, JSON.stringify(log)).toBeDefined()
+      expect(hiddenAt, JSON.stringify(log)).toBeDefined()
+      expect(hiddenAt!.at - shownAt!.at).toBeGreaterThan(1900)
+
       await answerRead(page, true, true)
       await expect(page.locator('[data-component="practice-summary-page"]')).toBeVisible({
         timeout: 30_000,
       })
+
+      // The first try used Again once and is still right; the second did not
+      const server = await getPlan(request, playerId, sessionId)
+      const tries = server.results.filter((r) => r.partNumber === 2)
+      expect(tries.map((t) => [t.payload?.item?.value, t.isCorrect, t.payload?.again])).toEqual([
+        [firstValue, true, 1],
+        [secondValue, true, undefined],
+      ])
     } finally {
       await request.delete(`/api/players/${playerId}`).catch(() => {})
     }

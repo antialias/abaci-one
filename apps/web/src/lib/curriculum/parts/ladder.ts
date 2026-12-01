@@ -19,14 +19,28 @@ export interface LadderRule {
 }
 
 /**
+ * A first try's credit toward the ladder: right (`true`, 1) or wrong
+ * (`false`, 0), or a part of a right try, a number from 0 to 1 (Read the
+ * abacus's right try that looked again is 0.5, A38).
+ */
+export type FirstTryCredit = boolean | number
+
+/**
  * One completed session that ran the plan key, newest first. `firstTries` are
- * its counted first tries (A5), right or wrong, in the order they were made.
+ * its counted first tries (A5), in the order they were made, each with its
+ * credit.
  */
 export interface LevelSession {
   sessionId: string
   completedAt: string
   level: number
-  firstTries: boolean[]
+  firstTries: FirstTryCredit[]
+}
+
+/** A try's credit as a number: a boolean is 1 or 0, a number is held to 0 to 1 */
+export function creditOf(t: FirstTryCredit): number {
+  if (typeof t === 'boolean') return t ? 1 : 0
+  return Number.isFinite(t) ? Math.min(1, Math.max(0, t)) : 0
 }
 
 /** A grown-up's Easier or Harder, stored with the plan part (`settings.level`) */
@@ -42,9 +56,9 @@ function clamp(level: number, steps: number): number {
 /**
  * The level the next session runs at. Only the sessions completed after the
  * nudge count (all of them without one); with none, the nudge's level, else
- * `start`. Otherwise the newest session's level, moved up one when at least
- * `up` of the newest `window` first tries at that level were right, down one
- * when at most `down` were; a window not yet full never moves.
+ * `start`. Otherwise the newest session's level, moved up one when the credit
+ * of the newest `window` first tries at that level sums to at least `up`,
+ * down one when it sums to at most `down`; a window not yet full never moves.
  */
 export function nextLevel(
   history: readonly LevelSession[],
@@ -58,7 +72,7 @@ export function nextLevel(
     : history
   if (since.length === 0) return clamp(nudge?.level ?? start, steps)
   const level = clamp(since[0].level, steps)
-  const window: boolean[] = []
+  const window: FirstTryCredit[] = []
   for (const session of since) {
     if (session.level !== since[0].level) continue
     // Newest first across sessions; within a session, its last tries first
@@ -68,7 +82,7 @@ export function nextLevel(
     if (window.length >= rule.window) break
   }
   if (window.length < rule.window) return level
-  const right = window.filter(Boolean).length
+  const right = window.reduce<number>((sum, t) => sum + creditOf(t), 0)
   if (right >= rule.up) return Math.min(steps, level + 1)
   if (right <= rule.down) return Math.max(1, level - 1)
   return level
