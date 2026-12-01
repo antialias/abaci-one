@@ -32,11 +32,30 @@ export interface ReadAbacusPart extends StoredPart {
   content: ReadAbacusContent
 }
 
-/** A try's payload (§5.2): the item as shown, and the level it ran at */
+/**
+ * A try's payload (§5.2): the item as shown, the level it ran at, and how
+ * many times the kid tapped Again to see the picture once more (A38; absent
+ * when none, and on every try made before Again existed)
+ */
 export interface ReadAbacusPayload extends TryPayload {
   kind: 'read_abacus'
   item: Omit<ReadAbacusItem, 'itemId'>
   level: number
+  again?: number
+}
+
+/** The most looks again a payload may claim */
+export const MAX_AGAIN = 99
+
+/**
+ * A payload's count of looks again, when it is an integer from 1 to
+ * `MAX_AGAIN`; anything else (absent, 0, a fraction, a string) is none
+ */
+export function readAbacusAgainOf(payload: unknown): number | undefined {
+  const again = (payload as { again?: unknown } | null | undefined)?.again
+  return Number.isInteger(again) && (again as number) >= 1 && (again as number) <= MAX_AGAIN
+    ? (again as number)
+    : undefined
 }
 
 const EMPTY: ReadAbacusContent = { level: 1, items: [] }

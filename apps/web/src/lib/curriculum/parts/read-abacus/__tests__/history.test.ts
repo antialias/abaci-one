@@ -48,3 +48,33 @@ describe('levelSessionsOf: sessions that reached the part (E1)', () => {
     expect(heldTop(sessions, top)).toBe(true)
   })
 })
+
+describe('levelSessionsOf: a try that looked again is half a right try (A38)', () => {
+  function rowWith(again: Array<number | undefined>, answers?: number[]): HistoryRow {
+    n++
+    const results = READ_VALUES.map((v, i) => {
+      const r = readRowOf(i, answers?.[i] ?? v, 10 * i)
+      const payload = (r as unknown as { payload: Record<string, unknown> }).payload
+      return again[i] === undefined
+        ? r
+        : ({ ...r, payload: { ...payload, again: again[i] } } as unknown as SlotResult)
+    })
+    return {
+      id: `h-${n}`,
+      completedAt: new Date(Date.UTC(2026, 5, 30 - n)),
+      parts: partsAt(5),
+      results,
+    }
+  }
+
+  it('a right try with again gives 0.5, a wrong one 0; the rest stay booleans', () => {
+    const wrong = READ_VALUES.map((v, i) => (i === 1 ? v + 1 : v))
+    const [s] = levelSessionsOf([rowWith([1, 3], wrong)], 'static')
+    expect(s.firstTries.slice(0, 3)).toEqual([0.5, 0, true])
+  })
+
+  it('a malformed again counts as none', () => {
+    const [s] = levelSessionsOf([rowWith([0, 100])], 'static')
+    expect(s.firstTries.slice(0, 2)).toEqual([true, true])
+  })
+})

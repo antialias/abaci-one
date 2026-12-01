@@ -2,7 +2,8 @@
  * Read the abacus, the server's kind (practice-kinds §5.2, A28.10's K7): a
  * number shown on the abacus, typed back. Pure: the recorder judges with it
  * and builds every stored try's payload from it (`snapshotOf`), whatever the
- * client sent.
+ * client sent; the screen's count of looks again (`again`, A38) is kept only
+ * when well formed.
  *
  * Its cursor is the shared one (two retry rounds, redemption, do-overs). Its
  * tries are recorded and not counted (`evidenceOf` is null): their skills
@@ -20,6 +21,7 @@ import {
   type ReadAbacusItem,
   type ReadAbacusPart,
   type ReadAbacusPayload,
+  readAbacusAgainOf,
   readAbacusContentOf,
   readAbacusPayloadItem,
 } from './content'
@@ -74,9 +76,11 @@ export const readAbacusKind: PartKind<ReadAbacusContent, State, ShownItem, ReadA
     const shown = formatReadValue(item.value)
     if (t.outcome !== 'answered') return `skipped ${shown}`
     const said = t.result.studentAnswer
-    return said === item.value || typeof said !== 'number'
-      ? `read ${shown}`
-      : `read ${shown} as ${formatReadValue(said)}`
+    const read =
+      said === item.value || typeof said !== 'number'
+        ? `read ${shown}`
+        : `read ${shown} as ${formatReadValue(said)}`
+    return readAbacusAgainOf(t.payload) !== undefined ? `${read} after looking again` : read
   },
 
   // The snapshot lives in the payload (§3.1); the stored row is the payload
@@ -94,7 +98,15 @@ export const readAbacusKind: PartKind<ReadAbacusContent, State, ShownItem, ReadA
     if (answered && !(typeof t.answer === 'number' && Number.isFinite(t.answer))) {
       throw new MalformedTrySubmissionError('answer')
     }
-    const payload: ReadAbacusPayload = { kind: READ_ABACUS_KIND, item, level: content.level }
+    // The screen's count of looks again is kept only when well formed; a
+    // malformed one is dropped, not refused (the answer is still the kid's)
+    const again = readAbacusAgainOf(t.payload)
+    const payload: ReadAbacusPayload = {
+      kind: READ_ABACUS_KIND,
+      item,
+      level: content.level,
+      ...(again !== undefined ? { again } : {}),
+    }
     return {
       fields: {
         slotId: itemId,

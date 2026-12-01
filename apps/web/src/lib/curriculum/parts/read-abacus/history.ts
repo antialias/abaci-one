@@ -10,8 +10,8 @@
 import { isCountedTry, isExcludedTry } from '@/db/schema/session-plan-helpers'
 import { normalizeTries } from '@/db/schema/session-plan-normalize'
 import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
-import type { LevelSession } from '../ladder'
-import { READ_ABACUS_KIND, readAbacusContentOf } from './content'
+import type { FirstTryCredit, LevelSession } from '../ladder'
+import { READ_ABACUS_KIND, readAbacusAgainOf, readAbacusContentOf } from './content'
 
 /** The ladder reads at most this many sessions (A28.8) */
 export const HISTORY_SESSIONS = 12
@@ -25,6 +25,16 @@ export interface HistoryRow {
 
 function isoOf(value: Date | string): string {
   return typeof value === 'string' ? new Date(value).toISOString() : value.toISOString()
+}
+
+/**
+ * A first try's credit on the ladder (A38): a right try that looked again
+ * is half a right try, a wrong one that did is none; a try that never
+ * tapped Again is right or wrong as judged
+ */
+function creditOf(isCorrect: boolean, payload: unknown): FirstTryCredit {
+  if (readAbacusAgainOf(payload) === undefined) return isCorrect
+  return isCorrect ? 0.5 : 0
 }
 
 /** Rows newest first → the ladder's sessions of `presentation`, at most 12 */
@@ -47,7 +57,7 @@ export function levelSessionsOf(rows: readonly HistoryRow[], presentation: strin
           isCountedTry(t.result) &&
           !isExcludedTry(t.result)
       )
-      .map((t) => t.isCorrect)
+      .map((t) => creditOf(t.isCorrect, t.result.payload))
     // Ended before the part was reached (or every try excluded): not a session of it
     if (firstTries.length === 0) continue
     sessions.push({

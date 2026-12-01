@@ -115,6 +115,49 @@ describe('Read the abacus, the server kind (§5.2)', () => {
     )
   })
 
+  it('keeps the screen’s count of looks again when it is 1 to 99 (A38)', () => {
+    const againOf = (again: unknown) =>
+      (
+        readAbacusKind.snapshotOf!(content, 'a', {
+          outcome: 'answered',
+          answer: 1247,
+          payload: { kind: 'read_abacus', again },
+        })!.payload as { again?: number }
+      ).again
+    expect(againOf(1)).toBe(1)
+    expect(againOf(99)).toBe(99)
+    for (const bad of [0, -1, 100, 1.5, '2', null, undefined, Number.NaN, { n: 1 }]) {
+      expect(againOf(bad)).toBeUndefined()
+    }
+    // Dropped, not refused, and absent from the payload altogether
+    const none = readAbacusKind.snapshotOf!(content, 'a', {
+      outcome: 'answered',
+      answer: 1247,
+      payload: { kind: 'read_abacus', again: 'lots' },
+    })!.payload
+    expect(none).not.toHaveProperty('again')
+    // An old bundle sends no payload at all
+    expect(
+      readAbacusKind.snapshotOf!(content, 'a', { outcome: 'answered', answer: 1247 } as never)!
+        .payload
+    ).not.toHaveProperty('again')
+  })
+
+  it('describes a try that looked again (A38)', () => {
+    const payload = readAbacusKind.snapshotOf!(content, 'a', {
+      outcome: 'answered',
+      answer: 1247,
+      payload: { kind: 'read_abacus', again: 2 },
+    })!.payload
+    const row = (studentAnswer: number) => ({ studentAnswer }) as SlotResult
+    expect(readAbacusKind.describe(part, { result: row(1247), outcome: 'answered', payload })).toBe(
+      'read 1,247 after looking again'
+    )
+    expect(readAbacusKind.describe(part, { result: row(1274), outcome: 'answered', payload })).toBe(
+      'read 1,247 as 1,274 after looking again'
+    )
+  })
+
   it('takes a nudge as its only setting', () => {
     expect(parseReadAbacusSettings({})).toEqual({})
     expect(
