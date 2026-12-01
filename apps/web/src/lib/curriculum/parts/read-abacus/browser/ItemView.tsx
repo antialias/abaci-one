@@ -3,9 +3,11 @@
 /**
  * Read the abacus's item view (practice-kinds §5.2): the number on the
  * abacus, drawn read-only, the digits the kid types under it on the shared
- * keypad, and the feedback. At levels 5 and 6 the picture hides after its
- * time. The screen checks at once for display; the verdict stored is the
- * server's (the shell's submit).
+ * keypad, and the feedback. At levels 5 and 6 the picture waits for the
+ * slide to the item to end, hides after its time, and an Again button in its
+ * place shows it once more (A38); the count goes out with the answer. The
+ * screen checks at once for display; the verdict stored is the server's (the
+ * shell's submit).
  *
  * The frame is arithmetic's: the problem card, the slide to the next item,
  * the retry badge, the feedback line, the note slot, the keypad.
@@ -20,11 +22,11 @@ import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
 import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
 import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ItemViewProps } from '@/components/practice/session/sessionKind'
-import type { TryResult } from '@/components/practice/session/useTryLifecycle'
+import { getActivePhase, type TryResult } from '@/components/practice/session/useTryLifecycle'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { GeneratedProblem } from '@/db/schema/session-plans'
 import { css } from '../../../../../../styled-system/css'
-import { formatReadValue, readAbacusContentOf } from '../content'
+import { formatReadValue, READ_ABACUS_KIND, readAbacusContentOf } from '../content'
 import { readAbacusLevel } from '../levels'
 import { ReadAbacusPicture } from './Picture'
 import type { ReadAttempt, ReadOutgoing, ReadTryItem } from './types'
@@ -143,9 +145,13 @@ export function ReadAbacusItemView({
   // The auto-pause threshold from the kid's history, as the shell's timing guard caps by it
   const capMs = calculateAutoPauseInfo(historicalResults ?? []).threshold
 
-  // The picture hides once the kid has seen it `hideAfterMs` (levels 5 and 6)
+  // The picture hides once the kid has seen it `hideAfterMs` (levels 5 and
+  // 6). The slide to the item is the lifecycle's `transitioning` phase (the
+  // one `outgoingAttempt` is drawn from), which `completeTransition` ends
+  // when the slide comes to rest: until then the picture waits
   const tryId = attempt?.tryId
-  const pictureHidden = usePictureClock(tryId, hideAfterMs, showing)
+  const sliding = getActivePhase(phase).phase === 'transitioning'
+  const { picture, again, lookAgain } = usePictureClock(tryId, hideAfterMs, showing, sliding)
 
   // Digit entry, over the phase the shell's lifecycle holds
   const setAnswer = useCallback(
@@ -193,10 +199,12 @@ export function ReadAbacusItemView({
           usedOnScreenAbacus: false,
           incorrectAttempts: 0,
           hadHelp: false,
+          // The looks again (A38), only when there were any: the server keeps the rest
+          ...(again > 0 ? { payload: { kind: READ_ABACUS_KIND, again } } : {}),
         }),
       })
     },
-    [channel, capMs]
+    [channel, capMs, again]
   )
 
   const handleSubmit = useCallback(() => {
@@ -431,22 +439,58 @@ export function ReadAbacusItemView({
             >
               <div
                 data-element="read-abacus-frame"
-                data-picture={pictureHidden ? 'hidden' : 'shown'}
+                data-picture={picture}
+                data-again={again}
                 className={css({
+                  position: 'relative',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   maxHeight: pictureHeight,
                 })}
               >
-                {/* Hidden, the picture keeps its place: the layout does not jump */}
-                <div style={{ visibility: pictureHidden ? 'hidden' : 'visible' }}>
+                {/* Waiting or hidden, the picture keeps its place: the layout does not jump */}
+                <div style={{ visibility: picture === 'shown' ? 'visible' : 'hidden' }}>
                   <ReadAbacusPicture
                     value={attempt.item.value}
                     columns={attempt.item.columns}
                     maxHeight={pictureHeight}
                   />
                 </div>
+                {/* Again, in the place the hidden picture keeps (C63) */}
+                {picture === 'hidden' && canAcceptInput && !isSubmitting && (
+                  <div
+                    className={css({
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    })}
+                  >
+                    <button
+                      type="button"
+                      data-action="read-abacus-again"
+                      onClick={lookAgain}
+                      className={css({
+                        minWidth: '44px',
+                        minHeight: '44px',
+                        padding: '0.75rem 1.75rem',
+                        fontSize: '1.25rem',
+                        fontWeight: 'bold',
+                        borderRadius: '12px',
+                        border: '2px solid',
+                        borderColor: isDark ? 'blue.400' : 'blue.500',
+                        backgroundColor: isDark ? 'blue.900' : 'blue.50',
+                        color: isDark ? 'blue.100' : 'blue.700',
+                        cursor: 'pointer',
+                        _hover: { backgroundColor: isDark ? 'blue.800' : 'blue.100' },
+                      })}
+                    >
+                      Again
+                    </button>
+                  </div>
+                )}
               </div>
               <AnswerBox
                 text={attempt.userAnswer}
