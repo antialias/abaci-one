@@ -27,6 +27,13 @@ export interface BeadTooltipContentProps {
   side: 'top' | 'left'
   /** Theme: 'light' or 'dark' */
   theme?: 'light' | 'dark'
+  /**
+   * Opt-in: the box the bubble keeps inside (Radix's collision boundary),
+   * e.g. a scrolling card. Unset, it keeps inside the viewport
+   */
+  collisionBoundary?: Element | null
+  /** Opt-in: hide the bubble while its bead is outside the boundary */
+  hideWhenDetached?: boolean
 }
 
 /**
@@ -43,6 +50,8 @@ export function BeadTooltipContent({
   decomposition,
   side,
   theme = 'light',
+  collisionBoundary,
+  hideWhenDetached,
 }: BeadTooltipContentProps) {
   const isDark = theme === 'dark'
 
@@ -57,6 +66,8 @@ export function BeadTooltipContent({
             side={side}
             align="center"
             sideOffset={20}
+            collisionBoundary={collisionBoundary ?? undefined}
+            hideWhenDetached={hideWhenDetached}
             style={{
               background: showCelebration
                 ? 'linear-gradient(135deg, rgba(34, 197, 94, 0.95) 0%, rgba(21, 128, 61, 0.95) 100%)'
@@ -79,7 +90,11 @@ export function BeadTooltipContent({
               wordBreak: 'break-word',
               zIndex: 50,
               opacity: 0.95,
-              transition: 'all 0.3s ease',
+              // Named properties, not `all`: visibility must not ride the
+              // transition, or a bubble hidden with its bead (hideWhenDetached)
+              // stays painted for the 0.3 s
+              transition:
+                'opacity 0.3s ease, transform 0.3s ease, background 0.3s ease, box-shadow 0.3s ease',
               transform: showCelebration ? 'scale(1.05)' : 'scale(1)',
               animation: showCelebration ? 'celebrationPulse 0.6s ease-out' : 'none',
             }}
