@@ -256,7 +256,8 @@ export function ReadAbacusItemView({
   }, [hasPhysicalKeyboard, canAcceptInput, handleBackspace, handleSubmit, handleDigit])
 
   // Auto-pause (the presentation's `autoPause`): no key for the threshold
-  // pauses the session, as arithmetic's does; a key or a resume starts it again
+  // pauses the session, as arithmetic's does; a key, a look again or a resume
+  // starts it again
   const [idleEpoch, setIdleEpoch] = useState(0)
   handle.current = { onResumed: () => setIdleEpoch((n) => n + 1) }
   const typed = attempt?.userAnswer
@@ -267,7 +268,7 @@ export function ReadAbacusItemView({
       channel.pause({ pausedAt: new Date(), reason: 'auto-timeout', autoPauseStats: stats })
     }, threshold)
     return () => clearTimeout(timer)
-  }, [tryId, typed, canAcceptInput, isPaused, idleEpoch, historicalResults, channel])
+  }, [tryId, typed, again, canAcceptInput, isPaused, idleEpoch, historicalResults, channel])
 
   // The slide to the next item, as arithmetic's: the shell sets
   // `slidePending` when it starts a transition
@@ -407,7 +408,7 @@ export function ReadAbacusItemView({
                 <div
                   data-element="outgoing-picture"
                   data-picture={outgoingHides ? 'hidden' : 'shown'}
-                  style={{ visibility: outgoingHides ? 'hidden' : 'visible' }}
+                  style={{ width: '100%', visibility: outgoingHides ? 'hidden' : 'visible' }}
                 >
                   <ReadAbacusPicture
                     value={outgoingAttempt.attempt.item.value}
@@ -471,7 +472,7 @@ export function ReadAbacusItemView({
                   />
                 </div>
                 {/* Again, in the place the hidden picture keeps (C63) */}
-                {picture === 'hidden' && canAcceptInput && !isSubmitting && (
+                {picture === 'hidden' && canAcceptInput && (
                   <div
                     className={css({
                       position: 'absolute',

@@ -98,12 +98,20 @@ function renderView(level = 5) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const client = new QueryClient()
   const plan = readPlan(level)
-  render(
+  const ui = (pause: boolean) => (
     <QueryClientProvider client={client}>
-      <SessionShell plan={plan} student={student} onAnswer={onAnswer} onEndEarly={vi.fn()} />
+      <SessionShell
+        plan={plan}
+        student={student}
+        onAnswer={onAnswer}
+        onEndEarly={vi.fn()}
+        manualPauseRequest={pause}
+        onManualPauseHandled={() => {}}
+      />
     </QueryClientProvider>
   )
-  return { onAnswer }
+  const page = render(ui(false))
+  return { onAnswer, pause: () => page.rerender(ui(true)) }
 }
 
 const root = () => document.querySelector('[data-component="active-session"]')
@@ -203,6 +211,28 @@ describe('ReadAbacusItemView at level 5 — Again (A38)', () => {
     tick(1)
     expect(pictureState()).toBe('hidden')
     expect(againButton()).not.toBeNull()
+  })
+
+  it('is not there under a pause', () => {
+    const { pause } = renderView()
+    tick(2000)
+    expect(againButton()).not.toBeNull()
+    act(() => pause())
+    expect(root()?.getAttribute('data-phase')).toBe('paused')
+    expect(againButton()).toBeNull()
+  })
+
+  it('a look again is activity: the idle clock that pauses the session starts over', () => {
+    renderView()
+    tick(2000)
+    // Four idle minutes of the five (no history: the default threshold)
+    tick(4 * 60_000)
+    expect(root()?.getAttribute('data-phase')).toBe('inputting')
+    act(() => againButton()?.click())
+    tick(2 * 60_000)
+    expect(root()?.getAttribute('data-phase')).toBe('inputting')
+    tick(3 * 60_000)
+    expect(root()?.getAttribute('data-phase')).toBe('paused')
   })
 
   it('keeps the digits typed and takes typing while the picture is up again', () => {

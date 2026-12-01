@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { type FirstTryCredit, heldTop, LADDER, type LevelSession, nextLevel } from '../ladder'
+import {
+  creditOf,
+  type FirstTryCredit,
+  heldTop,
+  LADDER,
+  type LevelSession,
+  nextLevel,
+} from '../ladder'
 
 /** `right` of `of` first tries right, the wrong ones first */
 function tries(right: number, of = 10): boolean[] {
@@ -114,5 +121,11 @@ describe('the ladder sums credit (A38): a right try that looked again is half', 
   it('a number counts in the window as one try, credit or not', () => {
     // 9 trues and one 0: a full window of 10, 9 right: up
     expect(nextLevel([session(3, [0, ...tries(9, 9)], 10)], 1, 6)).toBe(4)
+  })
+
+  it('a credit is held to 0 to 1; what is not a number is none', () => {
+    expect([true, false, 0.5, 2, -1, Number.NaN, Number.POSITIVE_INFINITY].map(creditOf)).toEqual([
+      1, 0, 0.5, 1, 0, 0, 0,
+    ])
   })
 })

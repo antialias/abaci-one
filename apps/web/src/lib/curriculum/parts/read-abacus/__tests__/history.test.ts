@@ -73,8 +73,8 @@ describe('levelSessionsOf: a try that looked again is half a right try (A38)', (
     expect(s.firstTries.slice(0, 3)).toEqual([0.5, 0, true])
   })
 
-  it('a malformed again counts as none', () => {
+  it('a count of 0 is none; one past the most still counts as a look', () => {
     const [s] = levelSessionsOf([rowWith([0, 100])], 'static')
-    expect(s.firstTries.slice(0, 2)).toEqual([true, true])
+    expect(s.firstTries.slice(0, 2)).toEqual([true, 0.5])
   })
 })

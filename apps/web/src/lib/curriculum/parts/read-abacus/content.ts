@@ -44,17 +44,18 @@ export interface ReadAbacusPayload extends TryPayload {
   again?: number
 }
 
-/** The most looks again a payload may claim */
+/** The most looks again a stored try says; more are held to it */
 export const MAX_AGAIN = 99
 
 /**
- * A payload's count of looks again, when it is an integer from 1 to
- * `MAX_AGAIN`; anything else (absent, 0, a fraction, a string) is none
+ * A payload's count of looks again: an integer of at least 1, held to
+ * `MAX_AGAIN` (never dropped for being large: a dropped count is full
+ * credit); anything else (absent, 0, a fraction, a string) is none
  */
 export function readAbacusAgainOf(payload: unknown): number | undefined {
   const again = (payload as { again?: unknown } | null | undefined)?.again
-  return Number.isInteger(again) && (again as number) >= 1 && (again as number) <= MAX_AGAIN
-    ? (again as number)
+  return Number.isInteger(again) && (again as number) >= 1
+    ? Math.min(again as number, MAX_AGAIN)
     : undefined
 }
 

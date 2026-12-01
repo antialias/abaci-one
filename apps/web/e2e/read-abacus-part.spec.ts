@@ -348,21 +348,13 @@ test.describe('Read the abacus in a session (K7)', () => {
       // ...and hides once the kid has seen it for its 2 s
       await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 5000 })
 
-      // Again, in the hidden picture's place, shows it once more for 2 s (A38)
-      const again = frame.locator('[data-action="read-abacus-again"]')
-      await expect(again).toHaveText('Again')
-      await again.click()
-      await expect(frame).toHaveAttribute('data-picture', 'shown')
-      await expect(again).toHaveCount(0)
-      await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 5000 })
-      await expect(again).toBeVisible()
-
       // Every change of the picture's state from here, with whether the old
       // item is still sliding out and when, read in the page as it happens
       await page.evaluate(() => {
         const log: {
           picture: string | null
           value: string | null
+          again: string | null
           sliding: boolean
           leaving: string | null
           at: number
@@ -375,6 +367,7 @@ test.describe('Read the abacus in a session (K7)', () => {
           const entry = {
             picture: f?.getAttribute('data-picture') ?? null,
             value: item?.getAttribute('data-correct-answer') ?? null,
+            again: f?.getAttribute('data-again') ?? null,
             sliding: document.querySelector('[data-element="outgoing-problem"]') !== null,
             leaving:
               document
@@ -382,7 +375,7 @@ test.describe('Read the abacus in a session (K7)', () => {
                 ?.getAttribute('data-picture') ?? null,
             at: performance.now(),
           }
-          const key = `${entry.picture}|${entry.value}|${entry.sliding}|${entry.leaving}`
+          const key = `${entry.picture}|${entry.value}|${entry.again}|${entry.sliding}|${entry.leaving}`
           if (key === last) return
           last = key
           log.push(entry)
@@ -390,9 +383,18 @@ test.describe('Read the abacus in a session (K7)', () => {
           subtree: true,
           childList: true,
           attributes: true,
-          attributeFilter: ['data-picture'],
+          attributeFilter: ['data-picture', 'data-again'],
         })
       })
+
+      // Again, in the hidden picture's place, shows it once more for 2 s (A38).
+      // Nothing is asserted inside those 2 s: the page's log says it was shown
+      const again = frame.locator('[data-action="read-abacus-again"]')
+      await expect(again).toHaveText('Again')
+      await again.click()
+      await expect(frame).toHaveAttribute('data-again', '1')
+      await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 5000 })
+      await expect(again).toBeVisible()
 
       const firstValue = await answerRead(page, true)
       // The second item: no picture while it slides in, then its whole 2 s
@@ -402,7 +404,22 @@ test.describe('Read the abacus in a session (K7)', () => {
       const secondValue = plan.parts[1].content?.items[1].value
       const log = (await page.evaluate(
         () => (window as unknown as { readLog: unknown }).readLog
-      )) as { picture: string; value: string; sliding: boolean; leaving: string; at: number }[]
+      )) as {
+        picture: string
+        value: string
+        again: string
+        sliding: boolean
+        leaving: string
+        at: number
+      }[]
+      // The first item's look again: shown once more, with its count, before it hid
+      const firstLog = log.filter((e) => e.value === String(firstValue))
+      const lookedAt = firstLog.findIndex((e) => e.picture === 'shown' && e.again === '1')
+      expect(lookedAt, JSON.stringify(log)).toBeGreaterThanOrEqual(0)
+      expect(
+        firstLog.slice(lookedAt).some((e) => e.picture === 'hidden'),
+        JSON.stringify(log)
+      ).toBe(true)
       const second = log.filter((e) => e.value === String(secondValue))
       const duringSlide = second.filter((e) => e.sliding)
       expect(duringSlide.length, JSON.stringify(log)).toBeGreaterThan(0)

@@ -115,7 +115,7 @@ describe('Read the abacus, the server kind (§5.2)', () => {
     )
   })
 
-  it('keeps the screen’s count of looks again when it is 1 to 99 (A38)', () => {
+  it('keeps the screen’s count of looks again, held to 99 (A38)', () => {
     const againOf = (again: unknown) =>
       (
         readAbacusKind.snapshotOf!(content, 'a', {
@@ -126,7 +126,10 @@ describe('Read the abacus, the server kind (§5.2)', () => {
       ).again
     expect(againOf(1)).toBe(1)
     expect(againOf(99)).toBe(99)
-    for (const bad of [0, -1, 100, 1.5, '2', null, undefined, Number.NaN, { n: 1 }]) {
+    // More is held to the most, never dropped: a dropped count would be full credit
+    expect(againOf(100)).toBe(99)
+    expect(againOf(5000)).toBe(99)
+    for (const bad of [0, -1, 1.5, '2', null, undefined, Number.NaN, { n: 1 }]) {
       expect(againOf(bad)).toBeUndefined()
     }
     // Dropped, not refused, and absent from the payload altogether
