@@ -13,7 +13,7 @@ import { createContext, useContext, type ReactNode } from 'react'
  * - 'viewport' (default): height: 100vh, calculate nav padding
  * - 'container': height: 100%, no nav padding (parent handles positioning)
  */
-type GameLayoutMode = 'viewport' | 'container'
+export type GameLayoutMode = 'viewport' | 'container'
 
 const GameLayoutContext = createContext<GameLayoutMode>('viewport')
 

@@ -3,6 +3,7 @@
 import { animated, to, useSpring } from '@react-spring/web'
 import { css } from '@styled/css'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useGameLayoutMode } from '@/contexts/GameLayoutContext'
 import { useIsSpectator } from '@/contexts/SpectatorModeContext'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useVisualDebugSafe } from '@/contexts/VisualDebugContext'
@@ -34,6 +35,7 @@ import {
 import { NetworkCursors } from '../features/multiplayer'
 import { usePrecisionCalculations } from '../features/precision'
 import { useGiveUpReveal } from '../features/reveal'
+import { getNavReserve, getSafeZoneMargins } from '../features/shared/layout'
 import { useGameSettings } from '../features/settings'
 import { useSpeechAnnouncements } from '../features/speech'
 import {
@@ -54,7 +56,6 @@ import {
   filterRegionsByContinent,
   getCountryFlagEmoji,
   parseViewBox,
-  type SafeZoneMargins,
   USA_MAP,
   WORLD_MAP,
 } from '../maps'
@@ -84,19 +85,6 @@ const SHOW_SAFE_ZONE_DEBUG = true
 
 // Precision mode threshold: screen pixel ratio that triggers pointer lock recommendation
 const PRECISION_MODE_THRESHOLD = 20
-
-// Game nav height offset - buttons should appear below the nav when in full-viewport mode
-const NAV_HEIGHT_OFFSET = 150
-
-// Safe zone margins - areas reserved for floating UI elements (in pixels)
-// These define where the crop region should NOT appear, ensuring findable regions
-// are visible and not obscured by UI controls
-const SAFE_ZONE_MARGINS: SafeZoneMargins = {
-  top: 290, // Space for nav (~150px) + floating prompt (~140px with name input + controls row)
-  right: 0, // Controls now in floating prompt, no right margin needed
-  bottom: 0, // Error banner can overlap map
-  left: 0, // Progress at top-left is small, doesn't need full-height margin
-}
 
 interface MapRendererProps {
   mapData: MapData
@@ -209,6 +197,10 @@ export function MapRenderer({
   mapName,
 }: MapRendererProps) {
   const isSpectator = useIsSpectator()
+  // The room kept clear at the top: below the arcade's nav, or, in a
+  // practice break's own box, below the prompt alone (features/shared/layout)
+  const layoutMode = useGameLayoutMode()
+  const safeZoneMargins = getSafeZoneMargins(layoutMode)
 
   // Get context for sharing state with GameInfoPanel
   const {
@@ -507,8 +499,8 @@ export function MapRenderer({
   const anchorSvgPositionRef = useRef<{ x: number; y: number } | null>(null)
 
   // Initialize magnifier position within the safe zone (below nav/floating UI)
-  const [targetTop, setTargetTop] = useState(SAFE_ZONE_MARGINS.top)
-  const [targetLeft, setTargetLeft] = useState(SAFE_ZONE_MARGINS.left + 20)
+  const [targetTop, setTargetTop] = useState(safeZoneMargins.top)
+  const [targetLeft, setTargetLeft] = useState(safeZoneMargins.left + 20)
   const [smallestRegionSize, setSmallestRegionSize] = useState<number>(Infinity)
   // shiftPressed now comes from state machine (interaction.isShiftPressed)
 
@@ -547,6 +539,7 @@ export function MapRenderer({
     svgRef,
     containerRef,
     fillContainer,
+    navHeightOffset: getNavReserve(layoutMode),
   })
 
   // Hint animation (extracted hook)
@@ -859,8 +852,8 @@ export function MapRenderer({
   }
 
   // Calculate leftover area (space not covered by UI) for magnifier sizing
-  const leftoverWidth = svgDimensions.width - SAFE_ZONE_MARGINS.left - SAFE_ZONE_MARGINS.right
-  const leftoverHeight = svgDimensions.height - SAFE_ZONE_MARGINS.top - SAFE_ZONE_MARGINS.bottom
+  const leftoverWidth = svgDimensions.width - safeZoneMargins.left - safeZoneMargins.right
+  const leftoverHeight = svgDimensions.height - safeZoneMargins.top - safeZoneMargins.bottom
 
   // Calculate target magnifier dimensions based on expanded state
   const { width: normalWidth, height: normalHeight } = getMagnifierDimensions(
@@ -875,8 +868,8 @@ export function MapRenderer({
   const targetHeight = isMagnifierExpanded ? expandedHeight : normalHeight
 
   // When expanded, center the magnifier in the leftover area (with margin)
-  const expandedTop = SAFE_ZONE_MARGINS.top + EXPANDED_MAGNIFIER_MARGIN
-  const expandedLeft = SAFE_ZONE_MARGINS.left + EXPANDED_MAGNIFIER_MARGIN
+  const expandedTop = safeZoneMargins.top + EXPANDED_MAGNIFIER_MARGIN
+  const expandedLeft = safeZoneMargins.left + EXPANDED_MAGNIFIER_MARGIN
 
   // Animated spring values for smooth transitions
   // Note: Zoom animation is now handled by useMagnifierZoom hook
@@ -943,7 +936,7 @@ export function MapRenderer({
       const result = calculateSafeZoneViewBox(
         svgDimensions.width,
         svgDimensions.height,
-        SAFE_ZONE_MARGINS,
+        safeZoneMargins,
         cropRegion,
         originalBounds
       )
@@ -1741,8 +1734,8 @@ export function MapRenderer({
       setZoomSearchDebugInfo(zoomSearchResult)
 
       // Calculate leftover rectangle dimensions (area not covered by UI elements)
-      const leftoverWidth = containerRect.width - SAFE_ZONE_MARGINS.left - SAFE_ZONE_MARGINS.right
-      const leftoverHeight = containerRect.height - SAFE_ZONE_MARGINS.top - SAFE_ZONE_MARGINS.bottom
+      const leftoverWidth = containerRect.width - safeZoneMargins.left - safeZoneMargins.right
+      const leftoverHeight = containerRect.height - safeZoneMargins.top - safeZoneMargins.bottom
 
       // Calculate magnifier dimensions based on leftover rectangle (responsive to its aspect ratio)
       const { width: magnifierWidth, height: magnifierHeight } = getMagnifierDimensions(
@@ -1770,11 +1763,10 @@ export function MapRenderer({
 
       if (cursorInMagnifier) {
         // Calculate leftover rectangle bounds (where magnifier can safely be positioned)
-        const leftoverTop = SAFE_ZONE_MARGINS.top
-        const leftoverBottom =
-          containerRect.height - SAFE_ZONE_MARGINS.bottom - magnifierHeight - 20
-        const leftoverLeft = SAFE_ZONE_MARGINS.left + 20
-        const leftoverRight = containerRect.width - SAFE_ZONE_MARGINS.right - magnifierWidth - 20
+        const leftoverTop = safeZoneMargins.top
+        const leftoverBottom = containerRect.height - safeZoneMargins.bottom - magnifierHeight - 20
+        const leftoverLeft = safeZoneMargins.left + 20
+        const leftoverRight = containerRect.width - safeZoneMargins.right - magnifierWidth - 20
 
         // Calculate the center of the leftover rectangle for positioning decisions
         const leftoverCenterX = (leftoverLeft + leftoverRight + magnifierWidth) / 2
@@ -1806,9 +1798,9 @@ export function MapRenderer({
         const svgRect = svgRef.current.getBoundingClientRect()
         // Calculate leftover rectangle dimensions for magnifier sizing
         const leftoverWidthForCap =
-          containerRect.width - SAFE_ZONE_MARGINS.left - SAFE_ZONE_MARGINS.right
+          containerRect.width - safeZoneMargins.left - safeZoneMargins.right
         const leftoverHeightForCap =
-          containerRect.height - SAFE_ZONE_MARGINS.top - SAFE_ZONE_MARGINS.bottom
+          containerRect.height - safeZoneMargins.top - safeZoneMargins.bottom
         const { width: magnifierWidth } = getMagnifierDimensions(
           leftoverWidthForCap,
           leftoverHeightForCap
@@ -2008,9 +2000,8 @@ export function MapRenderer({
         setTargetZoom(zoomSearchResult.zoom)
 
         // Calculate leftover rectangle dimensions (area not covered by UI elements)
-        const leftoverWidth = containerRect.width - SAFE_ZONE_MARGINS.left - SAFE_ZONE_MARGINS.right
-        const leftoverHeight =
-          containerRect.height - SAFE_ZONE_MARGINS.top - SAFE_ZONE_MARGINS.bottom
+        const leftoverWidth = containerRect.width - safeZoneMargins.left - safeZoneMargins.right
+        const leftoverHeight = containerRect.height - safeZoneMargins.top - safeZoneMargins.bottom
 
         // Get magnifier dimensions based on leftover rectangle (responsive to its aspect ratio)
         const { width: magnifierWidth, height: magnifierHeight } = getMagnifierDimensions(
@@ -2038,11 +2029,11 @@ export function MapRenderer({
         // Only calculate new position if first show OR cursor would be obscured
         if (isFirstShow || cursorInMagnifier) {
           // Calculate leftover rectangle bounds (where magnifier can safely be positioned)
-          const leftoverTop = SAFE_ZONE_MARGINS.top
+          const leftoverTop = safeZoneMargins.top
           const leftoverBottom =
-            containerRect.height - SAFE_ZONE_MARGINS.bottom - magnifierHeight - 20
-          const leftoverLeft = SAFE_ZONE_MARGINS.left + 20
-          const leftoverRight = containerRect.width - SAFE_ZONE_MARGINS.right - magnifierWidth - 20
+            containerRect.height - safeZoneMargins.bottom - magnifierHeight - 20
+          const leftoverLeft = safeZoneMargins.left + 20
+          const leftoverRight = containerRect.width - safeZoneMargins.right - magnifierWidth - 20
 
           // Calculate the center of the leftover rectangle for positioning decisions
           const leftoverCenterX = (leftoverLeft + leftoverRight + magnifierWidth) / 2
@@ -2227,7 +2218,7 @@ export function MapRenderer({
       zoomSpring,
       magnifierSpring,
       parsedViewBox,
-      safeZoneMargins: SAFE_ZONE_MARGINS,
+      safeZoneMargins,
       // Magnifier State
       showMagnifier,
       setShowMagnifier,
@@ -2587,10 +2578,8 @@ export function MapRenderer({
               const svgOffsetX = svgRect.left - containerRect.left + viewport.letterboxX
               const cursorSvgX = (cursorPosition.x - svgOffsetX) / viewport.scale + viewBoxX
               // Calculate leftover dimensions for magnifier sizing
-              const leftoverW =
-                containerRect.width - SAFE_ZONE_MARGINS.left - SAFE_ZONE_MARGINS.right
-              const leftoverH =
-                containerRect.height - SAFE_ZONE_MARGINS.top - SAFE_ZONE_MARGINS.bottom
+              const leftoverW = containerRect.width - safeZoneMargins.left - safeZoneMargins.right
+              const leftoverH = containerRect.height - safeZoneMargins.top - safeZoneMargins.bottom
               const { width: magnifiedWidth } = getAdjustedMagnifiedDimensions(
                 viewBoxWidth,
                 viewBoxHeight,
@@ -2620,10 +2609,8 @@ export function MapRenderer({
               const svgOffsetY = svgRect.top - containerRect.top + viewport.letterboxY
               const cursorSvgY = (cursorPosition.y - svgOffsetY) / viewport.scale + viewBoxY
               // Calculate leftover dimensions for magnifier sizing
-              const leftoverW =
-                containerRect.width - SAFE_ZONE_MARGINS.left - SAFE_ZONE_MARGINS.right
-              const leftoverH =
-                containerRect.height - SAFE_ZONE_MARGINS.top - SAFE_ZONE_MARGINS.bottom
+              const leftoverW = containerRect.width - safeZoneMargins.left - safeZoneMargins.right
+              const leftoverH = containerRect.height - safeZoneMargins.top - safeZoneMargins.bottom
               const { height: magnifiedHeight } = getAdjustedMagnifiedDimensions(
                 viewBoxWidth,
                 viewBoxHeight,
@@ -2637,10 +2624,8 @@ export function MapRenderer({
               const containerRect = containerRef.current!.getBoundingClientRect()
               const { width: viewBoxWidth, height: viewBoxHeight } = parsedViewBox
               // Calculate leftover dimensions for magnifier sizing
-              const leftoverW =
-                containerRect.width - SAFE_ZONE_MARGINS.left - SAFE_ZONE_MARGINS.right
-              const leftoverH =
-                containerRect.height - SAFE_ZONE_MARGINS.top - SAFE_ZONE_MARGINS.bottom
+              const leftoverW = containerRect.width - safeZoneMargins.left - safeZoneMargins.right
+              const leftoverH = containerRect.height - safeZoneMargins.top - safeZoneMargins.bottom
               const { width } = getAdjustedMagnifiedDimensions(
                 viewBoxWidth,
                 viewBoxHeight,
@@ -2654,10 +2639,8 @@ export function MapRenderer({
               const containerRect = containerRef.current!.getBoundingClientRect()
               const { width: viewBoxWidth, height: viewBoxHeight } = parsedViewBox
               // Calculate leftover dimensions for magnifier sizing
-              const leftoverW =
-                containerRect.width - SAFE_ZONE_MARGINS.left - SAFE_ZONE_MARGINS.right
-              const leftoverH =
-                containerRect.height - SAFE_ZONE_MARGINS.top - SAFE_ZONE_MARGINS.bottom
+              const leftoverW = containerRect.width - safeZoneMargins.left - safeZoneMargins.right
+              const leftoverH = containerRect.height - safeZoneMargins.top - safeZoneMargins.bottom
               const { height } = getAdjustedMagnifiedDimensions(
                 viewBoxWidth,
                 viewBoxHeight,
@@ -2811,7 +2794,7 @@ export function MapRenderer({
                 containerRef={containerRef}
                 cursorPosition={cursorPosition}
                 parsedViewBox={parsedViewBox}
-                safeZoneMargins={SAFE_ZONE_MARGINS}
+                safeZoneMargins={safeZoneMargins}
                 targetTop={targetTop}
                 targetLeft={targetLeft}
                 targetOpacity={targetOpacity}
@@ -2881,7 +2864,7 @@ export function MapRenderer({
       {effectiveShowSafeZoneDebug && fillContainer && (
         <SafeZoneDebugOverlay
           svgDimensions={svgDimensions}
-          safeZoneMargins={SAFE_ZONE_MARGINS}
+          safeZoneMargins={safeZoneMargins}
           displayViewBox={displayViewBox}
           mapData={mapData}
         />

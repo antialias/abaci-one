@@ -18,6 +18,7 @@ import {
   USA_MAP,
   WORLD_MAP,
 } from '../maps'
+import { BOX_UI_TOP, useInOwnBox } from '../features/shared/layout'
 import { MusicControlModal, useMusic } from '../music'
 import { useKnowYourWorld } from '../Provider'
 import type { MapData } from '../types'
@@ -71,6 +72,7 @@ export function GameInfoPanel({
   onHintsUnlock,
 }: GameInfoPanelProps) {
   const isSpectator = useIsSpectator()
+  const inOwnBox = useInOwnBox()
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
   const { isVisualDebugEnabled } = useVisualDebugSafe()
@@ -1414,6 +1416,8 @@ export function GameInfoPanel({
           // Overflow handled in inline style to avoid css() recalculation
         })}
         style={{
+          // Below the arcade's nav, or at the top of a practice break's own box
+          ...(inOwnBox && { top: BOX_UI_TOP }),
           animation: 'glowPulse 2s ease-in-out infinite',
           overflow: isInTakeoverLocal ? 'visible' : 'hidden',
           // Prompt pane stays behind scrim; only takeover-container elevates above

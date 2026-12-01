@@ -415,7 +415,7 @@ test.describe('The practice shell (Gitea #51)', () => {
       {
         game: 'know-your-world',
         start: (p) => p.locator('[data-action="start-game"]'),
-        // Its prompt (its map keeps room for an arcade nav; left as it is)
+        // Its prompt (the map itself: its own test below)
         play: '[data-element="floating-prompt"]',
       },
     ]
@@ -504,6 +504,76 @@ test.describe('The practice shell (Gitea #51)', () => {
           await expect.poll(() => allOnScreen(page, next), { timeout: 60000 }).toBe('on screen')
       })
     }
+
+    test("the break's know-your-world: the map has the box, and a tap on it guesses", async ({
+      page,
+      request,
+    }) => {
+      test.setTimeout(120_000)
+      await openBreak(page, request, 'know-your-world')
+      await page.locator('[data-action="start-game"]').tap({ timeout: 30000 })
+      const prompt = '[data-element="floating-prompt"]'
+      await expect.poll(() => allOnScreen(page, prompt), { timeout: 15000 }).toBe('on screen')
+      // The map is drawn in the room the break gives it, under the prompt
+      // alone: no room is kept for an arcade nav that is not there (on main
+      // the drawn map was 85 px high here; with the box it is about 165)
+      const layout = () =>
+        page.evaluate(() => {
+          const box = document.querySelector(
+            '[data-component="game-break-screen"][data-phase="playing"]'
+          )!
+          const promptBox = document.querySelector('[data-element="floating-prompt"]')!
+          let top = Infinity
+          let bottom = -Infinity
+          for (const path of Array.from(
+            document.querySelectorAll('[data-component="map-renderer"] path[data-region-id]')
+          )) {
+            const r = path.getBoundingClientRect()
+            if (r.width < 1) continue
+            top = Math.min(top, r.top)
+            bottom = Math.max(bottom, r.bottom)
+          }
+          const b = box.getBoundingClientRect()
+          return {
+            mapHeight: Math.round(bottom - top),
+            clearOfPrompt: promptBox.getBoundingClientRect().bottom <= top + 1,
+            inBox: top >= b.top - 1 && bottom <= b.bottom + 1,
+            // The game is the box's size: a drag on the map has nothing to scroll
+            boxScrolls: box.scrollHeight > box.clientHeight + 1,
+          }
+        })
+      await expect
+        .poll(async () => (await layout()).mapHeight, { timeout: 15000 })
+        .toBeGreaterThanOrEqual(160)
+      expect(await layout()).toMatchObject({ clearOfPrompt: true, inBox: true, boxScrolls: false })
+
+      // A tap on the map opens the magnifier there; a tap in it is a guess
+      // (counted: a find, or a wrong guess named in the error banner)
+      const remaining = page.locator('[data-element="remaining-count"]')
+      const before = await remaining.innerText()
+      const at = await page.evaluate(() => {
+        let best = { x: 0, y: 0, area: 0 }
+        for (const path of Array.from(
+          document.querySelectorAll('[data-component="map-renderer"] path[data-region-id]')
+        )) {
+          const r = path.getBoundingClientRect()
+          if (r.width * r.height > best.area)
+            best = { x: r.left + r.width / 2, y: r.top + r.height / 2, area: r.width * r.height }
+        }
+        return best
+      })
+      await page.touchscreen.tap(at.x, at.y)
+      const magnifier = page.locator('[data-element="magnifier"]')
+      await expect(magnifier).toBeVisible()
+      const m = (await magnifier.boundingBox())!
+      await page.touchscreen.tap(m.x + m.width / 2, m.y + m.height / 2)
+      const wrong = page.locator('[data-element="floating-error"]')
+      await expect
+        .poll(async () => (await wrong.count()) > 0 || (await remaining.innerText()) !== before, {
+          timeout: 15000,
+        })
+        .toBe(true)
+    })
 
     test("the break's memory quiz, phone upright: the digits are on screen and a tap enters one", async ({
       page,

@@ -9,6 +9,7 @@ import {
   type ThermometerOption,
   type RangePreviewState,
 } from '@/components/Thermometer'
+import { useGameLayoutMode } from '@/contexts/GameLayoutContext'
 import { useTheme } from '@/contexts/ThemeContext'
 import { MapSelectorMap } from './MapSelectorMap'
 import { RegionListPanel } from './RegionListPanel'
@@ -35,9 +36,9 @@ import {
   filterRegionsByPopulation,
   filterRegionsBySizes,
   calculateSafeZoneViewBox,
-  type SafeZoneMargins,
 } from '../maps'
 import { getCustomCrop } from '../customCrops'
+import { getSafeZoneMargins } from '../features/shared/layout'
 import type { RegionSize, ImportanceLevel, PopulationLevel, FilterCriteria } from '../maps'
 import {
   CONTINENTS,
@@ -54,17 +55,6 @@ import {
   rangeToPopulation,
 } from '../utils/regionSizeUtils'
 import { preventFlexExpansion } from '../utils/responsiveStyles'
-
-/**
- * Safe zone margins - must match MapRenderer for consistent positioning
- * These define areas reserved for floating UI elements during gameplay
- */
-const SAFE_ZONE_MARGINS: SafeZoneMargins = {
-  top: 290, // Space for nav (~150px) + floating prompt (~140px with name input + controls row)
-  right: 0, // Controls now in floating prompt, no right margin needed
-  bottom: 0, // Error banner can overlap map
-  left: 0,
-}
 
 /**
  * Size options for the range thermometer, ordered from largest to smallest
@@ -179,6 +169,10 @@ export function DrillDownMapSelector({
   regionCountsBySize,
   fillContainer = false,
 }: DrillDownMapSelectorProps) {
+  // Same safe zone as MapRenderer, so the map sits where it will in play
+  const layoutMode = useGameLayoutMode()
+  const safeZoneMargins = getSafeZoneMargins(layoutMode)
+  const inOwnBox = layoutMode === 'container'
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
 
@@ -276,7 +270,7 @@ export function DrillDownMapSelector({
           const safeZoneViewBox = calculateSafeZoneViewBox(
             containerDimensions.width,
             containerDimensions.height,
-            SAFE_ZONE_MARGINS,
+            safeZoneMargins,
             cropRegion,
             originalBounds
           )
@@ -314,7 +308,7 @@ export function DrillDownMapSelector({
       const safeZoneViewBox = calculateSafeZoneViewBox(
         containerDimensions.width,
         containerDimensions.height,
-        SAFE_ZONE_MARGINS,
+        safeZoneMargins,
         cropRegion,
         originalBounds
       )
@@ -1034,7 +1028,10 @@ export function DrillDownMapSelector({
           data-element="navigation-overlay"
           className={css({
             position: 'absolute',
-            top: '164px',
+            // Beside the setup panel: below the arcade's nav, or, in a
+            // practice break's own box, at its top (under the panel's row
+            // where the panel is a row across the box)
+            top: inOwnBox ? { base: '8px', sm: '104px' } : '164px',
             left: { base: '12px', sm: '24px' },
             zIndex: 50,
             display: 'flex',
@@ -1300,7 +1297,7 @@ export function DrillDownMapSelector({
           data-element="right-controls"
           className={css({
             position: 'absolute',
-            top: fillContainer ? '164px' : '3',
+            top: fillContainer ? (inOwnBox ? { base: '8px', sm: '104px' } : '164px') : '3',
             right: { base: '8px', sm: '24px' },
             zIndex: 10,
             transform: { base: 'scale(0.75)', sm: 'scale(1)' },

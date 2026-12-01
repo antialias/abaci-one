@@ -6,10 +6,12 @@ import { useGameMode, useUserId } from '@/lib/arcade/game-sdk'
 import { CROP_MODE_EVENT, CROP_UPDATE_EVENT, type CropModeEventDetail } from '../customCrops'
 import { getAssistanceLevel, getFilteredMapDataBySizesSync } from '../maps'
 import { useKnowYourWorld } from '../Provider'
+import { useInOwnBox } from '../features/shared/layout'
 import { GameInfoPanel } from './GameInfoPanel'
 import { MapRenderer } from './MapRenderer'
 
 export function PlayingPhase() {
+  const inOwnBox = useInOwnBox()
   const {
     state,
     clickRegion,
@@ -135,11 +137,11 @@ export function PlayingPhase() {
       ref={sharedContainerRef}
       data-component="playing-phase"
       className={css({
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
+        // The arcade page: the whole viewport, under the arcade's nav. A
+        // practice break: the break's own box, and nothing kept for a nav
+        ...(inOwnBox
+          ? { position: 'relative', width: '100%', height: '100%' }
+          : { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0 }),
         overflow: 'hidden',
         zIndex: 0,
       })}
