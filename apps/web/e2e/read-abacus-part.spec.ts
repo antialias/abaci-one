@@ -364,6 +364,7 @@ test.describe('Read the abacus in a session (K7)', () => {
           picture: string | null
           value: string | null
           sliding: boolean
+          leaving: string | null
           at: number
         }[] = []
         ;(window as unknown as { readLog: typeof log }).readLog = log
@@ -375,9 +376,13 @@ test.describe('Read the abacus in a session (K7)', () => {
             picture: f?.getAttribute('data-picture') ?? null,
             value: item?.getAttribute('data-correct-answer') ?? null,
             sliding: document.querySelector('[data-element="outgoing-problem"]') !== null,
+            leaving:
+              document
+                .querySelector('[data-element="outgoing-picture"]')
+                ?.getAttribute('data-picture') ?? null,
             at: performance.now(),
           }
-          const key = `${entry.picture}|${entry.value}|${entry.sliding}`
+          const key = `${entry.picture}|${entry.value}|${entry.sliding}|${entry.leaving}`
           if (key === last) return
           last = key
           log.push(entry)
@@ -397,11 +402,13 @@ test.describe('Read the abacus in a session (K7)', () => {
       const secondValue = plan.parts[1].content?.items[1].value
       const log = (await page.evaluate(
         () => (window as unknown as { readLog: unknown }).readLog
-      )) as { picture: string; value: string; sliding: boolean; at: number }[]
+      )) as { picture: string; value: string; sliding: boolean; leaving: string; at: number }[]
       const second = log.filter((e) => e.value === String(secondValue))
       const duringSlide = second.filter((e) => e.sliding)
       expect(duringSlide.length, JSON.stringify(log)).toBeGreaterThan(0)
       for (const e of duringSlide) expect(e.picture, JSON.stringify(log)).toBe('waiting')
+      // …and the first item's picture is not seen as it slides out
+      for (const e of duringSlide) expect(e.leaving, JSON.stringify(log)).toBe('hidden')
       const shownAt = second.find((e) => !e.sliding && e.picture === 'shown')
       const hiddenAt = second.find((e) => e.picture === 'hidden')
       expect(shownAt, JSON.stringify(log)).toBeDefined()

@@ -109,6 +109,9 @@ function renderView(level = 5) {
 const root = () => document.querySelector('[data-component="active-session"]')
 const frame = () => document.querySelector('[data-element="read-abacus-frame"]')
 const pictureState = () => frame()?.getAttribute('data-picture')
+/** The picture of the item sliding out */
+const outgoingPicture = () =>
+  document.querySelector<HTMLElement>('[data-element="outgoing-picture"]')
 const againButton = () =>
   document.querySelector<HTMLButtonElement>('[data-action="read-abacus-again"]')
 const answerShown = () => document.querySelector('[data-element="read-abacus-answer"]')?.textContent
@@ -166,6 +169,9 @@ describe('ReadAbacusItemView at level 5 — the flash waits for the slide (A38)'
     expect(root()?.getAttribute('data-phase')).toBe('transitioning')
     expect(pictureState()).toBe('waiting')
     expect(againButton()).toBeNull()
+    // Nor is the old item's picture seen as it leaves: no picture moves at this level
+    expect(outgoingPicture()?.getAttribute('data-picture')).toBe('hidden')
+    expect(outgoingPicture()?.style.visibility).toBe('hidden')
     // However long the slide takes, the clock does not count
     tick(5000)
     expect(pictureState()).toBe('waiting')
@@ -254,5 +260,6 @@ describe('ReadAbacusItemView at levels 1 to 4 — unchanged', () => {
     expect(root()?.getAttribute('data-phase')).toBe('transitioning')
     expect(pictureState()).toBe('shown')
     expect(againButton()).toBeNull()
+    expect(outgoingPicture()?.style.visibility).toBe('visible')
   })
 })

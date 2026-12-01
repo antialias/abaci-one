@@ -151,6 +151,11 @@ export function ReadAbacusItemView({
   // when the slide comes to rest: until then the picture waits
   const tryId = attempt?.tryId
   const sliding = getActivePhase(phase).phase === 'transitioning'
+  // The item sliding out, at its own part's level
+  const outgoingPart = outgoingAttempt ? plan.parts[outgoingAttempt.attempt.partIndex] : undefined
+  const outgoingHides =
+    outgoingPart !== undefined &&
+    readAbacusLevel(readAbacusContentOf(outgoingPart).level).hideAfterMs !== undefined
   const { picture, again, lookAgain } = usePictureClock(tryId, hideAfterMs, showing, sliding)
 
   // Digit entry, over the phase the shell's lifecycle holds
@@ -397,11 +402,19 @@ export function ReadAbacusItemView({
                   gap: '0.75rem',
                 })}
               >
-                <ReadAbacusPicture
-                  value={outgoingAttempt.attempt.item.value}
-                  columns={outgoingAttempt.attempt.item.columns}
-                  maxHeight={pictureHeight}
-                />
+                {/* At a level that hides its picture none is seen moving: the one
+                    leaving keeps its place unseen, or it would be read as the next */}
+                <div
+                  data-element="outgoing-picture"
+                  data-picture={outgoingHides ? 'hidden' : 'shown'}
+                  style={{ visibility: outgoingHides ? 'hidden' : 'visible' }}
+                >
+                  <ReadAbacusPicture
+                    value={outgoingAttempt.attempt.item.value}
+                    columns={outgoingAttempt.attempt.item.columns}
+                    maxHeight={pictureHeight}
+                  />
+                </div>
                 <AnswerBox
                   text={outgoingAttempt.attempt.userAnswer}
                   verdict={outgoingAttempt.result}
