@@ -313,9 +313,13 @@ test.describe('Listening in a session (K10)', () => {
     expect(asked).toHaveLength(fetchedBeforeTap)
     const afterTap = (await seenSoFar(page)).slice(seenBeforeTap).map((seen) => seen.step)
     expect(afterTap.filter((step) => step?.startsWith('card-'))).toEqual([])
-    // Each clip fetched once, from onyx
+    // From onyx, each clip once a mount: the view is on the page under the part-change
+    // screen, goes away for the game break, and mounts again after it (the browser's cache
+    // answers the second time; these stubbed routes are asked again)
     for (const path of asked) expect(path).toMatch(/^\/api\/audio\/clips\/onyx\//)
-    expect(new Set(asked).size).toBe(asked.length)
+    const times = new Map<string, number>()
+    for (const path of asked) times.set(path, (times.get(path) ?? 0) + 1)
+    expect(Math.max(...times.values())).toBeLessThanOrEqual(2)
 
     // Item 1 wrong; item 2 paused mid-speech, then right; item 1 again in the retry round
     const first = await answerListening(page, sessionId, false)

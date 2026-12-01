@@ -348,6 +348,44 @@ describe('when the clips cannot be had', () => {
     expect(await player.prepare(['number-2'], over.signal)).toBe('browser')
     expect(answers.has('number-2')).toBe(false)
   })
+
+  it('a clip that is not there is asked for once a prepare, never twice', async () => {
+    const deps = fakeDeps(new FakeClock(), { speech: new FakeSpeech() })
+    const player = createListeningPlayer(deps)
+    const clips = ['number-1', 'missing-9']
+    expect(await player.prepare(clips, new AbortController().signal)).toBe('browser')
+    expect(deps.fetched).toEqual(['onyx/number-1', 'onyx/missing-9'])
+    // Try again asks once more, for the one it lacks
+    expect(await player.prepare(clips, new AbortController().signal)).toBe('browser')
+    expect(deps.fetched).toEqual(['onyx/number-1', 'onyx/missing-9', 'onyx/missing-9'])
+  })
+
+  it('the latest prepare says how the part is said: one ended for another changes nothing', async () => {
+    const speech = new FakeSpeech()
+    const base = fakeDeps(new FakeClock())
+    const player = createListeningPlayer(
+      fakeDeps(new FakeClock(), {
+        speech,
+        // number-1 never comes; every other clip does
+        fetchClip: (v, id, signal) =>
+          id === 'number-1'
+            ? new Promise<ArrayBuffer>((_resolve, reject) => {
+                signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+                  once: true,
+                })
+              })
+            : base.fetchClip(v, id, signal),
+      })
+    )
+    const gone = new AbortController()
+    const first = player.prepare(['number-1'], gone.signal)
+    expect(await player.prepare(['number-2'], new AbortController().signal)).toBe('clips')
+    gone.abort()
+    expect(await first).toBe('browser')
+    // Still said by its clips: the tap says no silent word
+    player.primeSpeech()
+    expect(speech.spoken).toHaveLength(0)
+  })
 })
 
 describe('the clock and the session', () => {

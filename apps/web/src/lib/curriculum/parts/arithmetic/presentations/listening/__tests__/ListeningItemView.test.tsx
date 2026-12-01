@@ -87,7 +87,7 @@ function listeningPlan(): SessionPlan {
 
 type Sent = { studentAnswer: number; slotId: string; payload?: Record<string, unknown> }
 
-function renderView() {
+function renderView(first: { covered?: boolean; pause?: boolean } = {}) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const client = new QueryClient()
   const plan = listeningPlan()
@@ -104,7 +104,7 @@ function renderView() {
       />
     </QueryClientProvider>
   )
-  const page = render(ui({}))
+  const page = render(ui(first))
   return {
     onAnswer,
     page,
@@ -321,15 +321,71 @@ describe('ListeningItemView', () => {
     expect(step()).toBe('lead')
   })
 
-  it('a clock that stops (a phone suspends it): the card comes back, and its tap starts the item again', async () => {
+  it('a clock that stops (a phone suspends it): the card comes back, and its one tap starts the item again, nothing fetched', async () => {
+    const asked: string[] = []
+    const base = fakeDeps(audio.clock)
+    audio.over = {
+      fetchClip: async (v, id) => {
+        asked.push(id)
+        return base.fetchClip(v, id)
+      },
+    }
     renderView()
     await tapStart()
     advance(1)
     act(() => audio.clock.setState('suspended'))
-    expect(q('[data-element="listening-card"]')).not.toBeNull()
+    expect(status()).toBe('card')
     expect(sounding()).toHaveLength(0)
+    const before = asked.length
+    await tapStart()
+    expect(asked).toHaveLength(before)
+    expect(q('[data-element="listening-card"]')).toBeNull()
+    expect(step()).toBe('lead')
+  })
+
+  it("the limit is the kid's wait: sounds that come slowly under the part-change screen are still the clips'", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const speech = new FakeSpeech()
+    let answer: (voice: string) => void = () => {}
+    audio.over = {
+      speech,
+      voiceFor: () =>
+        new Promise<string>((resolve) => {
+          answer = resolve
+        }),
+    }
+    const { set } = renderView({ covered: true })
+    await soundsLoad()
+    await act(async () => {
+      vi.advanceTimersByTime(PREPARE_LIMIT_MS * 3)
+    })
+    await act(async () => answer('onyx'))
+    set({ covered: false })
+    await soundsLoad()
+    expect(status()).toBe('card')
     await tapStart()
     expect(step()).toBe('lead')
+    advance(0.71)
+    expect(step()).toBe('speaking')
+    expect(speech.spoken).toHaveLength(0)
+  })
+
+  it('…and the limit counts from when the card is seen', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    audio.over = { speech: new FakeSpeech(), voiceFor: () => new Promise(() => {}) }
+    const { set } = renderView({ covered: true })
+    await act(async () => {
+      vi.advanceTimersByTime(PREPARE_LIMIT_MS * 3)
+    })
+    set({ covered: false })
+    await soundsLoad()
+    expect(status()).toBe('loading')
+    await act(async () => {
+      vi.advanceTimersByTime(PREPARE_LIMIT_MS - 1)
+    })
+    expect(status()).toBe('loading')
+    await limitPasses()
+    expect(status()).toBe('card')
   })
 
   it('nothing sounds after unmount', async () => {

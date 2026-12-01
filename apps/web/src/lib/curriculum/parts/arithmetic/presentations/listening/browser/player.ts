@@ -211,10 +211,13 @@ export function createListeningPlayer(deps: PlayerDeps): ListeningPlayer {
     for (const l of listeners) l()
   }
   /** Each clip once, per voice: the fetch and decode in flight or done */
-  const clips = new Map<string, Promise<Clip | null>>()
+  /** A clip being had: one fetch for every prepare that wants it, ended by the wait that started it */
+  const clips = new Map<string, { clip: Promise<Clip | null>; signal: AbortSignal | undefined }>()
   /** The clips decoded, by the same key: what `play` schedules from, synchronously */
   const decoded = new Map<string, Clip>()
   let mode: PreparedMode | null = null
+  /** How many prepares have begun: only the latest sets `voice` and `mode` */
+  let prepares = 0
   let voice: string | null = null
   /** The play running */
   let run: Run | null = null
@@ -229,11 +232,11 @@ export function createListeningPlayer(deps: PlayerDeps): ListeningPlayer {
     return clock
   }
 
-  const clipOf = (v: string, clipId: string, signal?: AbortSignal): Promise<Clip | null> => {
+  const clipOf = (v: string, clipId: string, signal?: AbortSignal) => {
     const key = `${v}/${clipId}`
     let found = clips.get(key)
     if (!found) {
-      found = deps
+      const clip = deps
         .fetchClip(v, clipId, signal)
         .then((data) => clockOf().decodeAudioData(data))
         .then((buffer) => {
@@ -244,12 +247,13 @@ export function createListeningPlayer(deps: PlayerDeps): ListeningPlayer {
           return span ? { buffer, span } : null
         })
         .catch(() => null)
-      // A failed clip is tried again by the next prepare
-      found = found.then((c) => {
-        if (c) decoded.set(key, c)
-        else clips.delete(key)
-        return c
-      })
+        // A failed clip is tried again by the next prepare
+        .then((c: Clip | null) => {
+          if (c) decoded.set(key, c)
+          else clips.delete(key)
+          return c
+        })
+      found = { clip, signal }
       clips.set(key, found)
     }
     return found
@@ -257,11 +261,17 @@ export function createListeningPlayer(deps: PlayerDeps): ListeningPlayer {
 
   /**
    * A clip under this wait. One fetch serves every prepare that wants the
-   * clip, and it ends with the wait that started it: a clip lost that way is
-   * asked for once more, under this wait.
+   * clip, and it ends with the wait that started it: a clip lost to another
+   * wait's end is asked for once more, under this one. A clip that failed
+   * for any other reason (not there, not decodable, no word in it) is not.
    */
-  const clipFor = async (v: string, clipId: string, signal?: AbortSignal): Promise<Clip | null> =>
-    (await clipOf(v, clipId, signal)) ?? (signal?.aborted ? null : clipOf(v, clipId, signal))
+  const clipFor = async (v: string, clipId: string, signal?: AbortSignal): Promise<Clip | null> => {
+    const asked = clipOf(v, clipId, signal)
+    const clip = await asked.clip
+    const lostToAnother = asked.signal !== signal && asked.signal?.aborted === true
+    if (clip || !lostToAnother || signal?.aborted) return clip
+    return clipOf(v, clipId, signal).clip
+  }
 
   const stop = () => {
     if (!run) return
@@ -355,6 +365,7 @@ export function createListeningPlayer(deps: PlayerDeps): ListeningPlayer {
     },
 
     async prepare(clipIds, signal) {
+      const mine = ++prepares
       const work = (async (): Promise<string | null> => {
         const v = await deps.voiceFor(clipIds, signal).catch(() => null)
         // A wait already over fetches nothing
@@ -364,14 +375,14 @@ export function createListeningPlayer(deps: PlayerDeps): ListeningPlayer {
       })()
       // The time limit settles it: whatever has not come by then is not had
       const v = await Promise.race([work, abortedOf(signal)])
-      if (v && !signal?.aborted) {
-        voice = v
-        mode = 'clips'
-      } else {
-        voice = null
-        mode = deps.speech ? 'browser' : 'none'
+      const had = v && !signal?.aborted ? v : null
+      const answer: PreparedMode = had ? 'clips' : deps.speech ? 'browser' : 'none'
+      // The latest prepare says how the part is said: one ended for another changes nothing
+      if (mine === prepares) {
+        voice = had
+        mode = answer
       }
-      return mode
+      return answer
     },
 
     play(item, gapMs, leadInMs, callbacks) {
