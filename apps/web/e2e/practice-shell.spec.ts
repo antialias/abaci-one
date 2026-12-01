@@ -20,6 +20,7 @@
  *
  *   PORT=3038 npx @playwright/test test e2e/practice-shell.spec.ts --reporter=line
  */
+import { createClient } from '@libsql/client'
 import { type APIRequestContext, devices, expect, type Page, test } from '@playwright/test'
 import { answerArithmetic } from './helpers/answerArithmetic'
 
@@ -377,6 +378,179 @@ test.describe('The practice shell (Gitea #51)', () => {
         "the game starts at the session bar's bottom edge"
       ).toBeLessThanOrEqual(1)
       expect(edges.gameOnTop, 'nothing lies over the top of the game').toBe(true)
+    })
+
+    // Every game a break can pick, from its first screen: the break picks at
+    // random among the kid's enabled games, and a random pick opens on the
+    // game's own setup. Enabling one game makes the pick that game.
+    const BREAK_GAMES: {
+      game: string
+      start: (page: Page) => ReturnType<Page['locator']>
+      play: string
+      /** What the game shows next, on screen too */
+      next?: string
+    }[] = [
+      {
+        game: 'matching',
+        start: (p) => p.locator('[data-action="start-game"]'),
+        play: '[data-component="matching-card"]',
+      },
+      {
+        game: 'music-matching',
+        start: (p) => p.locator('[data-action="start-game"]'),
+        play: '[data-component="matching-card"]',
+      },
+      {
+        game: 'memory-quiz',
+        start: (p) => p.getByRole('button', { name: 'Start Quiz' }),
+        play: '.abacus-3d-container svg',
+        // After the cards, a phone's digits to answer with
+        next: '[data-element="on-screen-digits"]',
+      },
+      {
+        game: 'type-racer-jr',
+        start: (p) => p.locator('[data-action="start-game"]'),
+        play: '[data-component="OnScreenKeyboard"]',
+      },
+      {
+        game: 'know-your-world',
+        start: (p) => p.locator('[data-action="start-game"]'),
+        // Its prompt (its map keeps room for an arcade nav; left as it is)
+        play: '[data-element="floating-prompt"]',
+      },
+    ]
+
+    /** Whether every box the selector matches lies on screen, under the bar */
+    const allOnScreen = (page: Page, selector: string) =>
+      page.evaluate((selector) => {
+        const bar = document.querySelector('[data-component="practice-sub-nav"]')!
+        const top = bar.getBoundingClientRect().bottom - 1
+        const boxes = Array.from(document.querySelectorAll(selector)).map((e) =>
+          e.getBoundingClientRect()
+        )
+        if (boxes.length === 0) return 'none'
+        const off = boxes.filter(
+          (b) =>
+            b.top < top || b.bottom > innerHeight + 1 || b.left < -1 || b.right > innerWidth + 1
+        )
+        return off.length === 0
+          ? 'on screen'
+          : off.map((b) => `${Math.round(b.top)}-${Math.round(b.bottom)}`).join(' ')
+      }, selector)
+
+    async function openBreak(
+      page: Page,
+      request: APIRequestContext,
+      game: string,
+      layout: 'landscape' | 'portrait' = 'landscape'
+    ) {
+      const created = await page.request.post('/api/debug/practice-session', {
+        data: { preset: 'game-break' },
+      })
+      expect(created.ok(), await created.text()).toBeTruthy()
+      const { playerId, sessionId, redirectUrl } = await created.json()
+      made.push(String(playerId))
+      const db = createClient({ url: 'file:./data/sqlite.db' })
+      const row = await db.execute({
+        sql: 'SELECT game_break_settings FROM session_plans WHERE id = ?',
+        args: [sessionId],
+      })
+      const settings = JSON.parse(String(row.rows[0].game_break_settings))
+      await db.execute({
+        sql: 'UPDATE session_plans SET game_break_settings = ? WHERE id = ?',
+        args: [
+          JSON.stringify({ ...settings, selectedGame: 'random', enabledGames: [game] }),
+          sessionId,
+        ],
+      })
+      db.close()
+      await page.goto(redirectUrl)
+      const notice = page.locator('[data-component="abacus-notice-screen"]')
+      const session = page.locator('[data-component="active-session"]')
+      await expect(notice.or(session).first()).toBeVisible({ timeout: 20000 })
+      if (await notice.isVisible())
+        await page.locator('[data-action="continue-abacus-notice"]').click()
+      await expect(
+        page.locator(`[data-component="numeric-keypad"][data-layout="${layout}"]`)
+      ).toBeVisible()
+      await answerArithmetic(page, request, String(playerId), String(sessionId), { touch: true })
+      await page.locator('[data-action="skip-transition"]').click({ timeout: 15000 })
+    }
+
+    for (const { game, start, play, next } of BREAK_GAMES) {
+      test(`the break's ${game}: its start is on screen, and its game fits`, async ({
+        page,
+        request,
+      }) => {
+        test.setTimeout(120_000)
+        await openBreak(page, request, game)
+        const startControl = start(page)
+        await expect(startControl).toBeVisible({ timeout: 30000 })
+        // On screen without a scroll: the start is what a finger lands on
+        await expect
+          .poll(() =>
+            startControl.evaluate((el) => {
+              const r = el.getBoundingClientRect()
+              const x = Math.min(Math.max(r.left + r.width / 2, 1), innerWidth - 1)
+              const y = Math.min(Math.max(r.top + r.height / 2, 1), innerHeight - 1)
+              return el.contains(document.elementFromPoint(x, y))
+            })
+          )
+          .toBe(true)
+        await startControl.tap()
+        await expect(startControl).toHaveCount(0, { timeout: 15000 })
+        await expect.poll(() => allOnScreen(page, play), { timeout: 15000 }).toBe('on screen')
+        if (next)
+          await expect.poll(() => allOnScreen(page, next), { timeout: 60000 }).toBe('on screen')
+      })
+    }
+
+    test("the break's memory quiz, phone upright: the digits are on screen and a tap enters one", async ({
+      page,
+      request,
+    }) => {
+      test.setTimeout(120_000)
+      await page.setViewportSize({ width: 390, height: 844 })
+      await openBreak(page, request, 'memory-quiz', 'portrait')
+      await page.getByRole('button', { name: 'Start Quiz' }).tap({ timeout: 30000 })
+      const digits = '[data-element="on-screen-digits"] button'
+      await expect.poll(() => allOnScreen(page, digits), { timeout: 60000 }).toBe('on screen')
+      // The answer screen fits the break's width: nothing runs past its right edge
+      const playing = page.locator('[data-component="game-break-screen"][data-phase="playing"]')
+      expect(
+        await playing.evaluate((box) =>
+          [box, ...Array.from(box.querySelectorAll('*'))]
+            .filter((e) => e.scrollWidth > e.clientWidth + 1)
+            .filter((e) => getComputedStyle(e).overflowX !== 'visible')
+            .map((e) => `${e.tagName} ${e.clientWidth}/${e.scrollWidth}`)
+        ),
+        'no sideways scroll in the answer screen'
+      ).toEqual([])
+      const typed = page.locator('[data-element="typed-input"]')
+      const counts = page.locator('[data-element="quiz-counts"]')
+      const before = await counts.innerText()
+      await page.locator(digits).filter({ hasText: /^7$/ }).tap()
+      // The digit shows in the input, or (a whole number) is taken at once
+      await expect
+        .poll(
+          async () =>
+            (await typed.innerText()).includes('7') || (await counts.innerText()) !== before
+        )
+        .toBe(true)
+    })
+
+    test("the break's constant explorer fills its box with no scroll", async ({
+      page,
+      request,
+    }) => {
+      test.setTimeout(120_000)
+      await openBreak(page, request, 'constant-explorer')
+      const playing = page.locator('[data-component="game-break-screen"][data-phase="playing"]')
+      await expect(playing.locator('canvas, svg').first()).toBeVisible({ timeout: 30000 })
+      expect(
+        await playing.evaluate((el) => el.scrollHeight - el.clientHeight),
+        'nothing below the box'
+      ).toBeLessThanOrEqual(1)
     })
   })
 })

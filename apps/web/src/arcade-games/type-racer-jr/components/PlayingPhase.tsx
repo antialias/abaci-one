@@ -81,10 +81,16 @@ export function PlayingPhase() {
 
   const wordNumber = state.completedWords.length + 1
   const totalWords = state.wordQueue.length
+  // On-screen keyboard: on touch devices, or when the player forces it on
+  const showKeyboard =
+    (state.showVirtualKeyboard || !hasPhysicalKeyboard) &&
+    !localState.showCelebration &&
+    !!currentWord
 
   return (
     <div
       data-component="PlayingPhase"
+      data-keyboard={showKeyboard ? 'beside' : undefined}
       className={css({
         display: 'flex',
         flexDirection: 'column',
@@ -93,6 +99,25 @@ export function PlayingPhase() {
         p: '4',
         flex: 1,
         position: 'relative',
+        // A phone held sideways (Gitea #54): the word on the left, the
+        // keyboard beside it, so both are on screen; with no keyboard drawn,
+        // the one centred column
+        '@media (orientation: landscape) and (max-height: 500px)': {
+          '& [data-element="word-emoji"]': { fontSize: '48px' },
+          '&[data-keyboard="beside"]': {
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 3fr)',
+            alignContent: 'center',
+            justifyItems: 'center',
+            gap: '2',
+            p: '2',
+            '& > [data-component="OnScreenKeyboard"]': { gridColumn: '2', gridRow: '1 / span 5' },
+            // The word's letters shrink to fit their column rather than wrap
+            '& > [data-component="StreakEffect"]': { justifySelf: 'stretch' },
+            '& [data-element="word-letters"]': { flexWrap: 'nowrap' },
+            '& [data-component="LetterDisplay"]': { flexShrink: 1, minWidth: 0, fontSize: '28px' },
+          },
+        },
       })}
     >
       {/* Timer bar for beat-the-clock */}
@@ -152,6 +177,7 @@ export function PlayingPhase() {
         {/* Emoji */}
         {currentWord && (
           <div
+            data-element="word-emoji"
             className={css({
               display: 'flex',
               justifyContent: 'center',
@@ -168,6 +194,7 @@ export function PlayingPhase() {
         {/* Letter display */}
         {currentWord && (
           <div
+            data-element="word-letters"
             className={css({
               display: 'flex',
               gap: '2',
@@ -224,15 +251,13 @@ export function PlayingPhase() {
       </div>
 
       {/* On-screen keyboard — shown on touch devices, or when user forces it on */}
-      {(state.showVirtualKeyboard || !hasPhysicalKeyboard) &&
-        !localState.showCelebration &&
-        currentWord && (
-          <OnScreenKeyboard
-            onKeyPress={typeLetter}
-            highlightedLetter={currentWord.word[localState.currentLetterIndex]}
-            layout={state.keyboardLayout}
-          />
-        )}
+      {showKeyboard && currentWord && (
+        <OnScreenKeyboard
+          onKeyPress={typeLetter}
+          highlightedLetter={currentWord.word[localState.currentLetterIndex]}
+          layout={state.keyboardLayout}
+        />
+      )}
 
       {/* Celebration overlay */}
       {localState.showCelebration && (

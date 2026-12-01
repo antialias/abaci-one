@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useHasPhysicalKeyboard } from '@/hooks/useDeviceCapabilities'
 import { isPrefix } from '@/lib/memory-quiz-utils'
+import { css } from '../../../../styled-system/css'
 import { useMemoryQuiz } from '../Provider'
 import { CardGrid } from './CardGrid'
 
@@ -10,25 +11,11 @@ export function InputPhase() {
     'neutral'
   )
 
-  // Use keyboard state from parent state instead of local state
-  const { hasPhysicalKeyboard, testingMode, showOnScreenKeyboard } = state
-
-  // Use shared keyboard detection hook
-  const detectedKeyboard = useHasPhysicalKeyboard()
-
-  // Sync detected keyboard state to provider (unless testing mode overrides)
-  useEffect(() => {
-    if (testingMode) {
-      // Testing mode overrides keyboard detection - don't sync
-      return
-    }
-    if (detectedKeyboard !== null) {
-      dispatch({
-        type: 'SET_PHYSICAL_KEYBOARD',
-        hasKeyboard: detectedKeyboard,
-      })
-    }
-  }, [detectedKeyboard, testingMode, dispatch])
+  // Whether this device has a keyboard decides the on-screen digits. Read
+  // straight from the detection hook: the provider's `dispatch` is a no-op
+  // stub, so a value synced to its state never arrived and a touch phone
+  // never got its digits
+  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
 
   const acceptCorrectNumber = useCallback(
     (number: number) => {
@@ -180,9 +167,7 @@ export function InputPhase() {
         textAlign: 'center',
         padding: '12px',
         paddingBottom:
-          (hasPhysicalKeyboard === false || testingMode) && state.guessesRemaining > 0
-            ? '100px'
-            : '12px', // Add space for keyboard
+          hasPhysicalKeyboard === false && state.guessesRemaining > 0 ? '100px' : '12px', // Add space for keyboard
         maxWidth: '800px',
         margin: '0 auto',
         height: '100%',
@@ -190,6 +175,30 @@ export function InputPhase() {
         flexDirection: 'column',
         justifyContent: 'flex-start',
       }}
+      // A phone held sideways (Gitea #54): the heading, counts and input sit
+      // closer, and the digits take one row, so what is typed stays above them
+      className={css({
+        '@media (orientation: landscape) and (max-height: 500px)': {
+          paddingTop: '4px !important',
+          '& > h3': { marginBottom: '4px !important', fontSize: '16px !important' },
+          '& > [data-element="quiz-counts"]': {
+            padding: '4px !important',
+            marginBottom: '4px !important',
+          },
+          '& > [data-element="quiz-input"]': { margin: '4px 0 !important' },
+          '& [data-element="on-screen-digits"]': {
+            padding: '6px !important',
+            gap: '4px !important',
+            flexWrap: 'nowrap !important',
+          },
+          '& [data-element="on-screen-digits"] > button': {
+            flex: '1 1 0',
+            minWidth: '0 !important',
+            minHeight: '44px !important',
+            padding: '6px 4px !important',
+          },
+        },
+      })}
     >
       <h3
         style={{
@@ -202,6 +211,7 @@ export function InputPhase() {
         Enter the Numbers You Remember
       </h3>
       <div
+        data-element="quiz-counts"
         style={{
           display: 'flex',
           justifyContent: 'center',
@@ -476,6 +486,7 @@ export function InputPhase() {
         )}
 
       <div
+        data-element="quiz-input"
         style={{
           position: 'relative',
           margin: '16px 0',
@@ -495,40 +506,8 @@ export function InputPhase() {
             : '⌨️ Type the numbers you remember'}
         </div>
 
-        {/* Testing control - remove in production */}
         <div
-          style={{
-            fontSize: '10px',
-            color: '#9ca3af',
-            marginBottom: '4px',
-          }}
-        >
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              justifyContent: 'center',
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={testingMode}
-              onChange={(e) =>
-                dispatch({
-                  type: 'SET_TESTING_MODE',
-                  enabled: e.target.checked,
-                })
-              }
-            />
-            Test on-screen keyboard (for demo)
-          </label>
-          <div style={{ fontSize: '9px', opacity: 0.7 }}>
-            Keyboard detected:{' '}
-            {hasPhysicalKeyboard === null ? 'detecting...' : hasPhysicalKeyboard ? 'yes' : 'no'}
-          </div>
-        </div>
-        <div
+          data-element="typed-input"
           style={{
             minHeight: '50px',
             padding: '12px 16px',
@@ -648,8 +627,9 @@ export function InputPhase() {
       </div>
 
       {/* Simple fixed keyboard bar - appears when needed, no hiding of game elements */}
-      {(hasPhysicalKeyboard === false || testingMode) && state.guessesRemaining > 0 && (
+      {hasPhysicalKeyboard === false && state.guessesRemaining > 0 && (
         <div
+          data-element="on-screen-digits"
           style={{
             position: 'fixed',
             bottom: 0,

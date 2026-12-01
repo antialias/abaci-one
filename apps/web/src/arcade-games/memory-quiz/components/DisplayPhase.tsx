@@ -1,5 +1,6 @@
 import { AbacusReact, useAbacusConfig } from '@soroban/abacus-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { css } from '../../../../styled-system/css'
 import { useMemoryQuiz } from '../Provider'
 import type { QuizCard } from '../types'
 
@@ -202,6 +203,18 @@ export function DisplayPhase() {
 
       {/* Persistent abacus container - stays mounted during entire memorize phase */}
       <div
+        // A phone held sideways (Gitea #54): the abacus takes the room left
+        // under the progress bar, drawn smaller rather than cut
+        className={css({
+          '@media (orientation: landscape) and (max-height: 500px)': {
+            flex: '1',
+            minHeight: '0',
+            height: 'auto !important',
+            padding: '4px !important',
+            '& > div, & .abacus-3d-container': { height: '100%' },
+            '& svg': { height: '100% !important', width: 'auto !important' },
+          },
+        })}
         style={{
           width: 'min(90vw, 800px)',
           height: 'min(70vh, 500px)',

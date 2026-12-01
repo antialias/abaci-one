@@ -11,14 +11,15 @@ export function ResultsCardGrid({ state }: ResultsCardGridProps) {
   // Calculate optimal grid layout based on number of cards (same as CardGrid)
   const cardCount = state.quizCards.length
 
-  // Define static grid classes that Panda can generate (same as CardGrid)
+  // Equal columns that narrow together where there is no room for the
+  // cards' full size (a phone upright), so the grid never runs past its box
   const getGridClass = (count: number) => {
-    if (count <= 2) return 'repeat(2, 1fr)'
-    if (count <= 4) return 'repeat(2, 1fr)'
-    if (count <= 6) return 'repeat(3, 1fr)'
-    if (count <= 9) return 'repeat(3, 1fr)'
-    if (count <= 12) return 'repeat(4, 1fr)'
-    return 'repeat(5, 1fr)'
+    if (count <= 2) return 'repeat(2, minmax(0, 1fr))'
+    if (count <= 4) return 'repeat(2, minmax(0, 1fr))'
+    if (count <= 6) return 'repeat(3, minmax(0, 1fr))'
+    if (count <= 9) return 'repeat(3, minmax(0, 1fr))'
+    if (count <= 12) return 'repeat(4, minmax(0, 1fr))'
+    return 'repeat(5, minmax(0, 1fr))'
   }
 
   const getCardSize = (count: number) => {
@@ -58,7 +59,6 @@ export function ResultsCardGrid({ state }: ResultsCardGridProps) {
                 position: 'relative',
                 aspectRatio: '3/4',
                 height: cardSize.cardHeight,
-                minWidth: cardSize.minSize,
               }}
             >
               <div
