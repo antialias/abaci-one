@@ -312,6 +312,80 @@ describe('when the clips cannot be had', () => {
     late.abort()
     expect(await none).toBe('none')
   })
+
+  it('a prepare whose wait ends takes nothing from another waiting on the same clips', async () => {
+    const answers = new Map<
+      string,
+      { resolve(data: ArrayBuffer): void; reject(e: Error): void }[]
+    >()
+    const player = createListeningPlayer(
+      fakeDeps(new FakeClock(), {
+        speech: new FakeSpeech(),
+        fetchClip: (_v, id, signal) =>
+          new Promise<ArrayBuffer>((resolve, reject) => {
+            answers.set(id, [...(answers.get(id) ?? []), { resolve, reject }])
+            signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+          }),
+      })
+    )
+    const data = (id: string) => new TextEncoder().encode(id).buffer as ArrayBuffer
+    // The first wait (a view that went away) started the fetch; the second shares it
+    const gone = new AbortController()
+    const first = player.prepare(['number-1'], gone.signal)
+    await Promise.resolve()
+    const second = player.prepare(['number-1'], new AbortController().signal)
+    await Promise.resolve()
+    expect(answers.get('number-1')).toHaveLength(1)
+    gone.abort()
+    expect(await first).toBe('browser')
+    // The second asks again, under its own wait, and has the clip
+    await vi.waitFor(() => expect(answers.get('number-1')).toHaveLength(2))
+    answers.get('number-1')?.[1].resolve(data('number-1'))
+    expect(await second).toBe('clips')
+    // A wait already over fetches nothing
+    const over = new AbortController()
+    over.abort()
+    expect(await player.prepare(['number-2'], over.signal)).toBe('browser')
+    expect(answers.has('number-2')).toBe(false)
+  })
+
+  it('a clip that is not there is asked for once a prepare, never twice', async () => {
+    const deps = fakeDeps(new FakeClock(), { speech: new FakeSpeech() })
+    const player = createListeningPlayer(deps)
+    const clips = ['number-1', 'missing-9']
+    expect(await player.prepare(clips, new AbortController().signal)).toBe('browser')
+    expect(deps.fetched).toEqual(['onyx/number-1', 'onyx/missing-9'])
+    // Try again asks once more, for the one it lacks
+    expect(await player.prepare(clips, new AbortController().signal)).toBe('browser')
+    expect(deps.fetched).toEqual(['onyx/number-1', 'onyx/missing-9', 'onyx/missing-9'])
+  })
+
+  it('the latest prepare says how the part is said: one ended for another changes nothing', async () => {
+    const speech = new FakeSpeech()
+    const base = fakeDeps(new FakeClock())
+    const player = createListeningPlayer(
+      fakeDeps(new FakeClock(), {
+        speech,
+        // number-1 never comes; every other clip does
+        fetchClip: (v, id, signal) =>
+          id === 'number-1'
+            ? new Promise<ArrayBuffer>((_resolve, reject) => {
+                signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+                  once: true,
+                })
+              })
+            : base.fetchClip(v, id, signal),
+      })
+    )
+    const gone = new AbortController()
+    const first = player.prepare(['number-1'], gone.signal)
+    expect(await player.prepare(['number-2'], new AbortController().signal)).toBe('clips')
+    gone.abort()
+    expect(await first).toBe('browser')
+    // Still said by its clips: the tap says no silent word
+    player.primeSpeech()
+    expect(speech.spoken).toHaveLength(0)
+  })
 })
 
 describe('the clock and the session', () => {
@@ -334,6 +408,23 @@ describe('the clock and the session', () => {
     expect(() => requestPlaybackSession(undefined)).not.toThrow()
     const frozen = { audioSession: Object.freeze({ type: 'auto' }) }
     expect(() => requestPlaybackSession(frozen)).not.toThrow()
+  })
+
+  it('the session can be claimed ahead of the tap, with no clock made for it', () => {
+    const nav = { audioSession: { type: 'auto' } }
+    let clocks = 0
+    const player = createListeningPlayer(
+      fakeDeps(new FakeClock(), {
+        navigator: nav,
+        createClock: () => {
+          clocks++
+          return new FakeClock()
+        },
+      })
+    )
+    player.claimPlayback()
+    expect(nav.audioSession.type).toBe('playback')
+    expect(clocks).toBe(0)
   })
 })
 
@@ -366,6 +457,46 @@ describe("the site's voices and the app's audio manager", () => {
     expect(voiceWithAll(voices, ['number-1', 'number-9'])).toBe('onyx')
     expect(voiceWithAll(voices, ['number-3'])).toBeNull()
     await expect(recordedVoices((() => response({}, false)) as never)).rejects.toThrow()
+  })
+
+  it('one load of the chain serves every wait; a wait that finds another has ended it loads again', async () => {
+    const calls: { url: string; signal?: AbortSignal }[] = []
+    const chain = { voiceChain: [{ type: 'pregenerated', name: 'onyx' }] }
+    const manifest = { clipIdsByVoice: { onyx: ['number-1'] } }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: { signal?: AbortSignal }) => {
+        calls.push({ url, signal: init?.signal })
+        // The first wait's chain never answers; it ends with its signal
+        if (calls.length === 1)
+          return new Promise<Response>((_resolve, reject) =>
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+              once: true,
+            })
+          )
+        return response(url.startsWith('/api/settings/voice-chain') ? chain : manifest)
+      })
+    )
+    try {
+      const deps = browserPlayerDeps({ getSnapshot: () => ({ volume: 1 }) } as never)
+      const gone = new AbortController()
+      const first = deps.voiceFor(['number-1'], gone.signal)
+      const second = deps.voiceFor(['number-1'], new AbortController().signal)
+      expect(calls).toHaveLength(1)
+      gone.abort()
+      await expect(first).rejects.toThrow()
+      expect(await second).toBe('onyx')
+      expect(calls.map((c) => c.url)).toEqual([
+        '/api/settings/voice-chain',
+        '/api/settings/voice-chain',
+        '/api/audio/collected-clips/manifest?voices=onyx',
+      ])
+      // Had once: the next wait fetches nothing
+      expect(await deps.voiceFor(['number-1'])).toBe('onyx')
+      expect(calls).toHaveLength(3)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('the manager is read for its volume only; nothing is spoken or subtitled through it', async () => {

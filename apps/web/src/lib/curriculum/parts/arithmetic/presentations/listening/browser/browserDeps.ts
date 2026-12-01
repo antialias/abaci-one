@@ -63,6 +63,7 @@ function browserSpeech(): SpeechLike | null {
 
 export function browserPlayerDeps(manager: TtsAudioManager): PlayerDeps {
   // Loaded once a player; a failed or aborted load is tried again by the next prepare
+  // (and by one waiting on it)
   let voices: Promise<RecordedVoices> | null = null
   return {
     createClock: () => {
@@ -80,13 +81,19 @@ export function browserPlayerDeps(manager: TtsAudioManager): PlayerDeps {
       return res.arrayBuffer()
     },
     voiceFor: async (clipIds, signal) => {
-      const loading = voices ?? recordedVoices(fetch, signal)
-      voices = loading
-      try {
-        return voiceWithAll(await loading, clipIds)
-      } catch (error) {
-        if (voices === loading) voices = null
-        throw error
+      // One load serves every prepare, and it ends with the wait that started
+      // it (its limit, or its view going away): a wait that finds another's
+      // load ended loads again, under its own signal
+      for (;;) {
+        const shared = voices
+        const loading = shared ?? recordedVoices(fetch, signal)
+        voices = loading
+        try {
+          return voiceWithAll(await loading, clipIds)
+        } catch (error) {
+          if (voices === loading) voices = null
+          if (!shared || signal?.aborted) throw error
+        }
       }
     },
     volume: () => manager.getSnapshot().volume,

@@ -299,18 +299,27 @@ test.describe('Listening in a session (K10)', () => {
     await expect(notice).toBeVisible({ timeout: 15000 })
     await page.locator('[data-action="continue-abacus-notice"]').click()
 
-    // The card (C60); nothing said until the tap
+    // The card (C60): Start is offered once the part's sounds are in; nothing said until the tap
     const card = page.locator('[data-element="listening-card"]')
     await expect(card).toHaveAttribute('data-status', 'card', { timeout: 15000 })
     await expect(card).toContainText('Ready to listen?')
     await expect(card).toContainText('Turn the sound up, then tap.')
-    expect(asked).toEqual([])
+    const fetchedBeforeTap = asked.length
+    expect(fetchedBeforeTap).toBeGreaterThan(0)
+    const seenBeforeTap = (await seenSoFar(page)).length
     await page.locator('[data-action="listening-start"]').click()
     await expect(card).toHaveCount(0, { timeout: 15000 })
-    // Each clip fetched once, from onyx
-    expect(asked.length).toBeGreaterThan(0)
+    // One tap, with only the clock to start: nothing more fetched, and never back to loading or Start
+    expect(asked).toHaveLength(fetchedBeforeTap)
+    const afterTap = (await seenSoFar(page)).slice(seenBeforeTap).map((seen) => seen.step)
+    expect(afterTap.filter((step) => step?.startsWith('card-'))).toEqual([])
+    // From onyx, each clip once a mount: the view is on the page under the part-change
+    // screen, goes away for the game break, and mounts again after it (the browser's cache
+    // answers the second time; these stubbed routes are asked again)
     for (const path of asked) expect(path).toMatch(/^\/api\/audio\/clips\/onyx\//)
-    expect(new Set(asked).size).toBe(asked.length)
+    const times = new Map<string, number>()
+    for (const path of asked) times.set(path, (times.get(path) ?? 0) + 1)
+    expect(Math.max(...times.values())).toBeLessThanOrEqual(2)
 
     // Item 1 wrong; item 2 paused mid-speech, then right; item 1 again in the retry round
     const first = await answerListening(page, sessionId, false)

@@ -33,18 +33,23 @@ export interface ListeningItemViewProps extends ArithmeticItemViewProps {
 }
 
 export function ListeningItemView({ player: given, ...props }: ListeningItemViewProps) {
-  const { plan, lifecycle, showing } = props
+  const { plan, lifecycle, showing, redo } = props
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
   const { attempt } = lifecycle
   const manager = useAudioManagerInstance()
 
-  // One player a mount, its clock made in the first tap; closed on unmount
+  // One player a mount, its clock made by the first clip decoded or the first tap; closed on unmount
   const [player] = useState(() => given ?? createListeningPlayer(browserPlayerDeps(manager)))
   useEffect(() => () => player.dispose(), [player])
+  // The page's sound is asked to be `playback` once the item is on screen (not under a
+  // game break and its own sounds): ahead of the tap, which then has only the clock to start
+  useEffect(() => {
+    if (showing) player.claimPlayback()
+  }, [showing, player])
 
-  // The part on screen: a do-over's own part, else the plan's
-  const partIndex = attempt?.partIndex ?? plan.currentPartIndex
+  // The part on screen, as the view was chosen: the attempt's, a do-over's, else the plan's
+  const partIndex = attempt?.partIndex ?? (redo?.isActive ? redo.partIndex : plan.currentPartIndex)
   const part = plan.parts[partIndex]
   const { level, pacing } = listeningPartOf(part ?? {})
   const partKey = `${plan.id}:${partIndex}`
@@ -52,7 +57,7 @@ export function ListeningItemView({ player: given, ...props }: ListeningItemView
     () => clipIdsOfProblems((part?.slots ?? []).flatMap((s) => (s.problem ? [s.problem] : []))),
     [part]
   )
-  const gate = useListeningGate(player, partKey, clipIds)
+  const gate = useListeningGate(player, partKey, clipIds, showing)
 
   // What this item says
   const terms = attempt?.problem.terms
