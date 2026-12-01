@@ -115,7 +115,9 @@ const layout = (page: Page) =>
     }
   })
 
-const bubble = (page: Page) => page.locator('[data-radix-popper-content-wrapper]').first()
+// The bubble's painted box (the wrapper around it is what Radix hides, and a
+// box can stay painted after its wrapper is hidden)
+const bubble = (page: Page) => page.locator('[data-radix-popper-content-wrapper] > *').first()
 
 /** With help open: every check of the panel, the bubble and the card's scroll */
 async function checkHelp(page: Page, size: Size) {
@@ -174,6 +176,12 @@ async function checkHelp(page: Page, size: Size) {
   const tip = (await bubble(page).boundingBox())!
   expect(meets(tip, await panel.boundingBox()), 'bubble over the panel').toBe(false)
   expect(withinY(tip, l.card), 'the bubble is inside the card').toBe(true)
+
+  // The bubble hides with its bead at once: visibility rides no transition
+  expect(
+    await bubble(page).evaluate((el) => getComputedStyle(el).transitionProperty),
+    'the bubble transitions named properties, not visibility'
+  ).not.toMatch(/\ball\b|visibility/)
 
   // Scrolled to the end: the bubble is hidden or inside the card, never over
   // the session bar

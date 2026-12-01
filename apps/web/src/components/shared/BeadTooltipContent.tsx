@@ -90,7 +90,11 @@ export function BeadTooltipContent({
               wordBreak: 'break-word',
               zIndex: 50,
               opacity: 0.95,
-              transition: 'all 0.3s ease',
+              // Named properties, not `all`: visibility must not ride the
+              // transition, or a bubble hidden with its bead (hideWhenDetached)
+              // stays painted for the 0.3 s
+              transition:
+                'opacity 0.3s ease, transform 0.3s ease, background 0.3s ease, box-shadow 0.3s ease',
               transform: showCelebration ? 'scale(1.05)' : 'scale(1)',
               animation: showCelebration ? 'celebrationPulse 0.6s ease-out' : 'none',
             }}
