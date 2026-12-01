@@ -40,6 +40,11 @@ export interface PracticeHelpOverlayProps {
   debugTiming?: boolean
   /** Whether the overlay is visible (false = being dismissed, suppress tooltip) */
   visible?: boolean
+  /**
+   * The scrolling box the help sits in (the item card): the bead bubble
+   * keeps inside it, and hides while its bead is scrolled out of it
+   */
+  tooltipBoundary?: HTMLElement | null
 }
 
 /**
@@ -62,6 +67,7 @@ export function PracticeHelpOverlay({
   onDismiss,
   debugTiming,
   visible = true,
+  tooltipBoundary,
 }: PracticeHelpOverlayProps) {
   const { resolvedTheme } = useTheme()
   const theme = resolvedTheme === 'dark' ? 'dark' : 'light'
@@ -226,6 +232,8 @@ export function PracticeHelpOverlay({
           decomposition={renderHighlightedDecomposition()}
           side={side}
           theme={theme}
+          collisionBoundary={tooltipBoundary}
+          hideWhenDetached={!!tooltipBoundary}
         />
       ),
       offset: { x: 0, y: 0 },
@@ -233,6 +241,7 @@ export function PracticeHelpOverlay({
     }
   }, [
     visible,
+    tooltipBoundary,
     tooltipPositioning,
     isAtTarget,
     currentPhase,

@@ -126,6 +126,15 @@ function calculateAbacusColumns(terms: number[]): number {
  */
 const SHOW_LINEAR_PREFIX_HINT = true
 
+/** The coach's panel in the right column, beside the centred problem */
+const PANEL_BESIDE = {
+  gridColumn: 3,
+  gridRow: 1,
+  justifySelf: 'start',
+  maxWidth: '280px',
+  marginBottom: 0,
+} as const
+
 export function ArithmeticItemView({
   plan,
   student,
@@ -484,6 +493,37 @@ export function ArithmeticItemView({
       exitHelpMode()
     }
   }, [showHelpOverlay, helpAbacusDismissed, helpPanelDismissed, exitHelpMode])
+
+  // The item card: its own scroll box (content taller than the card scrolls)
+  const [cardEl, setCardEl] = useState<HTMLDivElement | null>(null)
+
+  // A new item starts at the card's top (the card itself stays mounted from
+  // item to item, so its scroll would carry over)
+  useLayoutEffect(() => {
+    if (cardEl) cardEl.scrollTop = 0
+  }, [itemKey, cardEl])
+
+  // When help opens on a card too short for it, scroll once so the row being
+  // worked on is at the top of what shows, the help abacus under it; when
+  // help closes, back to the top. Layout effect: the help's rows are laid
+  // out by now, and the kid never sees the unscrolled frame
+  const helpOpen = showHelpOverlay && !!helpContext
+  const helpWasOpen = useRef(false)
+  useLayoutEffect(() => {
+    const opened = helpOpen && !helpWasOpen.current
+    const closed = !helpOpen && helpWasOpen.current
+    helpWasOpen.current = helpOpen
+    if (!cardEl) return
+    if (closed) cardEl.scrollTop = 0
+    if (!opened || cardEl.scrollHeight <= cardEl.clientHeight) return
+    const row = cardEl.querySelector(
+      '[data-element="problem-container"] [data-term-status="current"]'
+    )
+    if (!row) return
+    const SCROLL_PADDING = 8
+    cardEl.scrollTop +=
+      row.getBoundingClientRect().top - cardEl.getBoundingClientRect().top - SCROLL_PADDING
+  }, [helpOpen, cardEl])
 
   // Refs for measuring problem widths during animation
   const outgoingRef = useRef<HTMLDivElement>(null)
@@ -907,13 +947,14 @@ export function ArithmeticItemView({
         gap: { base: '0.75rem', md: '1rem' },
         padding: { base: '0.5rem', md: '1rem' },
         // Widen container when dock is shown to accommodate side-by-side
-        // layout, and for the coach's panel: the card widens around its
-        // centre, so the problem does not move
+        // layout, and for the coach's panel (its room beside the problem)
         maxWidth: showAbacusDock || showHelpPanel ? '780px' : '600px',
         margin: '0 auto',
         height: '100%',
         overflow: 'hidden',
-        transition: 'max-width 0.3s ease',
+        // The dock's widening animates; the panel's does not: the first
+        // frame that shows the panel is its final layout, beside or under
+        transition: showHelpPanel ? 'none' : 'max-width 0.3s ease',
         // A phone held sideways (Gitea #54): the box is short, the gaps small
         '@media (orientation: landscape) and (max-height: 500px)': {
           gap: '0.25rem',
@@ -936,6 +977,7 @@ export function ArithmeticItemView({
         {/* Problem display */}
         <div
           data-section="problem-area"
+          ref={setCardEl}
           className={css({
             display: 'flex',
             flexDirection: 'column',
@@ -1087,9 +1129,10 @@ export function ArithmeticItemView({
                 }}
                 // With the coach's panel, the row is the card's content width
                 // (100cqw of problem-with-help) in three columns, the problem
-                // in the middle one: the problem stays centred where it was
-                // before help opened, and the bead tooltip keeps its room on
-                // the left. The panel goes in the right column or under
+                // in the middle one: the problem is centred in the card, as
+                // it is with help open and no panel, and the bead tooltip
+                // keeps its room on the left. The panel goes in the right
+                // column or under
                 className={
                   showHelpPanel
                     ? css({
@@ -1147,6 +1190,7 @@ export function ArithmeticItemView({
                             clearAnswer()
                           }}
                           visible={!helpAbacusDismissed}
+                          tooltipBoundary={cardEl}
                         />
                       ) : undefined
                     }
@@ -1195,62 +1239,32 @@ export function ArithmeticItemView({
                       maxWidth: '28rem',
                       // An upright or turned phone: the floating abacus
                       // button sits over the card's bottom right. The card
-                      // scrolls the panel's end clear of it (a wider screen's
-                      // button is clear of the card)
+                      // scrolls the panel's end clear of it. From md up the
+                      // button can sit inside the card (768x1024: x 644-744,
+                      // y 860-960) but clear of the panel: under, the panel
+                      // ends at x 608; beside, at y 747
                       marginBottom: { base: '2.5rem', md: 0 },
                       '@media (orientation: landscape) and (max-height: 500px)': {
                         marginBottom: '4rem',
                       },
                       // Beside, in the right column, when both sides of the
-                      // centred problem have the panel's narrowest (14rem)
-                      // plus the gap (1rem). The card's content width
-                      // needed: the problem's ((digits + 1) cells of 1.8rem
-                      // + 2px, and 1.5rem of padding and border) + 2 x 15rem.
-                      // The card holds it from 768 wide up to 4 digits
+                      // centred problem are 14rem wide past the 1rem gaps:
+                      // the card's content is then at least the problem's
+                      // width + 30rem. The problem measures 56px + 30px per
+                      // digit (1.8rem cells, 2px gaps, its padding and
+                      // border), so the thresholds are exact. The card's
+                      // content tops out at 684px: 5 digits and up go under
                       '&[data-problem-digits="1"]': {
-                        '@container (min-width: 35.35rem)': {
-                          gridColumn: 3,
-                          gridRow: 1,
-                          justifySelf: 'start',
-                          maxWidth: '280px',
-                          marginBottom: 0,
-                        },
+                        '@container (min-width: 35.375rem)': PANEL_BESIDE,
                       },
                       '&[data-problem-digits="2"]': {
-                        '@container (min-width: 37.275rem)': {
-                          gridColumn: 3,
-                          gridRow: 1,
-                          justifySelf: 'start',
-                          maxWidth: '280px',
-                          marginBottom: 0,
-                        },
+                        '@container (min-width: 37.25rem)': PANEL_BESIDE,
                       },
                       '&[data-problem-digits="3"]': {
-                        '@container (min-width: 39.2rem)': {
-                          gridColumn: 3,
-                          gridRow: 1,
-                          justifySelf: 'start',
-                          maxWidth: '280px',
-                          marginBottom: 0,
-                        },
+                        '@container (min-width: 39.125rem)': PANEL_BESIDE,
                       },
                       '&[data-problem-digits="4"]': {
-                        '@container (min-width: 41.125rem)': {
-                          gridColumn: 3,
-                          gridRow: 1,
-                          justifySelf: 'start',
-                          maxWidth: '280px',
-                          marginBottom: 0,
-                        },
-                      },
-                      '&[data-problem-digits="5"]': {
-                        '@container (min-width: 43.05rem)': {
-                          gridColumn: 3,
-                          gridRow: 1,
-                          justifySelf: 'start',
-                          maxWidth: '280px',
-                          marginBottom: 0,
-                        },
+                        '@container (min-width: 41rem)': PANEL_BESIDE,
                       },
                       display: 'flex',
                       flexDirection: 'column',
