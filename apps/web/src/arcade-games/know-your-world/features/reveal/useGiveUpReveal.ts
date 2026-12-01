@@ -8,7 +8,6 @@
  * - Zooms in on the revealed region using CSS transforms
  * - Pulsing flash animation to highlight the region
  * - Smooth zoom-out after animation completes
- * - Saves button position to prevent layout jumping during zoom
  *
  * Usage:
  * ```tsx
@@ -16,12 +15,10 @@
  *   giveUpFlashProgress,
  *   isGiveUpAnimating,
  *   giveUpZoomTarget,
- *   savedButtonPosition,
  * } = useGiveUpReveal({
  *   giveUpReveal: props.giveUpReveal,
  *   svgRef,
  *   containerRef,
- *   fillContainer,
  * })
  * ```
  */
@@ -47,11 +44,6 @@ export interface ZoomTarget {
   translateY: number
 }
 
-export interface ButtonPosition {
-  top: number
-  right: number
-}
-
 export interface UseGiveUpRevealOptions {
   /** The give-up reveal state, or null if not revealing */
   giveUpReveal: GiveUpReveal | null
@@ -59,10 +51,6 @@ export interface UseGiveUpRevealOptions {
   svgRef: React.RefObject<SVGSVGElement | null>
   /** Reference to the container element */
   containerRef: React.RefObject<HTMLDivElement | null>
-  /** Whether the map fills the container (affects nav offset) */
-  fillContainer: boolean
-  /** Nav height offset for full-viewport mode (default: 150) */
-  navHeightOffset?: number
 }
 
 export interface UseGiveUpRevealReturn {
@@ -72,8 +60,6 @@ export interface UseGiveUpRevealReturn {
   isGiveUpAnimating: boolean
   /** CSS transform target values for zoom animation */
   giveUpZoomTarget: ZoomTarget
-  /** Saved button position to prevent jumping during zoom */
-  savedButtonPosition: ButtonPosition | null
 }
 
 // ============================================================================
@@ -85,9 +71,6 @@ const GIVE_UP_ANIMATION_DURATION = 2000
 
 /** Number of pulses during the give-up animation */
 const GIVE_UP_ANIMATION_PULSES = 3
-
-/** Default nav height offset */
-const DEFAULT_NAV_HEIGHT_OFFSET = 150
 
 /** Default zoom target (no transformation) */
 const DEFAULT_ZOOM_TARGET: ZoomTarget = {
@@ -110,19 +93,12 @@ const DEFAULT_ZOOM_TARGET: ZoomTarget = {
  * @returns Give-up reveal animation state
  */
 export function useGiveUpReveal(options: UseGiveUpRevealOptions): UseGiveUpRevealReturn {
-  const {
-    giveUpReveal,
-    svgRef,
-    containerRef,
-    fillContainer,
-    navHeightOffset = DEFAULT_NAV_HEIGHT_OFFSET,
-  } = options
+  const { giveUpReveal, svgRef, containerRef } = options
 
   // Animation state
   const [giveUpFlashProgress, setGiveUpFlashProgress] = useState(0)
   const [isGiveUpAnimating, setIsGiveUpAnimating] = useState(false)
   const [giveUpZoomTarget, setGiveUpZoomTarget] = useState<ZoomTarget>(DEFAULT_ZOOM_TARGET)
-  const [savedButtonPosition, setSavedButtonPosition] = useState<ButtonPosition | null>(null)
 
   // Animation controller
   const giveUpAnimation = usePulsingAnimation()
@@ -132,7 +108,6 @@ export function useGiveUpReveal(options: UseGiveUpRevealOptions): UseGiveUpRevea
     if (!giveUpReveal) {
       setGiveUpFlashProgress(0)
       setIsGiveUpAnimating(false)
-      setSavedButtonPosition(null)
       // Reset transform to default when animation clears
       setGiveUpZoomTarget(DEFAULT_ZOOM_TARGET)
       return
@@ -144,18 +119,6 @@ export function useGiveUpReveal(options: UseGiveUpRevealOptions): UseGiveUpRevea
 
     // Start animation
     setIsGiveUpAnimating(true)
-
-    // Save current button position before zoom changes the layout
-    if (svgRef.current && containerRef.current) {
-      const svgRect = svgRef.current.getBoundingClientRect()
-      const containerRect = containerRef.current.getBoundingClientRect()
-      const svgOffsetX = svgRect.left - containerRect.left
-      const svgOffsetY = svgRect.top - containerRect.top
-      // Add nav offset when in full-viewport mode
-      const buttonTop = svgOffsetY + 8 + (fillContainer ? navHeightOffset : 0)
-      const buttonRight = containerRect.width - (svgOffsetX + svgRect.width) + 8
-      setSavedButtonPosition({ top: buttonTop, right: buttonRight })
-    }
 
     // Calculate CSS transform to zoom and center on the revealed region
     if (svgRef.current && containerRef.current) {
@@ -208,7 +171,6 @@ export function useGiveUpReveal(options: UseGiveUpRevealOptions): UseGiveUpRevea
           if (!isCancelled) {
             setGiveUpFlashProgress(0)
             setIsGiveUpAnimating(false)
-            setSavedButtonPosition(null)
           }
         }, 100)
       },
@@ -222,19 +184,11 @@ export function useGiveUpReveal(options: UseGiveUpRevealOptions): UseGiveUpRevea
         clearTimeout(timeoutId)
       }
     }
-  }, [
-    giveUpReveal?.timestamp,
-    giveUpAnimation,
-    svgRef,
-    containerRef,
-    fillContainer,
-    navHeightOffset,
-  ])
+  }, [giveUpReveal?.timestamp, giveUpAnimation, svgRef, containerRef])
 
   return {
     giveUpFlashProgress,
     isGiveUpAnimating,
     giveUpZoomTarget,
-    savedButtonPosition,
   }
 }

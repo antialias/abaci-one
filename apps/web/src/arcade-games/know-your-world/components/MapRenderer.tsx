@@ -35,7 +35,7 @@ import {
 import { NetworkCursors } from '../features/multiplayer'
 import { usePrecisionCalculations } from '../features/precision'
 import { useGiveUpReveal } from '../features/reveal'
-import { getNavReserve, getSafeZoneMargins } from '../features/shared/layout'
+import { getSafeZoneMargins } from '../features/shared/layout'
 import { useGameSettings } from '../features/settings'
 import { useSpeechAnnouncements } from '../features/speech'
 import {
@@ -538,8 +538,6 @@ export function MapRenderer({
     giveUpReveal,
     svgRef,
     containerRef,
-    fillContainer,
-    navHeightOffset: getNavReserve(layoutMode),
   })
 
   // Hint animation (extracted hook)
@@ -1877,11 +1875,18 @@ export function MapRenderer({
 
       const touch = e.touches[0]
       mapTouchStartRef.current = { x: touch.clientX, y: touch.clientY }
+      // The state machine's positions are in the map's own box (where the
+      // magnifier and crosshair are drawn), not the page's: in a practice
+      // break the box sits below the bars
+      const containerRect = containerRef.current?.getBoundingClientRect()
 
       // Dispatch state machine event
       interaction.dispatch({
         type: 'TOUCH_START',
-        position: { x: touch.clientX, y: touch.clientY },
+        position: {
+          x: touch.clientX - (containerRect?.left ?? 0),
+          y: touch.clientY - (containerRect?.top ?? 0),
+        },
         touchCount: e.touches.length,
         regionId: null, // Will be determined during move/tap
       })
@@ -1921,7 +1926,7 @@ export function MapRenderer({
         // Dispatch state machine events for touch move (includes regionId for hover state)
         interaction.dispatch({
           type: 'TOUCH_MOVE',
-          position: { x: touch.clientX, y: touch.clientY },
+          position: { x: cursorX, y: cursorY },
           touchCount: e.touches.length,
           regionId: regionUnderCursor,
         })
@@ -2351,6 +2356,7 @@ export function MapRenderer({
     <div
       ref={containerRef}
       data-component="map-renderer"
+      data-safe-zone-top={safeZoneMargins.top}
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
       onMouseMove={handleMouseMove}
@@ -2558,6 +2564,7 @@ export function MapRenderer({
         {/* Magnifier region indicator on main map */}
         {showMagnifier && cursorPosition && svgRef.current && containerRef.current && (
           <animated.rect
+            data-element="magnifier-indicator"
             x={zoomSpring.to((zoom: number) => {
               const containerRect = containerRef.current!.getBoundingClientRect()
               const svgRect = svgRef.current!.getBoundingClientRect()

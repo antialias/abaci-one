@@ -46,7 +46,7 @@ export const MIN_ZOOM = 1
 /**
  * Room kept at the top for the arcade's nav, which floats over the game's
  * full-viewport map. Where the game sits in a box of its own (a practice
- * break) there is no nav above it: see `getNavReserve` in `./layout`.
+ * break) there is no nav above it: see `getSafeZoneMargins` in `./layout`.
  */
 export const NAV_HEIGHT_OFFSET = 150
 

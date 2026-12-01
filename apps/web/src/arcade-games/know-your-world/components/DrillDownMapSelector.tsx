@@ -38,7 +38,7 @@ import {
   calculateSafeZoneViewBox,
 } from '../maps'
 import { getCustomCrop } from '../customCrops'
-import { getSafeZoneMargins } from '../features/shared/layout'
+import { getSafeZoneMargins, useInOwnBox } from '../features/shared/layout'
 import type { RegionSize, ImportanceLevel, PopulationLevel, FilterCriteria } from '../maps'
 import {
   CONTINENTS,
@@ -170,9 +170,8 @@ export function DrillDownMapSelector({
   fillContainer = false,
 }: DrillDownMapSelectorProps) {
   // Same safe zone as MapRenderer, so the map sits where it will in play
-  const layoutMode = useGameLayoutMode()
-  const safeZoneMargins = getSafeZoneMargins(layoutMode)
-  const inOwnBox = layoutMode === 'container'
+  const safeZoneMargins = getSafeZoneMargins(useGameLayoutMode())
+  const inOwnBox = useInOwnBox()
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
 
@@ -1303,6 +1302,14 @@ export function DrillDownMapSelector({
             transform: { base: 'scale(0.75)', sm: 'scale(1)' },
             transformOrigin: 'top right',
           })}
+          // In a box of its own (a phone held sideways in a practice break) the
+          // list may be taller than the room below its top: it reaches the
+          // box's bottom and scrolls there, so every option can be reached
+          style={
+            fillContainer && inOwnBox
+              ? { bottom: 8, display: 'flex', flexDirection: 'column', pointerEvents: 'none' }
+              : undefined
+          }
         >
           {/* Region Filter Selector with tabs */}
           <div
@@ -1319,6 +1326,11 @@ export function DrillDownMapSelector({
               maxHeight: { base: 'none', md: fillContainer ? '450px' : 'none' },
               overflow: 'hidden',
             })}
+            style={
+              fillContainer && inOwnBox
+                ? { maxHeight: '100%', minHeight: 0, overflowY: 'auto', pointerEvents: 'auto' }
+                : undefined
+            }
           >
             {/* Filter Criteria Tabs */}
             <Tooltip.Provider delayDuration={200}>

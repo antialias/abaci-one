@@ -1,21 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { NAV_HEIGHT_OFFSET, PROMPT_RESERVE, SAFE_ZONE_MARGINS } from './constants'
-import { BOX_UI_TOP, getNavReserve, getSafeZoneMargins } from './layout'
+import { getSafeZoneMargins } from './layout'
 
-// Gitea #54: in a practice break the game has a box of its own, with no
-// arcade nav over it, so none of the nav's room is kept
-describe('the room kept at the top for a nav', () => {
-  it('on the arcade page is the nav height, as before', () => {
-    expect(getNavReserve('viewport')).toBe(NAV_HEIGHT_OFFSET)
-    expect(getSafeZoneMargins('viewport')).toBe(SAFE_ZONE_MARGINS)
-    expect(getSafeZoneMargins('viewport').top).toBe(290)
+// The map keeps clear of the floating UI above it. On the arcade page that is
+// the arcade's nav (150) and the prompt (140); in a box of its own (a practice
+// break) nothing is above the game, so only the prompt's room (8 + 140)
+describe('the map safe zone for where the game is drawn', () => {
+  it('on the arcade page keeps the nav and the prompt clear', () => {
+    expect(getSafeZoneMargins('viewport')).toEqual({ top: 290, right: 0, bottom: 0, left: 0 })
   })
 
-  it('in a practice break is none: the map is kept clear only of the prompt', () => {
-    expect(getNavReserve('container')).toBe(0)
-    expect(getSafeZoneMargins('container')).toEqual({
-      ...SAFE_ZONE_MARGINS,
-      top: BOX_UI_TOP + PROMPT_RESERVE,
-    })
+  it('in a box of its own keeps only the prompt clear', () => {
+    expect(getSafeZoneMargins('container')).toEqual({ top: 148, right: 0, bottom: 0, left: 0 })
   })
 })

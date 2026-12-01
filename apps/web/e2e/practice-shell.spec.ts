@@ -505,7 +505,7 @@ test.describe('The practice shell (Gitea #51)', () => {
       })
     }
 
-    test("the break's know-your-world: the map has the box, and a tap on it guesses", async ({
+    test("the break's know-your-world: the map has the box, and a tap on it finds", async ({
       page,
       request,
     }) => {
@@ -518,14 +518,16 @@ test.describe('The practice shell (Gitea #51)', () => {
       await page.locator('[data-action="start-game"]').tap()
       const prompt = '[data-element="floating-prompt"]'
       await expect.poll(() => allOnScreen(page, prompt), { timeout: 15000 }).toBe('on screen')
-      // The map is drawn in the room the break gives it, under the prompt
-      // alone: no room is kept for an arcade nav that is not there (on main
-      // the drawn map was 85 px high here; with the box it is about 165)
+      // The map is drawn in the room the break gives it: it reaches from the
+      // prompt's room (the map's safe zone top) down to the bottom of its box,
+      // with nothing kept for an arcade nav. Sideways the world map is limited
+      // by height, so its drawn height is that whole room.
       const layout = () =>
         page.evaluate(() => {
           const box = document.querySelector(
             '[data-component="game-break-screen"][data-phase="playing"]'
           )!
+          const map = document.querySelector('[data-component="map-renderer"]')!
           const promptBox = document.querySelector('[data-element="floating-prompt"]')!
           let top = Infinity
           let bottom = -Infinity
@@ -538,8 +540,10 @@ test.describe('The practice shell (Gitea #51)', () => {
             bottom = Math.max(bottom, r.bottom)
           }
           const b = box.getBoundingClientRect()
+          const m = map.getBoundingClientRect()
+          const room = m.height - Number(map.getAttribute('data-safe-zone-top'))
           return {
-            mapHeight: Math.round(bottom - top),
+            shortOfRoom: Math.round(room - (bottom - top)),
             clearOfPrompt: promptBox.getBoundingClientRect().bottom <= top + 1,
             inBox: top >= b.top - 1 && bottom <= b.bottom + 1,
             // The game is the box's size: a drag on the map has nothing to scroll
@@ -547,8 +551,8 @@ test.describe('The practice shell (Gitea #51)', () => {
           }
         })
       await expect
-        .poll(async () => (await layout()).mapHeight, { timeout: 15000 })
-        .toBeGreaterThanOrEqual(160)
+        .poll(async () => (await layout()).shortOfRoom, { timeout: 15000 })
+        .toBeLessThanOrEqual(2)
       expect(await layout()).toMatchObject({ clearOfPrompt: true, inBox: true, boxScrolls: false })
 
       // A finger on the region the prompt asks for finds it
@@ -603,6 +607,50 @@ test.describe('The practice shell (Gitea #51)', () => {
       // Found: the count drops
       await expect(remaining).not.toHaveText(before, { timeout: 15000 })
     })
+
+    for (const [width, height, layout] of [
+      [667, 375, 'landscape'],
+      [390, 844, 'portrait'],
+    ] as const) {
+      test(`the break's know-your-world at ${width}x${height}: a finger dragged on the map magnifies the spot under it`, async ({
+        page,
+        request,
+      }) => {
+        test.setTimeout(120_000)
+        await page.setViewportSize({ width, height })
+        await openBreak(page, request, 'know-your-world', layout)
+        await page.locator('[data-action="start-game"]').tap({ timeout: 30000 })
+        const map = page.locator('[data-component="map-renderer"]')
+        await expect(page.locator('[data-element="floating-prompt"]')).toBeVisible()
+        // The map's middle, below the prompt's room: the game's box sits
+        // under the practice bar, so page and box coordinates differ here
+        const from = await map.evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          const top = r.top + Number(el.getAttribute('data-safe-zone-top'))
+          return { x: r.left + r.width / 2 - 30, y: (top + r.bottom) / 2 }
+        })
+        const cdp = await page.context().newCDPSession(page)
+        const touch = (type: string, x: number, y: number) =>
+          cdp.send('Input.dispatchTouchEvent', {
+            type,
+            touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+          })
+        await touch('touchStart', from.x, from.y)
+        const to = { x: from.x + 60, y: from.y + 10 }
+        for (let i = 1; i <= 6; i++)
+          await touch('touchMove', from.x + (60 * i) / 6, from.y + (10 * i) / 6)
+        // The magnifier's mark on the map is centred on the finger
+        const indicator = page.locator('[data-element="magnifier-indicator"]')
+        await expect
+          .poll(async () => {
+            const b = await indicator.boundingBox()
+            if (!b) return 'no magnifier'
+            return Math.round(Math.hypot(b.x + b.width / 2 - to.x, b.y + b.height / 2 - to.y))
+          })
+          .toBeLessThanOrEqual(3)
+        await touch('touchEnd', to.x, to.y)
+      })
+    }
 
     test("the break's memory quiz, phone upright: the digits are on screen and a tap enters one", async ({
       page,
