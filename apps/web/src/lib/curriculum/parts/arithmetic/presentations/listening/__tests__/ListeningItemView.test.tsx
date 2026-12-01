@@ -124,8 +124,13 @@ const advance = (dt: number) =>
   act(() => {
     audio.clock.advanceTo(audio.clock.currentTime + dt)
   })
-/** The tap, and the clips loaded (microtasks) */
+/** The part's sounds, fetched before any tap, are in (microtasks): Start is offered */
+async function soundsLoad() {
+  await act(async () => {})
+}
+/** The tap (once the sounds are in), and the clock started (microtasks) */
 async function tapStart() {
+  await soundsLoad()
   await act(async () => {
     fireEvent.click(q('[data-action="listening-start"], [data-action="listening-try-again"]')!)
   })
@@ -162,18 +167,37 @@ async function limitPasses() {
 }
 
 describe('ListeningItemView', () => {
-  it('the card first; the tap starts the clock and loads the clips; then the item is said', async () => {
+  it('the card first, its sounds fetched before the tap; the tap starts the clock; then the item is said', async () => {
+    const asked: string[] = []
+    const base = fakeDeps(audio.clock)
+    audio.over = {
+      fetchClip: async (v, id) => {
+        asked.push(id)
+        return base.fetchClip(v, id)
+      },
+    }
     renderView()
     expect(view()).not.toBeNull()
-    expect(q('[data-element="listening-card"]')?.getAttribute('data-status')).toBe('card')
+    // No tap yet: the part's clips are asked for, and Start comes when they are in
+    expect(status()).toBe('loading')
+    expect(q('[data-action="listening-start"]')).toBeNull()
+    await soundsLoad()
+    expect(status()).toBe('card')
+    expect(asked.length).toBeGreaterThan(0)
+    expect(audio.clock.state).toBe('suspended')
     expect(document.body.textContent).toContain('Ready to listen?')
     expect(document.body.textContent).toContain('Turn the sound up, then tap.')
     noNumberShown()
     advance(30)
     expect(audio.clock.played()).toHaveLength(0)
-    await tapStart()
+    const before = asked.length
+    // The tap itself: nothing to wait for but the clock, so "Getting the sounds…" never shows
+    fireEvent.click(q('[data-action="listening-start"]')!)
+    expect(status()).not.toBe('loading')
+    await act(async () => {})
     expect(audio.clock.state).toBe('running')
     expect(q('[data-element="listening-card"]')).toBeNull()
+    expect(asked).toHaveLength(before)
     expect(step()).toBe('lead')
     advance(0.71)
     expect(step()).toBe('speaking')
@@ -182,7 +206,7 @@ describe('ListeningItemView', () => {
     noNumberShown()
   })
 
-  it('C61 while the clips load', async () => {
+  it('C61 while the clips load: no Start until they are in', async () => {
     let release: () => void = () => {}
     const gate = new Promise<void>((r) => {
       release = r
@@ -190,11 +214,46 @@ describe('ListeningItemView', () => {
     const base = fakeDeps(audio.clock)
     audio.over = { fetchClip: async (v, id) => gate.then(() => base.fetchClip(v, id)) }
     renderView()
-    await tapStart()
-    expect(q('[data-element="listening-card"]')?.getAttribute('data-status')).toBe('loading')
+    await soundsLoad()
+    expect(status()).toBe('loading')
     expect(document.body.textContent).toContain('Getting the sounds…')
+    expect(q('[data-action="listening-start"]')).toBeNull()
     await act(async () => release())
+    expect(status()).toBe('card')
+    await tapStart()
     expect(q('[data-element="listening-card"]')).toBeNull()
+  })
+
+  it('a part said by its clips: the tap says no silent word, only starts the clock (an iPhone lost its clock to it)', async () => {
+    const speech = new FakeSpeech()
+    audio.over = { speech }
+    renderView()
+    await tapStart()
+    expect(step()).toBe('lead')
+    expect(speech.spoken).toHaveLength(0)
+  })
+
+  it('a clock that will not start: C62, and Try again', async () => {
+    renderView()
+    await soundsLoad()
+    audio.clock.resume = async () => {}
+    await tapStart()
+    expect(status()).toBe('broken')
+    audio.clock.resume = async () => audio.clock.setState('running')
+    await tapStart()
+    expect(q('[data-element="listening-card"]')).toBeNull()
+    expect(step()).toBe('lead')
+  })
+
+  it('a clock whose start never answers: C62 at the limit, never a dead Start', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    renderView()
+    await soundsLoad()
+    audio.clock.resume = () => new Promise<void>(() => {})
+    await tapStart()
+    expect(status()).toBe('card')
+    await limitPasses()
+    expect(status()).toBe('broken')
   })
 
   it('keys are ignored until the last word ends; then the answer listens and Enter sends', async () => {
@@ -288,13 +347,16 @@ describe('ListeningItemView', () => {
     // A manifest that never comes
     audio.over = { speech, voiceFor: () => new Promise(() => {}) }
     renderView()
-    await tapStart()
+    await soundsLoad()
     expect(status()).toBe('loading')
     await act(async () => {
       vi.advanceTimersByTime(PREPARE_LIMIT_MS - 1)
     })
     expect(status()).toBe('loading')
     await limitPasses()
+    // Start now: the part is the browser's speech, and its one tap primes it
+    expect(status()).toBe('card')
+    await tapStart()
     expect(q('[data-element="listening-card"]')).toBeNull()
     expect(step()).toBe('lead')
     advance(0.7)
@@ -306,17 +368,19 @@ describe('ListeningItemView', () => {
     const never = new Promise<ArrayBuffer>(() => {})
     audio.over = { speech: null, fetchClip: async () => never }
     renderView()
-    await tapStart()
+    await soundsLoad()
     expect(status()).toBe('loading')
     await limitPasses()
     expect(status()).toBe('broken')
     expect(q('[data-action="listening-try-again"]')).not.toBeNull()
   })
 
-  it('the browser speech is primed inside the tap itself', () => {
+  it('a part said by the browser speech: it is primed inside the tap itself', async () => {
     const speech = new FakeSpeech()
-    audio.over = { speech }
+    audio.over = { speech, voiceFor: async () => null }
     renderView()
+    await soundsLoad()
+    expect(speech.spoken).toHaveLength(0)
     // Synchronously, in the click: no promise has settled yet
     fireEvent.click(q('[data-action="listening-start"]')!)
     expect(speech.spoken.map((u) => [u.text, u.volume])).toEqual([['', 0]])
@@ -353,7 +417,7 @@ describe('ListeningItemView', () => {
   it('no clips and no speech: C62, and Try again', async () => {
     audio.over = { voiceFor: async () => null, speech: null }
     renderView()
-    await tapStart()
+    await soundsLoad()
     expect(q('[data-element="listening-card"]')?.getAttribute('data-status')).toBe('broken')
     expect(document.body.textContent).toContain("Sound isn't working on this device.")
     expect(q('[data-action="listening-try-again"]')?.textContent).toBe('Try again')

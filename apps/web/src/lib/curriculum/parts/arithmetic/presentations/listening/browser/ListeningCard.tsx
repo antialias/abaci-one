@@ -3,8 +3,8 @@
 /**
  * What Listening draws on arithmetic's card (A36): while the numbers are
  * said, the ear and one dot per number, filled as each is said; never a
- * number. And the card that comes first (C60), while loading (C61), and
- * when sound cannot work (C62).
+ * number. And the card that comes first: while the part's sounds load
+ * (C61), then Start (C60); and when sound cannot work (C62).
  */
 
 import { css } from '../../../../../../../../styled-system/css'

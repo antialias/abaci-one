@@ -6,8 +6,10 @@
  *   browser, where it offers `navigator.audioSession`, for `playback`, so a
  *   phone's silent switch does not mute the part.
  * - `primeSpeech()` speaks one silent, empty utterance, in the tap: a phone
- *   (iOS Safari) lets a page speak only once it has spoken inside a tap,
- *   and the part may yet turn out to need the browser's speech.
+ *   (iOS Safari) lets a page speak only once it has spoken inside a tap.
+ *   Not when the part is said by its clips: the part is prepared before its
+ *   tap (A37.2), so the tap knows, and a tap that says nothing has only the
+ *   clock to start.
  * - `prepare(clipIds, signal)` waits for the site's voice chain and its
  *   manifest, picks the first recorded voice that has every clip, fetches
  *   each clip once, decodes it and finds the word in it (`wordSpanOf`). If
@@ -136,13 +138,21 @@ export interface PlayCallbacks {
 export interface ListeningPlayer {
   /** Start the audio clock (call it in a tap); true when it runs */
   unlock(): Promise<boolean>
+  /**
+   * Ask for the `playback` audio session where the browser has one: when the
+   * card shows, ahead of its tap, so the tap does not also change the session
+   */
+  claimPlayback(): void
   /** Whether the audio clock runs now */
   isRunning(): boolean
   /** Called whenever the audio clock starts or stops; returns the unsubscribe */
   onClockChange(listener: () => void): () => void
-  /** One silent utterance, in the tap, so the browser's speech may speak later (a phone) */
+  /** One silent utterance, in the tap, so the browser's speech may speak later (a phone); none when the clips say the part */
   primeSpeech(): void
-  /** Ready the part's clips; `signal` aborting (the time limit) settles it at once */
+  /**
+   * Ready the part's clips; `signal` aborting (the time limit, or its view
+   * going away) settles it at once. It needs no tap and no running clock.
+   */
   prepare(clipIds: readonly string[], signal?: AbortSignal): Promise<PreparedMode>
   /** The last prepare's answer */
   readonly mode: PreparedMode | null
@@ -245,6 +255,14 @@ export function createListeningPlayer(deps: PlayerDeps): ListeningPlayer {
     return found
   }
 
+  /**
+   * A clip under this wait. One fetch serves every prepare that wants the
+   * clip, and it ends with the wait that started it: a clip lost that way is
+   * asked for once more, under this wait.
+   */
+  const clipFor = async (v: string, clipId: string, signal?: AbortSignal): Promise<Clip | null> =>
+    (await clipOf(v, clipId, signal)) ?? (signal?.aborted ? null : clipOf(v, clipId, signal))
+
   const stop = () => {
     if (!run) return
     const ended = run
@@ -305,6 +323,8 @@ export function createListeningPlayer(deps: PlayerDeps): ListeningPlayer {
       return c.state === 'running'
     },
 
+    claimPlayback: () => requestPlaybackSession(deps.navigator),
+
     isRunning: () => clock?.state === 'running',
 
     onClockChange(listener) {
@@ -337,8 +357,9 @@ export function createListeningPlayer(deps: PlayerDeps): ListeningPlayer {
     async prepare(clipIds, signal) {
       const work = (async (): Promise<string | null> => {
         const v = await deps.voiceFor(clipIds, signal).catch(() => null)
-        if (!v) return null
-        const loaded = await Promise.all(clipIds.map((id) => clipOf(v, id, signal)))
+        // A wait already over fetches nothing
+        if (!v || signal?.aborted) return null
+        const loaded = await Promise.all(clipIds.map((id) => clipFor(v, id, signal)))
         return loaded.every((c) => c !== null) ? v : null
       })()
       // The time limit settles it: whatever has not come by then is not had

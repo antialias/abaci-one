@@ -299,16 +299,21 @@ test.describe('Listening in a session (K10)', () => {
     await expect(notice).toBeVisible({ timeout: 15000 })
     await page.locator('[data-action="continue-abacus-notice"]').click()
 
-    // The card (C60); nothing said until the tap
+    // The card (C60): Start is offered once the part's sounds are in; nothing said until the tap
     const card = page.locator('[data-element="listening-card"]')
     await expect(card).toHaveAttribute('data-status', 'card', { timeout: 15000 })
     await expect(card).toContainText('Ready to listen?')
     await expect(card).toContainText('Turn the sound up, then tap.')
-    expect(asked).toEqual([])
+    const fetchedBeforeTap = asked.length
+    expect(fetchedBeforeTap).toBeGreaterThan(0)
+    const seenBeforeTap = (await seenSoFar(page)).length
     await page.locator('[data-action="listening-start"]').click()
     await expect(card).toHaveCount(0, { timeout: 15000 })
+    // One tap, with only the clock to start: nothing more fetched, and never back to loading or Start
+    expect(asked).toHaveLength(fetchedBeforeTap)
+    const afterTap = (await seenSoFar(page)).slice(seenBeforeTap).map((seen) => seen.step)
+    expect(afterTap.filter((step) => step?.startsWith('card-'))).toEqual([])
     // Each clip fetched once, from onyx
-    expect(asked.length).toBeGreaterThan(0)
     for (const path of asked) expect(path).toMatch(/^\/api\/audio\/clips\/onyx\//)
     expect(new Set(asked).size).toBe(asked.length)
 

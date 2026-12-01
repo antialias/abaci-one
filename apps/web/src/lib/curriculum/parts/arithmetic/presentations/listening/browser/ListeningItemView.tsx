@@ -39,9 +39,14 @@ export function ListeningItemView({ player: given, ...props }: ListeningItemView
   const { attempt } = lifecycle
   const manager = useAudioManagerInstance()
 
-  // One player a mount, its clock made in the first tap; closed on unmount
+  // One player a mount, its clock made by the first clip decoded or the first tap; closed on unmount
   const [player] = useState(() => given ?? createListeningPlayer(browserPlayerDeps(manager)))
   useEffect(() => () => player.dispose(), [player])
+  // The page's sound is asked to be `playback` once the item is on screen (not under a
+  // game break and its own sounds): ahead of the tap, which then has only the clock to start
+  useEffect(() => {
+    if (showing) player.claimPlayback()
+  }, [showing, player])
 
   // The part on screen: a do-over's own part, else the plan's
   const partIndex = attempt?.partIndex ?? plan.currentPartIndex
