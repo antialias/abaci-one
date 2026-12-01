@@ -879,6 +879,21 @@ export function ArithmeticItemView({
   // parts and clears it for mental (post-gate) linear, so keying off useAbacus covers
   // all three cases (abacus / ramp-linear = on, visualization / mental-linear = off).
   const showAbacusDock = currentPart.useAbacus && !showHelpOverlay
+  // The coach's panel (never beside a LINEAR problem: help mode can't be
+  // entered for linear, so showHelpOverlay is already false; this
+  // hard-guarantees it)
+  const showHelpPanel = !isLinearActive && showHelpOverlay && !!helpContext && !helpPanelDismissed
+  // The problem's widest row in digits, as VerticalProblem counts it: the
+  // panel's room beside the problem depends on the problem's width
+  const problemDigits = Math.min(
+    6,
+    Math.max(
+      ...attempt.problem.terms.map((t) => Math.abs(t).toString().length),
+      ...prefixSums.map((v) => Math.abs(v).toString().length),
+      attempt.userAnswer.length || 1,
+      attempt.problem.answer.toString().length
+    )
+  )
 
   return (
     <div
@@ -891,8 +906,10 @@ export function ArithmeticItemView({
         flexDirection: 'column',
         gap: { base: '0.75rem', md: '1rem' },
         padding: { base: '0.5rem', md: '1rem' },
-        // Widen container when dock is shown to accommodate side-by-side layout
-        maxWidth: showAbacusDock ? '780px' : '600px',
+        // Widen container when dock is shown to accommodate side-by-side
+        // layout, and for the coach's panel: the card widens around its
+        // centre, so the problem does not move
+        maxWidth: showAbacusDock || showHelpPanel ? '780px' : '600px',
         margin: '0 auto',
         height: '100%',
         overflow: 'hidden',
@@ -1068,19 +1085,26 @@ export function ArithmeticItemView({
                   opacity: trackSpring.activeOpacity,
                   position: 'relative' as const,
                 }}
-                // The problem and the coach's panel share a row that wraps:
-                // the panel sits beside the problem where the card has room
-                // for both, and goes under it where it does not. The row is
-                // never wider than the card's content (100cqw of
-                // problem-with-help), so the panel never overflows the card
-                className={css({
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'center',
-                  alignItems: 'flex-start',
-                  gap: '1.5rem',
-                  maxWidth: '100cqw',
-                })}
+                // With the coach's panel, the row is the card's content width
+                // (100cqw of problem-with-help) in three columns, the problem
+                // in the middle one: the problem stays centred where it was
+                // before help opened, and the bead tooltip keeps its room on
+                // the left. The panel goes in the right column or under
+                className={
+                  showHelpPanel
+                    ? css({
+                        display: 'grid',
+                        gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+                        alignItems: 'start',
+                        gap: '1rem',
+                        width: '100cqw',
+                        '& > [data-component="vertical-problem"]': {
+                          gridColumn: 2,
+                          gridRow: 1,
+                        },
+                      })
+                    : undefined
+                }
               >
                 {presentationDisplayOf(currentPart) === 'vertical' ? (
                   <VerticalProblem
@@ -1155,20 +1179,79 @@ export function ArithmeticItemView({
                   />
                 )}
 
-                {/* Help panel - beside the problem, or under it when the row wraps.
-                    Never render the bead-decomposition coach panel next to a LINEAR
-                    problem (help mode can't be entered for linear, so showHelpOverlay
-                    is already false — this hard-guarantees it). */}
-                {!isLinearActive && showHelpOverlay && helpContext && !helpPanelDismissed && (
+                {/* Help panel - beside the problem, or under it */}
+                {showHelpPanel && helpContext && (
                   <div
                     data-element="help-panel"
+                    data-problem-digits={problemDigits}
                     className={css({
                       position: 'relative',
-                      // 15rem is the narrowest it reads well at (the steps
-                      // wrap a term to a line below it): beside the problem
-                      // only with that much room, else on a row of its own
-                      flex: '1 1 15rem',
-                      minWidth: 0,
+                      // Under the problem, across the card at a readable
+                      // measure
+                      gridColumn: '1 / -1',
+                      gridRow: 2,
+                      justifySelf: 'center',
+                      width: '100%',
+                      maxWidth: '28rem',
+                      // An upright or turned phone: the floating abacus
+                      // button sits over the card's bottom right. The card
+                      // scrolls the panel's end clear of it (a wider screen's
+                      // button is clear of the card)
+                      marginBottom: { base: '2.5rem', md: 0 },
+                      '@media (orientation: landscape) and (max-height: 500px)': {
+                        marginBottom: '4rem',
+                      },
+                      // Beside, in the right column, when both sides of the
+                      // centred problem have the panel's narrowest (14rem)
+                      // plus the gap (1rem). The card's content width
+                      // needed: the problem's ((digits + 1) cells of 1.8rem
+                      // + 2px, and 1.5rem of padding and border) + 2 x 15rem.
+                      // The card holds it from 768 wide up to 4 digits
+                      '&[data-problem-digits="1"]': {
+                        '@container (min-width: 35.35rem)': {
+                          gridColumn: 3,
+                          gridRow: 1,
+                          justifySelf: 'start',
+                          maxWidth: '280px',
+                          marginBottom: 0,
+                        },
+                      },
+                      '&[data-problem-digits="2"]': {
+                        '@container (min-width: 37.275rem)': {
+                          gridColumn: 3,
+                          gridRow: 1,
+                          justifySelf: 'start',
+                          maxWidth: '280px',
+                          marginBottom: 0,
+                        },
+                      },
+                      '&[data-problem-digits="3"]': {
+                        '@container (min-width: 39.2rem)': {
+                          gridColumn: 3,
+                          gridRow: 1,
+                          justifySelf: 'start',
+                          maxWidth: '280px',
+                          marginBottom: 0,
+                        },
+                      },
+                      '&[data-problem-digits="4"]': {
+                        '@container (min-width: 41.125rem)': {
+                          gridColumn: 3,
+                          gridRow: 1,
+                          justifySelf: 'start',
+                          maxWidth: '280px',
+                          marginBottom: 0,
+                        },
+                      },
+                      '&[data-problem-digits="5"]': {
+                        '@container (min-width: 43.05rem)': {
+                          gridColumn: 3,
+                          gridRow: 1,
+                          justifySelf: 'start',
+                          maxWidth: '280px',
+                          marginBottom: 0,
+                        },
+                      },
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '0.75rem',
@@ -1177,7 +1260,6 @@ export function ArithmeticItemView({
                       borderRadius: '12px',
                       border: '2px solid',
                       borderColor: isDark ? 'blue.700' : 'blue.200',
-                      maxWidth: '280px',
                     })}
                   >
                     {/* Close button for help panel */}
