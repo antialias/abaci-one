@@ -144,6 +144,10 @@ p, guest, /api/remote-camera, *
 # The served camera model (which id, and its files): every practising device
 # loads it, signed in or not. Read-only; the sessions under /api/vision are admin.
 p, guest, /api/vision/models/*, GET
+# The camera trial log: the phone page (never signed in) and the camera setup
+# window write each try. The handler answers 404 unless the server sets
+# VISION_TRIAL_LOG_DIR, which only a local trial server does.
+p, guest, /api/vision/trial-log, POST
 p, guest, /api/demo/*, *
 p, guest, /api/gameplay/*, *
 p, guest, /api/notifications/*, *
