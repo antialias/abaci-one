@@ -149,6 +149,23 @@ export function readMarkerTolerantly(
   }
 }
 
+/**
+ * One hit per marker id: the one whose pattern matched best. Two hits tied for best are ambiguous and
+ * that id is dropped for this picture. A stray square can decode as one of our ids (id 0 is a black
+ * square with one white stripe); without this the last hit replaced the real corner and a stray
+ * counted towards "all four".
+ */
+export function bestHitPerId<M extends { id: number; hammingDistance?: number }>(hits: M[]): M[] {
+  const best = new Map<number, { hit: M; tied: boolean }>()
+  for (const hit of hits) {
+    const d = hit.hammingDistance ?? 0
+    const seen = best.get(hit.id)
+    if (!seen || d < (seen.hit.hammingDistance ?? 0)) best.set(hit.id, { hit, tied: false })
+    else if (d === (seen.hit.hammingDistance ?? 0)) seen.tied = true
+  }
+  return [...best.values()].filter((b) => !b.tied).map((b) => b.hit)
+}
+
 /** Give one js-aruco2 Detector both tolerances (its own methods; the library is untouched). */
 export function applyArucoTolerances(detector: ArucoDetectorInternals): void {
   detector.notTooNear = notTooNearKeepingNested

@@ -14,12 +14,13 @@
  */
 
 import type { Point, QuadCorners } from '@/types/vision'
-import { type ArucoDetectorInternals, applyArucoTolerances } from './arucoTolerances'
+import { type ArucoDetectorInternals, applyArucoTolerances, bestHitPerId } from './arucoTolerances'
 
 // js-aruco2 types
 interface ArucoMarker {
   id: number
   corners: Array<{ x: number; y: number }>
+  hammingDistance?: number
 }
 
 interface ArucoDetector {
@@ -256,13 +257,15 @@ function detectMarkersFromImageData(imageData: ImageData): MarkerDetectionResult
     // Detect markers using js-aruco2
     const markers = detector.detect(imageData)
 
-    // Filter to only our corner markers (IDs 0-3)
-    const cornerMarkers = markers.filter(
-      (m) =>
-        m.id === MARKER_IDS.TOP_LEFT ||
-        m.id === MARKER_IDS.TOP_RIGHT ||
-        m.id === MARKER_IDS.BOTTOM_RIGHT ||
-        m.id === MARKER_IDS.BOTTOM_LEFT
+    // Only our corner markers (IDs 0-3), one hit per id
+    const cornerMarkers = bestHitPerId(
+      markers.filter(
+        (m) =>
+          m.id === MARKER_IDS.TOP_LEFT ||
+          m.id === MARKER_IDS.TOP_RIGHT ||
+          m.id === MARKER_IDS.BOTTOM_RIGHT ||
+          m.id === MARKER_IDS.BOTTOM_LEFT
+      )
     )
 
     result.markersFound = cornerMarkers.length

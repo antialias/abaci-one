@@ -11,7 +11,9 @@ import {
   type ArucoCandidate,
   type ArucoDetectorInternals,
   applyArucoTolerances,
+  bestHitPerId,
   notTooNearKeepingNested,
+  readMarkerTolerantly,
 } from '../arucoTolerances'
 
 interface ArucoGlobals {
@@ -103,6 +105,30 @@ describe('finding the printed Studio markers', () => {
     }
   })
 
+  it.each([
+    [40, 5, 1],
+    [200, 4, 2],
+    [130, 6, 0],
+  ])('puts the corners on the black square (frame %i, %i px cells, blur %i)', (frame, cellPx, blur) => {
+    const found = tolerantDetector().detect(printedMarker(frame, cellPx, blur)) as Array<{
+      id: number
+      corners: Array<{ x: number; y: number }>
+    }>
+    expect(found).toHaveLength(1)
+    const lo = 40 + cellPx
+    const hi = 40 + 8 * cellPx
+    const truth = [
+      [lo, lo],
+      [hi, lo],
+      [hi, hi],
+      [lo, hi],
+    ]
+    for (const p of found[0].corners) {
+      const nearest = Math.min(...truth.map(([x, y]) => Math.hypot(p.x - x, p.y - y)))
+      expect(nearest).toBeLessThan(1.5)
+    }
+  })
+
   it('finds nothing in a picture without a marker', () => {
     const W = 160
     const data = new Uint8ClampedArray(W * W * 4)
@@ -139,5 +165,63 @@ describe('notTooNearKeepingNested', () => {
     const a = square(50, 50, 14)
     const b = square(120, 50, 14)
     expect(notTooNearKeepingNested([a, b], 10)).toEqual([a, b])
+  })
+})
+
+describe('readMarkerTolerantly', () => {
+  /** js-aruco2's 49×49 thresholded square for marker 0, with the given border cells white. */
+  function warpedMarker0(whiteBorderCells: Array<[number, number]>) {
+    const bits = new AR.Dictionary('ARUCO').codeList[0]
+    const data = new Uint8Array(49 * 49)
+    const white = (r: number, c: number) =>
+      whiteBorderCells.some(([wr, wc]) => wr === r && wc === c) ||
+      (r >= 1 && r <= 5 && c >= 1 && c <= 5 && bits[(r - 1) * 5 + (c - 1)] === '1')
+    for (let y = 0; y < 49; y++) {
+      for (let x = 0; x < 49; x++) data[y * 49 + x] = white(Math.floor(y / 7), Math.floor(x / 7)) ? 255 : 0
+    }
+    return { width: 49, height: 49, data }
+  }
+  const candidate = [
+    { x: 0, y: 0 },
+    { x: 10, y: 0 },
+    { x: 10, y: 10 },
+    { x: 0, y: 10 },
+  ]
+  const internals = () => stockDetector() as unknown as ArucoDetectorInternals
+
+  it('reads a clean marker', () => {
+    expect(readMarkerTolerantly(internals(), warpedMarker0([]), candidate)).toMatchObject({
+      id: 0,
+      hammingDistance: 0,
+    })
+  })
+
+  it('accepts two white border cells and refuses a third', () => {
+    const two: Array<[number, number]> = [
+      [6, 6],
+      [0, 3],
+    ]
+    expect(readMarkerTolerantly(internals(), warpedMarker0(two), candidate)?.id).toBe(0)
+    expect(readMarkerTolerantly(internals(), warpedMarker0([...two, [3, 0]]), candidate)).toBeNull()
+  })
+})
+
+describe('bestHitPerId', () => {
+  const hit = (id: number, hammingDistance: number, tag: string) => ({ id, hammingDistance, tag })
+
+  it('keeps the better-matching of two hits with one id', () => {
+    const real = hit(0, 0, 'real')
+    expect(bestHitPerId([real, hit(0, 2, 'stray')])).toEqual([real])
+    expect(bestHitPerId([hit(0, 1, 'stray'), real])).toEqual([real])
+  })
+
+  it('drops an id whose best hits tie, so a stray cannot stand in for a corner', () => {
+    const one = hit(1, 0, 'one')
+    expect(bestHitPerId([hit(0, 0, 'a'), one, hit(0, 0, 'b')])).toEqual([one])
+  })
+
+  it('keeps one hit per id when there are no duplicates', () => {
+    const hits = [hit(0, 0, 'a'), hit(1, 1, 'b'), hit(2, 0, 'c'), hit(3, 2, 'd')]
+    expect(bestHitPerId(hits)).toEqual(hits)
   })
 })
