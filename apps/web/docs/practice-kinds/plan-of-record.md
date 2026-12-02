@@ -1202,7 +1202,7 @@ export interface PlanTrace {
 | C60 | Listening's card | `Ready to listen?` · `Turn the sound up, then tap.` · button `Start` |
 | C61 | Listening's card, loading | `Getting the sounds…` |
 | C62 | Listening's card, no sound | `Sound isn't working on this device.` · button `Try again` |
-| C63 | Read the abacus, levels 5 and 6, the button in the hidden picture's place (A38) | `Again` |
+| C63 | Read the abacus, levels 5 and 6, the button beside the answer once the beads have hidden (A38, A38.1) | `Again` |
 
 Retired copy: `PRACTICE MODES`, `×2`, `Ready for number sentences`, `Turn on number sentences`, `Number sentences unlock when…`, `See what's needed` (the dashboard panel keeps its own), `Number sentences are not available yet.`, the collapsed summary's `🧮 32 🧠 12 📝 12`.
 
@@ -1469,3 +1469,17 @@ The owner, after trying levels 5 and 6 with his kids: the picture flashes by too
 **7. The observer** does not mirror hiding: the watcher always sees the picture at levels 5 and 6 (K7), so it shows no second look either. Unchanged.
 
 **Tests.** `read-abacus/__tests__/usePictureClock.test.ts` (waits while sliding, counts from the slide's end, a second look runs the same time and holds over a pause), `read-abacus/__tests__/ItemView.test.tsx` (in the real shell: no picture during the slide at level 5, the picture once it ends, Again only when hidden and taking input, the count sent with the answer, nothing at level 4), `server.test.ts` (`again` kept 1 to 99, dropped otherwise; `describe()`), `__tests__/ladder.test.ts` (credit sums; booleans as before), `history.test.ts` (0.5 and 0), and `e2e/read-abacus-part.spec.ts`'s level-5 test (the second item's picture is `waiting` for as long as the old item is on screen and hides no sooner than 2 s after it appears; Again shows it once more; the stored try carries `again: 1` and is still right).
+
+### A38.1: Only the beads flash; the abacus stays (2026-12-02)
+
+The owner, after trying A38: better, and fairer still if the reference points stay on screen and only the beads flash. That tests reading the abacus, and a kid is not surprised about where on the screen to look. Where this and A38 differ, this wins.
+
+**1. The abacus is always drawn.** At levels 5 and 6 the item's abacus (its rods and its bar, in the kid's own style) is on screen for as long as the item is: while it slides in, while its beads show, and after they have hidden. What `data-picture` on the frame says is now about the beads: `waiting` and `hidden` draw the abacus with no bead to be seen, `shown` draws them. The beads are unseen, not removed (`ReadAbacusPicture`'s `beads="hidden"`, `data-beads` on the picture), so the abacus cannot move or change size between the two. On the dark theme the practice screen draws the rods and the bar light (the tutorial's values), with beads and without: the drawing's own are near black and a dark card swallows them. A38's clock is unchanged: the beads appear when the slide has ended and their time counts from then.
+
+**2. The abacus sliding out** is drawn too, with no bead on it at these levels (A38 §1 hid the whole picture). No number is ever seen moving; an empty abacus is.
+
+**3. Again sits beside the answer**, to its left, not on the abacus (A38 §2 put it in the hidden picture's place). On the abacus it would cover the reference points this amendment keeps, and the hand that taps it would be over the beads when they show, which at level 6 is most of their second. It is out of the row's flow, so the answer stays centred and nothing moves when it comes and goes; it fits beside the answer down to a 320 px screen. It is on the left because the floating abacus button keeps the card's bottom right corner: on a small phone (360 by 640) that button would lie over an Again on the right. Everything else about Again is A38's.
+
+**4. Levels 1 to 4, the observer, the credit and the report line** are unchanged.
+
+**Tests.** `read-abacus/__tests__/Picture.test.tsx` (on the real drawing: the same rods and beads with beads shown and hidden, each with the class the rule names; nothing outside a bead says the number; light rods on a dark card), `read-abacus/__tests__/ItemView.test.tsx` (the abacus is drawn while waiting, shown and hidden, with beads only when shown; the outgoing abacus is drawn with none at level 5 and with its beads at level 4; Again is in the answer's row and not in the frame) and `e2e/read-abacus-part.spec.ts`'s level-5 test (hidden: a rod is visible and not one bead is; Again is below the abacus), and its small-phone test (360 by 640, touch: Again is inside the screen, clear of the floating abacus button, and a tap on it shows the beads).
