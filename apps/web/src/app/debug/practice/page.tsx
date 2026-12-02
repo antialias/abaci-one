@@ -22,8 +22,8 @@ interface Preset {
   description: string
   /**
    * Starts the session straight away, whatever "use the start screen" says:
-   * for a part the start screen cannot offer yet (its kind's flag is off) or
-   * would build otherwise (the preset sets the part's level)
+   * for a part the start screen cannot offer yet (its kind's flag is off), or
+   * a session that is the preset's own (how many items it has)
    */
   direct?: boolean
 }

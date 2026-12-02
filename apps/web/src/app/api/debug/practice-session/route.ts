@@ -144,7 +144,9 @@ const COUNTING_SKILLS = [
 /**
  * Read the abacus alone at a level whose picture hides, five pictures (A38):
  * how a grown-up sees the picture wait for the slide, hide after its time and
- * come back with Again, on a debug kid whose tries count for no one.
+ * come back with Again, on a debug kid whose tries count for no one. The
+ * part is planned only with `practice_kinds.read_abacus` on (it is, in
+ * production); with it off the session has no part and the start fails.
  */
 const readAbacusFlash = (level: 5 | 6) =>
   ({

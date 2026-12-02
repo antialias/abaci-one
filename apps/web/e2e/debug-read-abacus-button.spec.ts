@@ -45,20 +45,21 @@ test.describe('Debug page: the Read the abacus buttons', () => {
         `/api/curriculum/${body.playerId}/sessions/plans/${body.sessionId}`
       )
       expect(plan.ok()).toBeTruthy()
+      // A Read the abacus part keeps its level and its items in `content`
       const { parts } = (await plan.json()).plan as {
-        parts: { kind?: string; presentation?: string; level?: number; slots?: unknown[] }[]
+        parts: {
+          kind?: string
+          presentation?: string
+          content?: { level: number; items: unknown[] }
+        }[]
       }
       expect(parts.map((p) => `${p.kind}:${p.presentation}`)).toEqual(['read_abacus:static'])
-      expect(parts[0]).toMatchObject({ level })
-      expect(parts[0].slots).toHaveLength(5)
+      expect(parts[0].content?.level).toBe(level)
+      expect(parts[0].content?.items).toHaveLength(5)
 
-      // On the screen: the picture shows, hides after its time, and Again is there
-      const notice = page.locator('[data-component="abacus-notice-screen"]')
+      // On the screen: the picture hides after its time, and Again is there
       const session = page.locator('[data-component="active-session"][data-kind="read_abacus"]')
-      await expect(session.or(notice).first()).toBeVisible({ timeout: 30_000 })
-      if (await notice.isVisible())
-        await page.locator('[data-action="continue-abacus-notice"]').click()
-      await expect(session).toHaveAttribute('data-level', String(level))
+      await expect(session).toHaveAttribute('data-level', String(level), { timeout: 30_000 })
       const frame = session.locator('[data-element="read-abacus-frame"]')
       await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 15_000 })
       await expect(frame.locator('[data-action="read-abacus-again"]')).toHaveText('Again')
