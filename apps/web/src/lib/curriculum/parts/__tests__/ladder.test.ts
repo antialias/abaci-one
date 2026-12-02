@@ -108,7 +108,7 @@ describe('the ladder sums credit to move up (A38): a right try that looked again
     expect(nextLevel([session(5, [...tries(6, 6), ...again(2), 0, 0], 10)], 1, 6)).toBe(5)
     // 7 right + 3 halves = 8.5: under 9
     expect(nextLevel([session(5, [...tries(7, 7), ...again(3)], 10)], 1, 6)).toBe(5)
-    // 4 wrong, 5 right + 1 half = 5.5: over 5
+    // 4 wrong, 5 right + 1 half: 6 right, so not down (5.5 of credit, so not up)
     expect(nextLevel([session(5, [...tries(5, 9), 0.5], 10)], 1, 6)).toBe(5)
   })
 
@@ -153,13 +153,14 @@ describe('a right try never moves a kid down (A38.2): down counts right tries, w
     ])
   })
 
-  it('every count of right-after-Again against wrong moves as the same count of right would, but never up', () => {
+  it('every count of right-after-Again against wrong moves down exactly when the same count of right does, and never up', () => {
     for (let right = 0; right <= 10; right++) {
-      const expected = right <= 5 ? 4 : 5
-      expect(
-        nextLevel([session(5, [...wrong(10 - right), ...again(right)], 10)], 1, 6),
-        `${right} right after Again, ${10 - right} wrong`
-      ).toBe(expected)
+      const plain = nextLevel([session(5, tries(right), 10)], 1, 6)
+      const halves = nextLevel([session(5, [...wrong(10 - right), ...again(right)], 10)], 1, 6)
+      const what = `${right} right after Again, ${10 - right} wrong`
+      // Down with the plain tries or not at all; where the plain tries go up, the halves stay
+      expect(halves, what).toBe(Math.min(plain, 5))
+      expect(halves, what).toBe(right <= 5 ? 4 : 5)
     }
   })
 
