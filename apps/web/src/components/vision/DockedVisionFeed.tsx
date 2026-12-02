@@ -8,6 +8,7 @@ import { useMarkerDetection } from '@/hooks/useMarkerDetection'
 import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
 import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { useColumnClassifier } from '@/hooks/useColumnClassifier'
+import { useDeskTrialLog } from '@/hooks/useDeskTrialLog'
 import { usePassiveBoundaryCapture } from '@/hooks/usePassiveBoundaryCapture'
 import { processVideoFrame, processImageFrame, digitsToNumber } from '@/lib/vision/frameProcessor'
 import { VisionCameraFeed } from './VisionCameraFeed'
@@ -142,6 +143,7 @@ export function DockedVisionFeed({
     subscribe: remoteSubscribe,
     unsubscribe: remoteUnsubscribe,
   } = useRemoteCameraDesktop()
+  const { read: trialRead, stable: trialStable } = useDeskTrialLog(isRemoteCamera ? visionConfig.remoteCameraSessionId : null)
   // The picture shown: the abacus frame, or the full-desk frame only until the
   // first abacus frame arrives (so it can be aimed). Reading, column pictures
   // and observers use remoteAbacusFrame alone; raw frames go only to the
@@ -359,6 +361,15 @@ export function DockedVisionFeed({
         const { digits, confidences } = results
         const minConfidence = Math.min(...confidences)
 
+        trialRead({
+          view: 'docked',
+          reader: 'model',
+          frame: remoteAbacusFrame,
+          columns: columnCount,
+          digits,
+          confidences,
+        })
+
         // Store column digits for AbacusMirror display
         setColumnDigits(digits)
 
@@ -380,6 +391,7 @@ export function DockedVisionFeed({
     classifyColumns,
     claimFrame,
     pushFrame,
+    trialRead,
   ])
   const triggerRemoteRead = useCropReadTrigger(readRemoteCrop)
 
@@ -456,6 +468,7 @@ export function DockedVisionFeed({
     if (!ENABLE_AUTO_DETECTION) return
 
     if (stability.stableValue !== null && stability.stableValue !== detectedValue) {
+      trialStable('docked', stability.stableValue)
       setDetectedValue(stability.stableValue)
       setConfidence(stability.currentConfidence)
       setDockedValue(stability.stableValue)
@@ -467,6 +480,7 @@ export function DockedVisionFeed({
     detectedValue,
     setDockedValue,
     onValueDetected,
+    trialStable,
   ])
 
   // Show a subtle hint to try mirror mode when detection has been stable

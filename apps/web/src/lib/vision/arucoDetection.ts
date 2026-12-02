@@ -139,6 +139,8 @@ export interface MarkerCorners {
   bottomLeft: Point
   /** Center of the marker */
   center: Point
+  /** Wrong bits in the decoded marker (0 = exact; from the tolerant reader) */
+  hammingDistance?: number
 }
 
 let detector: ArucoDetector | null = null
@@ -212,7 +214,14 @@ function extractMarkerCorners(marker: ArucoMarker): MarkerCorners {
     y: (topLeft.y + topRight.y + bottomRight.y + bottomLeft.y) / 4,
   }
 
-  return { topLeft, topRight, bottomRight, bottomLeft, center }
+  return {
+    topLeft,
+    topRight,
+    bottomRight,
+    bottomLeft,
+    center,
+    hammingDistance: marker.hammingDistance,
+  }
 }
 
 /**

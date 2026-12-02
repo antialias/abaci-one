@@ -7,6 +7,8 @@ import { usePhoneCamera } from '@/hooks/usePhoneCamera'
 import { useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
 import { detectMarkers, initArucoDetector, loadAruco } from '@/lib/vision/arucoDetection'
 import { buildPhoneGrid } from '@/lib/vision/phoneGrid'
+import { cameraSettings, createPhoneTrialRecorder } from '@/lib/vision/phoneTrialLog'
+import { openTrialLog, TRIAL_LOG_ENABLED, type TrialLog } from '@/lib/vision/trialLog'
 import type { CalibrationGrid } from '@/types/vision'
 import { css } from '../../../../styled-system/css'
 
@@ -237,6 +239,34 @@ export default function RemoteCameraPage() {
     }
   }, [desktopCalibration, desktopColumnCount, frameMode, usingDesktopCalibration])
 
+  // Camera trial log (local servers only): one log per camera stream
+  const trialLogRef = useRef<TrialLog | null>(null)
+  const trialRecorderRef = useRef<ReturnType<typeof createPhoneTrialRecorder> | null>(null)
+  const desktopColumnCountRef = useRef(desktopColumnCount)
+  desktopColumnCountRef.current = desktopColumnCount
+  useEffect(() => {
+    if (!TRIAL_LOG_ENABLED || !videoStream) return
+    const log = openTrialLog(sessionId, 'phone')
+    log.line({
+      ev: 'start',
+      camera: cameraSettings(videoStream),
+      columns: desktopColumnCountRef.current,
+      screen: { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio },
+      ua: navigator.userAgent,
+    })
+    trialLogRef.current = log
+    trialRecorderRef.current = createPhoneTrialRecorder(log)
+    return () => {
+      trialLogRef.current = null
+      trialRecorderRef.current = null
+      log.line({ ev: 'stop' })
+      log.close()
+    }
+  }, [videoStream, sessionId])
+  useEffect(() => {
+    trialLogRef.current?.line({ ev: 'columns', columns: desktopColumnCount })
+  }, [desktopColumnCount])
+
   // Auto-detect markers (always runs unless using desktop calibration)
   useEffect(() => {
     // Don't run auto-detection if using desktop calibration
@@ -250,7 +280,9 @@ export default function RemoteCameraPage() {
 
     const detectLoop = () => {
       if (video.readyState >= 2) {
+        const detectStart = performance.now()
         const result = detectMarkers(video, frame)
+        trialRecorderRef.current?.(result, frame, performance.now() - detectStart)
         setMarkersDetected(result.markersFound)
 
         if (result.allMarkersFound && result.quadCorners) {
