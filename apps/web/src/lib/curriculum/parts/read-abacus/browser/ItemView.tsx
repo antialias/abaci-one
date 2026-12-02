@@ -3,11 +3,11 @@
 /**
  * Read the abacus's item view (practice-kinds §5.2): the number on the
  * abacus, drawn read-only, the digits the kid types under it on the shared
- * keypad, and the feedback. At levels 5 and 6 the picture waits for the
- * slide to the item to end, hides after its time, and an Again button in its
- * place shows it once more (A38); the count goes out with the answer. The
- * screen checks at once for display; the verdict stored is the server's (the
- * shell's submit).
+ * keypad, and the feedback. At levels 5 and 6 the abacus is always there and
+ * only its beads flash (A38.1): they wait for the slide to the item to end,
+ * hide after their time, and an Again button beside the answer shows them
+ * once more (A38); the count goes out with the answer. The screen checks at
+ * once for display; the verdict stored is the server's (the shell's submit).
  *
  * The frame is arithmetic's: the problem card, the slide to the next item,
  * the retry badge, the feedback line, the note slot, the keypad.
@@ -488,7 +488,9 @@ export function ReadAbacusItemView({
                 />
                 {/* Again (C63), beside the answer: off the abacus, so the hand that
                     taps it is not over the beads when they show, and out of the
-                    row's flow, so nothing moves when it comes and goes */}
+                    row's flow, so nothing moves when it comes and goes. On the
+                    answer's left: the floating abacus button keeps the card's
+                    bottom right corner and would lie over it on a small phone */}
                 {picture === 'hidden' && canAcceptInput && (
                   <button
                     type="button"
@@ -496,10 +498,10 @@ export function ReadAbacusItemView({
                     onClick={lookAgain}
                     className={css({
                       position: 'absolute',
-                      left: '100%',
+                      right: '100%',
                       top: '50%',
                       transform: 'translateY(-50%)',
-                      marginLeft: '0.5rem',
+                      marginRight: '0.5rem',
                       minWidth: '44px',
                       minHeight: '48px',
                       padding: '0.5rem 1rem',

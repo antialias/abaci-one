@@ -391,7 +391,7 @@ test.describe('Read the abacus in a session (K7)', () => {
       // (A38.1; the drawing's own class names, which the picture's rule leans on)
       await expect(frame.locator('.column-post').first()).toBeVisible()
       expect(await frame.locator('.abacus-bead').count()).toBeGreaterThan(0)
-      await expect(frame.locator('.abacus-bead').first()).toBeHidden()
+      await expect(frame.locator('.abacus-bead:visible')).toHaveCount(0)
 
       // Again, beside the answer and off the abacus, shows the beads once more
       // for 2 s (A38, A38.1). Nothing is asserted inside those 2 s: the page's
@@ -456,5 +456,53 @@ test.describe('Read the abacus in a session (K7)', () => {
     } finally {
       await request.delete(`/api/players/${playerId}`).catch(() => {})
     }
+  })
+
+  test.describe('on a small phone', () => {
+    test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true })
+
+    test('level 5: Again is on the screen, clear of the floating abacus, and a tap shows the beads (A38.1)', async ({
+      page,
+      request,
+    }) => {
+      const created = await request.post('/api/debug/practice-session', {
+        data: { preset: 'read-abacus-2s' },
+      })
+      expect(created.ok(), await created.text()).toBeTruthy()
+      const { playerId, redirectUrl } = await created.json()
+      try {
+        await page.goto(redirectUrl)
+        const session = page.locator('[data-component="active-session"][data-kind="read_abacus"]')
+        await expect(session).toHaveAttribute('data-level', '5', { timeout: 30_000 })
+        const frame = session.locator('[data-element="read-abacus-frame"]')
+        await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 15_000 })
+        const again = session.locator('[data-action="read-abacus-again"]')
+        await expect(again).toBeVisible()
+
+        const box = await again.boundingBox()
+        expect(box).not.toBeNull()
+        const a = box!
+        expect(a.x).toBeGreaterThanOrEqual(0)
+        expect(a.x + a.width).toBeLessThanOrEqual(360)
+        expect(Math.min(a.width, a.height)).toBeGreaterThanOrEqual(44)
+        // The floating abacus button keeps the card's bottom right corner
+        const floating = page.locator('[data-component="my-abacus"]')
+        for (let i = 0; i < (await floating.count()); i++) {
+          const f = await floating.nth(i).boundingBox()
+          if (!f) continue
+          const apart =
+            a.x + a.width <= f.x ||
+            f.x + f.width <= a.x ||
+            a.y + a.height <= f.y ||
+            f.y + f.height <= a.y
+          expect(apart, `Again ${JSON.stringify(a)} under ${JSON.stringify(f)}`).toBe(true)
+        }
+
+        await again.tap()
+        await expect(frame).toHaveAttribute('data-again', '1')
+      } finally {
+        await request.delete(`/api/players/${playerId}`).catch(() => {})
+      }
+    })
   })
 })
