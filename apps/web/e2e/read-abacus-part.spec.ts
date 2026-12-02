@@ -387,10 +387,19 @@ test.describe('Read the abacus in a session (K7)', () => {
         })
       })
 
-      // Again, in the hidden picture's place, shows it once more for 2 s (A38).
-      // Nothing is asserted inside those 2 s: the page's log says it was shown
-      const again = frame.locator('[data-action="read-abacus-again"]')
+      // Hidden, the abacus is still there: its rods are seen, its beads are not
+      // (A38.1; the drawing's own class names, which the picture's rule leans on)
+      await expect(frame.locator('.column-post').first()).toBeVisible()
+      expect(await frame.locator('.abacus-bead').count()).toBeGreaterThan(0)
+      await expect(frame.locator('.abacus-bead').first()).toBeHidden()
+
+      // Again, beside the answer and off the abacus, shows the beads once more
+      // for 2 s (A38, A38.1). Nothing is asserted inside those 2 s: the page's
+      // log says they were shown
+      const again = session.locator('[data-action="read-abacus-again"]')
       await expect(again).toHaveText('Again')
+      const [againBox, frameBox] = [await again.boundingBox(), await frame.boundingBox()]
+      expect(againBox && frameBox && againBox.y >= frameBox.y + frameBox.height).toBe(true)
       await again.click()
       await expect(frame).toHaveAttribute('data-again', '1')
       await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 5000 })

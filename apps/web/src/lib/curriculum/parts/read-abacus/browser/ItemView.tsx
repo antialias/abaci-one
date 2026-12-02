@@ -403,17 +403,18 @@ export function ReadAbacusItemView({
                   gap: '0.75rem',
                 })}
               >
-                {/* At a level that hides its picture none is seen moving: the one
-                    leaving keeps its place unseen, or it would be read as the next */}
+                {/* At a level that hides its beads none is seen moving: the abacus
+                    leaving shows none, or its number would be read as the next */}
                 <div
                   data-element="outgoing-picture"
                   data-picture={outgoingHides ? 'hidden' : 'shown'}
-                  style={{ width: '100%', visibility: outgoingHides ? 'hidden' : 'visible' }}
+                  style={{ width: '100%' }}
                 >
                   <ReadAbacusPicture
                     value={outgoingAttempt.attempt.item.value}
                     columns={outgoingAttempt.attempt.item.columns}
                     maxHeight={pictureHeight}
+                    beads={outgoingHides ? 'hidden' : 'shown'}
                   />
                 </div>
                 <AnswerBox
@@ -451,67 +452,71 @@ export function ReadAbacusItemView({
                 gap: '0.75rem',
               })}
             >
+              {/* The abacus is always there (A38.1): waiting or hidden, only its
+                  beads are unseen, so the kid knows where the number will be */}
               <div
                 data-element="read-abacus-frame"
                 data-picture={picture}
                 data-again={again}
                 className={css({
-                  position: 'relative',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   maxHeight: pictureHeight,
                 })}
               >
-                {/* Waiting or hidden, the picture keeps its place: the layout does not jump */}
-                <div style={{ visibility: picture === 'shown' ? 'visible' : 'hidden' }}>
+                <div>
                   <ReadAbacusPicture
                     value={attempt.item.value}
                     columns={attempt.item.columns}
                     maxHeight={pictureHeight}
+                    beads={picture === 'shown' ? 'shown' : 'hidden'}
                   />
                 </div>
-                {/* Again, in the place the hidden picture keeps (C63) */}
+              </div>
+              <div
+                data-element="read-abacus-answer-row"
+                className={css({ position: 'relative', display: 'flex', justifyContent: 'center' })}
+              >
+                <AnswerBox
+                  text={attempt.userAnswer}
+                  verdict={settled}
+                  focused={canAcceptInput}
+                  isDark={isDark}
+                />
+                {/* Again (C63), beside the answer: off the abacus, so the hand that
+                    taps it is not over the beads when they show, and out of the
+                    row's flow, so nothing moves when it comes and goes */}
                 {picture === 'hidden' && canAcceptInput && (
-                  <div
+                  <button
+                    type="button"
+                    data-action="read-abacus-again"
+                    onClick={lookAgain}
                     className={css({
                       position: 'absolute',
-                      inset: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
+                      left: '100%',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      marginLeft: '0.75rem',
+                      minWidth: '44px',
+                      minHeight: '48px',
+                      padding: '0.5rem 1rem',
+                      fontSize: '1.125rem',
+                      fontWeight: 'bold',
+                      whiteSpace: 'nowrap',
+                      borderRadius: '12px',
+                      border: '2px solid',
+                      borderColor: isDark ? 'blue.400' : 'blue.500',
+                      backgroundColor: isDark ? 'blue.900' : 'blue.50',
+                      color: isDark ? 'blue.100' : 'blue.700',
+                      cursor: 'pointer',
+                      _hover: { backgroundColor: isDark ? 'blue.800' : 'blue.100' },
                     })}
                   >
-                    <button
-                      type="button"
-                      data-action="read-abacus-again"
-                      onClick={lookAgain}
-                      className={css({
-                        minWidth: '44px',
-                        minHeight: '44px',
-                        padding: '0.75rem 1.75rem',
-                        fontSize: '1.25rem',
-                        fontWeight: 'bold',
-                        borderRadius: '12px',
-                        border: '2px solid',
-                        borderColor: isDark ? 'blue.400' : 'blue.500',
-                        backgroundColor: isDark ? 'blue.900' : 'blue.50',
-                        color: isDark ? 'blue.100' : 'blue.700',
-                        cursor: 'pointer',
-                        _hover: { backgroundColor: isDark ? 'blue.800' : 'blue.100' },
-                      })}
-                    >
-                      Again
-                    </button>
-                  </div>
+                    Again
+                  </button>
                 )}
               </div>
-              <AnswerBox
-                text={attempt.userAnswer}
-                verdict={settled}
-                focused={canAcceptInput}
-                isDark={isDark}
-              />
             </animated.div>
           </animated.div>
         </div>

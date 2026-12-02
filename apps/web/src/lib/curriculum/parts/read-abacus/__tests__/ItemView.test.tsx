@@ -62,8 +62,8 @@ vi.mock('@/components/practice/input/useDeviceDetection', async (importActual) =
 }))
 // The picture is the abacus drawing; a stand-in keeps the test on the frame
 vi.mock('../browser/Picture', () => ({
-  ReadAbacusPicture: ({ value }: { value: number }) => (
-    <div data-testid="picture" data-value={value} />
+  ReadAbacusPicture: ({ value, beads = 'shown' }: { value: number; beads?: string }) => (
+    <div data-testid="picture" data-value={value} data-beads={beads} />
   ),
 }))
 
@@ -117,9 +117,14 @@ function renderView(level = 5) {
 const root = () => document.querySelector('[data-component="active-session"]')
 const frame = () => document.querySelector('[data-element="read-abacus-frame"]')
 const pictureState = () => frame()?.getAttribute('data-picture')
+/** Whether the abacus on screen shows its beads; the abacus itself is always drawn */
+const beads = () => frame()?.querySelector('[data-testid="picture"]')?.getAttribute('data-beads')
 /** The picture of the item sliding out */
 const outgoingPicture = () =>
   document.querySelector<HTMLElement>('[data-element="outgoing-picture"]')
+const outgoingBeads = () =>
+  outgoingPicture()?.querySelector('[data-testid="picture"]')?.getAttribute('data-beads')
+const answerRow = () => document.querySelector('[data-element="read-abacus-answer-row"]')
 const againButton = () =>
   document.querySelector<HTMLButtonElement>('[data-action="read-abacus-again"]')
 const answerShown = () => document.querySelector('[data-element="read-abacus-answer"]')?.textContent
@@ -158,13 +163,16 @@ describe('ReadAbacusItemView at level 5 — the flash waits for the slide (A38)'
   it('shows the first item at once (no slide), hides it after 2 s', () => {
     renderView()
     expect(pictureState()).toBe('shown')
+    expect(beads()).toBe('shown')
     tick(1999)
     expect(pictureState()).toBe('shown')
     tick(1)
     expect(pictureState()).toBe('hidden')
+    // The abacus stays; only its beads go (A38.1)
+    expect(beads()).toBe('hidden')
   })
 
-  it('no picture while the next item slides in; the whole 2 s from the slide’s end', () => {
+  it('no beads while the next item slides in; the whole 2 s from the slide’s end', () => {
     renderView()
     type('1247')
     act(() => {
@@ -176,16 +184,21 @@ describe('ReadAbacusItemView at level 5 — the flash waits for the slide (A38)'
     tick(150)
     expect(root()?.getAttribute('data-phase')).toBe('transitioning')
     expect(pictureState()).toBe('waiting')
+    // The abacus slides in with no bead on it
+    expect(beads()).toBe('hidden')
     expect(againButton()).toBeNull()
-    // Nor is the old item's picture seen as it leaves: no picture moves at this level
+    // Nor are the old item's beads seen as it leaves: no number moves at this level.
+    // Both abacuses are drawn all the while
     expect(outgoingPicture()?.getAttribute('data-picture')).toBe('hidden')
-    expect(outgoingPicture()?.style.visibility).toBe('hidden')
+    expect(outgoingBeads()).toBe('hidden')
+    expect(outgoingPicture()?.style.visibility).toBe('')
     // However long the slide takes, the clock does not count
     tick(5000)
     expect(pictureState()).toBe('waiting')
     finishSlide()
     expect(root()?.getAttribute('data-phase')).toBe('inputting')
     expect(pictureState()).toBe('shown')
+    expect(beads()).toBe('shown')
     tick(1999)
     expect(pictureState()).toBe('shown')
     tick(1)
@@ -201,10 +214,12 @@ describe('ReadAbacusItemView at level 5 — Again (A38)', () => {
     const button = againButton()
     expect(button?.tagName).toBe('BUTTON')
     expect(button?.textContent).toBe('Again')
-    // In the place the hidden picture keeps
-    expect(frame()?.contains(button ?? null)).toBe(true)
+    // Beside the answer, not on the abacus (A38.1)
+    expect(answerRow()?.contains(button ?? null)).toBe(true)
+    expect(frame()?.contains(button ?? null)).toBe(false)
     act(() => button?.click())
     expect(pictureState()).toBe('shown')
+    expect(beads()).toBe('shown')
     expect(againButton()).toBeNull()
     tick(1999)
     expect(pictureState()).toBe('shown')
@@ -289,7 +304,8 @@ describe('ReadAbacusItemView at levels 1 to 4 — unchanged', () => {
     tick(150)
     expect(root()?.getAttribute('data-phase')).toBe('transitioning')
     expect(pictureState()).toBe('shown')
+    expect(beads()).toBe('shown')
     expect(againButton()).toBeNull()
-    expect(outgoingPicture()?.style.visibility).toBe('visible')
+    expect(outgoingBeads()).toBe('shown')
   })
 })

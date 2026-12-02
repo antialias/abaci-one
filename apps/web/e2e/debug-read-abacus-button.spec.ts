@@ -62,7 +62,7 @@ test.describe('Debug page: the Read the abacus buttons', () => {
       await expect(session).toHaveAttribute('data-level', String(level), { timeout: 30_000 })
       const frame = session.locator('[data-element="read-abacus-frame"]')
       await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 15_000 })
-      await expect(frame.locator('[data-action="read-abacus-again"]')).toHaveText('Again')
+      await expect(session.locator('[data-action="read-abacus-again"]')).toHaveText('Again')
     })
   }
 })
