@@ -148,7 +148,7 @@ const COUNTING_SKILLS = [
  * part is planned only with `practice_kinds.read_abacus` on (it is, in
  * production); with it off the session has no part and the start fails.
  */
-const readAbacusFlash = (level: 5 | 6) =>
+const readAbacusFlash = (level: 7 | 9) =>
   ({
     durationMinutes: 4,
     parts: [
@@ -234,7 +234,7 @@ const PRESETS = {
   /**
    * Abacus straight into Read the abacus at level 5 (K7): no game between
    * them, so the part transition covers the first read item, whose picture
-   * hides 2 s after the kid can see it.
+   * hides 3 s after the kid can see it.
    */
   'read-abacus-level5': {
     durationMinutes: 4,
@@ -256,10 +256,10 @@ const PRESETS = {
       useAdaptiveSelection: false,
     } satisfies GameBreakSettings,
   },
-  /** Read the abacus alone, hidden after 2 seconds (level 5) */
-  'read-abacus-2s': readAbacusFlash(5),
-  /** Read the abacus alone, hidden after 1 second (level 6) */
-  'read-abacus-1s': readAbacusFlash(6),
+  /** Read the abacus alone, hidden after 2 seconds (level 7; the route's test holds the time) */
+  'read-abacus-2s': readAbacusFlash(7),
+  /** Read the abacus alone, hidden after 1 second (level 9) */
+  'read-abacus-1s': readAbacusFlash(9),
   /**
    * Abacus, a game, then Flash at level 3 (K8): two items each. Flash is
    * planned only with `practice_kinds.flash_anzan` on and for a kid with

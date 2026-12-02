@@ -17,6 +17,8 @@ import type { TimesTablesPart } from '@/lib/curriculum/parts/times-tables/conten
 import type { MultiplyPart } from '@/lib/curriculum/parts/multiply/content'
 import { multiplyKind } from '@/lib/curriculum/parts/multiply/server'
 import type { DividePart } from '@/lib/curriculum/parts/divide/content'
+import type { ReadAbacusPart } from '@/lib/curriculum/parts/read-abacus/content'
+import { readAbacusLevel } from '@/lib/curriculum/parts/read-abacus/levels'
 import {
   createEphemeralDatabase,
   createTestStudent,
@@ -340,6 +342,30 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     const wide = await post({ preset: 'multiply', multiplyAt: 8, multiplyRods: 5 })
     const eight = (await planOf(wide.json.sessionId as string)).parts[0] as unknown as MultiplyPart
     expect(eight.content).toMatchObject({ level: 8, rods: 5 })
+  })
+
+  it('presets read-abacus-2s and read-abacus-1s: Read the abacus alone, five pictures, at the levels that hide after 2 s and 1 s (A38.3)', async () => {
+    const { updateFlag } = await import('@/lib/feature-flags')
+    expect(await updateFlag('practice_kinds.read_abacus', { enabled: true })).toBe(true)
+    try {
+      for (const [preset, ms] of [
+        ['read-abacus-2s', 2000],
+        ['read-abacus-1s', 1000],
+      ] as const) {
+        const { status, json } = await post({ preset })
+        expect(status, JSON.stringify(json)).toBe(200)
+        const plan = await planOf(json.sessionId as string)
+        expect(
+          plan.parts.map((p) => [p.kind, (p as { presentation?: string }).presentation])
+        ).toEqual([['read_abacus', 'static']])
+        const part = plan.parts[0] as unknown as ReadAbacusPart
+        expect(part.content.items).toHaveLength(5)
+        // The card's name is its time: the preset's level is the one that hides after it
+        expect(readAbacusLevel(part.content.level).hideAfterMs, preset).toBe(ms)
+      }
+    } finally {
+      await updateFlag('practice_kinds.read_abacus', { enabled: false })
+    }
   })
 
   it('rods too few for level 1 build no Multiply part (MU7); 3 rods build level 1', async () => {

@@ -166,7 +166,10 @@ describe('Read the abacus, the server kind (§5.2)', () => {
     expect(
       parseReadAbacusSettings({ level: { level: 3, at: '2026-11-28T00:00:00.000Z' } })
     ).toEqual({ level: { level: 3, at: '2026-11-28T00:00:00.000Z' } })
-    expect(parseReadAbacusSettings({ level: { level: 7, at: '2026-11-28T00:00:00.000Z' } })).toBe(
+    expect(
+      parseReadAbacusSettings({ level: { level: 9, at: '2026-11-28T00:00:00.000Z' } })
+    ).toEqual({ level: { level: 9, at: '2026-11-28T00:00:00.000Z' } })
+    expect(parseReadAbacusSettings({ level: { level: 10, at: '2026-11-28T00:00:00.000Z' } })).toBe(
       null
     )
     expect(parseReadAbacusSettings({ level: { level: 2 } })).toBe(null)

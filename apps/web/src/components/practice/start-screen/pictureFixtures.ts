@@ -67,7 +67,7 @@ const READ = kind({
   family: 'abacus',
   sentence: 'See a number on the abacus and type it.',
   standing: { state: 'ready' },
-  level: { level: 6, of: 6, label: '4 columns, hidden after 1 second' },
+  level: { level: 9, of: 9, label: '4 columns, hidden after 1 second' },
   startingMinutes: 2,
   hasSettings: false,
   secondsPerItem: 9,

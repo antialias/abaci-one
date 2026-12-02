@@ -3,11 +3,12 @@
 /**
  * Read the abacus's item view (practice-kinds §5.2): the number on the
  * abacus, drawn read-only, the digits the kid types under it on the shared
- * keypad, and the feedback. At levels 5 and 6 the abacus is always there and
- * only its beads flash (A38.1): they wait for the slide to the item to end,
- * hide after their time, and an Again button beside the answer shows them
- * once more (A38); the count goes out with the answer. The screen checks at
- * once for display; the verdict stored is the server's (the shell's submit).
+ * keypad, and the feedback. At the levels that hide (5 to 9) the abacus is
+ * always there and only its beads flash (A38.1): they wait for the slide to
+ * the item to end, hide after their time, and an Again button beside the
+ * answer shows them once more (A38); the count goes out with the answer. The
+ * screen checks at once for display; the verdict stored is the server's (the
+ * shell's submit).
  *
  * The frame is arithmetic's: the problem card, the slide to the next item,
  * the retry badge, the feedback line, the note slot, the keypad.
@@ -145,8 +146,8 @@ export function ReadAbacusItemView({
   // The auto-pause threshold from the kid's history, as the shell's timing guard caps by it
   const capMs = calculateAutoPauseInfo(historicalResults ?? []).threshold
 
-  // The picture hides once the kid has seen it `hideAfterMs` (levels 5 and
-  // 6). The slide to the item is the lifecycle's `transitioning` phase (the
+  // The picture hides once the kid has seen it `hideAfterMs` (levels 5 to
+  // 9). The slide to the item is the lifecycle's `transitioning` phase (the
   // one `outgoingAttempt` is drawn from), which `completeTransition` ends
   // when the slide comes to rest: until then the picture waits
   const tryId = attempt?.tryId
