@@ -14,11 +14,13 @@
  */
 
 import type { Point, QuadCorners } from '@/types/vision'
+import { type ArucoDetectorInternals, applyArucoTolerances, bestHitPerId } from './arucoTolerances'
 
 // js-aruco2 types
 interface ArucoMarker {
   id: number
   corners: Array<{ x: number; y: number }>
+  hammingDistance?: number
 }
 
 interface ArucoDetector {
@@ -151,6 +153,16 @@ export function isArucoAvailable(): boolean {
 }
 
 /**
+ * A js-aruco2 detector for the ARUCO dictionary that also finds the markers the Abacus Studio
+ * prints (see arucoTolerances.ts). Needs js-aruco2 loaded.
+ */
+export function createArucoDetector(): ArucoDetector {
+  const created = new window.AR!.Detector({ dictionaryName: 'ARUCO' })
+  applyArucoTolerances(created as unknown as ArucoDetectorInternals)
+  return created
+}
+
+/**
  * Initialize the ArUco detector
  */
 export function initArucoDetector(): boolean {
@@ -164,7 +176,7 @@ export function initArucoDetector(): boolean {
   }
 
   try {
-    detector = new window.AR!.Detector({ dictionaryName: 'ARUCO' })
+    detector = createArucoDetector()
     dictionary = new window.AR!.Dictionary('ARUCO')
     isInitialized = true
     console.log('[ArUco] Detector initialized successfully')
@@ -245,13 +257,15 @@ function detectMarkersFromImageData(imageData: ImageData): MarkerDetectionResult
     // Detect markers using js-aruco2
     const markers = detector.detect(imageData)
 
-    // Filter to only our corner markers (IDs 0-3)
-    const cornerMarkers = markers.filter(
-      (m) =>
-        m.id === MARKER_IDS.TOP_LEFT ||
-        m.id === MARKER_IDS.TOP_RIGHT ||
-        m.id === MARKER_IDS.BOTTOM_RIGHT ||
-        m.id === MARKER_IDS.BOTTOM_LEFT
+    // Only our corner markers (IDs 0-3), one hit per id
+    const cornerMarkers = bestHitPerId(
+      markers.filter(
+        (m) =>
+          m.id === MARKER_IDS.TOP_LEFT ||
+          m.id === MARKER_IDS.TOP_RIGHT ||
+          m.id === MARKER_IDS.BOTTOM_RIGHT ||
+          m.id === MARKER_IDS.BOTTOM_LEFT
+      )
     )
 
     result.markersFound = cornerMarkers.length

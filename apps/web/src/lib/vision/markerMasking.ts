@@ -7,7 +7,14 @@
  * Used during training data visualization and preprocessing.
  */
 
-import { loadAruco, initArucoDetector, MARKER_IDS, type MarkerCorners } from './arucoDetection'
+import {
+  createArucoDetector,
+  initArucoDetector,
+  isArucoAvailable,
+  loadAruco,
+  MARKER_IDS,
+  type MarkerCorners,
+} from './arucoDetection'
 
 // Re-export the ArUco marker interface for use by consumers
 export type { MarkerCorners }
@@ -15,10 +22,6 @@ export type { MarkerCorners }
 interface ArucoMarker {
   id: number
   corners: Array<{ x: number; y: number }>
-}
-
-interface ArucoDetector {
-  detect: (imageData: ImageData) => ArucoMarker[]
 }
 
 /**
@@ -335,12 +338,11 @@ export async function maskMarkersInImage(
   const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
 
   // Detect markers
-  const AR = (window as { AR?: { Detector: new (options?: object) => ArucoDetector } }).AR
-  if (!AR) {
+  if (!isArucoAvailable()) {
     throw new Error('ArUco library not loaded')
   }
 
-  const detector = new AR.Detector({ dictionaryName: 'ARUCO' })
+  const detector = createArucoDetector()
   const markers = detector.detect(imageData)
 
   // Filter to our corner markers (IDs 0-3)
