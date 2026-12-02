@@ -303,11 +303,16 @@ export default function RemoteCameraPage() {
           console.log('[PHONE] isSending:', isSending, 'frameMode:', frameMode)
           setCalibration(buildPhoneGrid(phoneCorners, desktopColumnCount))
 
+          // Raw frames carry corners only when all four markers were seen: the laptop saves raw
+          // frames with corners as boundary-training labels, and a corner placed from the other
+          // three is a few pixels out. The crop and the outline here use the placed one.
+          const seen = result.allMarkersFound
+
           // When desktop is calibrating (raw mode), capture and send frame atomically
           // This ensures the corners and frame are from the exact same video frame
           if (desktopIsCalibratingRef.current && isSending) {
             console.log('[PHONE] Desktop calibrating - capturing atomic frame+corners')
-            captureAndSendRawFrame(video, phoneCorners)
+            if (seen) captureAndSendRawFrame(video, phoneCorners)
 
             // Also send cropped preview frame if desktop has sent calibration corners
             // Rate-limited to 100ms intervals (10fps) to avoid overwhelming socket
@@ -322,11 +327,11 @@ export default function RemoteCameraPage() {
           } else {
             // Normal mode: just store corners for the regular capture loop
             console.log('[PHONE] Calling setDetectedCorners with phoneCorners')
-            setDetectedCorners(phoneCorners)
+            setDetectedCorners(seen ? phoneCorners : null)
 
             // TRAINING DATA CAPTURE: Also send raw frames for boundary detector training
             // Rate-limited to 200ms intervals (5fps) - not every detection frame
-            if (isSending) {
+            if (isSending && seen) {
               const now = performance.now()
               if (now - lastTrainingCaptureRef.current >= TRAINING_CAPTURE_INTERVAL_MS) {
                 lastTrainingCaptureRef.current = now

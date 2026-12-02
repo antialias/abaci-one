@@ -238,6 +238,15 @@ describe('remote camera page', () => {
     expect(croppedOf(step(A, 80))).toHaveLength(1)
   })
 
+  it('sends no training frame with corners when one corner was placed, not seen', async () => {
+    await openPage()
+    step(A)
+    h.inferred = 1
+    const placed = [step(A), step(A), step(A)].flat()
+    expect(croppedOf(placed).length).toBeGreaterThan(0)
+    expect(placed.some((f) => f.detectedCorners)).toBe(false)
+  })
+
   it('sends training frames, with their corners, only when the markers are found', async () => {
     await openPage()
     step(A)
