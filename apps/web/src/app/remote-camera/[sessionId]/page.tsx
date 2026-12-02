@@ -285,7 +285,8 @@ export default function RemoteCameraPage() {
         trialRecorderRef.current?.(result, frame, performance.now() - detectStart)
         setMarkersDetected(result.markersFound)
 
-        if (result.allMarkersFound && result.quadCorners) {
+        // The quad is known: all four markers, or three and the fourth placed from them
+        if (result.quadCorners) {
           // Auto-calibration successful!
           // NOTE: detectMarkers() returns corners swapped for Desk View camera (180° rotated).
           // Phone camera is NOT Desk View, so we need to swap corners back to get correct orientation.
@@ -361,7 +362,7 @@ export default function RemoteCameraPage() {
 
           // Auto mode: corners found in an earlier frame say nothing about this
           // one (the phone or abacus may have moved), so stop cutting and
-          // drawing at them until all four markers are visible again.
+          // drawing at them until at least three markers are visible again.
           // A laptop calibration doesn't depend on markers and stays.
           if (!desktopIsCalibratingRef.current) {
             if (!desktopCalibration) setCalibration(null)

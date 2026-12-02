@@ -62,6 +62,8 @@ export function createPhoneTrialRecorder(log: TrialLog) {
         d: m.hammingDistance,
         c: roundPoints([m.topLeft, m.topRight, m.bottomRight, m.bottomLeft]),
       })),
+      // the hidden marker placed from the other three: its id (the quad holds its centre)
+      ...(result.inferredMarkerId !== null ? { inf: result.inferredMarkerId } : {}),
       ...(frame ? { frame } : {}),
     })
   }

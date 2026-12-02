@@ -181,8 +181,8 @@ export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacus
         detectedIds: Array.from(result.markers.keys()),
       })
 
-      // Auto-update calibration when all markers found
-      if (result.allMarkersFound && result.quadCorners) {
+      // Auto-update calibration when the quad is known (all four markers, or three and the fourth placed)
+      if (result.quadCorners) {
         const grid: CalibrationGrid = {
           roi: {
             x: Math.min(result.quadCorners.topLeft.x, result.quadCorners.bottomLeft.x),

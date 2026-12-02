@@ -14,7 +14,13 @@
  */
 
 import type { Point, QuadCorners } from '@/types/vision'
-import { type ArucoDetectorInternals, applyArucoTolerances, bestHitPerId } from './arucoTolerances'
+import {
+  type ArucoDetectorInternals,
+  type ArucoImageHelpers,
+  applyArucoTolerances,
+  bestHitPerId,
+} from './arucoTolerances'
+import { inferHiddenMarker } from './hiddenMarker'
 
 // js-aruco2 types
 interface ArucoMarker {
@@ -43,6 +49,8 @@ interface ARNamespace {
 declare global {
   interface Window {
     AR?: ARNamespace
+    /** js-aruco2's image helpers (cv.js) */
+    CV?: ArucoImageHelpers
   }
 }
 
@@ -123,8 +131,23 @@ export interface MarkerDetectionResult {
   markersFound: number
   /** Detected marker positions by ID */
   markers: Map<number, MarkerCorners>
-  /** Computed quad corners if all markers found */
+  /**
+   * The abacus quad (marker centres): when all four are found, or when three are and the fourth
+   * could be placed from them (see hiddenMarker.ts)
+   */
   quadCorners: QuadCorners | null
+  /** The marker whose centre in quadCorners was placed from the other three, if one was */
+  inferredMarkerId: number | null
+}
+
+function noMarkers(): MarkerDetectionResult {
+  return {
+    allMarkersFound: false,
+    markersFound: 0,
+    markers: new Map(),
+    quadCorners: null,
+    inferredMarkerId: null,
+  }
 }
 
 /** Corner positions for a single ArUco marker */
@@ -151,7 +174,12 @@ let isInitialized = false
  * Check if ArUco detection is available
  */
 export function isArucoAvailable(): boolean {
-  return typeof window !== 'undefined' && !!window.AR && typeof window.AR.Detector === 'function'
+  return (
+    typeof window !== 'undefined' &&
+    !!window.AR &&
+    typeof window.AR.Detector === 'function' &&
+    !!window.CV
+  )
 }
 
 /**
@@ -160,7 +188,7 @@ export function isArucoAvailable(): boolean {
  */
 export function createArucoDetector(): ArucoDetector {
   const created = new window.AR!.Detector({ dictionaryName: 'ARUCO' })
-  applyArucoTolerances(created as unknown as ArucoDetectorInternals)
+  applyArucoTolerances(created as unknown as ArucoDetectorInternals, window.CV!)
   return created
 }
 
@@ -247,12 +275,7 @@ function getInnerCorner(marker: MarkerCorners, markerId: number): Point {
  * Internal function to detect markers from ImageData
  */
 function detectMarkersFromImageData(imageData: ImageData): MarkerDetectionResult {
-  const result: MarkerDetectionResult = {
-    allMarkersFound: false,
-    markersFound: 0,
-    markers: new Map(),
-    quadCorners: null,
-  }
+  const result = noMarkers()
 
   if (!detector) {
     if (!initArucoDetector()) {
@@ -284,30 +307,21 @@ function detectMarkersFromImageData(imageData: ImageData): MarkerDetectionResult
       result.markers.set(marker.id, markerCorners)
     }
 
-    // Check if all 4 corner markers were found
-    const hasAllMarkers =
-      result.markers.has(MARKER_IDS.TOP_LEFT) &&
-      result.markers.has(MARKER_IDS.TOP_RIGHT) &&
-      result.markers.has(MARKER_IDS.BOTTOM_RIGHT) &&
-      result.markers.has(MARKER_IDS.BOTTOM_LEFT)
+    result.allMarkersFound = result.markers.size === 4
+    const inferred = result.markers.size === 3 ? inferHiddenMarker(result.markers) : null
+    if (result.allMarkersFound || inferred) {
+      result.inferredMarkerId = inferred?.id ?? null
+      // Marker centres define the quad: more reliable than corners for orientation
+      const centre = (id: number) =>
+        id === inferred?.id ? inferred.center : result.markers.get(id)!.center
 
-    if (hasAllMarkers) {
-      result.allMarkersFound = true
-
-      // Get marker centers - more reliable than corners for orientation
-      const tlMarker = result.markers.get(MARKER_IDS.TOP_LEFT)!
-      const trMarker = result.markers.get(MARKER_IDS.TOP_RIGHT)!
-      const brMarker = result.markers.get(MARKER_IDS.BOTTOM_RIGHT)!
-      const blMarker = result.markers.get(MARKER_IDS.BOTTOM_LEFT)!
-
-      // Use marker centers to define the quad
       // Desk View camera shows a 180° rotated view (flipped both vertically and horizontally)
       // So marker 0 (physical top-left) appears at bottom-right in the image, etc.
       result.quadCorners = {
-        topLeft: brMarker.center,
-        topRight: blMarker.center,
-        bottomRight: tlMarker.center,
-        bottomLeft: trMarker.center,
+        topLeft: centre(MARKER_IDS.BOTTOM_RIGHT),
+        topRight: centre(MARKER_IDS.BOTTOM_LEFT),
+        bottomRight: centre(MARKER_IDS.TOP_LEFT),
+        bottomLeft: centre(MARKER_IDS.TOP_RIGHT),
       }
     }
   } catch (err) {
@@ -331,12 +345,7 @@ export function detectMarkers(
 
   const ctx = tempCanvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) {
-    return {
-      allMarkersFound: false,
-      markersFound: 0,
-      markers: new Map(),
-      quadCorners: null,
-    }
+    return noMarkers()
   }
 
   // Draw video frame to canvas
@@ -354,22 +363,12 @@ export function detectMarkers(
  */
 export function detectMarkersFromCanvas(canvas: HTMLCanvasElement): MarkerDetectionResult {
   if (canvas.width === 0 || canvas.height === 0) {
-    return {
-      allMarkersFound: false,
-      markersFound: 0,
-      markers: new Map(),
-      quadCorners: null,
-    }
+    return noMarkers()
   }
 
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) {
-    return {
-      allMarkersFound: false,
-      markersFound: 0,
-      markers: new Map(),
-      quadCorners: null,
-    }
+    return noMarkers()
   }
 
   const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)

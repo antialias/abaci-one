@@ -10,8 +10,10 @@ import { describe, expect, it } from 'vitest'
 import {
   type ArucoCandidate,
   type ArucoDetectorInternals,
+  type ArucoImageHelpers,
   applyArucoTolerances,
   bestHitPerId,
+  mergeOverlappingHits,
   notTooNearKeepingNested,
   readMarkerTolerantly,
 } from '../arucoTolerances'
@@ -23,6 +25,7 @@ interface ArucoGlobals {
     }
     Dictionary: new (name: string) => { codeList: string[] }
   }
+  CV: ArucoImageHelpers
 }
 
 function loadArucoLibrary(): ArucoGlobals {
@@ -33,7 +36,7 @@ function loadArucoLibrary(): ArucoGlobals {
   return ctx as unknown as ArucoGlobals
 }
 
-const { AR } = loadArucoLibrary()
+const { AR, CV } = loadArucoLibrary()
 
 /** A grey picture of the printed tile at (40, 40), 3×3 box-blurred `blur` times, as RGBA. */
 function printedMarker(frameGrey: number, cellPx: number, blur: number, id = 0) {
@@ -76,7 +79,7 @@ function stockDetector() {
 
 function tolerantDetector() {
   const d = stockDetector()
-  applyArucoTolerances(d as unknown as ArucoDetectorInternals)
+  applyArucoTolerances(d as unknown as ArucoDetectorInternals, CV)
   return d
 }
 
@@ -223,5 +226,46 @@ describe('bestHitPerId', () => {
   it('keeps one hit per id when there are no duplicates', () => {
     const hits = [hit(0, 0, 'a'), hit(1, 1, 'b'), hit(2, 0, 'c'), hit(3, 2, 'd')]
     expect(bestHitPerId(hits)).toEqual(hits)
+  })
+})
+
+describe('mergeOverlappingHits', () => {
+  const square = (x: number, y: number, side = 60) => [
+    { x, y },
+    { x: x + side, y },
+    { x: x + side, y: y + side },
+    { x, y: y + side },
+  ]
+  const hit = (id: number, x: number, y: number, hammingDistance: number, tag: string, side = 60) => ({
+    id,
+    corners: square(x, y, side),
+    hammingDistance,
+    tag,
+  })
+
+  it('counts one marker read at the same place by both thresholds once, the better-read copy', () => {
+    const fine = hit(2, 100, 100, 0, 'fine')
+    expect(mergeOverlappingHits([hit(2, 102, 99, 1, 'coarse'), fine])).toEqual([fine])
+    expect(mergeOverlappingHits([fine, hit(2, 102, 99, 1, 'coarse')])).toEqual([fine])
+  })
+
+  it('keeps the first of two equally good copies', () => {
+    const first = hit(0, 100, 100, 0, 'first')
+    expect(mergeOverlappingHits([first, hit(0, 101, 101, 0, 'second')])).toEqual([first])
+  })
+
+  it('drops the white ring read as another id round a real marker', () => {
+    const marker = hit(3, 100, 100, 0, 'marker')
+    const ring = hit(1, 88, 88, 2, 'ring', 84)
+    expect(mergeOverlappingHits([marker, ring])).toEqual([marker])
+    expect(mergeOverlappingHits([ring, marker])).toEqual([marker])
+  })
+
+  it('keeps hits apart, even with one id, for bestHitPerId to judge', () => {
+    const a = hit(0, 100, 100, 0, 'a')
+    const b = hit(0, 400, 100, 0, 'b')
+    const c = hit(1, 400, 400, 0, 'c')
+    expect(mergeOverlappingHits([a, b, c])).toEqual([a, b, c])
+    expect(bestHitPerId(mergeOverlappingHits([a, b, c]))).toEqual([c])
   })
 })

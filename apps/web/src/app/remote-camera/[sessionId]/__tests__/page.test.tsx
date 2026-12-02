@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
   video: null as unknown as HTMLVideoElement,
   /** What the detector finds in the current frame (phone orientation) */
   visible: null as unknown,
+  /** The marker the detector placed from the other three, if one is hidden */
+  inferred: null as number | null,
   frameNo: 0,
   grid: null as unknown,
   onCommit: null as (() => void) | null,
@@ -61,8 +63,9 @@ vi.mock('@/lib/vision/arucoDetection', () => ({
     }
     const c = h.visible as QuadCorners | null
     return {
-      allMarkersFound: !!c,
-      markersFound: c ? 4 : 3,
+      allMarkersFound: !!c && h.inferred === null,
+      markersFound: c && h.inferred === null ? 4 : 3,
+      inferredMarkerId: c ? h.inferred : null,
       markers: new Map(),
       // The detector reports corners turned 180°; the page turns them back
       quadCorners: c && {
@@ -147,6 +150,7 @@ describe('remote camera page', () => {
     let nextId = 1
     h.frameNo = 0
     h.visible = null
+    h.inferred = null
     h.grid = null
     h.onCommit = null
     h.rectify.mockReturnValue('cut')
@@ -179,7 +183,7 @@ describe('remote camera page', () => {
     vi.unstubAllGlobals()
   })
 
-  it('sends no crop once a marker is hidden, only the desk without corners', async () => {
+  it('sends no crop once the abacus cannot be placed, only the desk without corners', async () => {
     await openPage()
     step(A)
     expect(croppedOf(step(A))).toHaveLength(1)
@@ -197,6 +201,16 @@ describe('remote camera page', () => {
         }),
       ])
     }
+  })
+
+  it('cuts a frame with one marker hidden at the corners the detector placed from the other three', async () => {
+    await openPage()
+    step(A)
+    step(A)
+    h.inferred = 2
+    expect(croppedOf(step(B))).toHaveLength(1)
+    expect(h.rectify).toHaveBeenCalledTimes(1)
+    expect(h.rectify.mock.calls[0][1]).toEqual(B)
   })
 
   it('when the markers return, cuts that same frame at its own new corners', async () => {
