@@ -6,6 +6,7 @@ import {
   LADDER,
   type LevelSession,
   nextLevel,
+  wasRight,
 } from '../ladder'
 
 /** `right` of `of` first tries right, the wrong ones first */
@@ -91,15 +92,15 @@ describe('the shared ladder (A28.8)', () => {
   })
 })
 
-describe('the ladder sums credit (A38): a right try that looked again is half', () => {
+describe('the ladder sums credit to move up (A38): a right try that looked again is half', () => {
   const again = (n: number): number[] => Array(n).fill(0.5)
 
   it('8 right and 2 right after Again is 9: up', () => {
     expect(nextLevel([session(5, [...tries(8, 8), ...again(2)], 10)], 1, 6)).toBe(6)
   })
 
-  it('10 right after Again is 5: down', () => {
-    expect(nextLevel([session(5, again(10), 10)], 1, 6)).toBe(4)
+  it('10 right after Again is 5 of credit and 10 right: neither up nor down', () => {
+    expect(nextLevel([session(5, again(10), 10)], 1, 6)).toBe(5)
   })
 
   it('a mix that lands between stays', () => {
@@ -107,7 +108,7 @@ describe('the ladder sums credit (A38): a right try that looked again is half', 
     expect(nextLevel([session(5, [...tries(6, 6), ...again(2), 0, 0], 10)], 1, 6)).toBe(5)
     // 7 right + 3 halves = 8.5: under 9
     expect(nextLevel([session(5, [...tries(7, 7), ...again(3)], 10)], 1, 6)).toBe(5)
-    // 4 wrong, 5 right + 1 half = 5.5: over 5
+    // 4 wrong, 5 right + 1 half: 6 right, so not down (5.5 of credit, so not up)
     expect(nextLevel([session(5, [...tries(5, 9), 0.5], 10)], 1, 6)).toBe(5)
   })
 
@@ -123,9 +124,61 @@ describe('the ladder sums credit (A38): a right try that looked again is half', 
     expect(nextLevel([session(3, [0, ...tries(9, 9)], 10)], 1, 6)).toBe(4)
   })
 
+  it('a wrong try that looked again has no credit, like any wrong try', () => {
+    // 5 wrong after Again (0) and 5 right: 5 right, down
+    expect(nextLevel([session(5, [0, 0, 0, 0, 0, ...tries(5, 5)], 10)], 1, 6)).toBe(4)
+  })
+
   it('a credit is held to 0 to 1; what is not a number is none', () => {
     expect([true, false, 0.5, 2, -1, Number.NaN, Number.POSITIVE_INFINITY].map(creditOf)).toEqual([
       1, 0, 0.5, 1, 0, 0, 0,
     ])
+  })
+})
+
+describe('a right try never moves a kid down (A38.2): down counts right tries, whatever their credit', () => {
+  const again = (n: number): number[] => Array(n).fill(0.5)
+  const wrong = (n: number): boolean[] => Array(n).fill(false)
+
+  it('a try is right with any credit above 0', () => {
+    expect([true, false, 1, 0.5, 0.01, 0, -1, Number.NaN].map(wasRight)).toEqual([
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+    ])
+  })
+
+  it('every count of right-after-Again against wrong moves down exactly when the same count of right does, and never up', () => {
+    for (let right = 0; right <= 10; right++) {
+      const plain = nextLevel([session(5, tries(right), 10)], 1, 6)
+      const halves = nextLevel([session(5, [...wrong(10 - right), ...again(right)], 10)], 1, 6)
+      const what = `${right} right after Again, ${10 - right} wrong`
+      // Down with the plain tries or not at all; where the plain tries go up, the halves stay
+      expect(halves, what).toBe(Math.min(plain, 5))
+      expect(halves, what).toBe(right <= 5 ? 4 : 5)
+    }
+  })
+
+  it('6 right after Again and 4 wrong stays, though the credit is 3', () => {
+    expect(nextLevel([session(5, [...wrong(4), ...again(6)], 10)], 1, 6)).toBe(5)
+  })
+
+  it('5 right after Again and 5 wrong goes down, as 5 right and 5 wrong does', () => {
+    expect(nextLevel([session(5, [...wrong(5), ...again(5)], 10)], 1, 6)).toBe(4)
+    expect(nextLevel([session(5, tries(5), 10)], 1, 6)).toBe(4)
+  })
+
+  it('level 1 has nowhere to go down to, and stays', () => {
+    expect(nextLevel([session(1, wrong(10), 10)], 1, 6)).toBe(1)
+  })
+
+  it('across sessions: looking again on every picture, all right, holds level 5 session after session', () => {
+    const history = [session(5, again(5), 12), session(5, again(5), 11), session(5, again(5), 10)]
+    expect(nextLevel(history, 1, 6)).toBe(5)
   })
 })

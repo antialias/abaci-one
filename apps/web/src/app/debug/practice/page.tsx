@@ -50,14 +50,14 @@ const PRESETS: Preset[] = [
     id: 'read-abacus-2s',
     label: 'Read the abacus: 2-second flash',
     description:
-      '5 pictures at level 5: each hides after 2 seconds, with Again to see it once more. Starts straight away',
+      '5 pictures, each hidden after 2 seconds, with Again to see it once more. Starts straight away',
     direct: true,
   },
   {
     id: 'read-abacus-1s',
     label: 'Read the abacus: 1-second flash',
     description:
-      '5 pictures at level 6: each hides after 1 second, with Again to see it once more. Starts straight away',
+      '5 pictures, each hidden after 1 second, with Again to see it once more. Starts straight away',
     direct: true,
   },
 ]

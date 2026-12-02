@@ -1,7 +1,7 @@
 /**
  * The debug practice page's two Read the abacus buttons (A38): each starts,
  * straight away, a session of Read the abacus alone at a level whose picture
- * hides (2 s at level 5, 1 s at level 6), on a debug kid of its own. This is
+ * hides (2 s at level 7, 1 s at level 9), on a debug kid of its own. This is
  * how a grown-up tries the flash and Again without a real kid's tries being
  * counted. (`read-abacus-part.spec.ts` plays the part itself.)
  *
@@ -10,8 +10,8 @@
 import { expect, test } from '@playwright/test'
 
 const CASES = [
-  { preset: 'read-abacus-2s', level: 5 },
-  { preset: 'read-abacus-1s', level: 6 },
+  { preset: 'read-abacus-2s', level: 7 },
+  { preset: 'read-abacus-1s', level: 9 },
 ] as const
 
 /** The part is planned only with its kind's flag on; migration 0151 seeds the row, off */

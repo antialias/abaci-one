@@ -333,7 +333,7 @@ test.describe('Read the abacus in a session (K7)', () => {
       }
 
       // No game between the parts: the transition covers the read item
-      // until its own countdown ends (7 s, past the 2 s the picture shows)
+      // until its own countdown ends (7 s, past the 3 s the picture shows)
       const transition = page.locator('[data-component="part-transition-screen"]')
       await expect(transition).toBeVisible({ timeout: 15000 })
       await expect(transition).toBeHidden({ timeout: 20000 })
@@ -345,8 +345,8 @@ test.describe('Read the abacus in a session (K7)', () => {
       await expect(session).toHaveAttribute('data-level', '5')
       const frame = session.locator('[data-element="read-abacus-frame"]')
       await expect(frame).toHaveAttribute('data-picture', 'shown')
-      // ...and hides once the kid has seen it for its 2 s
-      await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 5000 })
+      // ...and hides once the kid has seen it for its 3 s
+      await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 8000 })
 
       // Every change of the picture's state from here, with whether the old
       // item is still sliding out and when, read in the page as it happens
@@ -394,7 +394,7 @@ test.describe('Read the abacus in a session (K7)', () => {
       await expect(frame.locator('.abacus-bead:visible')).toHaveCount(0)
 
       // Again, beside the answer and off the abacus, shows the beads once more
-      // for 2 s (A38, A38.1). Nothing is asserted inside those 2 s: the page's
+      // for 3 s (A38, A38.1). Nothing is asserted inside those 3 s: the page's
       // log says they were shown
       const again = session.locator('[data-action="read-abacus-again"]')
       await expect(again).toHaveText('Again')
@@ -402,14 +402,14 @@ test.describe('Read the abacus in a session (K7)', () => {
       expect(againBox && frameBox && againBox.y >= frameBox.y + frameBox.height).toBe(true)
       await again.click()
       await expect(frame).toHaveAttribute('data-again', '1')
-      await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 5000 })
+      await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 8000 })
       await expect(again).toBeVisible()
 
       const firstValue = await answerRead(page, true)
-      // The second item: no picture while it slides in, then its whole 2 s
+      // The second item: no picture while it slides in, then its whole 3 s
       await expect(session).toHaveAttribute('data-phase', 'inputting', { timeout: 15000 })
       await expect(session.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
-      await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 5000 })
+      await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 8000 })
       const secondValue = plan.parts[1].content?.items[1].value
       const log = (await page.evaluate(
         () => (window as unknown as { readLog: unknown }).readLog
@@ -439,7 +439,8 @@ test.describe('Read the abacus in a session (K7)', () => {
       const hiddenAt = second.find((e) => e.picture === 'hidden')
       expect(shownAt, JSON.stringify(log)).toBeDefined()
       expect(hiddenAt, JSON.stringify(log)).toBeDefined()
-      expect(hiddenAt!.at - shownAt!.at).toBeGreaterThan(1900)
+      // Level 5's whole 3 s, less a frame or two of the observer's own delay
+      expect(hiddenAt!.at - shownAt!.at).toBeGreaterThan(2900)
 
       await answerRead(page, true, true)
       await expect(page.locator('[data-component="practice-summary-page"]')).toBeVisible({
@@ -461,7 +462,7 @@ test.describe('Read the abacus in a session (K7)', () => {
   test.describe('on a small phone', () => {
     test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true })
 
-    test('level 5: Again is on the screen, clear of the floating abacus, and a tap shows the beads (A38.1)', async ({
+    test('a level that hides: Again is on the screen, clear of the floating abacus, and a tap shows the beads (A38.1)', async ({
       page,
       request,
     }) => {
@@ -473,7 +474,7 @@ test.describe('Read the abacus in a session (K7)', () => {
       try {
         await page.goto(redirectUrl)
         const session = page.locator('[data-component="active-session"][data-kind="read_abacus"]')
-        await expect(session).toHaveAttribute('data-level', '5', { timeout: 30_000 })
+        await expect(session).toHaveAttribute('data-level', '7', { timeout: 30_000 })
         const frame = session.locator('[data-element="read-abacus-frame"]')
         await expect(frame).toHaveAttribute('data-picture', 'hidden', { timeout: 15_000 })
         const again = session.locator('[data-action="read-abacus-again"]')

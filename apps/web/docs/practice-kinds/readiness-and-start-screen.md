@@ -161,7 +161,7 @@ A kind lists its levels in order. One shared rule moves a kid along any ladder:
 
 | Kind | Ladder |
 |---|---|
-| Read the abacus | 1, 2, 3, 4 columns; then a glimpse: the picture hides after 2 s, then 1 s |
+| Read the abacus | 1, 2, 3, 4 columns; then a glimpse: the beads hide after 3 s, then 2.5, 2, 1.5 and 1 s (plan of record A38.3) |
 | Flash | how many numbers (2 → 3 → 5 → 7) and how fast (1.5 s → 1.0 s → 0.7 s per number). Which facts appear comes from the kid's skills |
 | Set the abacus (sketch) | 1 to 4 columns, then against a clock |
 | Friends (sketch) | no clock → 5 s → 3 s |

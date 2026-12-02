@@ -3,7 +3,8 @@
 /**
  * Read the abacus's observer view: the number on the abacus the kid is
  * reading, the digits typed, and the feedback. The watcher always sees the
- * picture, at levels 5 and 6 too, so they can follow the kid's reading.
+ * picture, at the levels that hide it too, so they can follow the kid's
+ * reading.
  * Columns follow the number: an item at a level shows exactly that many
  * digits (`readAbacusItems`).
  */

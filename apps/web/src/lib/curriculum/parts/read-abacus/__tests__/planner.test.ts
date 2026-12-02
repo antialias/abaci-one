@@ -166,7 +166,7 @@ describe("Read the abacus's planner (K7)", () => {
       sentence: 'See a number on the abacus and type it.',
       startingMinutes: 2,
       standing: { state: 'ready' },
-      level: { level: 1, of: 6, label: '1 column', labels: READ_ABACUS_LEVELS.map((l) => l.label) },
+      level: { level: 1, of: 9, label: '1 column', labels: READ_ABACUS_LEVELS.map((l) => l.label) },
       secondsPerItem: 12,
     })
   })
@@ -194,7 +194,7 @@ describe("Read the abacus's planner (K7)", () => {
     const trace = traceOf(session.summary)!
     expect(trace.parts.find((p) => p.key === 'read_abacus:static')?.level).toMatchObject({
       level: 1,
-      of: 6,
+      of: 9,
       label: '1 column',
     })
   })
@@ -260,8 +260,8 @@ describe("Read the abacus's planner (K7)", () => {
 
   it('looks mastered after three sessions at the top (C45), and still runs', async () => {
     const playerId = await kid()
-    const nudge = { level: { level: 6, at: new Date(Date.UTC(2026, 9, day++)).toISOString() } }
-    for (let i = 0; i < 3; i++) expect(await completedSession(playerId, 7, nudge)).toBe(6)
+    const nudge = { level: { level: 9, at: new Date(Date.UTC(2026, 9, day++)).toISOString() } }
+    for (let i = 0; i < 3; i++) expect(await completedSession(playerId, 7, nudge)).toBe(9)
     const offers = await getOffers(playerId)
     expect(offers.kinds.find((k) => k.key === 'read_abacus:static')?.standing).toEqual({
       state: 'looks-mastered',

@@ -1,8 +1,8 @@
 'use client'
 
 /**
- * The hide clock of levels 5 and 6 (K7, A38): whether the try's picture has
- * been seen for `hideAfterMs`, and the kid's looks again. It counts only
+ * The hide clock of the levels that hide (K7, A38): whether the try's picture
+ * has been seen for `hideAfterMs`, and the kid's looks again. It counts only
  * while the item is `showing` (no part transition, round interlude or pause
  * over it) and not `sliding` in, and keeps the time already seen when it
  * stops, so a pause holds the time left. While the item slides in the

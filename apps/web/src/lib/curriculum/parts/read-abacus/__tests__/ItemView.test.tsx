@@ -1,6 +1,6 @@
 /**
  * Read the abacus's item view (A38): at level 5 the picture waits for the
- * slide to the item to end, hides after 2 s, and Again shows it once more;
+ * slide to the item to end, hides after its time, and Again shows it once more;
  * the count goes out with the answer. Rendered in the real shell (its answer
  * channel and lifecycle), every write held so a try's record is the shell's
  * `onAnswer` call.
@@ -16,6 +16,7 @@ import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
 import type { ReadAbacusPart } from '../content'
+import { readAbacusLevel } from '../levels'
 import { readAbacusItemOf } from '../plan'
 
 const spring = vi.hoisted(() => ({ onRest: null as null | (() => void) }))
@@ -70,6 +71,9 @@ vi.mock('../browser/Picture', () => ({
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
 
 const VALUES = [1247, 3058, 4610, 7092]
+
+/** Level 5's time on screen: the first level that hides */
+const FLASH_MS = readAbacusLevel(5).hideAfterMs as number
 
 function readPlan(level: number): SessionPlan {
   const columns = Math.min(level, 4)
@@ -160,11 +164,11 @@ afterEach(() => {
 })
 
 describe('ReadAbacusItemView at level 5 — the flash waits for the slide (A38)', () => {
-  it('shows the first item at once (no slide), hides it after 2 s', () => {
+  it('shows the first item at once (no slide), hides it after its time', () => {
     renderView()
     expect(pictureState()).toBe('shown')
     expect(beads()).toBe('shown')
-    tick(1999)
+    tick(FLASH_MS - 1)
     expect(pictureState()).toBe('shown')
     tick(1)
     expect(pictureState()).toBe('hidden')
@@ -172,7 +176,7 @@ describe('ReadAbacusItemView at level 5 — the flash waits for the slide (A38)'
     expect(beads()).toBe('hidden')
   })
 
-  it('no beads while the next item slides in; the whole 2 s from the slide’s end', () => {
+  it('no beads while the next item slides in; its whole time from the slide’s end', () => {
     renderView()
     type('1247')
     act(() => {
@@ -199,7 +203,7 @@ describe('ReadAbacusItemView at level 5 — the flash waits for the slide (A38)'
     expect(root()?.getAttribute('data-phase')).toBe('inputting')
     expect(pictureState()).toBe('shown')
     expect(beads()).toBe('shown')
-    tick(1999)
+    tick(FLASH_MS - 1)
     expect(pictureState()).toBe('shown')
     tick(1)
     expect(pictureState()).toBe('hidden')
@@ -207,10 +211,10 @@ describe('ReadAbacusItemView at level 5 — the flash waits for the slide (A38)'
 })
 
 describe('ReadAbacusItemView at level 5 — Again (A38)', () => {
-  it('is offered only once the picture has hidden, and a tap shows it for 2 s more', () => {
+  it('is offered only once the picture has hidden, and a tap shows it for its time again', () => {
     renderView()
     expect(againButton()).toBeNull()
-    tick(2000)
+    tick(FLASH_MS)
     const button = againButton()
     expect(button?.tagName).toBe('BUTTON')
     expect(button?.textContent).toBe('Again')
@@ -221,7 +225,7 @@ describe('ReadAbacusItemView at level 5 — Again (A38)', () => {
     expect(pictureState()).toBe('shown')
     expect(beads()).toBe('shown')
     expect(againButton()).toBeNull()
-    tick(1999)
+    tick(FLASH_MS - 1)
     expect(pictureState()).toBe('shown')
     tick(1)
     expect(pictureState()).toBe('hidden')
@@ -230,7 +234,7 @@ describe('ReadAbacusItemView at level 5 — Again (A38)', () => {
 
   it('is not there under a pause', () => {
     const { pause } = renderView()
-    tick(2000)
+    tick(FLASH_MS)
     expect(againButton()).not.toBeNull()
     act(() => pause())
     expect(root()?.getAttribute('data-phase')).toBe('paused')
@@ -239,7 +243,7 @@ describe('ReadAbacusItemView at level 5 — Again (A38)', () => {
 
   it('a look again is activity: the idle clock that pauses the session starts over', () => {
     renderView()
-    tick(2000)
+    tick(FLASH_MS)
     // Four idle minutes of the five (no history: the default threshold)
     tick(4 * 60_000)
     expect(root()?.getAttribute('data-phase')).toBe('inputting')
@@ -253,7 +257,7 @@ describe('ReadAbacusItemView at level 5 — Again (A38)', () => {
   it('keeps the digits typed and takes typing while the picture is up again', () => {
     renderView()
     type('12')
-    tick(2000)
+    tick(FLASH_MS)
     act(() => againButton()?.click())
     expect(answerShown()).toBe('12')
     type('47')
@@ -262,9 +266,9 @@ describe('ReadAbacusItemView at level 5 — Again (A38)', () => {
 
   it('sends the count with the answer; the try is still judged right', () => {
     const { onAnswer } = renderView()
-    tick(2000)
+    tick(FLASH_MS)
     act(() => againButton()?.click())
-    tick(2000)
+    tick(FLASH_MS)
     act(() => againButton()?.click())
     type('1247')
     act(() => {
@@ -281,7 +285,7 @@ describe('ReadAbacusItemView at level 5 — Again (A38)', () => {
 
   it('sends no count when Again was not tapped', () => {
     const { onAnswer } = renderView()
-    tick(2000)
+    tick(FLASH_MS)
     type('1247')
     act(() => {
       fireEvent.keyDown(document, { key: 'Enter' })
