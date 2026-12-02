@@ -14,6 +14,7 @@
  */
 
 import type { Point, QuadCorners } from '@/types/vision'
+import { type ArucoDetectorInternals, applyArucoTolerances } from './arucoTolerances'
 
 // js-aruco2 types
 interface ArucoMarker {
@@ -151,6 +152,16 @@ export function isArucoAvailable(): boolean {
 }
 
 /**
+ * A js-aruco2 detector for the ARUCO dictionary that also finds the markers the Abacus Studio
+ * prints (see arucoTolerances.ts). Needs js-aruco2 loaded.
+ */
+export function createArucoDetector(): ArucoDetector {
+  const created = new window.AR!.Detector({ dictionaryName: 'ARUCO' })
+  applyArucoTolerances(created as unknown as ArucoDetectorInternals)
+  return created
+}
+
+/**
  * Initialize the ArUco detector
  */
 export function initArucoDetector(): boolean {
@@ -164,7 +175,7 @@ export function initArucoDetector(): boolean {
   }
 
   try {
-    detector = new window.AR!.Detector({ dictionaryName: 'ARUCO' })
+    detector = createArucoDetector()
     dictionary = new window.AR!.Dictionary('ARUCO')
     isInitialized = true
     console.log('[ArUco] Detector initialized successfully')
