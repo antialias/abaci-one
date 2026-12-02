@@ -21,7 +21,8 @@ export interface LadderRule {
 /**
  * A first try's credit toward the ladder: right (`true`, 1) or wrong
  * (`false`, 0), or a part of a right try, a number from 0 to 1 (Read the
- * abacus's right try that looked again is 0.5, A38).
+ * abacus's right try that looked again is 0.5, A38). Any credit above 0 is a
+ * right try (`wasRight`); only a wrong try has none.
  */
 export type FirstTryCredit = boolean | number
 
@@ -43,6 +44,11 @@ export function creditOf(t: FirstTryCredit): number {
   return Number.isFinite(t) ? Math.min(1, Math.max(0, t)) : 0
 }
 
+/** Whether the try was right, with whatever credit: only a wrong try has none (A38.2) */
+export function wasRight(t: FirstTryCredit): boolean {
+  return creditOf(t) > 0
+}
+
 /** A grown-up's Easier or Harder, stored with the plan part (`settings.level`) */
 export interface Nudge {
   level: number
@@ -58,7 +64,12 @@ function clamp(level: number, steps: number): number {
  * nudge count (all of them without one); with none, the nudge's level, else
  * `start`. Otherwise the newest session's level, moved up one when the credit
  * of the newest `window` first tries at that level sums to at least `up`,
- * down one when it sums to at most `down`; a window not yet full never moves.
+ * down one when at most `down` of them were right; a window not yet full
+ * never moves.
+ *
+ * Up reads the credit and down reads right or wrong (A38.2): a right try with
+ * part credit holds a kid back from moving up and never moves them down.
+ * Where every try is `true` or `false` the two are the same number.
  */
 export function nextLevel(
   history: readonly LevelSession[],
@@ -82,8 +93,9 @@ export function nextLevel(
     if (window.length >= rule.window) break
   }
   if (window.length < rule.window) return level
-  const right = window.reduce<number>((sum, t) => sum + creditOf(t), 0)
-  if (right >= rule.up) return Math.min(steps, level + 1)
+  const credit = window.reduce<number>((sum, t) => sum + creditOf(t), 0)
+  if (credit >= rule.up) return Math.min(steps, level + 1)
+  const right = window.filter(wasRight).length
   if (right <= rule.down) return Math.max(1, level - 1)
   return level
 }

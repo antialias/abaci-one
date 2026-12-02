@@ -1067,6 +1067,7 @@ export function nextLevel(history: readonly LevelSession[], start: number, steps
 //   h = the sessions completed after the nudge (completedAt > nudge.at), or all of them. No h → nudge?.level ?? start.
 //   level = h[0].level, the level the newest session ran at. w = the newest `window` first tries among h's sessions at that level.
 //   w.length === window: ≥ up right → level + 1 (max steps); ≤ down right → level − 1 (min 1). Otherwise level.
+//   (A38, A38.2: where a try carries part credit, up reads the sum of credit and down reads the count of right tries.)
 //   Between sessions only: worked out when a session is built; the session's part and each of its tries record it.
 //   A history cut short gives the same answer, because the level comes from the newest session, not from a fold from the start.
 export function heldTop(history: readonly LevelSession[], steps: number): boolean   // the newest three sessions all at `steps`
@@ -1458,7 +1459,7 @@ The owner, after trying levels 5 and 6 with his kids: the picture flashes by too
 
 **2. Again (C63).** At levels 5 and 6, once the picture has hidden and while the item takes input, a button `Again` (`data-action="read-abacus-again"`, a real `<button>`, at least 44 px each way) sits in the place the hidden picture keeps, so nothing moves and the keypad never covers it. A tap shows the picture once more for the same `hideAfterMs`; it then hides and Again is offered again, any number of times. Digits already typed stay; typing and the on-screen keypad keep working while the picture is up. Again is not there while the picture shows, during the feedback, or while submitting. A pause or cover during a second look holds the time left, as during the first. A look again is activity: the idle clock that pauses the session starts over with it. The frame's `data-again` says how many looks again the try has taken.
 
-**3. Half credit.** The view counts the taps on Again for the try and sends the count with the answer in its client payload as `again`, only when above 0. The server keeps it on the stored try payload (`ReadAbacusPayload.again`) when it is an integer of at least 1, held to 99 (a larger count is never dropped: a dropped count would be full credit); anything else is dropped, not refused. The try stays right or wrong exactly as judged: `isCorrect`, the feedback, the dots and the summary do not change. Toward the level ladder, a right first try that used Again counts half; a wrong one counts 0. The shared ladder now sums credit: `LevelSession.firstTries` is `(boolean | number)[]`, a boolean is 1 or 0 as before, a number is held to 0 to 1, and `right` is the sum, compared as before (`>= up` moves up, `<= down` moves down; the window is still 10 first tries, whatever their credit). So 8 right and 2 right-after-Again is 9 (up), 10 right-after-Again is 5 (down). What follows for a kid: moving up from level 5 or 6 allows at most two looks again in ten tries; a kid who needs Again on every picture and reads every one right moves down a level, as one who got half of them wrong would. From level 5 that is level 4, whose picture stays, so such a kid can come back up and go down again session by session; the summary shows every answer right and says nothing of why the level moved. The owner has been told (2026-12-01); a grown-up's Easier or Harder still sets the level. Only Read the abacus's history gives a number; every other kind's history gives booleans and moves exactly as before. Number size's entry reason (C88) counts its own window of arithmetic rows, not `firstTries`, and is untouched.
+**3. Half credit.** The view counts the taps on Again for the try and sends the count with the answer in its client payload as `again`, only when above 0. The server keeps it on the stored try payload (`ReadAbacusPayload.again`) when it is an integer of at least 1, held to 99 (a larger count is never dropped: a dropped count would be full credit); anything else is dropped, not refused. The try stays right or wrong exactly as judged: `isCorrect`, the feedback, the dots and the summary do not change. Toward the level ladder, a right first try that used Again counts half; a wrong one counts 0. The shared ladder now sums credit: `LevelSession.firstTries` is `(boolean | number)[]`, a boolean is 1 or 0 as before, a number is held to 0 to 1, and `right` is the sum, compared as before (`>= up` moves up, `<= down` moves down; the window is still 10 first tries, whatever their credit). So 8 right and 2 right-after-Again is 9 (up), 10 right-after-Again is 5 (down). **Moving down is superseded by A38.2** (down counts right tries, whatever their credit; the rest of this paragraph's "moves down" no longer happens). What follows for a kid: moving up from level 5 or 6 allows at most two looks again in ten tries; a kid who needs Again on every picture and reads every one right moves down a level, as one who got half of them wrong would. From level 5 that is level 4, whose picture stays, so such a kid can come back up and go down again session by session; the summary shows every answer right and says nothing of why the level moved. The owner has been told (2026-12-01); a grown-up's Easier or Harder still sets the level. Only Read the abacus's history gives a number; every other kind's history gives booleans and moves exactly as before. Number size's entry reason (C88) counts its own window of arithmetic rows, not `firstTries`, and is untouched.
 
 **4. The report line.** `describe()` adds `after looking again` to a try that used it: `read 1,234 after looking again`, `read 1,234 as 1,243 after looking again`.
 
@@ -1483,3 +1484,32 @@ The owner, after trying A38: better, and fairer still if the reference points st
 **4. Levels 1 to 4, the observer, the credit and the report line** are unchanged.
 
 **Tests.** `read-abacus/__tests__/Picture.test.tsx` (on the real drawing: the same rods and beads with beads shown and hidden, each with the class the rule names; nothing outside a bead says the number; light rods on a dark card), `read-abacus/__tests__/ItemView.test.tsx` (the abacus is drawn while waiting, shown and hidden, with beads only when shown; the outgoing abacus is drawn with none at level 5 and with its beads at level 4; Again is in the answer's row and not in the frame) and `e2e/read-abacus-part.spec.ts`'s level-5 test (hidden: a rod is visible and not one bead is; Again is below the abacus), and its small-phone test (360 by 640, touch: Again is inside the screen, clear of the floating abacus button, and a tap on it shows the beads).
+
+### A38.2: A right try never moves a kid down (2026-12-02)
+
+Asked of the owner with A38's consequence (a kid who needs Again on every picture and reads every one right went down a level, then came back up, session by session) and the recommendation that a right answer never moves a kid down. His answer, 2026-12-02: "yes that's what i wanted. land it". Supersedes the moving-down half of A38 §3. A38's half credit toward moving up stands.
+
+**1. The rule.** The shared ladder (`parts/ladder.ts`) reads two numbers from the newest `window` (10) first tries at the level:
+
+- **Up reads credit**, as since A38: the sum of the tries' credit, at least `up` (9) moves up one.
+- **Down reads right or wrong**: the count of tries that were right, with whatever credit (`wasRight`: any credit above 0), at most `down` (5) moves down one. A wrong try has no credit, looked again or not.
+
+Up is tested first; both cannot hold (a credit of 9 needs 9 right tries). The window, the marks, the nudge, the bounds and "between sessions only" are unchanged.
+
+**2. Where it changes anything.** Only where a history gives part credit, which is Read the abacus at levels 5 and 6 (a right try that used Again is 0.5). Every other kind's history gives `true` and `false`, for which the sum of credit and the count of right tries are the same number: those kinds move exactly as before, and no golden plan moves.
+
+**3. What follows for a kid.**
+
+| The last 10 first tries | Before (A38) | Now |
+|---|---|---|
+| 10 right, all after Again | credit 5: down | 10 right: stays |
+| 6 right after Again, 4 wrong | credit 3: down | 6 right: stays |
+| 5 right after Again, 5 wrong | credit 2.5: down | 5 right: down, as 5 right and 5 wrong |
+| 8 right, 2 right after Again | credit 9: up | the same: up |
+| 7 right, 3 right after Again | credit 8.5: stays | the same: stays |
+
+So Again costs a kid the move up (at most two looks in ten, as before) and nothing else. A kid who looks again on every picture and reads every one right stays at the flash level they are on: the see-saw between level 4 and level 5 is gone. Only wrong answers move a kid down, six or more right in ten holds the level, as on every other kind. A grown-up's Easier or Harder still sets the level.
+
+**4. Sessions already recorded** are read by the new rule the next time a session is built (the level is worked out then, from the stored tries; nothing stored changes). A kid the old rule moved down stays where their newest session ran and moves from there by the new rule.
+
+**Tests.** `parts/__tests__/ladder.test.ts`: every count from 0 to 10 of right-after-Again against wrong moves down exactly when the same count of plain right tries would, and never up; 10 right after Again stays; 6 right after Again and 4 wrong stays; a wrong try after Again counts as wrong; `wasRight`; booleans move as before for every count; three sessions of looking again on every picture hold level 5.
