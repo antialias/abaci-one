@@ -415,6 +415,7 @@ export function ReadAbacusItemView({
                     columns={outgoingAttempt.attempt.item.columns}
                     maxHeight={pictureHeight}
                     beads={outgoingHides ? 'hidden' : 'shown'}
+                    onDark={isDark}
                   />
                 </div>
                 <AnswerBox
@@ -471,6 +472,7 @@ export function ReadAbacusItemView({
                     columns={attempt.item.columns}
                     maxHeight={pictureHeight}
                     beads={picture === 'shown' ? 'shown' : 'hidden'}
+                    onDark={isDark}
                   />
                 </div>
               </div>
@@ -497,7 +499,7 @@ export function ReadAbacusItemView({
                       left: '100%',
                       top: '50%',
                       transform: 'translateY(-50%)',
-                      marginLeft: '0.75rem',
+                      marginLeft: '0.5rem',
                       minWidth: '44px',
                       minHeight: '48px',
                       padding: '0.5rem 1rem',
