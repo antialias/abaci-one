@@ -22,7 +22,8 @@ interface Preset {
   description: string
   /**
    * Starts the session straight away, whatever "use the start screen" says:
-   * for a part the start screen cannot offer yet (its kind's flag is off)
+   * for a part the start screen cannot offer yet (its kind's flag is off) or
+   * would build otherwise (the preset sets the part's level)
    */
   direct?: boolean
 }
@@ -43,6 +44,20 @@ const PRESETS: Preset[] = [
     label: 'Listening',
     description:
       'Abacus (2 problems), a game, then Listening at level 3 (2 problems). Starts straight away; turn the sound on',
+    direct: true,
+  },
+  {
+    id: 'read-abacus-2s',
+    label: 'Read the abacus: 2-second flash',
+    description:
+      '5 pictures at level 5: each hides after 2 seconds, with Again to see it once more. Starts straight away',
+    direct: true,
+  },
+  {
+    id: 'read-abacus-1s',
+    label: 'Read the abacus: 1-second flash',
+    description:
+      '5 pictures at level 6: each hides after 1 second, with Again to see it once more. Starts straight away',
     direct: true,
   },
 ]

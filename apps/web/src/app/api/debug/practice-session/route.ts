@@ -142,6 +142,32 @@ const COUNTING_SKILLS = [
 ] as const
 
 /**
+ * Read the abacus alone at a level whose picture hides, five pictures (A38):
+ * how a grown-up sees the picture wait for the slide, hide after its time and
+ * come back with Again, on a debug kid whose tries count for no one.
+ */
+const readAbacusFlash = (level: 5 | 6) =>
+  ({
+    durationMinutes: 4,
+    parts: [
+      {
+        kind: 'read_abacus',
+        presentation: 'static',
+        settings: { level: { level, at: '2000-01-01T00:00:00.000Z' } },
+      },
+    ],
+    overrideProblemsPerPart: 5,
+    gameBreakSettings: {
+      enabled: false,
+      maxDurationMinutes: 0,
+      selectionMode: 'kid-chooses' as const,
+      selectedGame: null,
+      skipSetupPhase: true,
+      useAdaptiveSelection: false,
+    } satisfies GameBreakSettings,
+  }) as const
+
+/**
  * Debug presets for quick session creation
  */
 const PRESETS = {
@@ -228,6 +254,10 @@ const PRESETS = {
       useAdaptiveSelection: false,
     } satisfies GameBreakSettings,
   },
+  /** Read the abacus alone, hidden after 2 seconds (level 5) */
+  'read-abacus-2s': readAbacusFlash(5),
+  /** Read the abacus alone, hidden after 1 second (level 6) */
+  'read-abacus-1s': readAbacusFlash(6),
   /**
    * Abacus, a game, then Flash at level 3 (K8): two items each. Flash is
    * planned only with `practice_kinds.flash_anzan` on and for a kid with
