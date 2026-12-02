@@ -4,6 +4,8 @@ import { motion, useDragControls } from 'framer-motion'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAbacusVision } from '@/hooks/useAbacusVision'
+import { useColumnClassifier } from '@/hooks/useColumnClassifier'
+import { useDeskTrialLog } from '@/hooks/useDeskTrialLog'
 import { useFrameStability } from '@/hooks/useFrameStability'
 import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
 import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
@@ -310,6 +312,23 @@ export function AbacusVisionBridge({
   const remoteStability = useFrameStability()
   const { pushFrame: remotePushFrame } = remoteStability
   const claimFrame = useClaimFrame()
+
+  // The phone's frames are read by the trained column reader, as the docked
+  // feed reads them; the bead-pixel check stands in only when no trained
+  // reader is served.
+  const {
+    isModelLoaded,
+    isModelUnavailable,
+    classifyColumns,
+    preload: preloadClassifier,
+  } = useColumnClassifier()
+  useEffect(() => {
+    if (cameraSource === 'phone') preloadClassifier()
+  }, [cameraSource, preloadClassifier])
+  const isInferringRef = useRef(false)
+  const { read: trialRead, stable: trialStable } = useDeskTrialLog(
+    cameraSource === 'phone' ? remoteCurrentSessionId : null
+  )
 
   // Track last stable value for remote camera to avoid duplicate callbacks
   const lastRemoteStableValueRef = useRef<number | null>(null)
@@ -651,7 +670,11 @@ export function AbacusVisionBridge({
       return
     }
 
+    // Wait for the trained reader unless none is served
+    if (!isModelLoaded && !isModelUnavailable) return
+    if (isInferringRef.current) return
     if (!claimFrame(remoteReadFrame)) return
+    const frame = remoteReadFrame
 
     // Determine calibration to use
     // In auto mode (cropped frames), no calibration needed - phone already cropped
@@ -662,27 +685,28 @@ export function AbacusVisionBridge({
     const columnImages = processImageFrame(image, calibration, columnCount)
     if (columnImages.length === 0) return
 
-    // Run CV-based bead detection
-    const analyses = analyzeColumns(columnImages)
-    const { digits, minConfidence } = analysesToDigits(analyses)
+    const pushDigits = (reader: 'model' | 'beads', digits: number[], confidences: number[]) => {
+      trialRead({ view: 'setup', reader, frame, columns: columnCount, digits, confidences })
+      const detectedValue = digits.reduce((acc, d) => acc * 10 + d, 0)
+      remotePushFrame(detectedValue, Math.min(...confidences))
+    }
 
-    // Convert digits to number
-    const detectedValue = digits.reduce((acc, d) => acc * 10 + d, 0)
+    if (!isModelLoaded) {
+      // No trained reader served: the bead-pixel check
+      const { digits, confidences } = analysesToDigits(analyzeColumns(columnImages))
+      pushDigits('beads', digits, confidences)
+      return undefined
+    }
 
-    // Log for debugging
-    console.log(
-      '[Remote CV] Bead analysis:',
-      analyses.map((a) => ({
-        digit: a.digit,
-        conf: a.confidence.toFixed(2),
-        heaven: a.heavenActive ? '5' : '0',
-        earth: a.earthActiveCount,
-      }))
-    )
-
-    // Push to stability buffer
-    remotePushFrame(detectedValue, minConfidence)
-    return undefined
+    isInferringRef.current = true
+    return classifyColumns(columnImages)
+      .then((results) => {
+        if (!results || results.digits.length === 0) return
+        pushDigits('model', results.digits, results.confidences)
+      })
+      .finally(() => {
+        isInferringRef.current = false
+      })
   }, [
     cameraSource,
     remoteIsPhoneConnected,
@@ -693,6 +717,10 @@ export function AbacusVisionBridge({
     columnCount,
     claimFrame,
     remotePushFrame,
+    isModelLoaded,
+    isModelUnavailable,
+    classifyColumns,
+    trialRead,
   ])
   const triggerRemoteRead = useCropReadTrigger(readRemoteFrame)
 
@@ -704,9 +732,10 @@ export function AbacusVisionBridge({
       remoteStability.stableValue !== lastRemoteStableValueRef.current
     ) {
       lastRemoteStableValueRef.current = remoteStability.stableValue
+      trialStable('setup', remoteStability.stableValue)
       onValueDetected(remoteStability.stableValue)
     }
-  }, [cameraSource, remoteStability.stableValue, onValueDetected])
+  }, [cameraSource, remoteStability.stableValue, onValueDetected, trialStable])
 
   // Load OpenCV when calibrating (local or remote)
   useEffect(() => {

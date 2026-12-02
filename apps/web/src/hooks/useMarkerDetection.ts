@@ -151,10 +151,10 @@ export function useMarkerDetection({
       const result = detectMarkers(videoElement)
       setMarkersFound(result.markersFound)
 
-      // Update calibration ONLY when all 4 markers found
+      // Update calibration ONLY when the quad is known (all four markers, or three and the fourth placed)
       // Do NOT clear calibration when markers are lost - keep using the last good calibration
       // (This matches DockedVisionFeed behavior)
-      if (result.allMarkersFound && result.quadCorners) {
+      if (result.quadCorners) {
         const grid: CalibrationGrid = {
           roi: {
             x: Math.min(result.quadCorners.topLeft.x, result.quadCorners.bottomLeft.x),

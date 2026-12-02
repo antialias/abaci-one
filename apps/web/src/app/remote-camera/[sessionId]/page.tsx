@@ -7,6 +7,8 @@ import { usePhoneCamera } from '@/hooks/usePhoneCamera'
 import { useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
 import { detectMarkers, initArucoDetector, loadAruco } from '@/lib/vision/arucoDetection'
 import { buildPhoneGrid } from '@/lib/vision/phoneGrid'
+import { cameraSettings, createPhoneTrialRecorder } from '@/lib/vision/phoneTrialLog'
+import { openTrialLog, TRIAL_LOG_ENABLED, type TrialLog } from '@/lib/vision/trialLog'
 import type { CalibrationGrid } from '@/types/vision'
 import { css } from '../../../../styled-system/css'
 
@@ -237,6 +239,34 @@ export default function RemoteCameraPage() {
     }
   }, [desktopCalibration, desktopColumnCount, frameMode, usingDesktopCalibration])
 
+  // Camera trial log (local servers only): one log per camera stream
+  const trialLogRef = useRef<TrialLog | null>(null)
+  const trialRecorderRef = useRef<ReturnType<typeof createPhoneTrialRecorder> | null>(null)
+  const desktopColumnCountRef = useRef(desktopColumnCount)
+  desktopColumnCountRef.current = desktopColumnCount
+  useEffect(() => {
+    if (!TRIAL_LOG_ENABLED || !videoStream) return
+    const log = openTrialLog(sessionId, 'phone')
+    log.line({
+      ev: 'start',
+      camera: cameraSettings(videoStream),
+      columns: desktopColumnCountRef.current,
+      screen: { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio },
+      ua: navigator.userAgent,
+    })
+    trialLogRef.current = log
+    trialRecorderRef.current = createPhoneTrialRecorder(log)
+    return () => {
+      trialLogRef.current = null
+      trialRecorderRef.current = null
+      log.line({ ev: 'stop' })
+      log.close()
+    }
+  }, [videoStream, sessionId])
+  useEffect(() => {
+    trialLogRef.current?.line({ ev: 'columns', columns: desktopColumnCount })
+  }, [desktopColumnCount])
+
   // Auto-detect markers (always runs unless using desktop calibration)
   useEffect(() => {
     // Don't run auto-detection if using desktop calibration
@@ -250,10 +280,13 @@ export default function RemoteCameraPage() {
 
     const detectLoop = () => {
       if (video.readyState >= 2) {
+        const detectStart = performance.now()
         const result = detectMarkers(video, frame)
+        trialRecorderRef.current?.(result, frame, performance.now() - detectStart)
         setMarkersDetected(result.markersFound)
 
-        if (result.allMarkersFound && result.quadCorners) {
+        // The quad is known: all four markers, or three and the fourth placed from them
+        if (result.quadCorners) {
           // Auto-calibration successful!
           // NOTE: detectMarkers() returns corners swapped for Desk View camera (180° rotated).
           // Phone camera is NOT Desk View, so we need to swap corners back to get correct orientation.
@@ -270,11 +303,16 @@ export default function RemoteCameraPage() {
           console.log('[PHONE] isSending:', isSending, 'frameMode:', frameMode)
           setCalibration(buildPhoneGrid(phoneCorners, desktopColumnCount))
 
+          // Raw frames carry corners only when all four markers were seen: the laptop saves raw
+          // frames with corners as boundary-training labels, and a corner placed from the other
+          // three is a few pixels out. The crop and the outline here use the placed one.
+          const seen = result.allMarkersFound
+
           // When desktop is calibrating (raw mode), capture and send frame atomically
           // This ensures the corners and frame are from the exact same video frame
           if (desktopIsCalibratingRef.current && isSending) {
             console.log('[PHONE] Desktop calibrating - capturing atomic frame+corners')
-            captureAndSendRawFrame(video, phoneCorners)
+            if (seen) captureAndSendRawFrame(video, phoneCorners)
 
             // Also send cropped preview frame if desktop has sent calibration corners
             // Rate-limited to 100ms intervals (10fps) to avoid overwhelming socket
@@ -289,11 +327,11 @@ export default function RemoteCameraPage() {
           } else {
             // Normal mode: just store corners for the regular capture loop
             console.log('[PHONE] Calling setDetectedCorners with phoneCorners')
-            setDetectedCorners(phoneCorners)
+            setDetectedCorners(seen ? phoneCorners : null)
 
             // TRAINING DATA CAPTURE: Also send raw frames for boundary detector training
             // Rate-limited to 200ms intervals (5fps) - not every detection frame
-            if (isSending) {
+            if (isSending && seen) {
               const now = performance.now()
               if (now - lastTrainingCaptureRef.current >= TRAINING_CAPTURE_INTERVAL_MS) {
                 lastTrainingCaptureRef.current = now
@@ -329,7 +367,7 @@ export default function RemoteCameraPage() {
 
           // Auto mode: corners found in an earlier frame say nothing about this
           // one (the phone or abacus may have moved), so stop cutting and
-          // drawing at them until all four markers are visible again.
+          // drawing at them until at least three markers are visible again.
           // A laptop calibration doesn't depend on markers and stays.
           if (!desktopIsCalibratingRef.current) {
             if (!desktopCalibration) setCalibration(null)

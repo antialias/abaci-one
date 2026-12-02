@@ -31,6 +31,7 @@ let modelInstance: SupportedModel | null = null
 let modelLoadPromise: Promise<SupportedModel | null> | null = null
 let modelCheckFailed = false // Track if model doesn't exist
 let isGraphModel = false // Track model type for inference
+let loadedModelId: string | null = null // Which published model is loaded (for the trial log)
 
 /**
  * Lazy load TensorFlow.js
@@ -113,6 +114,7 @@ async function loadModel(): Promise<SupportedModel | null> {
     console.log(`[ColumnClassifier] Model loaded in ${loadTime.toFixed(0)}ms`)
 
     modelInstance = model
+    loadedModelId = active.id
     return model
   })()
 
@@ -331,6 +333,11 @@ export function isModelLoaded(): boolean {
 /**
  * Check if model loading has failed (model doesn't exist)
  */
+/** The id of the loaded model (e.g. drawn-studiocrop-gate-cnn-20261202), or null before it loads */
+export function getLoadedModelId(): string | null {
+  return modelInstance ? loadedModelId : null
+}
+
 export function isModelUnavailable(): boolean {
   return modelCheckFailed
 }
