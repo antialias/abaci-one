@@ -85,14 +85,17 @@ export function DockedVisionFeed({
   const [detectedValue, setDetectedValue] = useState<number | null>(null)
   const [confidence, setConfidence] = useState(0)
   const [columnDigits, setColumnDigits] = useState<number[]>([])
-  // How many columns the phone's last frame was read at, and whether the phone counted them
-  // (Gitea #68) or they are the setting; kept as the same object while it doesn't change
+  // The column count the phone's last frame carried (Gitea #68) and where it came from, or null
+  // for a frame without one (read at the setting, as before: nothing shown); kept as the same
+  // object while it doesn't change
   const [readColumns, setReadColumnsState] = useState<{ count: number; by: FrameColumnsBy } | null>(
     null
   )
-  const setReadColumns = useCallback((next: { count: number; by: FrameColumnsBy }) => {
+  const setReadColumns = useCallback((next: { count: number; by: FrameColumnsBy } | null) => {
     setReadColumnsState((prev) =>
-      prev && prev.count === next.count && prev.by === next.by ? prev : next
+      prev === next || (prev && next && prev.count === next.count && prev.by === next.by)
+        ? prev
+        : next
     )
   }, [])
   // Use persisted mirror mode from context (survives component remounts)
@@ -368,7 +371,9 @@ export function DockedVisionFeed({
     // Phone sends pre-cropped frames in auto mode, so no calibration needed. A frame that
     // carries a column count is cut on its slots at that count; otherwise at the setting.
     const cut = processPhoneFrame(image, remoteAbacusFrame, columnCount)
-    setReadColumns({ count: cut.count, by: cut.by })
+    setReadColumns(
+      remoteAbacusFrame.columns === undefined ? null : { count: cut.count, by: cut.by }
+    )
     const columnImages = cut.columns
     if (columnImages.length === 0) return
 
@@ -896,11 +901,13 @@ export function DockedVisionFeed({
                   src={`data:image/jpeg;base64,${remoteShownFrame.imageData}`}
                   onLoad={triggerRemoteRead}
                   alt="Phone camera view"
-                  className={css({
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'cover',
-                  })}
+                  // A frame cut on its slots (Gitea #68) grows with the count (up to 1388 × 410
+                  // at 21): shown whole. Other frames are cropped to fill, as before.
+                  className={
+                    remoteShownFrame.columns !== undefined
+                      ? css({ width: '100%', height: '100%', objectFit: 'contain' })
+                      : css({ width: '100%', height: '100%', objectFit: 'cover' })
+                  }
                 />
               )}
             </div>

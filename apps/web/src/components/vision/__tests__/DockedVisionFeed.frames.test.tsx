@@ -337,13 +337,13 @@ describe('DockedVisionFeed: frames cut on the slots (Gitea #68)', () => {
     })
   })
 
-  it('reads a frame without a count (an older phone page) at the setting, as before', () => {
+  it('reads a frame without a count (an older phone page) at the setting, as before, and shows no count', () => {
     const next = mount(cropped('abacus-0', 800))
     next(cropped('abacus-1', 1000))
 
     expect(readSrcs()).toEqual([src('abacus-1')])
     expect(h.processPhoneFrame.mock.calls[0][1].columns).toBeUndefined()
-    expect(chip()?.textContent).toBe('5 cols · setting')
+    expect(chip()).toBeNull()
     expect(h.visionSourceRef.current).toEqual({
       type: 'image',
       element: shownImg(),
@@ -357,5 +357,13 @@ describe('DockedVisionFeed: frames cut on the slots (Gitea #68)', () => {
 
     expect(chip()?.textContent).toBe('12 cols · counted')
     expect(h.visionSourceRef.current).toMatchObject({ trainable: false, columns: 12 })
+  })
+
+  it('takes the count away again when the phone sends frames without one', () => {
+    const next = mount(cropped('abacus-0', 800))
+    next({ ...cropped('abacus-1', 1000), columns: 7, columnsBy: 'counted' })
+    expect(chip()?.textContent).toBe('7 cols · counted')
+    next(cropped('abacus-2', 1200))
+    expect(chip()).toBeNull()
   })
 })
