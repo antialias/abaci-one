@@ -23,6 +23,8 @@ import { answerArithmetic } from './helpers/answerArithmetic'
 
 const FLAG = 'practice_kinds.counting_by'
 const SHOTS = process.env.COUNTING_SHOTS_DIR
+/** The photographs' file prefix: one review's set beside another's */
+const SHOTS_PREFIX = process.env.COUNTING_SHOTS_PREFIX ?? 'trail'
 
 type Cue = { cue: 'pass'; target: number } | { cue: 'count'; n: number }
 interface Run {
@@ -177,7 +179,7 @@ for (const view of [
       hasTouch: view.touch,
       isMobile: view.touch,
     })
-    test('the trail and its picture, a check-in on the way, a held wrong try, the tick, right → summary', async ({
+    test('the trail and its picture, a check-in on the way, a hop past the end (right), a wrong try, right → summary', async ({
       page,
       context,
       request,
@@ -279,7 +281,10 @@ for (const view of [
           )
         }
 
-        // One hop too many: a wrong try, held with the right number and its picture
+        // One hop too many, short of the next stretch's end: right (A39 as
+        // amended): green, her number past the box, no struck number, no picture
+        expect(second.run).toBe(first.run)
+        expect(second.from).toBe(first.count)
         const tooMany = valueAt(runOf(first), first.count + 1)
         await type(tooMany)
         if (watched) {
@@ -289,69 +294,131 @@ for (const view of [
           )
         }
         await enter()
-        await expect(s.locator('[data-element="counting-struck"]')).toHaveAttribute(
-          'data-value',
-          String(tooMany),
-          { timeout: 5000 }
+        await expect(
+          s.locator('[data-component="counting-trail"][data-state="right"]')
+        ).toBeVisible({ timeout: 5000 })
+        await expect(s.locator('[data-element="counting-beyond"]')).toHaveAttribute(
+          'data-at',
+          String(tooMany)
         )
-        await expect(s.locator('[data-element="counting-answer-digits"]')).toHaveText(
-          String(expectedOf(first))
-        )
-        await expect(s.locator('[data-element="counting-picture"]')).toHaveAttribute(
-          'data-value',
-          String(expectedOf(first))
-        )
-        // Then the tick, on the next item, in place
-        await expect(s).toHaveAttribute('data-stage', 'fix', { timeout: 15000 })
+        await expect(s.locator('[data-element="counting-struck"]')).toHaveCount(0)
+        await expect(s.locator('[data-element="counting-picture"]')).toHaveCount(0)
+        await shot('3-past-the-end')
+        if (watched) {
+          await expect(watched.locator('[data-element="counting-beyond"]')).toHaveAttribute(
+            'data-at',
+            String(tooMany),
+            { timeout: 20_000 }
+          )
+        }
+
+        // 2: its trail from her number, one hop fewer, no picture, no tick
         await expect(s.locator('[data-element="problem-container"]')).toHaveAttribute(
           'data-item-id',
-          second.itemId
+          second.itemId,
+          { timeout: 15000 }
         )
-        const tick = s.locator('[data-action="counting-set"]')
-        await expect(tick).toHaveAccessibleName("It's set")
+        await expect(s).toHaveAttribute('data-stage', 'trail')
+        await expect(s.locator('[data-element="counting-trail-start"]')).toHaveAttribute(
+          'data-value',
+          String(tooMany)
+        )
+        await expect(s.locator('[data-element="counting-hop"]')).toHaveCount(
+          second.count - second.from - 1
+        )
+        await expect(s.locator('[data-element="counting-picture"]')).toHaveCount(0)
+        await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)
         await expect(s).toHaveAttribute('data-listening', 'true')
-        await expect(s.locator('[data-element="counting-grown-line"]')).toContainText(
-          `Set ${expectedOf(first)} and carry on.`
-        )
-        await shot('3-wrong-held')
+        await shot('4-after-past')
         if (watched) {
-          await expect(watched.locator('[data-element="counting-struck"]')).toHaveAttribute(
+          await expect(watched.locator('[data-element="counting-trail-start"]')).toHaveAttribute(
             'data-value',
             String(tooMany),
             { timeout: 20_000 }
           )
         }
-        await tick.click()
 
-        // 2: its trail from the right number, with its picture
-        await expect(s).toHaveAttribute('data-stage', 'trail')
-        await expect(s.locator('[data-element="counting-trail-start"]')).toHaveAttribute(
-          'data-value',
-          String(expectedOf(first))
-        )
-        await expect(s.locator('[data-element="counting-picture"]')).toHaveAttribute(
-          'data-value',
-          String(expectedOf(first))
-        )
-        await expect(s).toHaveAttribute('data-listening', 'true')
-        await type(expectedOf(second))
+        // A value off the chain: a wrong try. Held (picture, tick, "Set … and
+        // carry on") only when the run carries on; at a run's end, the right
+        // number and hers struck, then the next run's own start (review F1)
+        const offChain = expectedOf(second) + 1
+        const holds = third.run === second.run && third.from === second.count
+        await type(offChain)
         await enter()
-        await expect(
-          s.locator('[data-component="counting-trail"][data-state="right"]')
-        ).toBeVisible({ timeout: 5000 })
-        await shot('4-right')
+        await expect(s.locator('[data-element="counting-struck"]')).toHaveAttribute(
+          'data-value',
+          String(offChain),
+          { timeout: 5000 }
+        )
+        await expect(s.locator('[data-element="counting-answer-digits"]')).toHaveText(
+          String(expectedOf(second))
+        )
+        if (holds) {
+          await expect(s.locator('[data-element="counting-picture"]')).toHaveAttribute(
+            'data-value',
+            String(expectedOf(second))
+          )
+          await expect(s).toHaveAttribute('data-stage', 'fix', { timeout: 15000 })
+          await expect(s.locator('[data-element="problem-container"]')).toHaveAttribute(
+            'data-item-id',
+            third.itemId
+          )
+          const tick = s.locator('[data-action="counting-set"]')
+          await expect(tick).toHaveAccessibleName("It's set")
+          await expect(s).toHaveAttribute('data-listening', 'true')
+          await expect(s.locator('[data-element="counting-grown-line"]')).toContainText(
+            `Set ${expectedOf(second)} and carry on.`
+          )
+          await shot('5-wrong-held')
+          if (watched) {
+            await expect(watched.locator('[data-element="counting-struck"]')).toHaveAttribute(
+              'data-value',
+              String(offChain),
+              { timeout: 20_000 }
+            )
+            await expect(watched.locator('[data-element="counting-picture"]')).toBeVisible()
+          }
+          await tick.click()
+        } else {
+          await expect(s.locator('[data-element="counting-picture"]')).toHaveCount(0)
+          await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)
+          await expect(s.locator('[data-element="counting-grown-line"]')).not.toContainText(
+            'carry on'
+          )
+          await shot('5-wrong-run-end')
+          if (watched) {
+            await expect(watched.locator('[data-element="counting-struck"]')).toHaveAttribute(
+              'data-value',
+              String(offChain),
+              { timeout: 20_000 }
+            )
+            await expect(watched.locator('[data-element="counting-picture"]')).toHaveCount(0)
+          }
+        }
 
-        // 3: right after right: no picture
+        // 3: its trail from the right number (or its run's own start), with its picture
+        const thirdStart = valueAt(runOf(third), third.from)
         await expect(s.locator('[data-element="problem-container"]')).toHaveAttribute(
           'data-item-id',
           third.itemId,
           { timeout: 15000 }
         )
         await expect(s).toHaveAttribute('data-stage', 'trail')
+        await expect(s.locator('[data-element="counting-trail-start"]')).toHaveAttribute(
+          'data-value',
+          String(thirdStart)
+        )
+        await expect(s.locator('[data-element="counting-picture"]')).toHaveAttribute(
+          'data-value',
+          String(thirdStart)
+        )
         await expect(s).toHaveAttribute('data-listening', 'true')
-        await expect(s.locator('[data-element="counting-picture"]')).toHaveCount(0)
         await type(expectedOf(third))
         await enter()
+        await expect(
+          s.locator('[data-component="counting-trail"][data-state="right"]')
+        ).toBeVisible({ timeout: 5000 })
+        await shot('6-right')
 
         const summary = page.locator('[data-component="practice-summary-page"]')
         await expect(summary).toBeVisible({ timeout: 30_000 })
@@ -361,8 +428,8 @@ for (const view of [
         expect(server.status).toBe('completed')
         const tries = server.results.filter((r) => r.partNumber === 2)
         expect(tries.map((t) => [t.itemId, t.kind, t.isCorrect])).toEqual([
-          [first.itemId, 'first', false],
-          [second.itemId, 'first', true],
+          [first.itemId, 'first', true],
+          [second.itemId, 'first', false],
           [third.itemId, 'first', true],
         ])
         expect(tries[0].studentAnswer).toBe(tooMany)
@@ -372,11 +439,8 @@ for (const view of [
           value: onTheWay,
           placement: { on: true, index: first.from + 1 },
         })
+        expect(tries[1].studentAnswer).toBe(offChain)
         expect(tries[1].payload?.timed ?? []).toEqual([])
-        expect(tries[1].payload?.item).toMatchObject({
-          startValue: expectedOf(first),
-          expected: expectedOf(second),
-        })
 
         // The report's part row, and the summary
         const report = await request.get(
@@ -484,7 +548,7 @@ for (const size of SIZES) {
       }
       const shot = async (name: string, rest = true) => {
         if (rest) await abacusAtRest(page)
-        await page.screenshot({ path: `${SHOTS}/trail-${name}-${size.name}.png` })
+        await page.screenshot({ path: `${SHOTS}/${SHOTS_PREFIX}-${name}-${size.name}.png` })
       }
 
       const session = async (level: number) => {
@@ -520,11 +584,15 @@ for (const size of SIZES) {
 
       const players: string[] = []
       try {
-        // Level 1: the start, on the way, right, a wrong one held
+        // Level 1: the start, on the way, right, one hop past the end and the
+        // stretch after it, a wrong one held, a wrong one at a run's end
         {
           const { playerId, content } = await session(1)
           players.push(playerId)
-          const [a, b] = content.items
+          const items = content.items
+          const nextOf = (i: number) =>
+            items[i + 1]?.run === items[i].run && items[i + 1]?.from === items[i].count
+          const [a, b] = items
           const run = content.runs[a.run]
           await shot('1-start')
           await fits('start')
@@ -540,22 +608,57 @@ for (const size of SIZES) {
           ).toBeVisible()
           await shot('3-right', false)
           await onItem(b.itemId)
-          await type(valueAt(run, b.count) + 1)
-          await enter()
-          await expect(s).toHaveAttribute('data-stage', 'fix', { timeout: 15_000 })
-          await shot('4-wrong-held')
-          await fits('wrong-held')
-          await s.locator('[data-action="counting-set"]').click()
-          await expect(s).toHaveAttribute('data-stage', 'trail')
-          await shot('5-after-the-tick')
-          await fits('after-the-tick')
+          let at = 1
+          if (nextOf(1)) {
+            await type(valueAt(run, b.count + 1))
+            await enter()
+            await expect(s.locator('[data-element="counting-beyond"]')).toBeVisible()
+            await shot('4-past-the-end', false)
+            await onItem(items[2].itemId)
+            await shot('5-after-past')
+            await fits('after-past')
+            at = 2
+          }
+          let held = false
+          let ended = false
+          for (; at < items.length && !(held && ended); at++) {
+            const item = items[at]
+            const r = content.runs[item.run]
+            await onItem(item.itemId)
+            const holds = nextOf(at)
+            if ((holds && !held) || (!holds && !ended && at < items.length - 1)) {
+              await type(valueAt(r, item.count) + 1)
+              await enter()
+              await expect(s.locator('[data-element="counting-struck"]')).toBeVisible()
+              if (holds) {
+                held = true
+                await expect(s).toHaveAttribute('data-stage', 'fix', { timeout: 15_000 })
+                await shot('6-wrong-held')
+                await fits('wrong-held')
+                await s.locator('[data-action="counting-set"]').click()
+                await expect(s).toHaveAttribute('data-stage', 'trail')
+                await shot('7-after-the-tick')
+                await fits('after-the-tick')
+              } else {
+                ended = true
+                await shot('6-wrong-run-end', false)
+                await fits('wrong-run-end')
+                await onItem(items[at + 1].itemId)
+                await shot('7-next-run')
+                await fits('next-run')
+              }
+              continue
+            }
+            await type(valueAt(r, item.count))
+            await enter()
+          }
         }
         if (size.dark) return
         // Level 4: counting down
         {
           const { playerId } = await session(4)
           players.push(playerId)
-          await shot('6-counting-down')
+          await shot('8-counting-down')
           await fits('down')
         }
         // Level 6: the running sum, ten hops in two rows
@@ -566,13 +669,16 @@ for (const size of SIZES) {
             'data-rows',
             '2'
           )
-          await shot('7-two-rows')
+          await shot('9-two-rows')
           await fits('two-rows')
         }
         // Level 9: zoomed with pips; then a wrong one with a four-digit number
         {
           const { playerId, content } = await session(9)
           players.push(playerId)
+          // The debug kid has no tens past 10−5: relaxed, a run is one stretch,
+          // never zoomed and never four digits (review F3)
+          if ((content as { relaxed?: boolean }).relaxed) return
           const run = content.runs[content.items[0].run]
           const atFour = content.items.findIndex((i) => valueAt(run, i.count) >= 1000)
           for (let i = 0; i < content.items.length; i++) {
@@ -583,14 +689,14 @@ for (const size of SIZES) {
                 'data-zoomed',
                 'true'
               )
-              await shot('8-zoomed-pips')
+              await shot('10-zoomed-pips')
               await fits('zoomed')
             }
             if (i === atFour) {
               await type(valueAt(run, item.count) - 10)
               await enter()
               await expect(s).toHaveAttribute('data-stage', 'fix', { timeout: 15_000 })
-              await shot('9-wrong-four-digits')
+              await shot('11-wrong-four-digits')
               await fits('wrong-big')
               break
             }
