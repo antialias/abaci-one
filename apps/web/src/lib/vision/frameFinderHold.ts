@@ -84,11 +84,7 @@ export function expireHold(state: HoldState, now: number): { state: HoldState; d
 }
 
 /** One finder result in; the next state and what was decided. */
-export function stepHold(
-  state: HoldState,
-  reading: FinderReading,
-  threshold: number
-): HoldStep {
+export function stepHold(state: HoldState, reading: FinderReading, threshold: number): HoldStep {
   const { state: s, dropped } = expireHold(state, reading.t)
   const step = (next: HoldState, decision: HoldDecision): HoldStep => ({
     state: next,

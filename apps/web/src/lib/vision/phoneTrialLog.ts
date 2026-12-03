@@ -95,7 +95,8 @@ export function createPhoneTrialRecorder(log: TrialLog) {
   }
 }
 
-const corners = (q: QuadCorners) => roundPoints([q.topLeft, q.topRight, q.bottomRight, q.bottomLeft])
+const corners = (q: QuadCorners) =>
+  roundPoints([q.topLeft, q.topRight, q.bottomRight, q.bottomLeft])
 
 /** One frame-finder run: what it found, and what the hold made of it. */
 export function finderRunLine(run: {

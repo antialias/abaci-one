@@ -125,7 +125,10 @@ function enlargeTaps(src: number, dst: number): Int32Array {
       sx = src - 1
       fx = 0
     }
-    taps.set([sx, Math.min(sx + 1, src - 1), toInt(Math.fround(1 - fx) * 2048), toInt(fx * 2048)], d * 4)
+    taps.set(
+      [sx, Math.min(sx + 1, src - 1), toInt(Math.fround(1 - fx) * 2048), toInt(fx * 2048)],
+      d * 4
+    )
   }
   return taps
 }
@@ -159,7 +162,11 @@ function enlarge(src: BgrImage, width: number, height: number): BgrImage {
     const wb = ty[y * 4 + 3]
     for (let k = 0; k < width * 3; k++) {
       // (wa·(D0 >> 4) >> 16) + (wb·(D1 >> 4) >> 16), then + 2 >> 2: 22 bits off in all
-      const v = (Math.floor((wa * (rows[a + k] >> 4)) / 65536) + Math.floor((wb * (rows[b + k] >> 4)) / 65536) + 2) >> 2
+      const v =
+        (Math.floor((wa * (rows[a + k] >> 4)) / 65536) +
+          Math.floor((wb * (rows[b + k] >> 4)) / 65536) +
+          2) >>
+        2
       out[y * width * 3 + k] = v < 0 ? 0 : v > 255 ? 255 : v
     }
   }
@@ -378,7 +385,17 @@ export function patchMap(q: Quad, i: number): Mat3 {
   const su = u0 === 0 ? 1 : -1
   const sv = v0 === 0 ? 1 : -1
   const k = (2 * SPAN) / (PATCH - 1)
-  return mul3(H, [(su * k) / aspect, 0, u0 - (su * SPAN) / aspect, 0, sv * k, v0 - sv * SPAN, 0, 0, 1])
+  return mul3(H, [
+    (su * k) / aspect,
+    0,
+    u0 - (su * SPAN) / aspect,
+    0,
+    sv * k,
+    v0 - sv * SPAN,
+    0,
+    0,
+    1,
+  ])
 }
 
 /**

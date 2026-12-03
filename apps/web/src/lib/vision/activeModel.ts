@@ -11,7 +11,11 @@
  * names the id being served (404 when none is).
  */
 
-export const VISION_MODEL_TYPES = ['column-classifier', 'boundary-detector', 'frame-finder'] as const
+export const VISION_MODEL_TYPES = [
+  'column-classifier',
+  'boundary-detector',
+  'frame-finder',
+] as const
 export type VisionModelType = (typeof VISION_MODEL_TYPES)[number]
 
 /**

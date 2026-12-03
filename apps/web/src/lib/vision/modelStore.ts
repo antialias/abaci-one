@@ -99,7 +99,10 @@ export async function hasModel(type: VisionModelType, id: string): Promise<boole
 }
 
 /** What one TensorFlow.js model file lacks: itself (readable JSON) and every weight file it names. */
-async function missingGraphModelFiles(location: ModelLocation, modelFile: string): Promise<string[]> {
+async function missingGraphModelFiles(
+  location: ModelLocation,
+  modelFile: string
+): Promise<string[]> {
   const modelJson = await resolveModelFile(location.type, location.id, modelFile)
   if (!modelJson) return [modelFile]
   let manifest: unknown

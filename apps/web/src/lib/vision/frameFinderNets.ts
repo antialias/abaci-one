@@ -81,15 +81,16 @@ async function load(): Promise<LoadedFrameFinder | null> {
     tf.loadGraphModel(model.fileUrl(manifest.find.model)),
     tf.loadGraphModel(model.fileUrl(manifest.refine.model)),
   ])
-  console.log(
-    `[FrameFinder] ${model.id} loaded in ${Math.round(performance.now() - started)} ms`
-  )
+  console.log(`[FrameFinder] ${model.id} loaded in ${Math.round(performance.now() - started)} ms`)
   const runFind = runner(tf, find, () => [1, CANVAS_H, CANVAS_W, 3])
   const runRefine = runner(tf, refine, (count) => [count, PATCH, PATCH, 3])
   return {
     id: model.id,
     threshold: manifest.threshold,
-    nets: { find: (canvas) => runFind(canvas), refine: (patches, count) => runRefine(patches, count) },
+    nets: {
+      find: (canvas) => runFind(canvas),
+      refine: (patches, count) => runRefine(patches, count),
+    },
   }
 }
 
