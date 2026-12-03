@@ -135,10 +135,6 @@ export function NumericKeypad({
           zIndex: 1000,
           opacity: disabled ? 0.5 : 1,
           pointerEvents: disabled ? 'none' : 'auto',
-          '&[data-submit-only] .hg-button:not([data-skbtn="{enter}"])': {
-            opacity: 0.35,
-            cursor: 'default',
-          },
           borderTop: '1px solid',
           borderColor: isDark ? 'gray.700' : 'gray.300',
         })}`}
@@ -173,10 +169,6 @@ export function NumericKeypad({
           zIndex: 1000,
           opacity: disabled ? 0.5 : 1,
           pointerEvents: disabled ? 'none' : 'auto',
-          '&[data-submit-only] .hg-button:not([data-skbtn="{enter}"])': {
-            opacity: 0.35,
-            cursor: 'default',
-          },
           borderLeft: '1px solid',
           borderColor: isDark ? 'gray.700' : 'gray.300',
         })}`}

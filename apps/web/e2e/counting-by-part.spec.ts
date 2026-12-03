@@ -157,6 +157,15 @@ const counting = (page: Page) =>
 
 // One flag, saved before the file's tests and put back after them all; the
 // tests run one after another so neither can see the other's flag state
+/** A held miss on a touch screen: the keypad's digits show dimmed, its tick does not */
+async function onlyTheTickIsLive(page: Page) {
+  const key = (k: string) =>
+    page.locator(`[data-component="numeric-keypad"] [data-skbtn="${k}"]:visible`)
+  await expect(key('{enter}')).toHaveCSS('opacity', '1')
+  await expect(key('7')).toHaveCSS('opacity', '0.35')
+  await expect(key('{bksp}')).toHaveCSS('opacity', '0.35')
+}
+
 test.describe.configure({ mode: 'serial' })
 test.beforeAll(async ({ request }) => {
   flagBefore = await setFlag(request, true)
@@ -371,6 +380,7 @@ for (const view of [
           await expect(s.locator('[data-element="counting-grown-line"]')).toContainText(
             `Set ${expectedOf(second)} and carry on.`
           )
+          if (view.touch) await onlyTheTickIsLive(page)
           await shot('5-wrong-held')
           if (watched) {
             await expect(watched.locator('[data-element="counting-struck"]')).toHaveAttribute(
@@ -631,6 +641,7 @@ for (const size of SIZES) {
               if (holds) {
                 held = true
                 await expect(s).toHaveAttribute('data-stage', 'fix', { timeout: 15_000 })
+                if (size.touch) await onlyTheTickIsLive(page)
                 await shot('6-wrong-held')
                 await fits('wrong-held')
                 await s.locator('[data-action="counting-set"]').click()

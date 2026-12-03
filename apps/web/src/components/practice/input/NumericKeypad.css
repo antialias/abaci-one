@@ -160,3 +160,14 @@
   background: #16a34a;
   color: white;
 }
+
+/*
+ * Submit only (`submitOnly`): the digits and backspace take no press and
+ * show dimmed; the submit key stays as it is. Here and not in the
+ * component's css(): Panda reads "{enter}" as a token and drops the braces,
+ * and the rule then dims every key.
+ */
+[data-component="numeric-keypad"][data-submit-only] .hg-button:not([data-skbtn="\7Benter\7D"]) {
+  opacity: 0.35;
+  cursor: default;
+}
