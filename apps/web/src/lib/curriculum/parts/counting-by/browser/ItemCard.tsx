@@ -1,8 +1,9 @@
 'use client'
 
 /**
- * Counting by's item card (K7's contract, counting by CB7): compact, the
- * step and the target (`+3 → 20`); large, the whole stretch
+ * Counting by's item card (K7's contract, counting by CB7, A39): compact,
+ * the step and where it ends (`+3 → 21`; a running sum's `+1…+10`); large,
+ * the whole stretch
  * (`12 → +3 +3 +3 → 21`). Green right, red wrong once answered. A grid's
  * cell draws it small; browse large.
  */
@@ -28,7 +29,7 @@ function stretchOf(
       startValue: valueAt(run, item.from),
       terms: termsOf(run, item),
       expected: expectedOf(run, item),
-      cue: item.cue,
+      running: run.chain.shape === 'running',
     }
   }
   const stored = countingPayloadItem(shown?.payload)
@@ -37,7 +38,7 @@ function stretchOf(
         startValue: stored.startValue,
         terms: stored.terms,
         expected: stored.expected,
-        cue: stored.cue,
+        running: stored.chain.shape === 'running',
       }
     : null
 }
@@ -78,7 +79,7 @@ export function CountingItemCard({
       })}
     >
       {size === 'compact'
-        ? stretchShortWords(stretch.terms, stretch.cue)
+        ? stretchShortWords(stretch.terms, stretch.expected, stretch.running)
         : stretchLineWords(stretch.startValue, stretch.terms, stretch.expected)}
     </div>
   )

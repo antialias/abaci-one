@@ -12,7 +12,7 @@ import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
 import type {
   CountingItem,
   CountingPart,
-  TimedCheckIn,
+  CheckInOnTheWay,
 } from '@/lib/curriculum/parts/counting-by/content'
 import { observedResultsFromReport } from '@/lib/curriculum/observer-report'
 import { reportOf, SESSION_REPORT_NOW } from '@/test/fixtures/session-report'
@@ -44,7 +44,7 @@ const part: CountingPart = {
 const T0 = Date.UTC(2026, 10, 29, 9)
 let n = 0
 
-function rowOf(i: number, answer: number, timed: TimedCheckIn[] = []) {
+function rowOf(i: number, answer: number, timed: CheckInOnTheWay[] = []) {
   const { itemId, ...item } = ITEMS[i]
   const startValue = 12 + 3 * item.from
   const expected = 12 + 3 * item.count

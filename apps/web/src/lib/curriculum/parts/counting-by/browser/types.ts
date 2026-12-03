@@ -17,15 +17,15 @@ export interface CountingTryItem {
 }
 
 /**
- * Where a stretch stands on screen (CB8): the set gate, the running prompt,
- * the answer box after the cue, the timed check-in card, and its two
- * answers (on the way: C78 for a moment; off it: C79 until "It's set")
+ * Where a stretch stands on screen (A39): `trail`, the trail taking digits;
+ * `fix`, the stretch before it held, finished, after a wrong try, until the
+ * kid taps the tick (A39 D3)
  */
-export type StretchStage = 'gate' | 'prompt' | 'entry' | 'timed' | 'timed-on' | 'timed-off'
+export type StretchStage = 'trail' | 'fix'
 
-/** A timed check-in as the screen keeps it until the stretch's check-in sends it (CB5.4) */
-export interface TimedEntry {
-  /** Milliseconds since the stretch's prompt first showed */
+/** A check-in on the way as the screen keeps it until the stretch's try sends it (A39 D5) */
+export interface OnTheWayEntry {
+  /** Milliseconds since the stretch's clock started */
   atMs: number
   value: number
 }
@@ -33,15 +33,17 @@ export interface TimedEntry {
 /** An attempt at a stretch: its clock, the digits typed, and where it stands */
 export interface CountingAttempt extends CountingTryItem, TryClock {
   userAnswer: string
-  /** Undefined until the kid acts: the view derives the first stage from the plan (gate or prompt) */
+  /** Undefined until the view decides it from the plan, once */
   stage?: StretchStage
-  /** The timed check-ins so far, sent with the check-in */
-  timed: TimedEntry[]
-  /** The chain index of the kid's last known value: `from`, or the last timed check-in's */
-  lastIndex: number
-  /** The last timed check-in and where the screen placed it (C78 / C79) */
-  lastTimed?: { value: number; on: boolean; nearest?: number }
-  /** The value the check-in asks for, set by the view from the part (the optimistic check reads it) */
+  /** The start's abacus picture shows (a run's first stretch, or after a wrong or skipped one) */
+  picture?: boolean
+  /** In `fix`: the value the kid typed for the stretch before, which was wrong */
+  heldTyped?: number
+  /** The check-ins on the way so far, at most twelve, sent with the try */
+  onTheWay: OnTheWayEntry[]
+  /** The chain index the last check-in on the way put the kid at (the marker); none before one */
+  here?: number
+  /** The value the stretch's try asks for, set by the view from the part (the optimistic check reads it) */
   expected?: number
 }
 
@@ -52,13 +54,41 @@ export interface CountingOutgoing {
   result: TryResult
 }
 
+/**
+ * The stage names on the wire (`CountingLiveState.stage`). A watcher on the
+ * bundle before A39 knows these six and draws `gate` as "set your abacus to
+ * the start" and `entry` as the answer box with the digits typed, so the
+ * trail sends `entry` and the held stretch `gate`; the other four come only
+ * from a kid's tab on that bundle.
+ */
+export type WireStage = 'gate' | 'prompt' | 'entry' | 'timed' | 'timed-on' | 'timed-off'
+
+/** A held wrong stretch on the wire (A39 D11): what the kid's screen draws */
+export interface HeldOnTheWire {
+  startValue: number
+  terms: number[]
+  typed: number
+  /** The held stretch's run's pips, when its trail is zoomed out */
+  pips?: { labels: number[]; at: number }
+}
+
 /** The live phase the watcher draws in step (`BroadcastState.presentationState`, CB7) */
 export interface CountingLiveState {
+  /** The item's cue: a watcher before A39 needs it to draw anything */
   cue: CountingItem['cue']
   startValue: number
-  /** Timed check-ins so far in the stretch */
+  /** Check-ins on the way so far in the stretch (`timed`: the name from when a timer asked for them) */
   timed: number
+  /** The last one: on the trail (`on`) since A39 */
   lastTimed?: { value: number; on: boolean }
   /** Where the stretch stands on the kid's screen */
-  stage?: StretchStage
+  stage?: WireStage
+  /** Since A39: the start's picture shows */
+  picture?: boolean
+  /** Since A39: the rods of the pictures */
+  columns?: number
+  /** Since A39: this run's pips, when the trail is zoomed out */
+  pips?: { labels: number[]; at: number }
+  /** Since A39: the stretch before, held after a wrong try (with stage `gate`) */
+  held?: HeldOnTheWire
 }

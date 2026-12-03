@@ -1,11 +1,13 @@
 /**
- * Counting by's item view (counting by T10), in the real shell (its answer
- * channel and lifecycle), every write held so a try's count is the shell's
- * `onAnswer` calls, on fake timers. The first item shows the set gate
- * (C80); its button opens the prompt and the prompt's button the answer
- * box; Enter sends an integer; the item after a wrong check-in opens on the
- * gate and its clock starts at the tap; a timed check-in's value goes on
- * the attempt and is sent on the check-in; a key sent to a field is ignored.
+ * Counting by's item view (counting by T10, A39), in the real shell (its
+ * answer channel and lifecycle), every write held so a try's count is the
+ * shell's `onAnswer` calls, on fake timers. The trail takes digits from the
+ * start, with the start's picture on a run's first stretch; Enter sends the
+ * end's value as the try; a number on the trail before its end is a check-in
+ * on the way (no try, the marker, the hops still to go lit), sent with the
+ * try; a wrong try holds its finished trail with the right number's picture
+ * until the tick, then the next stretch opens with its start's picture and
+ * its clock starts at the tick; a key sent to a field is ignored.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render } from '@testing-library/react'
@@ -14,9 +16,8 @@ import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
-import { answeredWordsOf } from '../browser/ItemView'
-import { budgetMs, IDLE_PAUSE_MS } from '../browser/useStretchClock'
-import type { CountingPart } from '../content'
+import { placeTyped } from '../browser/ItemView'
+import type { CountingPart, CountingRun } from '../content'
 
 const spring = vi.hoisted(() => ({ onRest: null as null | (() => void) }))
 vi.mock('@react-spring/web', async () => {
@@ -117,21 +118,19 @@ function renderView() {
   return { onAnswer, onPause }
 }
 
-const setHidden = (hidden: boolean) =>
-  act(() => {
-    Object.defineProperty(document, 'visibilityState', {
-      configurable: true,
-      get: () => (hidden ? 'hidden' : 'visible'),
-    })
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
-
 const root = () => document.querySelector('[data-component="active-session"]')
 const stage = () => root()?.getAttribute('data-stage')
 const text = (element: string) =>
   document.querySelector(`[data-element="${element}"]`)?.textContent ?? null
 const itemOnScreen = () =>
   document.querySelector('[data-element="problem-container"]')?.getAttribute('data-item-id')
+const all = (selector: string) => Array.from(document.querySelectorAll(selector))
+const attr = (element: string, name: string) =>
+  document.querySelector(`[data-element="${element}"]`)?.getAttribute(name) ?? null
+const trailState = () =>
+  document
+    .querySelector('[data-element="problem-container"] [data-component="counting-trail"]')
+    ?.getAttribute('data-state')
 const tap = (action: string) =>
   act(() => {
     const button = document.querySelector(`[data-action="${action}"]`)
@@ -166,72 +165,140 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   Reflect.deleteProperty(HTMLElement.prototype, 'offsetWidth')
-  Reflect.deleteProperty(document, 'visibilityState')
 })
 
 describe('CountingItemView', () => {
-  it("opens on the set gate; its button shows the prompt, the prompt's the answer box; Enter sends an integer", () => {
+  it('opens on the trail with the start and its picture; the box takes digits; Enter sends an integer', () => {
     const { onAnswer } = renderView()
-    expect(stage()).toBe('gate')
-    expect(text('counting-gate')).toBe('Set your abacus to 12.')
-    // No typing before the answer box
-    type('21')
-    press('Enter')
-    expect(onAnswer).not.toHaveBeenCalled()
+    expect(stage()).toBe('trail')
+    expect(trailState()).toBe('typing')
+    expect(attr('counting-trail-start', 'data-value')).toBe('12')
+    expect(all('[data-element="counting-hop"]').map((h) => h.textContent)).toEqual([
+      '+3',
+      '+3',
+      '+3',
+    ])
+    // The start's picture, and no gate, no prompt
+    expect(attr('counting-picture', 'data-value')).toBe('12')
+    expect(document.querySelector('[data-action="counting-set"]')).toBeNull()
+    expect(text('counting-grown-line')).toBe('Add 3 each hop. Type what your abacus shows.')
+    expect(attr('counting-answer', 'aria-label')).toBe('What does your abacus show?')
 
-    tap('counting-set')
-    expect(stage()).toBe('prompt')
-    expect(text('counting-on')).toBe("You're on 12.")
-    expect(text('counting-cue')).toBe('Keep adding 3 until you pass 20.')
-
-    tap('counting-cue')
-    expect(stage()).toBe('entry')
-    expect(text('counting-ask')).toBe('What does your abacus show?')
     type('21')
-    expect(text('counting-answer')).toContain('21')
+    expect(text('counting-answer-digits')).toBe('21')
     press('Enter')
     expect(onAnswer).toHaveBeenCalledTimes(1)
     const sent = onAnswer.mock.calls[0][0]
     expect(sent).toMatchObject({ slotId: 'c0', studentAnswer: 21 })
     expect(Number.isInteger(sent.studentAnswer)).toBe(true)
     expect(sent.payload).toEqual({ kind: 'counting_by', presentation: 'chain' })
+    // Right: every stop filled, green, ticked
+    expect(trailState()).toBe('right')
+    expect(all('[data-element="counting-stop"][data-filled="true"]')).toHaveLength(2)
+    expect(document.querySelector('[data-element="counting-right-badge"]')).not.toBeNull()
   })
 
-  it('a right check-in: the next stretch opens on its prompt, no gate', () => {
+  it('an empty box: Enter does nothing', () => {
+    const { onAnswer } = renderView()
+    press('Enter')
+    expect(onAnswer).not.toHaveBeenCalled()
+    expect(trailState()).toBe('typing')
+  })
+
+  it('a right stretch: the next opens on its trail from 21, with no picture', () => {
     renderView()
-    tap('counting-set')
-    tap('counting-cue')
     type('21')
     press('Enter')
     tick(500)
     tick(150)
     finishSlide()
     expect(itemOnScreen()).toBe('c1')
-    expect(stage()).toBe('prompt')
-    expect(text('counting-on')).toBe("You're on 21.")
+    expect(stage()).toBe('trail')
+    expect(attr('counting-trail-start', 'data-value')).toBe('21')
+    expect(document.querySelector('[data-element="counting-picture"]')).toBeNull()
   })
 
-  it('after a wrong check-in the next stretch opens on the gate, and its clock starts at the tap', () => {
+  it('a check-in on the way: no try; the stops fill to it, the marker, the hops to go lit, the box clears; sent with the try', () => {
     const { onAnswer } = renderView()
-    tap('counting-set')
-    tap('counting-cue')
-    type('24')
+    tick(7_000)
+    type('18')
     press('Enter')
-    expect(text('counting-slip')).toContain('One too many.')
-    expect(text('counting-slip')).toContain('Set 21 and carry on.')
+    expect(onAnswer).not.toHaveBeenCalled()
+    expect(stage()).toBe('trail')
+    expect(text('counting-answer-digits')).toBeNull()
+    expect(attr('counting-marker', 'data-at')).toBe('18')
+    expect(all('[data-element="counting-stop"][data-filled="true"]')).toHaveLength(2)
+    expect(all('[data-element="counting-hop"]').map((h) => h.getAttribute('data-lit'))).toEqual([
+      'false',
+      'false',
+      'true',
+    ])
+    // The start is on the trail too
+    tick(1_000)
+    type('12')
+    press('Enter')
+    expect(attr('counting-marker', 'data-at')).toBe('12')
+    expect(onAnswer).not.toHaveBeenCalled()
+
+    type('21')
+    press('Enter')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0].payload?.timed).toEqual([
+      { atMs: 7_000, value: 18 },
+      { atMs: 8_000, value: 12 },
+    ])
+  })
+
+  it('keeps the first twelve check-ins on the way, no more', () => {
+    const { onAnswer } = renderView()
+    for (let i = 0; i < 14; i++) {
+      type('15')
+      press('Enter')
+    }
+    type('21')
+    press('Enter')
+    expect(onAnswer.mock.calls[0][0].payload?.timed).toHaveLength(12)
+  })
+
+  it('a wrong try is held with the right number and its picture until the tick; the next start shows its picture; its clock starts at the tick', () => {
+    const { onAnswer } = renderView()
+    type('20')
+    press('Enter')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0].studentAnswer).toBe(20)
+    // Held: every stop filled, the right number in the box, hers struck by it
+    expect(trailState()).toBe('held')
+    expect(text('counting-answer-digits')).toBe('21')
+    expect(attr('counting-struck', 'data-value')).toBe('20')
+    expect(attr('counting-picture', 'data-value')).toBe('21')
+    expect(all('[data-element="counting-stop"][data-filled="true"]')).toHaveLength(2)
+    expect(text('counting-grown-line')).toBe(
+      'Counting by 3 from 12 gets to 21. Set 21 and carry on.'
+    )
+    expect(text('counting-live')).toBe('Counting by 3 from 12 gets to 21. Set 21 and carry on.')
+
+    // The shell moves on; this screen holds the stretch in place (no slide)
     tick(1500)
     tick(150)
-    finishSlide()
     expect(itemOnScreen()).toBe('c1')
-    expect(stage()).toBe('gate')
-    expect(text('counting-gate')).toBe('Set your abacus to 21.')
+    expect(stage()).toBe('fix')
+    expect(trailState()).toBe('held')
+    expect(attr('counting-struck', 'data-value')).toBe('20')
+    const tickButton = document.querySelector('[data-action="counting-set"]')
+    expect(tickButton?.getAttribute('aria-label')).toBe("It's set")
+    expect(document.activeElement).toBe(tickButton)
+    // Digits wait for the tick
+    type('30')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
 
-    // A minute on the gate is not the stretch's time
+    // A minute held is not the stretch's time
     tick(60_000)
     tap('counting-set')
-    expect(text('counting-on')).toBe("You're on 21.")
+    expect(stage()).toBe('trail')
+    expect(attr('counting-trail-start', 'data-value')).toBe('21')
+    expect(attr('counting-picture', 'data-value')).toBe('21')
+    expect(text('counting-grown-line')).toBe('Add 3 each hop. Type what your abacus shows.')
     tick(4_000)
-    tap('counting-cue')
     type('30')
     press('Enter')
     expect(onAnswer).toHaveBeenCalledTimes(2)
@@ -239,189 +306,86 @@ describe('CountingItemView', () => {
     expect(onAnswer.mock.calls[1][0].responseTimeMs).toBe(4_000)
   })
 
-  it('a timed check-in: its value goes on the attempt and is sent with the check-in', () => {
-    const { onAnswer } = renderView()
-    tap('counting-set')
-    // 3 additions at 6 s: the timer is due at 46 s
-    tick(budgetMs(6, 3) - 1)
-    expect(stage()).toBe('prompt')
-    tick(1)
-    expect(stage()).toBe('timed')
-    expect(text('counting-timed')).toBe('Where are you now?')
-    type('15')
-    press('Enter')
-    expect(stage()).toBe('timed-on')
-    expect(text('counting-timed-on')).toContain('On track. Keep going until you pass 20.')
-    tick(1500)
-    expect(stage()).toBe('prompt')
-    expect(onAnswer).not.toHaveBeenCalled()
-
-    tap('counting-cue')
-    type('21')
-    press('Enter')
-    expect(onAnswer).toHaveBeenCalledTimes(1)
-    expect(onAnswer.mock.calls[0][0].payload?.timed).toEqual([{ atMs: budgetMs(6, 3), value: 15 }])
-  })
-
-  it('a timed check-in off the way names the value to set', () => {
+  it('Enter on the held stretch is the tick', () => {
     renderView()
-    tap('counting-set')
-    tick(budgetMs(6, 3))
-    type('17')
+    type('20')
     press('Enter')
-    expect(stage()).toBe('timed-off')
-    expect(text('counting-timed-off')).toContain("17 isn't on the way.")
-    expect(text('counting-timed-off')).toContain('Set 18 and carry on.')
-    tap('counting-set')
-    expect(stage()).toBe('prompt')
+    tick(1500)
+    tick(150)
+    expect(stage()).toBe('fix')
+    press('Enter')
+    expect(stage()).toBe('trail')
   })
 
   it('a key sent to a field is not an answer', () => {
     const { onAnswer } = renderView()
-    tap('counting-set')
-    tap('counting-cue')
     const input = document.createElement('input')
     document.body.appendChild(input)
     press('2', input)
     press('1', input)
     press('Enter', input)
     expect(onAnswer).not.toHaveBeenCalled()
-    expect(text('counting-answer')?.trim()).not.toContain('21')
+    expect(text('counting-answer-digits')).toBeNull()
     type('21')
     press('Enter')
     expect(onAnswer).toHaveBeenCalledTimes(1)
   })
 
-  it('after a timed check-in the prompt names where the kid is now: on the way, and after C79', () => {
+  it('the answer box takes the focus on a keyboard device', () => {
     renderView()
-    tap('counting-set')
-    tick(budgetMs(6, 3))
-    type('15')
-    press('Enter')
-    tick(1500)
-    expect(stage()).toBe('prompt')
-    expect(text('counting-on')).toBe("You're on 15.")
-    // The second timer: 2 additions left from 15
-    tick(budgetMs(6, 2))
-    expect(stage()).toBe('timed')
-    type('17')
-    press('Enter')
-    expect(stage()).toBe('timed-off')
-    tap('counting-set')
-    expect(text('counting-on')).toBe("You're on 18.")
+    expect(document.activeElement?.getAttribute('data-element')).toBe('counting-answer')
   })
 
-  it('a timed check-in at the target is the stretch check-in, sent as its answer', () => {
+  it('with no on-screen keypad a round ✓ named Submit sends the try', () => {
     const { onAnswer } = renderView()
-    tap('counting-set')
-    tick(budgetMs(6, 3))
+    const submit = document.querySelector('[data-action="submit"]')
+    expect(submit?.getAttribute('aria-label')).toBe('Submit')
+    expect(submit?.textContent).toBe('')
+    expect(submit).toBeDisabled()
     type('21')
-    press('Enter')
-    expect(onAnswer).toHaveBeenCalledTimes(1)
-    expect(onAnswer.mock.calls[0][0]).toMatchObject({ slotId: 'c0', studentAnswer: 21 })
-    expect(onAnswer.mock.calls[0][0].payload).toEqual({
-      kind: 'counting_by',
-      presentation: 'chain',
-    })
-    expect(text('counting-on-track')).toBe('On track, keep going.')
-  })
-
-  it('a timed check-in past the target is sent too, and judged one too many', () => {
-    const { onAnswer } = renderView()
-    tap('counting-set')
-    tick(budgetMs(6, 3))
-    type('24')
-    press('Enter')
-    expect(onAnswer).toHaveBeenCalledTimes(1)
-    expect(onAnswer.mock.calls[0][0].studentAnswer).toBe(24)
-    expect(text('counting-slip')).toContain('One too many.')
-  })
-
-  it('the idle pause: a timed card left 90 s pauses the session once, as an auto-timeout', () => {
-    const { onPause } = renderView()
-    tap('counting-set')
-    tick(budgetMs(6, 3))
-    expect(stage()).toBe('timed')
-    tick(IDLE_PAUSE_MS - 1)
-    expect(onPause).not.toHaveBeenCalled()
-    tick(1)
-    expect(onPause).toHaveBeenCalledTimes(1)
-    expect(onPause.mock.calls[0][0]).toMatchObject({ reason: 'auto-timeout' })
-    tick(10 * IDLE_PAUSE_MS)
-    expect(onPause).toHaveBeenCalledTimes(1)
-  })
-
-  it('the clock stops while the tab is hidden and re-arms in full when it shows again', () => {
-    renderView()
-    tap('counting-set')
-    tick(40_000)
-    setHidden(true)
-    tick(100_000)
-    expect(stage()).toBe('prompt')
-    setHidden(false)
-    tick(budgetMs(6, 3) - 1)
-    expect(stage()).toBe('prompt')
-    tick(1)
-    expect(stage()).toBe('timed')
-  })
-
-  it('a live region reads the timer card and the answer card', () => {
-    renderView()
-    tap('counting-set')
-    expect(text('counting-live')).toBe('')
-    tick(budgetMs(6, 3))
-    expect(text('counting-live')).toBe('Where are you now? Type what your abacus shows.')
-    type('15')
-    press('Enter')
-    expect(text('counting-live')).toBe('On track. Keep going until you pass 20.')
-    tick(1500)
-    tap('counting-cue')
-    type('24')
-    press('Enter')
-    expect(text('counting-live')).toBe('One too many. You passed 20 at 21. Set 21 and carry on.')
-    const live = document.querySelector('[data-element="counting-live"]')
-    expect(live?.getAttribute('aria-live')).toBe('polite')
-  })
-
-  it('focus moves to each stage main control; the answer box is named by its question', () => {
-    renderView()
-    const focused = () => document.activeElement
-    expect(focused()?.getAttribute('data-action')).toBe('counting-set')
-    tap('counting-set')
-    expect(focused()?.getAttribute('data-action')).toBe('counting-cue')
-    tap('counting-cue')
-    expect(focused()?.getAttribute('data-element')).toBe('counting-answer')
-    expect(focused()?.getAttribute('aria-label')).toBe('What does your abacus show?')
-  })
-
-  it('with no on-screen keypad a Submit button sends the check-in', () => {
-    const { onAnswer } = renderView()
-    tap('counting-set')
-    expect(document.querySelector('[data-action="submit"]')).toBeNull()
-    tap('counting-cue')
-    const submit = document.querySelector('[data-action="submit"]') as HTMLButtonElement
-    expect(submit.textContent).toBe('Submit')
-    expect(submit.disabled).toBe(true)
-    type('21')
+    expect(submit).not.toBeDisabled()
     tap('submit')
     expect(onAnswer).toHaveBeenCalledTimes(1)
   })
 })
 
-describe('answeredWordsOf: the stored verdict against the screen own reading', () => {
-  const run = { chain: { shape: 'same' as const, step: 3 }, direction: 'up' as const, start: 12 }
-  const item = {
-    itemId: 'c0',
-    run: 0,
-    from: 0,
-    count: 3,
-    cue: { cue: 'pass' as const, target: 20 },
+describe('placeTyped (A39 D2)', () => {
+  const by3: CountingRun = {
+    chain: { shape: 'same', step: 3 },
+    direction: 'up',
+    start: 12,
+    skills: [],
   }
-  it('stored wrong where the screen read right: only the way on, nothing from the reading', () => {
-    expect(answeredWordsOf(run, item, '21', 'incorrect')).toEqual({ title: 'Set 21 and carry on.' })
+  const item = {
+    itemId: 'c1',
+    run: 0,
+    from: 3,
+    count: 6,
+    cue: { cue: 'pass', target: 29 },
+  } as const
+  it('the end is right; the trail before it is on the way (its start too); past it or off it is wrong', () => {
+    expect(placeTyped(by3, item, 30)).toEqual({ kind: 'right' })
+    expect(placeTyped(by3, item, 21)).toEqual({ kind: 'on-the-way', index: 3 })
+    expect(placeTyped(by3, item, 27)).toEqual({ kind: 'on-the-way', index: 5 })
+    // Earlier on the run, before this stretch: wrong
+    expect(placeTyped(by3, item, 18)).toEqual({ kind: 'wrong' })
+    expect(placeTyped(by3, item, 33)).toEqual({ kind: 'wrong' })
+    expect(placeTyped(by3, item, 29)).toEqual({ kind: 'wrong' })
   })
-  it('a slip the screen read: its three lines; a right one: none', () => {
-    expect(answeredWordsOf(run, item, '24', 'incorrect')?.line).toBe('You passed 20 at 21.')
-    expect(answeredWordsOf(run, item, '21', 'correct')).toBeNull()
+  it('counting down and the running sum', () => {
+    const down: CountingRun = {
+      ...by3,
+      chain: { shape: 'same', step: 4 },
+      direction: 'down',
+      start: 47,
+    }
+    const d = { itemId: 'd', run: 0, from: 0, count: 4, cue: { cue: 'pass', target: 32 } } as const
+    expect(placeTyped(down, d, 31)).toEqual({ kind: 'right' })
+    expect(placeTyped(down, d, 39)).toEqual({ kind: 'on-the-way', index: 2 })
+    const running: CountingRun = { ...by3, chain: { shape: 'running' }, start: 0 }
+    const r = { itemId: 'r', run: 0, from: 0, count: 10, cue: { cue: 'count', n: 10 } } as const
+    expect(placeTyped(running, r, 55)).toEqual({ kind: 'right' })
+    expect(placeTyped(running, r, 15)).toEqual({ kind: 'on-the-way', index: 5 })
+    expect(placeTyped(running, r, 16)).toEqual({ kind: 'wrong' })
   })
 })
