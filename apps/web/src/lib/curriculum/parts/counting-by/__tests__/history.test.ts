@@ -122,11 +122,11 @@ describe("Counting by's history", () => {
         day,
         ms.map((m, i) => ({ itemId: ['a', 'b', 'c'][i % 3], right: true, ms: m }))
       )
-    // Two clean stretches: the level's default (levels 1–2: 6 s; 3–6: 7 s; 7–10: 5 s)
+    // Two clean stretches: the level's default (level 1: 6 s; 2–5: 7 s; 6–9: 5 s)
     const two = countingSessionsOf([at([20_000, 25_000], 2, 'x')], 'chain')
-    expect(secondsPerAdditionOf(two, 2)).toBe(6)
-    expect(secondsPerAdditionOf(two, 4)).toBe(7)
-    expect(secondsPerAdditionOf(two, 9)).toBe(5)
+    expect(secondsPerAdditionOf(two, 1)).toBe(6)
+    expect(secondsPerAdditionOf(two, 3)).toBe(7)
+    expect(secondsPerAdditionOf(two, 8)).toBe(5)
     // Three: 4, 5 and 8 s an addition → 5
     const three = countingSessionsOf([at([20_000, 25_000, 40_000], 2, 'y')], 'chain')
     expect(secondsPerAdditionOf(three, 2)).toBe(5)

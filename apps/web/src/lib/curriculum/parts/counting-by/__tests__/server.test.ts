@@ -359,13 +359,13 @@ describe('the kind, pure', () => {
     ).toMatchObject({ runs: [], items: [] })
   })
 
-  it('takes a nudge (1 to 10) as its only setting', () => {
+  it('takes a nudge (1 to 9) as its only setting', () => {
     const at = '2026-11-29T00:00:00.000Z'
     expect(parseCountingSettings({})).toEqual({})
-    expect(parseCountingSettings({ level: { level: 10, at } })).toEqual({
-      level: { level: 10, at },
+    expect(parseCountingSettings({ level: { level: 9, at } })).toEqual({
+      level: { level: 9, at },
     })
-    expect(parseCountingSettings({ level: { level: 11, at } })).toBe(null)
+    expect(parseCountingSettings({ level: { level: 10, at } })).toBe(null)
     expect(parseCountingSettings('x')).toBe(null)
   })
 })

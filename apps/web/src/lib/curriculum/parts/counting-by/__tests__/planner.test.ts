@@ -3,7 +3,7 @@
  *
  * Counting by's planner through the host (counting by CB4, CB6, T5), on
  * `EphemeralDatabase`: the flag; not yet without a skill in practice, ready
- * with one; placement 1/2/3 from arithmetic's `facts.practisingSkillIds`;
+ * with one; placement 1/2 from arithmetic's `facts.practisingSkillIds`;
  * the level's labels and the pace; a session's part; the ladder over its
  * own history; looks mastered after three sessions at the top; the
  * outline's count is the built part's, for any kid at any level.
@@ -181,21 +181,20 @@ describe("Counting by's planner (CB10 PR 1)", () => {
     })
   })
 
-  it('flag on: offered, ready, at level 1 of 10 with the labels (C63, C77, C83) and its pace', async () => {
+  it('flag on: offered, ready, at level 1 of 9 with the labels (C77, C83, C99) and its pace', async () => {
     const playerId = await kid()
     const offer = await offerOf(playerId)
     expect(offer).toMatchObject({
       name: 'Counting by',
       family: 'abacus',
-      sentence: 'Keep adding the same number on your abacus and check in when you pass a target.',
+      sentence: 'Keep adding the same number on your abacus and type what it shows at the end of each stretch.',
       startingMinutes: 3,
       standing: { state: 'ready' },
-      level: { level: 1, of: 10, label: 'By 1s and 10s', labels: LABELS },
-      // 5 additions × 6 s + 8 s for the check-in
-      secondsPerItem: 38,
+      level: { level: 1, of: 9, label: 'By 2s and 5s', labels: LABELS },
+      // 3.5 additions × 6 s + 8 s for the check-in
+      secondsPerItem: 29,
     })
     expect(LABELS).toEqual([
-      'By 1s and 10s',
       'By 2s and 5s',
       'By 3s and 4s',
       'By 6s to 9s',
@@ -208,15 +207,15 @@ describe("Counting by's planner (CB10 PR 1)", () => {
     ])
   })
 
-  it('placement: 2 with a five complement in practice, 3 with a ten complement', async () => {
+  it('placement: 1 with a five complement in practice, 2 with a ten complement', async () => {
     const five = await kid(['basic.directAddition', 'fiveComplements.4=5-1'])
-    expect((await offerOf(five))?.level).toMatchObject({ level: 2, label: 'By 2s and 5s' })
+    expect((await offerOf(five))?.level).toMatchObject({ level: 1, label: 'By 2s and 5s' })
     const ten = await kid([
       'basic.directAddition',
       'fiveComplements.4=5-1',
       'tenComplements.9=10-1',
     ])
-    expect((await offerOf(ten))?.level).toMatchObject({ level: 3, label: 'By 3s and 4s' })
+    expect((await offerOf(ten))?.level).toMatchObject({ level: 2, label: 'By 3s and 4s' })
     // Only a subtraction complement: level 1
     const sub = await kid(['basic.directSubtraction', 'fiveComplementsSub.-4=-5+1'])
     expect((await offerOf(sub))?.level).toMatchObject({ level: 1 })
@@ -232,7 +231,7 @@ describe("Counting by's planner (CB10 PR 1)", () => {
     expect(session.parts.map((p) => p.kind ?? 'arithmetic')).toEqual(['arithmetic', 'counting_by'])
     const part = countingPartOf(session.parts)
     expect(part.presentation).toBe('chain')
-    expect(part.content.level).toBe(2)
+    expect(part.content.level).toBe(1)
     expect(part.content.secondsPerAddition).toBe(6)
     expect(part.content.items.length).toBeGreaterThan(0)
     expect(countingKind.isPlayable(part.content)).toBe(true)
@@ -242,22 +241,22 @@ describe("Counting by's planner (CB10 PR 1)", () => {
   })
 
   it('climbs at 9 of 10 clean stretches; drops at 5', async () => {
-    // Every skill, so the full ten stretches fit inside them; placed at 3
+    // Every skill, so the full ten stretches fit inside them; placed at 2
     const playerId = await kid([...ALL_SKILLS])
-    expect(await completedSession(playerId, 9)).toBe(3)
-    expect((await nextPart(playerId)).content.level).toBe(4)
-    expect(await completedSession(playerId, 8)).toBe(4)
-    expect((await nextPart(playerId)).content.level).toBe(4)
-    expect(await completedSession(playerId, 5)).toBe(4)
+    expect(await completedSession(playerId, 9)).toBe(2)
     expect((await nextPart(playerId)).content.level).toBe(3)
+    expect(await completedSession(playerId, 8)).toBe(3)
+    expect((await nextPart(playerId)).content.level).toBe(3)
+    expect(await completedSession(playerId, 5)).toBe(3)
+    expect((await nextPart(playerId)).content.level).toBe(2)
   })
 
-  it('looks mastered after three sessions at level 10', async () => {
+  it('looks mastered after three sessions at level 9', async () => {
     const playerId = await kid([...ALL_SKILLS])
-    const nudge = { level: { level: 10, at: new Date(Date.UTC(2026, 9, day++)).toISOString() } }
-    for (let i = 0; i < 2; i++) expect(await completedSession(playerId, 7, nudge)).toBe(10)
+    const nudge = { level: { level: 9, at: new Date(Date.UTC(2026, 9, day++)).toISOString() } }
+    for (let i = 0; i < 2; i++) expect(await completedSession(playerId, 7, nudge)).toBe(9)
     expect((await offerOf(playerId))?.standing).toEqual({ state: 'ready' })
-    expect(await completedSession(playerId, 7, nudge)).toBe(10)
+    expect(await completedSession(playerId, 7, nudge)).toBe(9)
     expect((await offerOf(playerId))?.standing).toEqual({
       state: 'looks-mastered',
       detail: 'At the top level for three sessions in a row.',

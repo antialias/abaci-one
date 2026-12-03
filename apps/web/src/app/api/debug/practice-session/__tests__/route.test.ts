@@ -250,10 +250,10 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     expect(plan.parts.map((p) => p.kind)).toEqual(['counting_by'])
     expect((plan.parts[0] as unknown as CountingPart).content.items).toHaveLength(8)
 
-    const at = await post({ preset: 'counting-by', countingAt: 9 })
+    const at = await post({ preset: 'counting-by', countingAt: 8 })
     expect(at.status, JSON.stringify(at.json)).toBe(200)
     const nine = (await planOf(at.json.sessionId as string)).parts[1] as unknown as CountingPart
-    expect(nine.content.level).toBe(9)
+    expect(nine.content.level).toBe(8)
     expect(nine.content.items.map((i) => i.cue)).toEqual([
       { cue: 'count', n: 10 },
       { cue: 'count', n: 20 },
@@ -261,29 +261,11 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     ])
   })
 
-  it('countingAt outside 1 to 10, or not a whole number, is a 400', async () => {
-    for (const countingAt of [0, 11, 2.5, '3']) {
+  it('countingAt outside 1 to 9, or not a whole number, is a 400', async () => {
+    for (const countingAt of [0, 10, 2.5, '3']) {
       const { status, json } = await post({ preset: 'counting-by', countingAt })
       expect(status).toBe(400)
-      expect(json.error).toBe('countingAt: Counting by has levels 1 to 10')
-    }
-  })
-
-  it('paceOverride sets the pace of the Counting by part (counting by T12); a bad one is a 400', async () => {
-    const fast = await post({ preset: 'counting-by', paceOverride: 1 })
-    expect(fast.status, JSON.stringify(fast.json)).toBe(200)
-    const part = (await planOf(fast.json.sessionId as string)).parts[1] as unknown as CountingPart
-    expect(part.content.secondsPerAddition).toBe(1)
-    expect(part.content.items).toHaveLength(3)
-
-    const plain = await post({ preset: 'counting-by' })
-    const held = (await planOf(plain.json.sessionId as string)).parts[1] as unknown as CountingPart
-    expect(held.content.secondsPerAddition).toBe(6)
-
-    for (const paceOverride of [0, -1, 61, '1', Number.NaN]) {
-      const { status, json } = await post({ preset: 'counting-by', paceOverride })
-      expect(status).toBe(400)
-      expect(json.error).toBe('paceOverride: seconds per addition, over 0 and at most 60')
+      expect(json.error).toBe('countingAt: Counting by has levels 1 to 9')
     }
   })
 

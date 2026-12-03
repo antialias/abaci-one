@@ -1,9 +1,8 @@
 /**
- * Counting by's one presentation (counting by CB9): a chain on the real
- * abacus with check-ins, recorded and consulted by nothing (`masteryMode`
- * null), timed by its own check-in timer (`autoPause` false, so its tries
- * stay out of the pace); its only setting is a grown-up's nudge of the level
- * (A28.8). Pure, client-safe.
+ * Counting by's one presentation (counting by CB9, A39): a trail of hops on
+ * the real abacus, recorded and consulted by nothing (`masteryMode` null),
+ * self-paced (`autoPause` false, so its tries stay out of the pace); its
+ * only setting is a grown-up's nudge of the level (A28.8). Pure, client-safe.
  */
 
 import type { Presentation } from '../kind'
@@ -33,8 +32,8 @@ export const countingChain: Presentation<CountingPart, CountingSettings> = {
   label: 'Counting by',
   emoji: '🪜',
   family: 'abacus',
-  // C63
-  sentence: 'Keep adding the same number on your abacus and check in when you pass a target.',
+  // C99 (A39; was C63's "check in when you pass a target")
+  sentence: 'Keep adding the same number on your abacus and type what it shows at the end of each stretch.',
   startingMinutes: 3,
   settings: { defaults: {}, parse: parseCountingSettings },
   masteryMode: null,

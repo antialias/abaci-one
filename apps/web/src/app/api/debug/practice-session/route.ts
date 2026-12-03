@@ -130,15 +130,18 @@ const MULTIPLY_SKILLS = [
 ] as const
 
 /**
- * The moves a level-1 Counting by chain reaches (by 1s past 10, by 10s past
- * 100), so its stretches stay inside a debug kid's skills
+ * The moves a level-1 Counting by chain reaches (by 2s and by 5s past 10 and
+ * on, A39), so its stretches stay inside a debug kid's skills
  */
 const COUNTING_SKILLS = [
   'basic.directAddition',
   'basic.heavenBead',
   'basic.simpleCombinations',
   'fiveComplements.1=5-4',
+  'fiveComplements.2=5-3',
   'tenComplements.1=10-9',
+  'tenComplements.2=10-8',
+  'tenComplements.5=10-5',
 ] as const
 
 /**
@@ -817,15 +820,10 @@ function divideDebugFactsOf(facts: KidFacts, options: DivideDebugOptions): KidFa
  * (`true`, or leaving it out, keeps the preset's); anything but a boolean is
  * a 400.
  *
- * `countingAt: n` (1 to 10) replaces the last part with a Counting by part
+ * `countingAt: n` (1 to 9) replaces the last part with a Counting by part
  * at level n, built directly as the `counting-by` presets build theirs (no
  * flag, no standing); any other value is a 400.
  *
- * `paceOverride: s` (a number of seconds, over 0 and at most 60) is the
- * Counting by part's pace, its seconds per addition, in place of the level's
- * default: a small one forces the check-in timer to fire soon (counting by
- * T12). A session without a Counting by part ignores it; any value but
- * such a number is a 400.
  *
  * `preset: 'times-tables'` takes `level` (1 to 7) and `items` (1 to 64) for
  * its Times tables part; any other value is a 400.
@@ -872,20 +870,6 @@ export const POST = withAuth(
       ) {
         return NextResponse.json(
           { error: `countingAt: Counting by has levels 1 to ${COUNTING_STEPS}` },
-          { status: 400 }
-        )
-      }
-
-      const paceOverride = body.paceOverride as unknown
-      if (
-        paceOverride !== undefined &&
-        (typeof paceOverride !== 'number' ||
-          !Number.isFinite(paceOverride) ||
-          paceOverride <= 0 ||
-          paceOverride > 60)
-      ) {
-        return NextResponse.json(
-          { error: 'paceOverride: seconds per addition, over 0 and at most 60' },
           { status: 400 }
         )
       }
@@ -1191,7 +1175,6 @@ export const POST = withAuth(
             gameAfter: held.gameAfter,
             facts,
             itemCount: 'countingItems' in config ? config.countingItems : undefined,
-            ...(paceOverride !== undefined ? { secondsPerAddition: paceOverride as number } : {}),
           })
           return {
             parts: current.parts.map((part, i) =>
