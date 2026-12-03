@@ -534,6 +534,30 @@ describe('PR 2: the rooms and relays that had no check', () => {
       })
       expect(await frame).toMatchObject({ imageData: 'data:image/jpeg;base64,AA' })
 
+      // A frame cut at the frame finder's corners keeps that mark (never training data);
+      // any other value is not passed on
+      const finderFrame = next(kid, 'remote-camera:frame', 5000)
+      phone.emit('remote-camera:frame', {
+        sessionId: camera.id,
+        imageData: 'data:image/jpeg;base64,AB',
+        timestamp: 2,
+        mode: 'cropped',
+        cutBy: 'finder',
+      })
+      expect(await finderFrame).toMatchObject({
+        imageData: 'data:image/jpeg;base64,AB',
+        cutBy: 'finder',
+      })
+      const oddFrame = next(kid, 'remote-camera:frame', 5000)
+      phone.emit('remote-camera:frame', {
+        sessionId: camera.id,
+        imageData: 'data:image/jpeg;base64,AC',
+        timestamp: 3,
+        mode: 'cropped',
+        cutBy: 'something-else',
+      })
+      expect((await oddFrame).cutBy).toBeUndefined()
+
       // The phone itself sends no vision-* event; the kid's screen forwards
       const relayed = next(parentPhone, 'vision-frame', 5000)
       const visionFrame = {

@@ -7,6 +7,7 @@
 
 import type { QuadCorners, Point } from '@/types/vision'
 import { activeModelUrl, createActiveModelSource } from './activeModel'
+import { loadTensorFlowWebgl } from './tensorflowWebgl'
 
 // TensorFlow.js types (dynamically imported)
 type TFLite = typeof import('@tensorflow/tfjs')
@@ -35,26 +36,14 @@ interface PreprocessingConfig {
 }
 
 // Cached model and TensorFlow instance
-let tfInstance: TFLite | null = null
 let modelInstance: SupportedModel | null = null
 let modelLoadPromise: Promise<SupportedModel | null> | null = null
 let modelCheckFailed = false
 let isGraphModel = false
 let preprocessingConfig: PreprocessingConfig | null = null
 
-/**
- * Lazy load TensorFlow.js
- */
-async function loadTensorFlow(): Promise<TFLite> {
-  if (tfInstance) return tfInstance
-
-  const tf = await import('@tensorflow/tfjs')
-  await tf.setBackend('webgl')
-  await tf.ready()
-
-  tfInstance = tf
-  return tf
-}
+/** TensorFlow.js with the WebGL backend, loaded once for every vision model */
+const loadTensorFlow: () => Promise<TFLite> = loadTensorFlowWebgl
 
 /**
  * Load preprocessing configuration from the model directory

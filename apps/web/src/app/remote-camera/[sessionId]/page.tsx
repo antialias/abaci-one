@@ -6,8 +6,19 @@ import { VisionCameraFeed } from '@/components/vision/VisionCameraFeed'
 import { usePhoneCamera } from '@/hooks/usePhoneCamera'
 import { useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
 import { detectMarkers, initArucoDetector, loadAruco } from '@/lib/vision/arucoDetection'
+import { expireHold, type HoldState, NO_HOLD, stepHold } from '@/lib/vision/frameFinderHold'
+import {
+  type LoadedFrameFinder,
+  loadFrameFinder,
+  runFrameFinder,
+} from '@/lib/vision/frameFinderNets'
 import { buildPhoneGrid } from '@/lib/vision/phoneGrid'
-import { cameraSettings, createPhoneTrialRecorder } from '@/lib/vision/phoneTrialLog'
+import {
+  cameraSettings,
+  createPhoneTrialRecorder,
+  cropSourceLine,
+  finderRunLine,
+} from '@/lib/vision/phoneTrialLog'
 import { openTrialLog, TRIAL_LOG_ENABLED, type TrialLog } from '@/lib/vision/trialLog'
 import type { CalibrationGrid } from '@/types/vision'
 import { css } from '../../../../styled-system/css'
@@ -100,6 +111,17 @@ export default function RemoteCameraPage() {
   const [desktopIsCalibrating, setDesktopIsCalibrating] = useState(false)
   // Connect the state setter ref so the callback can update state
   setDesktopIsCalibratingRef.current = setDesktopIsCalibrating
+
+  // The marker-free frame finder (Gitea #62): used only when the markers give no quad. It runs
+  // off the detection loop, one run at a time, on a copy of the frame's pixels; its results go
+  // through the hold (frameFinderHold.ts), and the held corners are what the phone cuts at.
+  const finderRef = useRef<LoadedFrameFinder | null>(null)
+  const finderLoadingRef = useRef(false)
+  const finderBusyRef = useRef(false)
+  const holdRef = useRef<HoldState>(NO_HOLD)
+  // What the phone cuts at, for the status line and the trial log (written when it changes)
+  const [cropBy, setCropBy] = useState<'markers' | 'finder' | null>(null)
+  const cropByRef = useRef<'markers' | 'finder' | null>(null)
 
   // Track previous frame mode to detect changes (not just initial state)
   const prevFrameModeRef = useRef<typeof frameMode | null>(null)
@@ -278,12 +300,79 @@ export default function RemoteCameraPage() {
     const frame = detectionCanvasRef.current
     let animationId: number
 
+    const cutBy = (by: 'markers' | 'finder' | null) => {
+      if (cropByRef.current === by) return
+      cropByRef.current = by
+      setCropBy(by)
+      trialLogRef.current?.line(cropSourceLine(by))
+    }
+
     const detectLoop = () => {
       if (video.readyState >= 2) {
         const detectStart = performance.now()
         const result = detectMarkers(video, frame)
-        trialRecorderRef.current?.(result, frame, performance.now() - detectStart)
+        // The finder is wanted only when the markers give no quad and the laptop isn't
+        // calibrating (nothing uses it then), so a phone reading a print with markers neither
+        // downloads nor runs it. A local trial (trial log on) runs it on every frame, so its log
+        // holds marker-labelled frames to score the finder against.
+        const finderWanted =
+          TRIAL_LOG_ENABLED || (!result.quadCorners && !desktopIsCalibratingRef.current)
+        // Loaded the first time it is wanted (its loader remembers a missing or failed finder)
+        if (finderWanted && !finderRef.current && !finderLoadingRef.current) {
+          finderLoadingRef.current = true
+          loadFrameFinder()
+            .then((finder) => {
+              finderRef.current = finder
+            })
+            .finally(() => {
+              finderLoadingRef.current = false
+            })
+        }
+        const finder = finderRef.current
+        const finderStarts = finder !== null && !finderBusyRef.current && finderWanted
+        const logged = trialRecorderRef.current?.(result, frame, performance.now() - detectStart, {
+          finderOn: finder !== null,
+          finderStarts,
+        })
         setMarkersDetected(result.markersFound)
+
+        // A finder run on this frame: its pixels are copied now, the run finishes later
+        if (finderStarts && frame.width > 0 && frame.height > 0) {
+          const pixels = frame
+            .getContext('2d', { willReadFrequently: true })
+            ?.getImageData(0, 0, frame.width, frame.height)
+          if (pixels) {
+            finderBusyRef.current = true
+            const takenAt = performance.now()
+            runFrameFinder(pixels)
+              .then((run) => {
+                if (!run) return
+                // Stamped when the result arrives, the clock the hold expires on, so a slow
+                // phone's back-to-back runs keep a hold alive
+                const step = stepHold(
+                  holdRef.current,
+                  { corners: run.found.corners, here: run.found.here, t: performance.now() },
+                  run.finder.threshold
+                )
+                holdRef.current = step.state
+                trialLogRef.current?.line(
+                  finderRunLine({
+                    src: logged ?? { t: Date.now() },
+                    model: run.finder.id,
+                    ms: performance.now() - takenAt,
+                    w: pixels.width,
+                    h: pixels.height,
+                    found: run.found,
+                    step,
+                  })
+                )
+              })
+              .catch((err) => console.error('[PHONE] Frame finder run failed:', err))
+              .finally(() => {
+                finderBusyRef.current = false
+              })
+          }
+        }
 
         // The quad is known: all four markers, or three and the fourth placed from them
         if (result.quadCorners) {
@@ -348,6 +437,7 @@ export default function RemoteCameraPage() {
             setFrameMode('cropped')
             sendAutoFrame(frame, phoneCorners)
           }
+          cutBy('markers')
         } else {
           // No markers found - clear detected corners so desktop knows
           setDetectedCorners(null)
@@ -365,13 +455,33 @@ export default function RemoteCameraPage() {
             }
           }
 
-          // Auto mode: corners found in an earlier frame say nothing about this
-          // one (the phone or abacus may have moved), so stop cutting and
-          // drawing at them until at least three markers are visible again.
+          // Auto mode: marker corners found in an earlier frame say nothing about
+          // this one (the phone or abacus may have moved), so stop cutting and
+          // drawing at them until at least three markers are visible again. The
+          // frame finder's hold is used instead while it lasts: it follows the
+          // abacus and lets go after a while without it (frameFinderHold.ts).
+          // Its corners are never training labels: no raw frame carries them.
           // A laptop calibration doesn't depend on markers and stays.
           if (!desktopIsCalibratingRef.current) {
-            if (!desktopCalibration) setCalibration(null)
-            if (isSending) sendAutoFrame(frame, null)
+            const expired = expireHold(holdRef.current, performance.now())
+            if (expired.dropped) {
+              holdRef.current = expired.state
+              trialLogRef.current?.line({ ev: 'finder-drop' })
+            }
+            const held = holdRef.current.held
+            if (held) {
+              // The column count stays the laptop's setting for now
+              setCalibration(buildPhoneGrid(held, desktopColumnCount))
+              if (isSending) {
+                setFrameMode('cropped')
+                sendAutoFrame(frame, held, 'finder')
+              }
+              cutBy('finder')
+            } else {
+              if (!desktopCalibration) setCalibration(null)
+              if (isSending) sendAutoFrame(frame, null)
+              cutBy(null)
+            }
           }
         }
       }
@@ -720,11 +830,17 @@ export default function RemoteCameraPage() {
                 ? 'Using Desktop Calibration'
                 : `${markersDetected}/4 Markers Detected`}
             </p>
-            <p className={css({ fontSize: 'sm', color: 'gray.400' })}>
+            <p
+              className={css({ fontSize: 'sm', color: 'gray.400' })}
+              data-element="crop-status"
+              data-crop-by={cropBy ?? 'none'}
+            >
               {usingDesktopCalibration
                 ? 'Cropping set by desktop'
                 : calibration
-                  ? 'Auto-cropping active'
+                  ? cropBy === 'finder'
+                    ? 'Auto-cropping at the frame found without markers'
+                    : 'Auto-cropping active'
                   : 'Point camera at abacus markers'}
             </p>
           </div>

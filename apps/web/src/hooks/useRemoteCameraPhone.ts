@@ -9,6 +9,7 @@ import {
   rectifyQuadrilateralToBase64,
 } from '@/lib/vision/perspectiveTransform'
 import type { QuadCorners } from '@/types/vision'
+import type { FrameCutBy } from './useRemoteCameraDesktop'
 
 /** Frame mode: raw sends uncropped frames, cropped applies calibration */
 export type FrameMode = 'raw' | 'cropped'
@@ -71,7 +72,7 @@ interface UseRemoteCameraPhoneReturn {
    * Auto mode: send the still frame that marker detection just looked at, cut
    * at the corners found in it, or uncut if they weren't all found (null)
    */
-  sendAutoFrame: (frame: HTMLCanvasElement, corners: QuadCorners | null) => void
+  sendAutoFrame: (frame: HTMLCanvasElement, corners: QuadCorners | null, cutBy?: FrameCutBy) => void
 }
 
 /**
@@ -699,7 +700,7 @@ export function useRemoteCameraPhone(
    * arrive (pickAbacusFrame).
    */
   const sendAutoFrame = useCallback(
-    (frame: HTMLCanvasElement, corners: QuadCorners | null) => {
+    (frame: HTMLCanvasElement, corners: QuadCorners | null, cutBy: FrameCutBy = 'markers') => {
       const socket = socketRef.current
       const sessionId = sessionIdRef.current
       if (!socket || !sessionId || !isConnectedRef.current) return
@@ -718,6 +719,7 @@ export function useRemoteCameraPhone(
           imageData,
           timestamp: Date.now(),
           mode: 'cropped' as const,
+          cutBy,
         })
         return
       }

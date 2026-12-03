@@ -62,7 +62,8 @@ export async function activateSession(session: SessionRef): Promise<VisionTraini
       .set({ isActive: false })
       .where(
         and(
-          eq(visionTrainingSessions.modelType, location.type),
+          // the session's own type (sessionModelLocation checked it is the folder's)
+          eq(visionTrainingSessions.modelType, session.modelType),
           eq(visionTrainingSessions.isActive, true),
           ne(visionTrainingSessions.id, session.id)
         )

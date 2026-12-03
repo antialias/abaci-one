@@ -17,7 +17,14 @@
 import { randomUUID } from 'crypto'
 import { promises as fs } from 'fs'
 import path from 'path'
-import { isModelId, isPlainFileName, isVisionModelType, type VisionModelType } from './activeModel'
+import {
+  isModelId,
+  isPlainFileName,
+  isVisionModelType,
+  modelEntryFile,
+  type VisionModelType,
+} from './activeModel'
+import { type FinderManifest, parseFinderManifest } from './frameFinderManifest'
 import { type ModelLocation, modelsBaseDir } from './modelPath'
 
 export interface ActivePointer {
@@ -86,33 +93,57 @@ export async function resolveModelFile(
   }
 }
 
-/** True when the model folder holds a servable model.json. */
+/** True when the model folder holds its servable entry file (model.json; finder.json for a frame finder). */
 export async function hasModel(type: VisionModelType, id: string): Promise<boolean> {
-  return (await resolveModelFile(type, id, 'model.json')) !== null
+  return (await resolveModelFile(type, id, modelEntryFile(type))) !== null
 }
 
-/**
- * What a model folder lacks before it can be served: model.json (readable
- * JSON) and every weight file its weightsManifest names, each servable.
- * Empty when the model is complete.
- */
-export async function missingModelFiles(location: ModelLocation): Promise<string[]> {
-  const modelJson = await resolveModelFile(location.type, location.id, 'model.json')
-  if (!modelJson) return ['model.json']
+/** What one TensorFlow.js model file lacks: itself (readable JSON) and every weight file it names. */
+async function missingGraphModelFiles(
+  location: ModelLocation,
+  modelFile: string
+): Promise<string[]> {
+  const modelJson = await resolveModelFile(location.type, location.id, modelFile)
+  if (!modelJson) return [modelFile]
   let manifest: unknown
   try {
     manifest = (JSON.parse(await fs.readFile(modelJson, 'utf8')) as { weightsManifest?: unknown })
       .weightsManifest
   } catch {
-    return ['model.json (not JSON)']
+    return [`${modelFile} (not JSON)`]
   }
-  if (!Array.isArray(manifest)) return ['model.json (no weightsManifest)']
+  if (!Array.isArray(manifest)) return [`${modelFile} (no weightsManifest)`]
   const missing: string[] = []
   for (const group of manifest) {
     const paths: unknown[] = Array.isArray(group?.paths) ? group.paths : []
     for (const p of paths) {
       if (!(await resolveModelFile(location.type, location.id, p))) missing.push(String(p))
     }
+  }
+  return missing
+}
+
+/**
+ * What a model folder lacks before it can be served: its entry file and every
+ * file that names. For most types the entry is model.json (readable JSON) and
+ * every weight file its weightsManifest names; a frame finder's is finder.json,
+ * which names two such model files. Empty when the model is complete.
+ */
+export async function missingModelFiles(location: ModelLocation): Promise<string[]> {
+  const entry = modelEntryFile(location.type)
+  if (location.type !== 'frame-finder') return missingGraphModelFiles(location, entry)
+  const entryPath = await resolveModelFile(location.type, location.id, entry)
+  if (!entryPath) return [entry]
+  let manifest: FinderManifest | null
+  try {
+    manifest = parseFinderManifest(JSON.parse(await fs.readFile(entryPath, 'utf8')))
+  } catch {
+    return [`${entry} (not JSON)`]
+  }
+  if (!manifest) return [`${entry} (not a finder manifest)`]
+  const missing: string[] = []
+  for (const net of [manifest.find, manifest.refine]) {
+    missing.push(...(await missingGraphModelFiles(location, net.model)))
   }
   return missing
 }
@@ -129,7 +160,7 @@ async function readPointerOnce(type: VisionModelType): Promise<ActivePointer | n
 
 /**
  * The model served for this type, or null when the pointer is missing,
- * malformed, or names a folder without model.json.
+ * malformed, or names a folder without its entry file (model.json, finder.json).
  *
  * A read that lands on the rename (ESTALE or ENOENT on NFS) is tried once
  * more, at once, before answering "none".

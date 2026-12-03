@@ -143,7 +143,9 @@ export function DockedVisionFeed({
     subscribe: remoteSubscribe,
     unsubscribe: remoteUnsubscribe,
   } = useRemoteCameraDesktop()
-  const { read: trialRead, stable: trialStable } = useDeskTrialLog(isRemoteCamera ? visionConfig.remoteCameraSessionId : null)
+  const { read: trialRead, stable: trialStable } = useDeskTrialLog(
+    isRemoteCamera ? visionConfig.remoteCameraSessionId : null
+  )
   // The picture shown: the abacus frame, or the full-desk frame only until the
   // first abacus frame arrives (so it can be aimed). Reading, column pictures
   // and observers use remoteAbacusFrame alone; raw frames go only to the
@@ -225,6 +227,8 @@ export function DockedVisionFeed({
       visionSourceRef.current = {
         type: 'image',
         element: remoteImageRef.current,
+        // A frame cut at the marker-free finder's corners may be cut wrong: never training data
+        trainable: remoteAbacusFrame.cutBy !== 'finder',
       }
     }
 

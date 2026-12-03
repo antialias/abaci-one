@@ -6,6 +6,7 @@
  */
 
 import { activeModelUrl, createActiveModelSource } from './activeModel'
+import { loadTensorFlowWebgl } from './tensorflowWebgl'
 
 // TensorFlow.js types (dynamically imported)
 type TFLite = typeof import('@tensorflow/tfjs')
@@ -26,29 +27,14 @@ const INPUT_HEIGHT = 128
 const NUM_EARTH_CLASSES = 5 // Earth beads: 0-4
 
 // Cached model and TensorFlow instance
-let tfInstance: TFLite | null = null
 let modelInstance: SupportedModel | null = null
 let modelLoadPromise: Promise<SupportedModel | null> | null = null
 let modelCheckFailed = false // Track if model doesn't exist
 let isGraphModel = false // Track model type for inference
 let loadedModelId: string | null = null // Which published model is loaded (for the trial log)
 
-/**
- * Lazy load TensorFlow.js
- */
-async function loadTensorFlow(): Promise<TFLite> {
-  if (tfInstance) return tfInstance
-
-  // Dynamic import for code splitting
-  const tf = await import('@tensorflow/tfjs')
-
-  // Use WebGL backend for GPU acceleration
-  await tf.setBackend('webgl')
-  await tf.ready()
-
-  tfInstance = tf
-  return tf
-}
+/** TensorFlow.js with the WebGL backend, loaded once for every vision model */
+const loadTensorFlow: () => Promise<TFLite> = loadTensorFlowWebgl
 
 /**
  * Lazy load the classification model
