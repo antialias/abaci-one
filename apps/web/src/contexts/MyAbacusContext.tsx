@@ -266,6 +266,8 @@ interface MyAbacusContextValue {
 export interface VisionSourceRef {
   type: 'video' | 'image'
   element: HTMLVideoElement | HTMLImageElement
+  /** False when the picture was cut at the frame finder's corners: its columns are never saved as training data */
+  trainable?: boolean
 }
 
 const MyAbacusContext = createContext<MyAbacusContextValue | undefined>(undefined)
@@ -475,7 +477,7 @@ export function MyAbacusProvider({ children }: { children: React.ReactNode }) {
   const captureTrainingColumns = useCallback(
     (columnCount: number): ColumnImageData[] | null => {
       const source = visionSourceRef.current
-      if (!source) return null
+      if (!source || source.trainable === false) return null
 
       try {
         // Dynamically import frameProcessor (client-side only)

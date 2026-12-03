@@ -1,0 +1,209 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest'
+import type { QuadCorners } from '@/types/vision'
+import {
+  AGREE_SHARE,
+  cornersOff,
+  expireHold,
+  HOLD_FOR_MS,
+  type HoldState,
+  NO_HOLD,
+  quadWidth,
+  stepHold,
+} from '../frameFinderHold'
+
+const T = 0.5
+/** An abacus 400 px wide: 2 % is 8 px */
+const A: QuadCorners = {
+  topLeft: { x: 100, y: 100 },
+  topRight: { x: 500, y: 100 },
+  bottomRight: { x: 500, y: 300 },
+  bottomLeft: { x: 100, y: 300 },
+}
+
+function shift(q: QuadCorners, dx: number, dy: number, only?: (keyof QuadCorners)[]): QuadCorners {
+  const out = { ...q }
+  for (const k of only ?? (Object.keys(q) as (keyof QuadCorners)[])) {
+    out[k] = { x: q[k].x + dx, y: q[k].y + dy }
+  }
+  return out
+}
+
+/** Feed readings in order; the decisions and the final state */
+function run(readings: { corners: QuadCorners; here?: number; t: number }[], from = NO_HOLD) {
+  let state: HoldState = from
+  const decisions: string[] = []
+  for (const r of readings) {
+    const step = stepHold(state, { corners: r.corners, here: r.here ?? 0.9, t: r.t }, T)
+    state = step.state
+    decisions.push(step.dropped ? `drop+${step.decision}` : step.decision)
+  }
+  return { state, decisions }
+}
+
+describe('cornersOff', () => {
+  it('counts corners beyond 2 % of the abacus width', () => {
+    expect(quadWidth(A)).toBe(400)
+    expect(AGREE_SHARE * quadWidth(A)).toBe(8)
+    expect(cornersOff(A, shift(A, 7.9, 0))).toBe(0)
+    expect(cornersOff(A, shift(A, 8.1, 0))).toBe(4)
+    expect(cornersOff(A, shift(A, 0, 20, ['bottomLeft']))).toBe(1)
+  })
+})
+
+describe('stepHold', () => {
+  it('takes a hold after two confident results in a row that agree', () => {
+    const { state, decisions } = run([
+      { corners: A, t: 0 },
+      { corners: shift(A, 3, 2), t: 100 },
+    ])
+    expect(decisions).toEqual(['wait', 'take'])
+    expect(state.held).toEqual(shift(A, 3, 2))
+  })
+
+  it('needs them in a row: an unsure result in between starts again', () => {
+    const { state, decisions } = run([
+      { corners: A, t: 0 },
+      { corners: A, here: 0.2, t: 100 },
+      { corners: A, t: 200 },
+    ])
+    expect(decisions).toEqual(['wait', 'unsure', 'wait'])
+    expect(state.held).toBeNull()
+  })
+
+  it('two confident results that disagree take nothing', () => {
+    const { state, decisions } = run([
+      { corners: A, t: 0 },
+      { corners: shift(A, 0, 30, ['topLeft']), t: 100 },
+    ])
+    expect(decisions).toEqual(['wait', 'wait'])
+    expect(state.held).toBeNull()
+  })
+
+  const held = run([
+    { corners: A, t: 0 },
+    { corners: A, t: 100 },
+  ]).state
+
+  it('a result that agrees refreshes the hold and follows it', () => {
+    const { state, decisions } = run([{ corners: shift(A, 4, 0), t: 2500 }], held)
+    expect(decisions).toEqual(['refresh'])
+    expect(state.held).toEqual(shift(A, 4, 0))
+    expect(state.supportedAt).toBe(2500)
+  })
+
+  it('one corner off (a hand) keeps the hold as it was, and counts as support', () => {
+    const hand = shift(A, 60, 40, ['bottomLeft'])
+    const { state, decisions } = run(
+      [
+        { corners: hand, t: 1000 },
+        { corners: hand, t: 2000 },
+        { corners: hand, t: 3000 },
+        { corners: hand, t: 4000 },
+      ],
+      held
+    )
+    expect(decisions).toEqual(['keep', 'keep', 'keep', 'keep'])
+    expect(state.held).toEqual(A)
+    expect(state.supportedAt).toBe(4000)
+  })
+
+  it('two corners off keep the hold but do not support it', () => {
+    const { state, decisions } = run(
+      [{ corners: shift(A, 50, 0, ['bottomLeft', 'bottomRight']), t: 1000 }],
+      held
+    )
+    expect(decisions).toEqual(['doubt'])
+    expect(state.held).toEqual(A)
+    expect(state.supportedAt).toBe(100)
+  })
+
+  it('moves only when three or more corners moved the same way twice in a row', () => {
+    const moved = shift(A, 80, 30)
+    const once = run([{ corners: moved, t: 1000 }], held)
+    expect(once.decisions).toEqual(['moving'])
+    expect(once.state.held).toEqual(A)
+
+    const twice = run(
+      [
+        { corners: moved, t: 1000 },
+        { corners: shift(moved, 2, 0), t: 1100 },
+      ],
+      held
+    )
+    expect(twice.decisions).toEqual(['moving', 'move'])
+    expect(twice.state.held).toEqual(shift(moved, 2, 0))
+
+    // three corners moved, the fourth hidden and wrong: still a move
+    const hiddenCorner = shift(moved, -50, 70, ['bottomLeft'])
+    expect(
+      run(
+        [
+          { corners: moved, t: 1000 },
+          { corners: hiddenCorner, t: 1100 },
+        ],
+        held
+      ).decisions
+    ).toEqual(['moving', 'move'])
+  })
+
+  it('two moved results that disagree with each other do not move it', () => {
+    const { state, decisions } = run(
+      [
+        { corners: shift(A, 80, 30), t: 1000 },
+        { corners: shift(A, -80, -30), t: 1100 },
+        { corners: A, here: 0.1, t: 1200 },
+        { corners: shift(A, -80, -30), t: 1300 },
+      ],
+      held
+    )
+    expect(decisions).toEqual(['moving', 'moving', 'unsure', 'moving'])
+    expect(state.held).toEqual(A)
+  })
+
+  it('drops the hold after 3 s without support', () => {
+    expect(expireHold(held, 100 + HOLD_FOR_MS).dropped).toBe(false)
+    const gone = expireHold(held, 101 + HOLD_FOR_MS)
+    expect(gone.dropped).toBe(true)
+    expect(gone.state).toEqual(NO_HOLD)
+    // a result arriving after that starts from nothing
+    const { state, decisions } = run([{ corners: A, t: 5000 }], held)
+    expect(decisions).toEqual(['drop+wait'])
+    expect(state.held).toBeNull()
+  })
+
+  it('unsure results never support it', () => {
+    const { decisions, state } = run(
+      [
+        { corners: A, here: 0.4, t: 1000 },
+        { corners: A, here: 0.4, t: 3000 },
+        { corners: A, here: 0.4, t: 3200 },
+      ],
+      held
+    )
+    expect(decisions).toEqual(['unsure', 'unsure', 'drop+unsure'])
+    expect(state.held).toBeNull()
+  })
+
+  it('never takes, refreshes or moves to corners that are not finite numbers', () => {
+    const bad = shift(A, Number.NaN, 0, ['topLeft'])
+    expect(cornersOff(A, bad)).toBe(1)
+    // a reference with a non-finite corner has no width to measure against: every corner is off
+    expect(cornersOff(bad, bad)).toBe(4)
+    // a confident non-finite reading is unsure: it neither starts nor supports a hold
+    expect(
+      run([
+        { corners: bad, t: 0 },
+        { corners: bad, t: 100 },
+      ]).decisions
+    ).toEqual(['unsure', 'unsure'])
+    const held = run([
+      { corners: A, t: 0 },
+      { corners: A, t: 100 },
+    ])
+    expect(held.decisions).toEqual(['wait', 'take'])
+    const after = run([{ corners: shift(A, Number.POSITIVE_INFINITY, 0), t: 200 }], held.state)
+    expect(after.decisions).toEqual(['unsure'])
+    expect(after.state.held).toEqual(A)
+  })
+})

@@ -270,3 +270,64 @@ describe('a models folder this server may not write', () => {
     expect(readdirSync(dir).sort()).toEqual(['m1'])
   })
 })
+
+describe('a frame finder (finder.json naming two networks)', () => {
+  const ff = (id: string) => ({ type: 'frame-finder' as const, id })
+  const FINDER_JSON = JSON.stringify({
+    version: 1,
+    threshold: 0.57,
+    find: { model: 'find-model.json', input: [320, 192, 3] },
+    refine: { model: 'refine-model.json', input: [64, 64, 3] },
+  })
+  const graph = (bin: string) =>
+    JSON.stringify({ format: 'graph-model', weightsManifest: [{ paths: [bin], weights: [] }] })
+
+  function makeFinder(id: string, skip: string[] = []) {
+    const dir = join(models, 'frame-finder', id)
+    mkdirSync(dir, { recursive: true })
+    const files: Record<string, string> = {
+      'finder.json': FINDER_JSON,
+      'find-model.json': graph('find.bin'),
+      'find.bin': 'f',
+      'refine-model.json': graph('refine.bin'),
+      'refine.bin': 'r',
+    }
+    for (const [name, body] of Object.entries(files)) {
+      if (!skip.includes(name)) writeFileSync(join(dir, name), body)
+    }
+    return dir
+  }
+
+  it('is served once complete, and its files resolve', async () => {
+    makeFinder('f1')
+    expect(await missingModelFiles(ff('f1'))).toEqual([])
+    await activateModel(ff('f1'))
+    expect((await readActiveModel('frame-finder'))?.id).toBe('f1')
+    for (const file of ['finder.json', 'find-model.json', 'refine.bin']) {
+      expect(await resolveModelFile('frame-finder', 'f1', file)).not.toBeNull()
+    }
+  })
+
+  it('names what is missing: the manifest, a network, a weight file', async () => {
+    makeFinder('a', ['finder.json'])
+    makeFinder('b', ['refine-model.json'])
+    makeFinder('c', ['find.bin'])
+    expect(await missingModelFiles(ff('a'))).toEqual(['finder.json'])
+    expect(await missingModelFiles(ff('b'))).toEqual(['refine-model.json'])
+    expect(await missingModelFiles(ff('c'))).toEqual(['find.bin'])
+    await expect(activateModel(ff('c'))).rejects.toBeInstanceOf(ModelFilesMissingError)
+  })
+
+  it('refuses a finder.json it cannot run', async () => {
+    const dir = makeFinder('d')
+    writeFileSync(join(dir, 'finder.json'), JSON.stringify({ version: 2, threshold: 0.5 }))
+    expect(await missingModelFiles(ff('d'))).toEqual(['finder.json (not a finder manifest)'])
+  })
+
+  it('is not served without finder.json', async () => {
+    const dir = makeFinder('e')
+    await activateModel(ff('e'))
+    rmSync(join(dir, 'finder.json'))
+    expect(await readActiveModel('frame-finder')).toBeNull()
+  })
+})

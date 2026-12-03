@@ -20,6 +20,7 @@ type Frame = {
   mode?: 'raw' | 'cropped'
   videoDimensions?: { width: number; height: number }
   detectedCorners?: Record<string, { x: number; y: number }> | null
+  cutBy?: 'markers' | 'finder'
 }
 
 const h = vi.hoisted(() => ({
@@ -201,7 +202,31 @@ describe('DockedVisionFeed: full-desk frames are not the abacus picture', () => 
     const next = mount(cropped('abacus-0', 800))
     next(cropped('abacus-1', 1000))
 
-    expect(h.visionSourceRef.current).toEqual({ type: 'image', element: shownImg() })
+    expect(h.visionSourceRef.current).toEqual({
+      type: 'image',
+      element: shownImg(),
+      trainable: true,
+    })
+  })
+
+  it("a frame cut at the frame finder's corners is read but never a training picture", () => {
+    const next = mount({ ...cropped('abacus-0', 800), cutBy: 'finder' })
+    next({ ...cropped('abacus-1', 1000), cutBy: 'finder' })
+
+    expect(shownSrc()).toBe(src('abacus-1'))
+    expect(readSrcs()).toEqual([src('abacus-1')])
+    expect(h.visionSourceRef.current).toEqual({
+      type: 'image',
+      element: shownImg(),
+      trainable: false,
+    })
+    // and back to a training picture once the markers cut it again
+    next(cropped('abacus-2', 1200))
+    expect(h.visionSourceRef.current).toEqual({
+      type: 'image',
+      element: shownImg(),
+      trainable: true,
+    })
   })
 
   it('a raw frame after a fresh cropped one keeps the same frame and reads nothing new', () => {
@@ -245,6 +270,10 @@ describe('DockedVisionFeed: full-desk frames are not the abacus picture', () => 
     expect(shownSrc()).toBe(src('abacus-2'))
     expect(readSrcs()).toEqual([src('abacus-2')])
     expect(sentData()).toContain('abacus-2')
-    expect(h.visionSourceRef.current).toEqual({ type: 'image', element: shownImg() })
+    expect(h.visionSourceRef.current).toEqual({
+      type: 'image',
+      element: shownImg(),
+      trainable: true,
+    })
   })
 })

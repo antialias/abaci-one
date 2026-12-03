@@ -11,8 +11,21 @@
  * names the id being served (404 when none is).
  */
 
-export const VISION_MODEL_TYPES = ['column-classifier', 'boundary-detector'] as const
+export const VISION_MODEL_TYPES = [
+  'column-classifier',
+  'boundary-detector',
+  'frame-finder',
+] as const
 export type VisionModelType = (typeof VISION_MODEL_TYPES)[number]
+
+/**
+ * The file every model folder of this type holds, which names the rest: a
+ * TensorFlow.js model.json, or for the frame finder its finder.json, which
+ * names its two networks' model files (frameFinderManifest.ts).
+ */
+export function modelEntryFile(type: VisionModelType): string {
+  return type === 'frame-finder' ? 'finder.json' : 'model.json'
+}
 
 export function isVisionModelType(value: unknown): value is VisionModelType {
   return typeof value === 'string' && (VISION_MODEL_TYPES as readonly string[]).includes(value)
@@ -48,7 +61,7 @@ export function modelFileUrl(
 export interface ActiveModel {
   id: string
   activatedAt: string
-  /** URL of model.json; tfjs resolves the weight files beside it. */
+  /** URL of model.json; tfjs resolves the weight files beside it. (A frame finder has none: see fileUrl.) */
   modelUrl: string
   /** URL of another file in the same model folder (e.g. preprocessing.json). */
   fileUrl: (file: string) => string
