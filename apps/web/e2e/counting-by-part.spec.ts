@@ -307,6 +307,7 @@ for (const view of [
         )
         const tick = s.locator('[data-action="counting-set"]')
         await expect(tick).toHaveAccessibleName("It's set")
+        await expect(s).toHaveAttribute('data-listening', 'true')
         await expect(s.locator('[data-element="counting-grown-line"]')).toContainText(
           `Set ${expectedOf(first)} and carry on.`
         )
@@ -330,6 +331,7 @@ for (const view of [
           'data-value',
           String(expectedOf(first))
         )
+        await expect(s).toHaveAttribute('data-listening', 'true')
         await type(expectedOf(second))
         await enter()
         await expect(
@@ -344,6 +346,7 @@ for (const view of [
           { timeout: 15000 }
         )
         await expect(s).toHaveAttribute('data-stage', 'trail')
+        await expect(s).toHaveAttribute('data-listening', 'true')
         await expect(s.locator('[data-element="counting-picture"]')).toHaveCount(0)
         await type(expectedOf(third))
         await enter()
