@@ -20,7 +20,7 @@ heroImage: /blog/column-counting/hero.jpg
 
 When a child works a problem on a real abacus, the app can watch through a phone's camera and read the beads. [Back in January](/blog/vision-powered-abacus-detection) that needed four small printed markers stuck to the corners of the abacus. Since then the camera has learned to find our 3D-printed abacus with no markers at all, and that finder is now live.
 
-Finding the abacus is only half the job, though. Before the camera can read a number, it has to know **how many columns** the abacus has and **where each one sits**. This post is about teaching it that. The full method, data and numbers are in a companion [technical report](/blog/column-counting-technical-report).
+Finding the abacus is only half the job, though. Before the camera can read a number, it has to know **how many columns** the abacus has and **where each one sits**. We call the place where each rod sits in the frame its **slot**. This post is about teaching it that. The full method, data and numbers are in a companion [technical report](/blog/column-counting-technical-report).
 
 ## Why counting columns matters
 
@@ -35,6 +35,8 @@ So a 10-column print, or a 17-column one, was read through the wrong window. Sev
 ## The chain, on one drawing
 
 Every picture in this post is a **drawing**, not a photo. We render the Studio abacus from the same design file the Studio uses to print it, on thousands of made-up desks, with clutter, lamps, hands and pens, seen by a made-up phone on a stand. Because we drew them, we know the exact answer for every picture: where the corners are, how many columns there are, and which digit each column shows.
+
+Two sets of drawings come up below. The **check drawings** are a few hundred we used while choosing settings. The **unseen drawings** are 2,424 the reader never learned from, kept back for scoring. Some scores start from **exact corners**, the true corners we know because we drew the picture; others start from **the finder's corners**, where the finder actually put them, a little off.
 
 Here is one 10-column abacus going through the whole chain.
 
@@ -58,7 +60,7 @@ Here is one 10-column abacus going through the whole chain.
 
 Here is the same 10-column drawing cut the old way and the new way. On top, the frame is squeezed into 300 × 400 and split into ten equal strips (red); the yellow lines are where the columns really are, and the strips drift off them toward the ends. Underneath, the frame keeps its real shape, and each window (green) is centred on its own column.
 
-<figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/even-vs-slot.jpg" alt="Top: the old squeezed picture with equal red strips. Bottom: the new wide picture with a green window on each column" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">Before and after, on the same drawing. Even at 4 columns, centring the window on the slot alone lifted per-column reading on our test drawings from 92.5 % to 95.0 %.</figcaption></figure>
+<figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/even-vs-slot.jpg" alt="Top: the old squeezed picture with equal red strips. Bottom: the new wide picture with a green window on each column" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">Before and after, on the same drawing. Even at 4 columns, centring the window on the slot alone lifted per-column reading on our unseen drawings from 92.5 % to 95.0 %.</figcaption></figure>
 
 ## When the counter isn't sure
 
@@ -82,7 +84,7 @@ It doesn't always get it right. Here a 17-column abacus, small and dim in the pi
 
 <figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/wrong.jpg" alt="A small dim 17-column abacus with two columns read wrong" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">A wrong number: 15 of 17 digits right, which still makes the whole number wrong.</figcaption></figure>
 
-Hands are the everyday problem. A child's fingers are often on the beads, and a column half under a finger can look like a different digit. We taught the reader that a covered column is "not a column" it should read. Here a drawn finger reaches over the two right-hand columns. The reader still reads the third one (correctly), refuses the last (?), and the app shows no number until the finger moves.
+Hands are the everyday problem. A child's fingers are often on the beads, and a column half under a finger can look like a different digit. We taught the reader that a covered column is "not a column" it should read; we call that version **gate B**. Here a drawn finger reaches over the two right-hand columns. The reader still reads the third one (correctly), refuses the last (?), and the app shows no number until the finger moves.
 
 <figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/covered.jpg" alt="A drawn hand over a 4-column abacus; three columns read, the covered one refused" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">Three columns read; the most covered one is refused, so no number is shown.</figcaption></figure>
 
@@ -90,9 +92,9 @@ Hands are the everyday problem. A child's fingers are often on the beads, and a 
 
 ## Before and after
 
-We retrained the reader on slot cuts from 12,000 drawings at every width, then scored it on 1,298 drawings it had never seen, each with every column in plain view. A number only counts as read when every column in it is read confidently; otherwise the app shows nothing and waits for the next frame.
+We retrained the reader on slot cuts from 12,000 drawings at every width, then scored it on the 1,298 unseen drawings with every column in plain view, from exact corners. "Before" is the old reader, on the same new slot cuts; with the old even split it got only 60 % right (783 of 1,298). A number only counts as read when every column in it is read confidently; otherwise the app shows nothing and waits for the next frame.
 
-| Columns | Right, before | Right, after | Wrong, before → after |
+| Columns | Right, old reader | Right, gate B | Wrong shown, old → gate B |
 |---|---|---|---|
 | 3 | 84 % | 99.5 % | 11 → 0 |
 | 4 | 78 % | 96 % | 13 → 3 |
@@ -104,20 +106,20 @@ We retrained the reader on slot cuts from 12,000 drawings at every width, then s
 | 18 – 21 | 44 % | 80 % | 17 → 5 |
 | **All** | **67 %** | **93 %** | **125 → 26** |
 
-<figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/by-count.svg" alt="Bar chart of whole numbers read right by column count, before and after retraining" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">Share of numbers read right, by width. "After" in the table is gate B, the version that refuses covered columns.</figcaption></figure>
+<figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/by-count.svg" alt="Bar chart of whole numbers read right by column count, before and after retraining" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">Share of numbers read right, by width, on unseen drawings from exact corners.</figcaption></figure>
 
 The bigger change shows up once hands and pens are allowed in the picture. Across all 2,424 unseen drawings, covered ones included, the reader that refuses covered columns showed 60 wrong numbers, against 284 before and 249 for a retrained reader that hadn't learned to refuse. The price is that it says "not sure" more often.
 
 ## Where it stands
 
-- **It is not good enough yet.** Our target is at least 99 % of numbers right, with at most one wrong number shown in 300, at 3, 4, 9 and 10 columns. On drawings with every column in plain view, the retrained reader reaches that only at 3 columns. At 10 columns it gets about 92 % right. Reaching the target at every width is its own piece of work, after the soroban.
+- **It is not good enough yet.** Our target is at least 99 % of numbers right, with at most one wrong number shown in 300, at 3, 4, 9 and 10 columns. On drawings with every column in plain view and exact corners, the retrained reader reaches that only at 3 columns. At 10 columns it gets about 92 % right. With the corners shaken the way the finder can be off, even 3 columns falls to 96 % (210 of 218, 2 wrong shown), so the target isn't met at any width. Reaching the target at every width is its own piece of work, after the 17-column soroban project.
 - **Every number here is measured on drawings.** Drawings have no lens distortion, no smudges and no real lighting surprises. A real room will be harder, and we haven't scored it.
-- **It isn't switched on for everyone.** The marker-free finder is live. Column counting and slot cuts are being tried at home on our own printed abaci. Nothing changes in the app for anyone else until that try goes well.
+- **It isn't switched on for everyone.** The marker-free finder is live. Column counting and slot cuts are ready to try at home on our own printed abaci. Nothing changes in the app for anyone else until that try goes well.
 - **The app has one advantage the drawings can't show.** It waits for three frames in a row to agree before it accepts a number. That should catch many one-frame mistakes, but we can't measure that on still pictures.
 
 ## What's next
 
-- **The reader.** The mistakes we measured come mostly from columns partly covered by a hand or a pen, from heaven beads caught partway along their travel, and from abaci that are very small in the picture. Each of those is something more targeted training can work on.
+- **The reader.** The mistakes we measured come mostly from columns partly covered by a hand or a pen, from heaven beads (the single bead above the bar, worth 5) caught partway along their travel, and from abaci that are very small in the picture. Each of those is something more targeted training can work on.
 - **A real room.** Trying it on real prints, at real desks, is the test that counts.
 - **The 17-column soroban.** A standard soroban is a different abacus from a Studio print, often 17 columns wide. It is the next project.
 

@@ -15,7 +15,7 @@ tags:
   - abacus-studio
   - research
 featured: false
-heroImage: /blog/column-counting/hero.jpg
+heroImage: /blog/column-counting/hero-report.jpg
 ---
 
 # Counting and Reading the Columns of a 3D-Printed Abacus: A Technical Report
@@ -31,10 +31,10 @@ We replaced that with a chain that (1) counts the columns with a small convoluti
 All results are measured on rendered drawings, never on photographs:
 
 - **Counting.** On 210 full-view check drawings, the counter is right on 210 of 210 from exact corners. From the marker-free frame finder's corners it is right on 207, says "not sure" on 3, and is never wrong and sure. The same drawings were used to choose its settings.
-- **Reading.** On 1,298 unseen drawings with no column covered, whole numbers read right rise from 67.3 % to 93.2 %, and wrong numbers shown fall from 125 to 26. Across all 2,424 unseen drawings, covered ones included, a reader that learned to refuse covered columns shows 60 wrong numbers, against 284 before.
-- **Target.** The target was at least 99 % of whole numbers right, with at most 1 wrong number accepted in 300, at 3, 4, 9 and 10 columns. It is **not met**: the reader reaches it at 3 columns only.
+- **Reading.** On 1,298 unseen drawings with no column covered, from exact corners, whole numbers read right rise from 67.3 % to 93.2 %, and wrong numbers shown fall from 125 to 26. Across all 2,424 unseen drawings, covered ones included, a reader that learned to refuse covered columns shows 60 wrong numbers, against 284 before.
+- **Target.** The target was at least 99 % of whole numbers right, with at most 1 wrong number accepted in 300, at 3, 4, 9 and 10 columns. It is **not met**: from exact corners the reader reaches it at 3 columns only, and with corners shaken the way the finder can be off, not even there (96 % at 3 columns).
 
-The marker-free finder is live in the app. The counting and slot-cut chain is in testing on our own prints and is not yet switched on for anyone else.
+The marker-free finder is live in the app. The counting and slot-cut chain is ready to try at home on our own printed abaci and is not yet switched on for anyone else.
 
 ## 1. Setting
 
@@ -69,11 +69,13 @@ All training and scoring uses **rendered drawings** of the Studio abacus. No pho
 - **Labels.** Every picture carries exact labels from the render pose: the quad corners and which of them are hidden, the column count, each slot's centre line and how much of it is covered, the bead positions and the digits.
 - **Checks.** Every label re-projects to within 0.01 px. A homography from the quad alone puts the slots back on the layout to within 0.05 mm. OpenCV's ArUco detector finds the drawn markers exactly where they are labelled. Contact sheets were reviewed by eye.
 
-| Set | Abacus pictures | No-abacus pictures | Used for |
+| Set | With an abacus | Without | Used for |
 |---|---|---|---|
-| Training | 15,000 | 3,000 | training; pictures 12,000–14,999 are kept back as an unseen scoring slice for the reader |
-| Check | 400 | 400 | choosing every setting and threshold |
-| Held back | 400 | 600 | not yet read: scored once, at the end |
+| Training | 14,242 | 3,750 | training; pictures 12,000–14,999 are kept back as an unseen scoring slice for the reader |
+| Check | 381 | 419 | choosing every setting and threshold |
+| Held back | 400 drawn; not read | not read | scored once, at the end |
+
+Counts for the training and check sets are from their labels. About 5 % of the main drawings are desk and clutter with no abacus, by design; the rest of "without" are separate no-abacus sets. Training also has 8 drawings set aside for broken labels. The held-back set's size is the number drawn; its pictures and labels have not been opened.
 
 Two subsets are used throughout:
 
@@ -193,7 +195,7 @@ At 4 columns this is exactly the previous window (same scale, same 72 × 384 px,
 
 <figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/even-vs-slot.jpg" alt="Top: the old 300 × 400 picture of a 10-column abacus with equal strips in red and the true slots in yellow. Bottom: the slot canvas with a green window on each slot" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">Figure 5. One 10-column check drawing (exact corners). Top: the previous 300 × 400 straightening and its equal strips (red) against the true slot centres (yellow). Bottom: the slot canvas and its windows.</figcaption></figure>
 
-**Choosing the window.** The window was chosen on the check set using the previous reader and exact corners, with whole numbers right as the measure. Six windows were compared. Their scores on the check set's 171 clear pictures, then the unseen slice's 1,298 clear pictures:
+**Choosing the window.** The window was chosen on the check set using the previous reader and exact corners, with whole numbers right as the measure. Thirteen windows were tried on the check set; six are shown. Their scores on the check set's 171 clear pictures, then the unseen slice's 1,298 clear pictures:
 
 | Window | Check (171) | Unseen slice (1,298) |
 |---|---|---|
@@ -215,7 +217,7 @@ With no retraining, the previous reader on slot cuts reads **92.2 % of columns**
 ### 6.2 The retrain
 
 - **Recipe.** The previous reader's own training script, unchanged:
-  - warm start from the previous weights;
+  - warm start from the same base model the previous reader started from (not from the previous reader's weights);
   - learning rate 3 × 10<sup>−4</sup>, 30 epochs;
   - **66,677 slot cuts** from training pictures 0–11,999 added as a fourth data source.
 - **The new cuts.**
@@ -232,7 +234,7 @@ The gate decides whether a column picture is a readable column at all. We traine
 - **Gate A** follows the previous gate's recipe: 124,198 column pictures (including clear slot cuts) and 8,796 non-column pictures, 18 epochs. On its validation pictures it accepts 99.2 % of columns and wrongly accepts 1.7 % of non-columns.
 - **Gate B** also counts **slot cuts whose slot is at least 4/9 covered** (by a hand, card or pen) as non-columns. That brings the non-column set to 19,098 pictures; it trained for 26 epochs. It accepts 98.8 % of columns and wrongly accepts 2.7 % of non-columns. Those non-columns now include the hard, partly covered cases.
 
-<figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/tiles-covered-refused.jpg" alt="Eight partly covered column pictures, all refused by gate B" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">Figure 7. Columns from the unseen slice with at least 30 % of the slot covered, refused by gate B. Of 22,696 columns in the slice, gate B refuses 3,075 at this level of cover.</figcaption></figure>
+<figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/tiles-covered-refused.jpg" alt="Eight partly covered column pictures, all refused by gate B" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">Figure 7. Columns from the unseen slice with at least 30 % of the slot covered, refused by gate B. Gate B refuses 3,075 of the 3,191 columns in the slice that are at least 30 % covered.</figcaption></figure>
 
 ### 6.4 Results
 
@@ -279,7 +281,7 @@ The gate decides whether a column picture is a readable column at all. We traine
 | Retrained, gate A | 1,470 | 249 | 705 |
 | Retrained, gate B | 1,354 | **60** | 1,010 |
 
-**With shaken corners** (the finder's error, simulated), clear pictures (1,298):
+**With shaken corners**, clear pictures (1,298). The corners are shaken more widely than the finder's measured error: 10 % of samples at a standard deviation of 2.5–7 mm, against the finder's measured 0.4 mm (at most 5 mm). At 3 columns gate B gets 210 of 218 right with 2 wrong shown (96 %).
 
 | Reader | Right | Wrong shown |
 |---|---|---|
@@ -329,16 +331,16 @@ This was measured on the scoring slice itself, so it is not a chosen setting. It
 
 <figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/wrong.jpg" alt="A small dim 17-column check drawing read with two wrong digits" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">Figure 10. A wrong number shown (check set, end to end). The abacus is small and dim, and two columns are misread (red). The true digits are underneath in grey.</figcaption></figure>
 
-<figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/tiles-wrong.jpg" alt="Eight single columns read wrong with confidence above the floor" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">Figure 11. Uncovered columns from the unseen slice that gate B read wrong with confidence above the floor: 135 of 22,696.</figcaption></figure>
+<figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/tiles-wrong.jpg" alt="Eight single columns read wrong with confidence above the floor" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">Figure 11. Uncovered columns from the unseen slice that gate B read wrong with confidence above the floor: 135 of 17,493 uncovered columns. These eight come from pictures with no hand or object anywhere on the abacus.</figcaption></figure>
 
 Measured unless marked:
 
 - **Covered slots** produce most of the wrong numbers accepted. That is why gate B exists, and why it trades "wrong" for "not sure".
 - **Heaven beads partway along their travel.**
   - The drawings count a heaven bead as set once its gap is at least 60 % of its free travel, so a set and an unset heaven bead can sit only 2 mm apart.
-  - On the previous reader, heaven errors outnumber earth errors: 858 against 466.
+  - On the previous reader, heaven errors outnumber earth errors on uncovered columns: 858 against 466.
   - Retraining cut wrong heaven reads at 3–4 mm from the bar from 12.9 % to 1.8 %.
-- **A small abacus in the picture.** Below 20 px per slot, the retrained reader is wrong on 4.3 % of columns; at 30 px and above, on 0.3–0.8 %.
+- **A small abacus in the picture.** On uncovered columns, the retrained reader is wrong on 4.3 % below 20 px per slot, 1.2 % at 20–30 px, 1.1 % at 30–45 px, 0.4 % at 45–70 px and 0.8 % at 70 px and above.
 - **Hidden corners.**
   - The finder finds the frame in only 33 of 112 check pictures with a corner hidden.
   - The counter's one confident error is on a picture with two corners hidden.
@@ -346,7 +348,7 @@ Measured unless marked:
 
 ## 8. In the app (in testing)
 
-The browser side is built and is being tried on our own 4-column prints. Nothing is served to other users yet.
+The browser side is built and is ready to try at home on our own 4-column prints. Nothing is served to other users yet.
 
 - **The phone.**
   - It loads the counter, converted to TensorFlow.js, only when needed.
@@ -362,20 +364,22 @@ The browser side is built and is being tried on our own 4-column prints. Nothing
   - The retrained reader: the same 733 of 733 digits on the TypeScript cut as on the Python one.
 - **Cost**, in Chromium on a laptop:
   - The counter takes about 11 ms a run on WebGL. The first run spends 4–5 s compiling shaders, and frames go uncounted until then.
-  - The slot canvas plus its JPEG takes 7 ms at 4 columns and 29 ms at 21.
+  - The slot canvas warp (OpenCV.js `warpPerspective`, without the JPEG) takes a median 1.4 ms at 4 columns, 3.8 ms at 13 and 5.9 ms at 21, on 64 check drawings. The JS warp it replaced took 6–30 ms.
   - Not yet measured on a phone or in WebKit.
 
 ## 9. Limitations
 
-- **Drawings only.** Everything above is measured on rendered drawings, which have no lens distortion and no real lighting quirks. The chain is being tried on our own printed abaci at home, but we have no real-photo scores to report.
+- **Drawings only.** Everything above is measured on rendered drawings, which have no lens distortion and no real lighting quirks. The chain is ready to try at home on our own printed abaci, but we have no real-photo scores to report.
 - **The check set did double duty.** The counter's settings were chosen on the same check set that scores it. The held-back set has not been read yet.
+- **Exact corners.** The whole-number scores on the unseen slice start from exact corners unless marked; with shaken corners they are lower (§6.4).
+- **The unseen slice is not fully held out for gate B.** Gate B was built after we saw covered slots fail on that slice, so its scores there, the 60 wrong numbers included, are not a clean held-out result. No pictures leaked: gate B's training cuts come from training pictures 0–11,999 only.
 - **Runs vary.** Training isn't repeatable from run to run. In earlier work, the same command gave 97.2 % one time and 98.4 % the next. Each number here is one run.
 - **Not every count is well sampled.** Counts other than 3, 4, 9 and 10 have only 23–42 clear pictures each in the unseen slice.
-- **The target is not met.** At least 99 % of numbers right with at most 1 wrong in 300 holds only at 3 columns. At 4, 9 and 10 columns it reaches 95.6 %, 94.6 % and 91.9 % right.
+- **The target is not met.** At least 99 % of numbers right with at most 1 wrong in 300 holds only at 3 columns, from exact corners. At 4, 9 and 10 columns it reaches 95.6 %, 94.6 % and 91.9 % right.
 
 ## 10. Next steps
 
-- **How this stage closes.** It closes on a docked try with our 4-column prints. The whole-number target at every width becomes its own piece of work, after the soroban.
+- **How this stage closes.** It closes on a docked try with our 4-column prints. The whole-number target at every width becomes its own piece of work, after the 17-column soroban project.
 - **The reader.** Target heaven beads near the threshold, small abaci and partial cover. Then choose an accept floor on the check set, not on the scoring slice.
 - **Real pictures.** Score the finder, the counter and the reader on photographs of real prints, named in advance, and keep them apart from the drawing scores.
 - **The held-back set.** Score once, when the models are final.

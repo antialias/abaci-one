@@ -38,7 +38,7 @@
 <rect x="679.9" y="86.1" width="20.1" height="187.9" fill="#5ac85a"/>
 <text x="668.9" y="292" text-anchor="middle" fill="#333">18–21</text>
 <text x="386" y="314" text-anchor="middle" fill="#555">columns on the abacus</text>
-<rect x="52" y="10" width="12" height="12" fill="#9aa0a6"/><text x="68" y="21" fill="#333">Before (today's reader)</text>
+<rect x="52" y="10" width="12" height="12" fill="#9aa0a6"/><text x="68" y="21" fill="#333">Old reader</text>
 <rect x="252" y="10" width="12" height="12" fill="#6fb3ff"/><text x="268" y="21" fill="#333">Retrained, gate A</text>
 <rect x="452" y="10" width="12" height="12" fill="#5ac85a"/><text x="468" y="21" fill="#333">Retrained, gate B</text>
 </svg>
