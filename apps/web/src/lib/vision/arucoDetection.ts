@@ -138,6 +138,8 @@ export interface MarkerDetectionResult {
   quadCorners: QuadCorners | null
   /** The marker whose centre in quadCorners was placed from the other three, if one was */
   inferredMarkerId: number | null
+  /** The pixels the markers were looked for in (detectMarkers on a video), for cutting the same frame */
+  pixels?: ImageData
 }
 
 function noMarkers(): MarkerDetectionResult {
@@ -352,7 +354,7 @@ export function detectMarkers(
   ctx.drawImage(video, 0, 0)
   const imageData = ctx.getImageData(0, 0, tempCanvas.width, tempCanvas.height)
 
-  return detectMarkersFromImageData(imageData)
+  return { ...detectMarkersFromImageData(imageData), pixels: imageData }
 }
 
 /**
