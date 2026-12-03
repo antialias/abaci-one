@@ -72,9 +72,9 @@ ID="${POSITIONAL[1]}"
 # modelEntryFile): model.json, or a frame finder's finder.json, which names two
 # model files (src/lib/vision/frameFinderManifest.ts).
 case "$TYPE" in
-  column-classifier | boundary-detector) ENTRY=model.json ;;
+  column-classifier | boundary-detector | column-counter) ENTRY=model.json ;;
   frame-finder) ENTRY=finder.json ;;
-  *) echo "Unknown model type: $TYPE (column-classifier, boundary-detector or frame-finder)" >&2; exit 2 ;;
+  *) echo "Unknown model type: $TYPE (column-classifier, boundary-detector, column-counter or frame-finder)" >&2; exit 2 ;;
 esac
 # Same rule as the server's (src/lib/vision/activeModel.ts isModelId).
 if ! printf '%s' "$ID" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'; then
