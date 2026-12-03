@@ -6,6 +6,7 @@
  */
 
 import type { QuadCorners } from '@/types/vision'
+import { slotCanvasMap, slotCanvasSize } from './slotCut'
 
 // OpenCV.js types (minimal subset we need)
 declare global {
@@ -17,6 +18,7 @@ declare global {
       CV_8UC4: number
       CV_32FC1: number
       CV_32FC2: number
+      CV_64FC1: number
       getPerspectiveTransform: (src: CvMat, dst: CvMat) => CvMat
       warpPerspective: (
         src: CvMat,
@@ -31,7 +33,9 @@ declare global {
       COLOR_RGBA2RGB: number
       COLOR_RGB2RGBA: number
       INTER_LINEAR: number
+      WARP_INVERSE_MAP: number
       BORDER_CONSTANT: number
+      BORDER_REPLICATE: number
       onRuntimeInitialized?: () => void
     }
   }
@@ -214,16 +218,11 @@ export function rectifyQuadrilateral(
   const imageData = tempCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height)
 
   // Create OpenCV matrices
-  let srcMat: CvMat | null = null
-  let dstMat: CvMat | null = null
   let srcPoints: CvMat | null = null
   let dstPoints: CvMat | null = null
   let transformMatrix: CvMat | null = null
 
   try {
-    // Source image
-    srcMat = cv.matFromImageData(imageData)
-
     // Source points mapping
     // When rotate180=true (Desk View): swap diagonally so output is 180° rotated
     // When rotate180=false (normal phone): direct mapping, no rotation
@@ -269,15 +268,12 @@ export function rectifyQuadrilateral(
     // Calculate perspective transform matrix
     transformMatrix = cv.getPerspectiveTransform(srcPoints, dstPoints)
 
-    // Create output matrix
-    dstMat = new cv.Mat(outputHeight, outputWidth, cv.CV_8UC4)
-
     // Apply perspective warp
-    cv.warpPerspective(
-      srcMat,
-      dstMat,
+    const outputData = warpImageData(
+      imageData,
       transformMatrix,
-      { width: outputWidth, height: outputHeight },
+      outputWidth,
+      outputHeight,
       cv.INTER_LINEAR,
       cv.BORDER_CONSTANT
     )
@@ -285,8 +281,6 @@ export function rectifyQuadrilateral(
     // Copy result to canvas
     const outputCtx = canvas.getContext('2d')
     if (!outputCtx) return false
-
-    const outputData = new ImageData(new Uint8ClampedArray(dstMat.data), outputWidth, outputHeight)
     outputCtx.putImageData(outputData, 0, 0)
 
     return true
@@ -295,11 +289,64 @@ export function rectifyQuadrilateral(
     return false
   } finally {
     // Clean up OpenCV matrices
-    srcMat?.delete()
-    dstMat?.delete()
     srcPoints?.delete()
     dstPoints?.delete()
     transformMatrix?.delete()
+  }
+}
+
+/** OpenCV.js's warpPerspective of an RGBA picture through M into a new width × height picture */
+function warpImageData(
+  imageData: ImageData,
+  M: CvMat,
+  width: number,
+  height: number,
+  flags: number,
+  border: number
+): ImageData {
+  const cv = window.cv
+  let src: CvMat | null = null
+  let dst: CvMat | null = null
+  try {
+    src = cv.matFromImageData(imageData)
+    dst = new cv.Mat(height, width, cv.CV_8UC4)
+    cv.warpPerspective(src, dst, M, { width, height }, flags, border)
+    return new ImageData(new Uint8ClampedArray(dst.data), width, height)
+  } finally {
+    src?.delete()
+    dst?.delete()
+  }
+}
+
+/**
+ * The slot canvas for n columns (Gitea #68, slotCut.ts) from one frame's pixels, as Python's
+ * slotcut.py makes it: canvas px -> picture px through M = H · A, bilinear, the edge pixel
+ * repeated outside the frame. RGBA, opaque. Null when OpenCV isn't ready or the warp fails.
+ */
+export function warpSlotCanvasCv(
+  pixels: ImageData,
+  corners: QuadCorners,
+  n: number
+): ImageData | null {
+  if (!isOpenCVReady()) return null
+  const cv = window.cv
+  const { width, height } = slotCanvasSize(n)
+  let M: CvMat | null = null
+  try {
+    M = cv.matFromArray(3, 3, cv.CV_64FC1, Array.from(slotCanvasMap(corners, n)))
+    return warpImageData(
+      pixels,
+      M,
+      width,
+      height,
+      cv.INTER_LINEAR | cv.WARP_INVERSE_MAP,
+      cv.BORDER_REPLICATE
+    )
+  } catch (err) {
+    console.error('[perspectiveTransform] Slot canvas failed:', err)
+    return null
+  } finally {
+    M?.delete()
   }
 }
 

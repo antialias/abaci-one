@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { QuadCorners } from '@/types/vision'
 import { frameColumnFields, isColumnCount } from '../frameColumns'
+import { apply3 } from '../frameFinder'
 import {
   COLUMN_H,
   COLUMN_W,
@@ -16,7 +17,7 @@ import {
   slotCanvasSize,
   slotDividers,
   slotWindowLeft,
-  warpSlotCanvas,
+  slotCanvasMap,
 } from '../slotCut'
 
 describe('the slot canvas', () => {
@@ -49,16 +50,8 @@ describe('the slot canvas', () => {
     expect(d[3] - d[2]).toBeCloseTo(13 / quadWidthMm(5))
   })
 
-  it('is the picture itself when the corners sit where the canvas puts them', () => {
+  it('maps the canvas onto itself when the corners sit where the canvas puts them', () => {
     const n = 3
-    const { width, height } = slotCanvasSize(n)
-    const data = new Uint8ClampedArray(width * height * 4)
-    for (let i = 0; i < width * height; i++) {
-      data[i * 4] = i % 251
-      data[i * 4 + 1] = (i * 7) % 253
-      data[i * 4 + 2] = (i * 13) % 255
-      data[i * 4 + 3] = 9
-    }
     const W = quadWidthMm(n)
     const at = (x: number, y: number) => ({ x: (x + 1) * SLOT_SX, y: (y + 1) * SLOT_SY })
     const corners: QuadCorners = {
@@ -67,15 +60,16 @@ describe('the slot canvas', () => {
       bottomRight: at(W, QUAD_DEPTH_MM),
       bottomLeft: at(0, QUAD_DEPTH_MM),
     }
-    const canvas = warpSlotCanvas({ width, height, channels: 4, data }, corners, n)
-    expect(canvas).toMatchObject({ width, height, channels: 4 })
-    let off = 0
-    for (let i = 0; i < width * height; i++) {
-      for (let c = 0; c < 3; c++)
-        off = Math.max(off, Math.abs(canvas.data[i * 4 + c] - data[i * 4 + c]))
-      expect(canvas.data[i * 4 + 3]).toBe(255)
+    const m = slotCanvasMap(corners, n)
+    for (const [x, y] of [
+      [0, 0],
+      [123, 45],
+      [246, 409],
+    ]) {
+      const [px, py] = apply3(m, [x, y])
+      expect(px).toBeCloseTo(x, 3)
+      expect(py).toBeCloseTo(y, 3)
     }
-    expect(off).toBeLessThanOrEqual(1)
   })
 })
 

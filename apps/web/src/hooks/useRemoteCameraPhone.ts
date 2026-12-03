@@ -7,10 +7,9 @@ import {
   isOpenCVReady,
   loadOpenCV,
   rectifyQuadrilateralToBase64,
+  warpSlotCanvasCv,
 } from '@/lib/vision/perspectiveTransform'
-import { rgbaPixels } from '@/lib/vision/cvPort'
 import type { FrameColumnsBy } from '@/lib/vision/frameColumns'
-import { warpSlotCanvas } from '@/lib/vision/slotCut'
 import type { QuadCorners } from '@/types/vision'
 import type { FrameCutBy } from './useRemoteCameraDesktop'
 
@@ -731,7 +730,7 @@ export function useRemoteCameraPhone(
       const sessionId = sessionIdRef.current
       if (!socket || !sessionId || !isConnectedRef.current) return
       if (frameModeRef.current !== 'cropped' || calibrationRef.current) return
-      if (corners && !slots && !opencvReadyRef.current) return
+      if (corners && !opencvReadyRef.current) return
 
       const now = performance.now()
       if (now - lastFrameTimeRef.current < 1000 / targetFps) return
@@ -818,17 +817,13 @@ export function useRemoteCameraPhone(
 
 /** The slot canvas for the frame's pixels at these corners and count, as base64 JPEG (no prefix) */
 function slotCanvasJpeg(slots: SlotCut, corners: QuadCorners, quality: number): string | null {
-  try {
-    const { width, height, data } = warpSlotCanvas(rgbaPixels(slots.pixels), corners, slots.columns)
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return null
-    ctx.putImageData(new ImageData(data, width, height), 0, 0)
-    return canvas.toDataURL('image/jpeg', quality).split(',')[1] ?? null
-  } catch (err) {
-    console.error('[RemoteCameraPhone] Failed to cut on the slots:', err)
-    return null
-  }
+  const picture = warpSlotCanvasCv(slots.pixels, corners, slots.columns)
+  if (!picture) return null
+  const canvas = document.createElement('canvas')
+  canvas.width = picture.width
+  canvas.height = picture.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.putImageData(picture, 0, 0)
+  return canvas.toDataURL('image/jpeg', quality).split(',')[1] ?? null
 }

@@ -10,7 +10,8 @@
  *  1. The phone straightens the quad onto the slot canvas: SX = 300 / 61.5 px/mm across and
  *     SY = 400 / 86.5 px/mm down (today's 4-column cut's scale), with a 1 mm pad all round, so
  *     the canvas grows with n (310 × 410 at 4 columns, 1388 × 410 at 21). Bilinear, the edge
- *     pixel repeated outside the frame. It sends the canvas as a JPEG at quality 0.8.
+ *     pixel repeated outside the frame: OpenCV.js's warpPerspective through slotCanvasMap
+ *     (warpSlotCanvasCv in perspectiveTransform.ts). It sends the canvas as a JPEG at 0.8.
  *  2. The laptop cuts each slot's 72 × 384 px window (14.76 × 83.04 mm, today's 4-column column),
  *     left edge round((11.25 + 13 k + 1) · SX − 35.5), top edge 13, turns it grey
  *     (0.299 R + 0.587 G + 0.114 B, rounded) and shrinks it to 64 × 128 (OpenCV's INTER_AREA).
@@ -19,7 +20,7 @@
  */
 
 import type { QuadCorners } from '@/types/vision'
-import { type Pixels, resizeAreaWindow, toInt, warpLinear } from './cvPort'
+import { type Pixels, resizeAreaWindow, toInt } from './cvPort'
 import { type Mat3, mul3, perspective, type Quad } from './frameFinder'
 
 export const SLOT_SX = 300 / 61.5
@@ -78,26 +79,6 @@ export function slotCanvasMap(corners: QuadCorners, n: number): Mat3 {
     quadOf(corners)
   )
   return mul3(mmToPicture, [1 / SLOT_SX, 0, -PAD_MM, 0, 1 / SLOT_SY, -PAD_MM, 0, 0, 1])
-}
-
-/**
- * The slot canvas for n columns from a picture (RGBA, or any channel order with 3 channels): the
- * same channel order out, and for RGBA an opaque alpha.
- */
-export function warpSlotCanvas(
-  picture: Pixels,
-  corners: QuadCorners,
-  n: number
-): { width: number; height: number; channels: number; data: Uint8ClampedArray<ArrayBuffer> } {
-  const { width, height } = slotCanvasSize(n)
-  const channels = picture.channels === 4 ? 4 : 3
-  const data = new Uint8ClampedArray(width * height * channels)
-  warpLinear(picture, slotCanvasMap(corners, n), width, height, 'replicate', {
-    data,
-    channels,
-    take: [0, 1, 2],
-  })
-  return { width, height, channels, data }
 }
 
 /** Slot k's window's left edge on the canvas, px */
