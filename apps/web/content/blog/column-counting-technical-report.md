@@ -34,7 +34,7 @@ All results are measured on rendered drawings, never on photographs:
 - **Reading.** On 1,298 unseen drawings with no column covered, from exact corners, whole numbers read right rise from 67.3 % to 93.2 %, and wrong numbers shown fall from 125 to 26. Across all 2,424 unseen drawings, covered ones included, a reader that learned to refuse covered columns shows 60 wrong numbers, against 284 before.
 - **Target.** The target was at least 99 % of whole numbers right, with at most 1 wrong number accepted in 300, at 3, 4, 9 and 10 columns. It is **not met**: from exact corners the reader reaches it at 3 columns only, and with corners shaken the way the finder can be off, not even there (96 % at 3 columns).
 
-The marker-free finder is live in the app. The counting and slot-cut chain is ready to try at home on our own printed abaci and is not yet switched on for anyone else.
+The marker-free finder is live in the app. The counting and slot-cut chain is being tried at home on our own printed abaci and is not yet switched on for anyone else.
 
 ## 1. Setting
 
@@ -348,7 +348,7 @@ Measured unless marked:
 
 ## 8. In the app (in testing)
 
-The browser side is built and is ready to try at home on our own 4-column prints. Nothing is served to other users yet.
+The browser side is built and is being tried at home on our own 4-column prints. Nothing is served to other users yet.
 
 - **The phone.**
   - It loads the counter, converted to TensorFlow.js, only when needed.
@@ -369,7 +369,7 @@ The browser side is built and is ready to try at home on our own 4-column prints
 
 ## 9. Limitations
 
-- **Drawings only.** Everything above is measured on rendered drawings, which have no lens distortion and no real lighting quirks. The chain is ready to try at home on our own printed abaci, but we have no real-photo scores to report.
+- **Drawings only.** Everything above is measured on rendered drawings, which have no lens distortion and no real lighting quirks. The chain is being tried at home on our own printed abaci, but we have no real-photo scores to report.
 - **The check set did double duty.** The counter's settings were chosen on the same check set that scores it. The held-back set has not been read yet.
 - **Exact corners.** The whole-number scores on the unseen slice start from exact corners unless marked; with shaken corners they are lower (§6.4).
 - **The unseen slice is not fully held out for gate B.** Gate B was built after we saw covered slots fail on that slice, so its scores there, the 60 wrong numbers included, are not a clean held-out result. No pictures leaked: gate B's training cuts come from training pictures 0–11,999 only.

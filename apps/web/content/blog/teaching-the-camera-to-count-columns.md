@@ -114,7 +114,7 @@ The bigger change shows up once hands and pens are allowed in the picture. Acros
 
 - **It is not good enough yet.** Our target is at least 99 % of numbers right, with at most one wrong number shown in 300, at 3, 4, 9 and 10 columns. On drawings with every column in plain view and exact corners, the retrained reader reaches that only at 3 columns. At 10 columns it gets about 92 % right. With the corners shaken the way the finder can be off, even 3 columns falls to 96 % (210 of 218, 2 wrong shown), so the target isn't met at any width. Reaching the target at every width is its own piece of work, after the 17-column soroban project.
 - **Every number here is measured on drawings.** Drawings have no lens distortion, no smudges and no real lighting surprises. A real room will be harder, and we haven't scored it.
-- **It isn't switched on for everyone.** The marker-free finder is live. Column counting and slot cuts are ready to try at home on our own printed abaci. Nothing changes in the app for anyone else until that try goes well.
+- **It isn't switched on for everyone.** The marker-free finder is live. Column counting and slot cuts are being tried at home on our own printed abaci. Nothing changes in the app for anyone else until that try goes well.
 - **The app has one advantage the drawings can't show.** It waits for three frames in a row to agree before it accepts a number. That should catch many one-frame mistakes, but we can't measure that on still pictures.
 
 ## What's next
