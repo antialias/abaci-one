@@ -324,7 +324,11 @@ export default function RemoteCameraPage() {
         const detectStart = performance.now()
         const result = detectMarkers(video, frame)
         const finder = finderRef.current
-        const finderStarts = finder !== null && !finderBusyRef.current
+        // The finder runs only when the markers give no quad, so a phone reading a print with
+        // markers does no extra work. A local trial (trial log on) runs it on every frame, so its
+        // log holds marker-labelled frames to score the finder against.
+        const finderStarts =
+          finder !== null && !finderBusyRef.current && (!result.quadCorners || TRIAL_LOG_ENABLED)
         const logged = trialRecorderRef.current?.(result, frame, performance.now() - detectStart, {
           finderOn: finder !== null,
           finderStarts,
