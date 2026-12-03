@@ -47,6 +47,9 @@ describe('layoutTrail', () => {
       const second = l.nodes.filter((x) => x.y === y2)
       expect(second[0].kind).toBe('join')
       expect(second[0].offset).toBe(first)
+      // Set in from the start's column: a start picture's line under the
+      // start box passes clear of the dot (F5), by more than the dot's room
+      expect(second[0].x - l.nodes[0].x).toBeGreaterThanOrEqual(30)
       expect(second[second.length - 1]).toMatchObject({ kind: 'end', offset: n })
       expect(l.turn).not.toBeNull()
     }

@@ -8,7 +8,7 @@
  *
  * - 1 to 4 hops: one row, full size.
  * - 5 to 10 hops: two rows, small; the first holds ⌈n/2⌉ hops, the second
- *   starts with a continuation dot.
+ *   starts with a continuation dot, set in from the start's column.
  * - Zoomed out: a running sum whose run holds more than one stretch in the
  *   part (`pips` with two or more labels): the first three hops and the
  *   last are drawn, three dots stand for those between, and a pip for each
@@ -98,6 +98,8 @@ const PIP_GAP = 6
 const PIP_TOP = 34
 const PIP_ROW = 30
 const PIPS_PER_ROW = 10
+/** Where the second row's first dot sits: clear of the start box's column (x 26) */
+const ROW2_X0 = 62
 
 /** Evenly spaced x from x0 to x1, `n` intervals */
 const spread = (x0: number, x1: number, n: number): number[] =>
@@ -211,7 +213,9 @@ export function layoutTrail(input: TrailInput): TrailLayout {
   const y1 = 120
   const y2 = 230
   const xa = spread(26, W - 30, first)
-  const xb = spread(26, W - 34, n - first)
+  // The second row starts in from the start box's column, so a start's
+  // picture hanging on its line under the start box never runs through it
+  const xb = spread(ROW2_X0, W - 34, n - first)
   const nodes: TrailNode[] = [
     ...xa.map((x, offset) => ({
       kind: (offset === 0 ? 'start' : 'stop') as TrailNode['kind'],
