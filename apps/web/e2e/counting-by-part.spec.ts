@@ -686,9 +686,6 @@ for (const size of SIZES) {
         {
           const { playerId, content } = await session(9)
           players.push(playerId)
-          // The debug kid has no tens past 10−5: relaxed, a run is one stretch,
-          // never zoomed and never four digits (review F3)
-          if ((content as { relaxed?: boolean }).relaxed) return
           const run = content.runs[content.items[0].run]
           const atFour = content.items.findIndex((i) => valueAt(run, i.count) >= 1000)
           for (let i = 0; i < content.items.length; i++) {

@@ -311,9 +311,9 @@ describe('the draw', () => {
       newId
     )
     expect(none.relaxed).toBe(true)
-    // Relaxed, every run is one stretch, fresh from its start (review F3)
-    expect(none.items.map((i) => [i.from, i.count])).toEqual([0, 1, 2, 3, 4].map(() => [0, 10]))
-    expect(none.runs).toHaveLength(5)
+    // Relaxed, a running sum keeps its run whole: the level is its length
+    expect(none.items.map((i) => i.count)).toEqual([10, 20, 30, 40, 50])
+    expect(none.runs).toHaveLength(1)
   })
 
   it('the running levels: 6 and 7 repeat their one stretch, 8 restarts after four checkpoints, 9 after ten', () => {
