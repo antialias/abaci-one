@@ -76,6 +76,12 @@ describe("the grown-up's line over a held stretch (C97, C98)", () => {
       'Taking away 1 to 10 from 55 gets to 0. Set 0 and carry on.'
     )
   })
+  it("a run's last stretch: nothing to set, the next run starts from its own start (F1)", () => {
+    expect(heldLineWords(up, item(0, 3), false)).toBe('Counting by 3 from 12 gets to 21.')
+    expect(heldLineWords(sumDown, item(0, 10), false)).toBe(
+      'Taking away 1 to 10 from 55 gets to 0.'
+    )
+  })
 })
 
 describe('the summary and the cards (C82, CB7)', () => {
@@ -92,8 +98,8 @@ describe('the summary and the cards (C82, CB7)', () => {
     expect(stretchShortWords([3, 3, 3], 21, false)).toBe('+3 → 21')
     expect(stretchShortWords([-4, -4], 39, false)).toBe('−4 → 39')
     expect(stretchShortWords([11, 12, 20], 210, true)).toBe('+11…+20')
-    expect(slipTagWords({ slip: 'too-many', by: 1 })).toBe('one too many')
-    expect(slipTagWords({ slip: 'too-many', by: 3 })).toBe('3 too many')
+    expect(slipTagWords({ slip: 'too-many', by: 1 })).toBe('one hop too many')
+    expect(slipTagWords({ slip: 'too-many', by: 3 })).toBe('3 hops too many')
     expect(slipTagWords({ slip: 'too-few', by: 1 })).toBe('not there yet')
     expect(slipTagWords({ slip: 'bead-astray' })).toBe('a bead went astray')
   })

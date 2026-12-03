@@ -4,7 +4,7 @@
  */
 
 import type { TryClock, TryResult } from '@/components/practice/session/useTryLifecycle'
-import type { CountingItem } from '../content'
+import type { ChainRun, CountingItem } from '../content'
 
 /** An item the shell shows: the part's stretch, where it is, and its round */
 export interface CountingTryItem {
@@ -45,6 +45,15 @@ export interface CountingAttempt extends CountingTryItem, TryClock {
   here?: number
   /** The value the stretch's try asks for, set by the view from the part (the optimistic check reads it) */
   expected?: number
+  /**
+   * Since the review: the chain index the stretch starts at on screen, when
+   * a right try past the last end moved it on from the planned start
+   */
+  startAt?: number
+  /** In `fix`: where the held stretch started on screen, when not its planned start */
+  heldFrom?: number
+  /** What the screen's check reads with the chain's rule (`landingOf`): the run, and its next stretch */
+  judgeBy?: { run: ChainRun; next?: CountingItem }
 }
 
 /** An answered attempt animating out */
@@ -91,4 +100,9 @@ export interface CountingLiveState {
   pips?: { labels: number[]; at: number }
   /** Since A39: the stretch before, held after a wrong try (with stage `gate`) */
   held?: HeldOnTheWire
+  /**
+   * Since the review: this stretch ends its run, so a wrong try here is not
+   * held (no picture, no set-back)
+   */
+  ends?: boolean
 }

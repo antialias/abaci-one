@@ -29,13 +29,13 @@ import { DebugOverlay } from '@/components/practice/DebugOverlay'
 import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
 import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
 import type { ItemViewProps } from '@/components/practice/session/sessionKind'
-import type { TryResult } from '@/components/practice/session/useTryLifecycle'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { GeneratedProblem, SessionPlan } from '@/db/schema/session-plans'
 import { MAX_RESPONSE_TIME_CAP_MS } from '@/lib/curriculum/timing/constants'
 import { css } from '../../../../../../styled-system/css'
-import { expectedOf, placeOnChain } from '../chain'
+import { expectedOf, landingOf, nextInRun, placeOnChain } from '../chain'
 import {
+  type ChainRun,
   COUNTING_KIND,
   COUNTING_PRESENTATION,
   type CountingContent,
@@ -43,7 +43,15 @@ import {
   countingContentOf,
   runOf,
 } from '../content'
-import { columnsOf, pipsOf, previousItemOf, trailOf } from './stretch'
+import {
+  columnsOf,
+  pipsOf,
+  previousInRunOf,
+  previousItemOf,
+  rightOf,
+  shiftedOf,
+  trailOf,
+} from './stretch'
 import { Trail, type TrailState } from './Trail'
 import type { CountingAttempt, CountingOutgoing, CountingTryItem, StretchStage } from './types'
 import { grownLineWords, heldLineWords, SUBMIT } from './words'
@@ -63,10 +71,12 @@ export type CountingItemViewProps = ItemViewProps<
   number
 >
 
-/** A try this screen sent: the server's verdict once settled, and the number typed */
+/** A try this screen sent: the server's verdict once settled, the number typed, and where its stretch started */
 export interface SentTry {
   isCorrect: boolean
   answer: number
+  /** The chain index the stretch started at on screen, when not its planned start */
+  from?: number
 }
 
 /** A key sent to something that takes typing: a field, a list or editable text */
@@ -113,17 +123,62 @@ export function needsGate(
 }
 
 /**
- * What a typed number does on a stretch's trail (A39 D2): the stretch's
- * try when it is the end's value (`right`) or off the trail (`wrong`); a
+ * Where a stretch starts for the kid (A39 as amended): a hop or few past
+ * its planned start when the stretch before it in its run was right past
+ * its end (her abacus is there, and the trail goes on from there); else
+ * its planned start. Read from the plan's results, so a reload and the
+ * watcher show the same; a try the plan does not hold yet counts by what
+ * the screen holds for it (`sent`).
+ */
+export function startAtOf(
+  plan: Pick<SessionPlan, 'parts' | 'results'>,
+  partIndex: number,
+  item: CountingItem,
+  sent?: ReadonlyMap<string, SentTry>
+): number {
+  const part = plan.parts[partIndex]
+  if (!part) return item.from
+  const content = countingContentOf(part)
+  const previous = previousInRunOf(content, item)
+  const run = runOf(content, item)
+  if (!previous || !run) return item.from
+  const first = plan.results.find(
+    (r) =>
+      r.partNumber === part.partNumber &&
+      r.slotId === previous.itemId &&
+      (r.kind ?? 'first') === 'first' &&
+      !r.voided
+  )
+  let answer: number | undefined
+  if (first) {
+    const answered = (first.outcome ?? 'answered') === 'answered'
+    if (first.isCorrect && answered && typeof first.studentAnswer === 'number') {
+      answer = first.studentAnswer
+    }
+  } else {
+    const mine = sent?.get(`${partIndex}:${previous.itemId}`)
+    if (mine?.isCorrect) answer = mine.answer
+  }
+  if (answer === undefined) return item.from
+  const past = landingOf(run, previous, item, answer)
+  return past !== null && past > 0 ? previous.count + past : item.from
+}
+
+/**
+ * What a typed number does on a stretch's trail (A39 D2, amended): the
+ * stretch's try when it finishes the stretch (`right`: the end's value, or
+ * `past` hops beyond it, `landingOf`) or is off the trail (`wrong`); a
  * check-in on the way when it lies on the trail before its end, at chain
  * index `index` (`from` … `count − 1`).
  */
 export function placeTyped(
-  run: Parameters<typeof placeOnChain>[0],
+  run: ChainRun,
   item: CountingItem,
+  next: Pick<CountingItem, 'count'> | undefined,
   value: number
-): { kind: 'right' } | { kind: 'on-the-way'; index: number } | { kind: 'wrong' } {
-  if (value === expectedOf(run, item)) return { kind: 'right' }
+): { kind: 'right'; past: number } | { kind: 'on-the-way'; index: number } | { kind: 'wrong' } {
+  const past = landingOf(run, item, next, value)
+  if (past !== null) return { kind: 'right', past }
   const placed = placeOnChain(run, item, value)
   if (placed.on && placed.index >= item.from && placed.index < item.count) {
     return { kind: 'on-the-way', index: placed.index }
@@ -231,6 +286,9 @@ export function CountingItemView({
   const content = part ? countingContentOf(part) : null
   const run = attempt && content ? runOf(content, attempt.item) : undefined
   const expected = run && attempt ? expectedOf(run, attempt.item) : undefined
+  // The run's next stretch: a try past the end counts only short of its end,
+  // and a wrong try is held (set the right number, carry on) only before it
+  const next = attempt && content ? nextInRun(content.items, attempt.item) : undefined
 
   // The tries this screen sent, by part and item: the server's verdict once
   // settled (the picture reads them until the plan holds the try), and the
@@ -239,23 +297,39 @@ export function CountingItemView({
   const sent = useRef(new Map<string, SentTry>())
   const lastSent = useRef<string | null>(null)
 
-  /** The wrong try the stretch before this one was held on, sent from this screen just now */
-  const heldBefore = (at: CountingTryItem): number | undefined => {
+  /**
+   * The wrong try the stretch before this one in its run was held on, sent
+   * from this screen just now; none at a run's first stretch (a new run
+   * starts from its own start: nothing to set back, F1)
+   */
+  const heldBefore = (at: CountingTryItem): SentTry | undefined => {
     if (!content) return undefined
-    const previous = previousItemOf(content, at.item)
+    const previous = previousInRunOf(content, at.item)
     if (!previous) return undefined
     const key = `${at.partIndex}:${previous.itemId}`
     const s = sent.current.get(key)
-    return lastSent.current === key && s && !s.isCorrect ? s.answer : undefined
+    return lastSent.current === key && s && !s.isCorrect ? s : undefined
   }
 
   // Where the stretch opens, decided once, on the attempt (the watcher reads it there)
-  const derivedHeld = attempt && attempt.stage === undefined ? heldBefore(attempt) : undefined
+  const decided = attempt?.stage !== undefined
+  const derivedHeld = attempt && !decided ? heldBefore(attempt) : undefined
   const stage: StretchStage = attempt?.stage ?? (derivedHeld !== undefined ? 'fix' : 'trail')
-  const heldTyped = attempt?.stage === undefined ? derivedHeld : attempt.heldTyped
+  const heldTyped = decided ? attempt?.heldTyped : derivedHeld?.answer
+  const heldFrom = decided ? attempt?.heldFrom : derivedHeld?.from
+  const startAt = decided
+    ? attempt?.startAt
+    : attempt
+      ? startAtOf(plan, attempt.partIndex, attempt.item, sent.current)
+      : undefined
   const picture =
     attempt?.picture ??
-    (attempt ? needsGate(plan, attempt.partIndex, attempt.item, sent.current) : false)
+    (attempt
+      ? startAt === attempt.item.from &&
+        needsGate(plan, attempt.partIndex, attempt.item, sent.current)
+      : false)
+  // The stretch as she counts it: from where her abacus is
+  const counted = attempt ? shiftedOf(attempt.item, startAt) : undefined
 
   const inputting = phase.phase === 'inputting' ? phase.attempt : null
   useLayoutEffect(() => {
@@ -271,12 +345,14 @@ export function CountingItemView({
               stage,
               picture,
               expected,
+              ...(startAt !== undefined && startAt !== prev.attempt.item.from ? { startAt } : {}),
               ...(heldTyped !== undefined ? { heldTyped } : {}),
+              ...(heldFrom !== undefined ? { heldFrom } : {}),
             },
           }
         : prev
     )
-  }, [inputting, stage, picture, heldTyped, expected, setPhase])
+  }, [inputting, stage, picture, heldTyped, heldFrom, startAt, expected, setPhase])
 
   /** Moves the attempt on screen on, while it is the one inputting */
   const update = useCallback(
@@ -335,7 +411,11 @@ export function CountingItemView({
       const answer = Number(at.userAnswer)
       const key = `${at.partIndex}:${at.itemId}`
       const onTheWay = at.onTheWay
-      const sentAt: CountingAttempt = { ...at, expected }
+      const from = at.startAt
+      // The screen's check reads the chain's rule (`landingOf`) from these
+      const sentAt: CountingAttempt = run
+        ? { ...at, expected, judgeBy: { run, ...(next ? { next } : {}) } }
+        : { ...at, expected }
       lastSent.current = key
       void channel.submit(sentAt, {
         answer,
@@ -343,10 +423,12 @@ export function CountingItemView({
         // not the arithmetic idle threshold
         capMs: MAX_RESPONSE_TIME_CAP_MS,
         onVerdict: (isCorrect) => {
-          sent.current.set(key, { isCorrect, answer })
+          sent.current.set(key, { isCorrect, answer, ...(from !== undefined ? { from } : {}) })
         },
         onSettled: (isCorrect) => {
-          if (isCorrect !== null) sent.current.set(key, { isCorrect, answer })
+          if (isCorrect !== null) {
+            sent.current.set(key, { isCorrect, answer, ...(from !== undefined ? { from } : {}) })
+          }
         },
         resultOf: ({ isCorrect, timing, hiddenTimeExcludedMs }) => ({
           tryId: at.tryId,
@@ -377,7 +459,7 @@ export function CountingItemView({
         }),
       })
     },
-    [channel, expected]
+    [channel, expected, run, next]
   )
 
   // A typed number (D2): the try, or a check-in on the way kept for it
@@ -389,7 +471,7 @@ export function CountingItemView({
     }
     if (!typing || inputting.userAnswer.length === 0) return
     const value = Number(inputting.userAnswer)
-    const placed = placeTyped(run, inputting.item, value)
+    const placed = placeTyped(run, shiftedOf(inputting.item, inputting.startAt), next, value)
     if (placed.kind !== 'on-the-way') {
       submitTry(inputting)
       return
@@ -402,7 +484,7 @@ export function CountingItemView({
       onTheWay:
         at.onTheWay.length < MAX_ON_THE_WAY ? [...at.onTheWay, { atMs, value }] : at.onTheWay,
     }))
-  }, [inputting, run, fixing, typing, onTick, submitTry, update])
+  }, [inputting, run, next, fixing, typing, onTick, submitTry, update])
 
   // Debug: send a value as the try straight away, for automated tests (`?debug=1`)
   const debugSubmit = useCallback(
@@ -473,7 +555,12 @@ export function CountingItemView({
     if (!slidePending.current) return
     slidePending.current = false
     const width = outgoingRef.current?.offsetWidth ?? 0
-    if (width === 0 || outgoingAttempt?.result === 'incorrect') {
+    // A wrong try the next stretch is held on opens it in place (no slide)
+    const held =
+      outgoingAttempt?.result === 'incorrect' &&
+      content !== null &&
+      nextInRun(content.items, outgoingAttempt.attempt.item) !== undefined
+    if (width === 0 || held) {
       completeTransition()
       return
     }
@@ -492,19 +579,27 @@ export function CountingItemView({
       })
     }, 150)
     return () => clearTimeout(timer)
-  }, [outgoingAttempt, trackApi, completeTransition, slidePending])
+  }, [outgoingAttempt, content, trackApi, completeTransition, slidePending])
 
-  if (hidden || !part || !content || !attempt || !run || expected === undefined) return null
-  const drawn = drawnOf(content, attempt.item)
+  if (hidden || !part || !content || !attempt || !counted || !run || expected === undefined) {
+    return null
+  }
+  const drawn = drawnOf(content, counted)
   if (!drawn) return null
 
   const settled = phase.phase === 'showingFeedback' ? phase.result : undefined
   const outgoing = outgoingAttempt
-  const outgoingDrawn = outgoing ? drawnOf(content, outgoing.attempt.item) : null
+  const outgoingItem = outgoing ? shiftedOf(outgoing.attempt.item, outgoing.attempt.startAt) : null
+  const outgoingDrawn = outgoingItem ? drawnOf(content, outgoingItem) : null
+  const outgoingHolds = !!outgoing && nextInRun(content.items, outgoing.attempt.item) !== undefined
+  // A wrong try here is held (set the right number and carry on) only when
+  // the run carries on from it (F1)
+  const holds = next !== undefined
 
   // The stretch held on (D3): this one after a wrong try (feedback), or the
-  // one before it while this one waits on the tick
-  const previous = stage === 'fix' ? previousItemOf(content, attempt.item) : undefined
+  // one before it in its run while this one waits on the tick
+  const before = stage === 'fix' ? previousInRunOf(content, attempt.item) : undefined
+  const previous = before ? shiftedOf(before, heldFrom) : undefined
   const previousDrawn = previous ? drawnOf(content, previous) : null
   const holding = stage === 'fix' && previous && previousDrawn && heldTyped !== undefined
 
@@ -526,18 +621,20 @@ export function CountingItemView({
   } else {
     const t: TrailState =
       settled === 'correct'
-        ? { state: 'right' }
+        ? rightOf(run, counted, next, attempt.userAnswer)
         : settled === 'incorrect'
           ? { state: 'held', typed: Number(attempt.userAnswer) }
           : { state: 'typing', typed: attempt.userAnswer, here: offsetOf(attempt) }
     grown =
-      settled === 'incorrect' ? heldLineWords(run, attempt.item) : grownLineWords(run, attempt.item)
+      settled === 'incorrect' ? heldLineWords(run, counted, holds) : grownLineWords(run, counted)
     trailEl = (
       <Trail
         ref={answerBox}
         {...drawn}
         trail={t}
-        picture={settled === 'incorrect' ? 'held' : !settled && picture ? 'start' : null}
+        picture={
+          settled === 'incorrect' ? (holds ? 'held' : null) : !settled && picture ? 'start' : null
+        }
         isDark={isDark}
       />
     )
@@ -598,8 +695,11 @@ export function CountingItemView({
             display: 'flex',
             justifyContent: 'center',
             width: '100%',
-            // Centred while it fits; from the top once it does not
-            marginY: 'auto',
+            // At one place under the grown-up's line whatever hangs below
+            // the trail (a picture, the hops past its end), so the trail
+            // never moves within a stretch (F4)
+            marginTop: 'min(5dvh, 48px)',
+            marginBottom: 'auto',
           })}
         >
           <animated.div
@@ -627,8 +727,17 @@ export function CountingItemView({
                 {/* The feedback stays with the outgoing item: its settled verdict (G12) */}
                 <Trail
                   {...outgoingDrawn}
-                  trail={outgoingTrailOf(outgoing.result, outgoing.attempt)}
-                  picture={outgoing.result === 'incorrect' ? 'held' : null}
+                  trail={
+                    outgoing.result === 'correct' && outgoingItem
+                      ? rightOf(
+                          outgoingDrawn.run,
+                          outgoingItem,
+                          nextInRun(content.items, outgoing.attempt.item),
+                          outgoing.attempt.userAnswer
+                        )
+                      : { state: 'held', typed: Number(outgoing.attempt.userAnswer) }
+                  }
+                  picture={outgoing.result === 'incorrect' && outgoingHolds ? 'held' : null}
                   isDark={isDark}
                 />
               </animated.div>
@@ -711,6 +820,7 @@ export function CountingItemView({
             onBackspace={handleBackspace}
             onSubmit={handleSubmit}
             disabled={!(typing || fixing)}
+            submitOnly={fixing}
             currentValue={attempt.userAnswer}
             showSubmitButton
           />
@@ -737,9 +847,5 @@ export function CountingItemView({
 
 /** The marker's offset on the trail: where the last check-in on the way put the kid */
 function offsetOf(at: CountingAttempt): number | undefined {
-  return at.here === undefined ? undefined : at.here - at.item.from
-}
-
-function outgoingTrailOf(result: TryResult, at: CountingAttempt): TrailState {
-  return result === 'correct' ? { state: 'right' } : { state: 'held', typed: Number(at.userAnswer) }
+  return at.here === undefined ? undefined : at.here - (at.startAt ?? at.item.from)
 }

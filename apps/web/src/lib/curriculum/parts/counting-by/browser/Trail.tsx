@@ -52,6 +52,8 @@ const LOOKS = {
   },
 } as const
 const AMBER = '#f59e0b'
+/** The room under the trail for a picture's dashed line */
+const PICTURE_LINE = 22
 const MARK = '#2563eb'
 const RED = '#dc2626'
 
@@ -59,14 +61,25 @@ const RED = '#dc2626'
  * How the trail stands:
  * - `typing`: the box takes digits (`typed`); a check-in on the way puts
  *   the marker at `here` and lights the hops still to go
- * - `right`: every stop filled, green, the box ticked
+ * - `right`: every stop filled, green, the box ticked; past the end
+ *   (`beyond`), the extra hops small in amber under the box, the marker
+ *   under the kid's number
  * - `held`: after a wrong try, every stop filled, the right number in the
  *   box, the kid's number struck by it
  */
 export type TrailState =
   | { state: 'typing'; typed: string; here?: number }
-  | { state: 'right' }
+  | { state: 'right'; beyond?: Beyond }
   | { state: 'held'; typed: number }
+
+/**
+ * A right try a hop or few past the end (A39 as amended): the hops past
+ * it, signed, and the value after each; the last is where the kid is
+ */
+export interface Beyond {
+  terms: readonly number[]
+  values: readonly number[]
+}
 
 export interface TrailProps extends TrailInput {
   /** The value at each offset of the stretch, 0 (its start) … hops (its end) */
@@ -218,6 +231,81 @@ export const TickButton = forwardRef<
   )
 })
 
+/**
+ * The hops past the end of a right try (A39 as amended), small and amber
+ * under the end box: from the box down to the first, then on to the right,
+ * the last (the kid's number) right under the box with the marker below.
+ * Drawn under the trail's own box, so nothing of the trail moves.
+ */
+function BeyondHops({
+  beyond,
+  x,
+  top,
+  small,
+  look,
+  arrow,
+}: {
+  beyond: Beyond
+  x: number
+  top: number
+  small: boolean
+  look: (typeof LOOKS)['light' | 'dark']
+  arrow: string
+}) {
+  const p = beyond.values.length
+  const r = small ? 11 : 13
+  const gap = small ? 32 : 38
+  const y = top + (small ? 30 : 36)
+  const xs = beyond.values.map((_, k) => x - gap * (p - 1 - k))
+  return (
+    <g data-element="counting-beyond" data-at={beyond.values[p - 1]} data-hops={p}>
+      {xs.map((nx, k) => {
+        const from = k === 0 ? { x, y: top + 3 } : { x: xs[k - 1] + r, y: y - 2 }
+        const to = k === 0 ? { x: nx, y: y - r - 2 } : { x: nx - r - 1, y: y - 2 }
+        const path =
+          k === 0
+            ? `M ${from.x} ${from.y} Q ${(from.x + to.x) / 2 - 6} ${(from.y + to.y) / 2} ${to.x} ${to.y}`
+            : `M ${from.x} ${from.y} Q ${(from.x + to.x) / 2} ${y - 18} ${to.x} ${to.y}`
+        const term = beyond.terms[k]
+        const label = term < 0 ? `−${Math.abs(term)}` : `+${term}`
+        const text = String(beyond.values[k])
+        return (
+          <g key={nx} data-element="counting-beyond-hop" data-term={term}>
+            <path d={path} fill="none" stroke={AMBER} strokeWidth={2} markerEnd={arrow} />
+            <text
+              x={k === 0 ? Math.min(from.x, to.x) - 8 : (from.x + to.x) / 2}
+              y={k === 0 ? (from.y + to.y) / 2 + 4 : y - 16}
+              textAnchor={k === 0 ? 'end' : 'middle'}
+              fontSize={small ? 10 : 11.5}
+              fontWeight={800}
+              fill={look.hotText}
+            >
+              {label}
+            </text>
+            <circle cx={nx} cy={y} r={r} fill={look.endFill} stroke={AMBER} strokeWidth={2} />
+            <text
+              x={nx}
+              y={y + 4}
+              textAnchor="middle"
+              fontSize={fitFont(text, small ? 10.5 : 12, r * 2 - 2)}
+              fontWeight={800}
+              fill={look.hotText}
+            >
+              {text}
+            </text>
+          </g>
+        )
+      })}
+      <polygon
+        data-element="counting-marker"
+        data-at={beyond.values[p - 1]}
+        points={`${x - 8},${y + r + 15} ${x + 8},${y + r + 15} ${x},${y + r + 4}`}
+        fill={MARK}
+      />
+    </g>
+  )
+}
+
 export const Trail = forwardRef<SVGGElement, TrailProps>(function Trail(
   { terms, running, pips, values, trail, picture, columns, isDark, onTick, tickDisabled, tickRef },
   answerRef
@@ -236,7 +324,7 @@ export const Trail = forwardRef<SVGGElement, TrailProps>(function Trail(
   const endNode = layout.nodes[layout.nodes.length - 1]
   const pictureNode = picture === 'start' ? startNode : picture === 'held' ? endNode : null
   // Room under the trail for the picture's dashed line
-  const connector = pictureNode ? 22 : 0
+  const connector = pictureNode ? PICTURE_LINE : 0
   const height = layout.height + connector
   const bottom = layout.top + height
 
@@ -437,6 +525,7 @@ export const Trail = forwardRef<SVGGElement, TrailProps>(function Trail(
     )
   }
 
+  const beyond = trail.state === 'right' ? trail.beyond : undefined
   const pictureValue = picture === 'held' ? end : values[0]
   const struck = trail.state === 'held' ? String(trail.typed) : null
 
@@ -447,7 +536,9 @@ export const Trail = forwardRef<SVGGElement, TrailProps>(function Trail(
       data-rows={layout.rows}
       data-zoomed={layout.zoomed}
       data-state={trail.state}
-      style={{ ['--trail-aspect' as string]: W / height }}
+      // The width sideways reads the trail's height with room for a
+      // picture's line, picture or not, so it never changes within a stretch
+      style={{ ['--trail-aspect' as string]: W / (layout.height + PICTURE_LINE) }}
       className={css({
         containerType: 'inline-size',
         width: '100%',
@@ -586,6 +677,17 @@ export const Trail = forwardRef<SVGGElement, TrailProps>(function Trail(
 
         {layout.nodes.map(drawNode)}
         {marker}
+
+        {beyond && beyond.values.length > 0 && (
+          <BeyondHops
+            beyond={beyond}
+            x={endNode.x}
+            top={endNode.y + eh / 2}
+            small={small}
+            look={look}
+            arrow={`url(#${id}h)`}
+          />
+        )}
 
         {struck !== null && (
           <g data-element="counting-struck" data-value={struck}>

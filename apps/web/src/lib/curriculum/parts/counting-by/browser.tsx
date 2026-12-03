@@ -18,8 +18,8 @@ import { startTryClock, type TryResult } from '@/components/practice/session/use
 import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
 import type { BrowserKind } from '../browser-kind'
 import type { RetryRoundItem } from '../cursor/retry-rounds'
-import { expectedOf, termsOf, valueAt } from './chain'
-import { columnsOf, pipsOf, previousItemOf } from './browser/stretch'
+import { expectedOf, landingOf, nextInRun, termsOf, valueAt } from './chain'
+import { columnsOf, pipsOf, previousInRunOf, shiftedOf } from './browser/stretch'
 import { COUNTING_KIND, type CountingItem, countingContentOf, runOf } from './content'
 import { CountingItemCard } from './browser/ItemCard'
 import { CountingItemView } from './browser/ItemView'
@@ -31,17 +31,30 @@ import type {
   CountingOutgoing,
   CountingTryItem,
 } from './browser/types'
-import { onTheWayMarkWords } from './browser/words'
-import { isCleanStretch } from './history'
-import { countingPayloadOnTheWay } from './content'
+import { onTheWayMarkWords, slipTagWords } from './browser/words'
+import { isCleanStretch, isOvershoot } from './history'
+import { type CountingPayload, countingPayloadOnTheWay } from './content'
 
 /** No retry rounds: one first try per stretch (CB1) */
 const MAX_ROUNDS = 0
 
-/** What the check reads: an attempt, with the value its check-in asks for (the view sets it) */
-type Checked = { expected?: number }
+/**
+ * What the check reads: an attempt, with the value its check-in asks for
+ * and the chain's rule's inputs (the view sets both)
+ */
+type Checked = Pick<CountingAttempt, 'expected' | 'judgeBy' | 'startAt'> & {
+  item?: CountingItem
+}
 
-const check = (at: Checked, answer: number) => at.expected !== undefined && answer === at.expected
+/** Right: the chain's one rule (`landingOf`, as the server's judge), else the value asked for */
+const check = (at: Checked, answer: number) => {
+  if (at.judgeBy && at.item) {
+    return (
+      landingOf(at.judgeBy.run, shiftedOf(at.item, at.startAt), at.judgeBy.next, answer) !== null
+    )
+  }
+  return at.expected !== undefined && answer === at.expected
+}
 
 export const countingBrowserKind: BrowserKind<Checked, number> = {
   id: COUNTING_KIND,
@@ -60,17 +73,21 @@ function wireOf(
   const content = countingContentOf(part)
   const run = runOf(content, attempt.item)
   if (!run) return null
-  const startValue = valueAt(run, attempt.item.from)
+  // The stretch as she counts it: from where a right try past the last end left her
+  const item = shiftedOf(attempt.item, attempt.startAt)
+  const startValue = valueAt(run, item.from)
   const pips = pipsOf(content, attempt.item)
-  // The stretch before, held on its wrong try until the tick (A39 D3)
-  const previous =
+  const next = nextInRun(content.items, attempt.item)
+  // The stretch before in its run, held on its wrong try until the tick (A39 D3)
+  const before =
     attempt.stage === 'fix' && attempt.heldTyped !== undefined
-      ? previousItemOf(content, attempt.item)
+      ? previousInRunOf(content, attempt.item)
       : undefined
+  const previous = before ? shiftedOf(before, attempt.heldFrom) : undefined
   const previousRun = previous ? runOf(content, previous) : undefined
   const previousPips = previous ? pipsOf(content, previous) : undefined
   return {
-    terms: [startValue, ...termsOf(run, attempt.item)],
+    terms: [startValue, ...termsOf(run, item)],
     answer: expectedOf(run, attempt.item),
     live: {
       cue: attempt.item.cue,
@@ -85,6 +102,7 @@ function wireOf(
       ...(attempt.picture !== undefined ? { picture: attempt.picture } : {}),
       columns: columnsOf(content, attempt.item),
       ...(pips ? { pips } : {}),
+      ...(next ? {} : { ends: true }),
       ...(previous && previousRun && attempt.heldTyped !== undefined
         ? {
             held: {
@@ -124,13 +142,18 @@ export function countingObservedStateOf(display: unknown): BroadcastState | null
 }
 
 /**
- * A right try whose stretch had a check-in off the way (CB4, CB8; only a
- * row stored before A39 can have one): the summary lists it greyed, not as a
- * miss, in C82's words; null for a clean stretch or a wrong one (a miss
- * already)
+ * A right try with a slip in it: one a hop or few past its end (A39 as
+ * amended, "one hop too many"), or one whose stretch had a check-in off the
+ * way (CB4, CB8; only a row stored before A39 can have one, C82's words).
+ * The summary lists it greyed, not as a miss; null for a clean stretch or a
+ * wrong one (a miss already)
  */
 export function countingSlipOnTheWayOf(result: SlotResult): string | null {
-  if (!result.isCorrect || isCleanStretch({ isCorrect: true, payload: result.payload })) return null
+  if (!result.isCorrect) return null
+  // A right try a hop or few past its end (A39 as amended): greyed with its slip
+  const slip = (result.payload as Partial<CountingPayload> | null | undefined)?.slip
+  if (isOvershoot({ isCorrect: true, payload: result.payload }) && slip) return slipTagWords(slip)
+  if (isCleanStretch({ isCorrect: true, payload: result.payload })) return null
   const onTheWay = countingPayloadOnTheWay(result.payload)
   return onTheWayMarkWords(onTheWay.length, onTheWay.filter((t) => !t.placement.on).length)
 }

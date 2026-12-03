@@ -19,7 +19,9 @@
 import type { ObserverViewProps } from '@/components/practice/session/sessionKind'
 import type { BroadcastState } from '@/components/practice/session/types'
 import { css } from '../../../../../../styled-system/css'
+import { placeOnChain } from '../chain'
 import type { ChainRun, CountingItem, Cue } from '../content'
+import { beyondOf } from './stretch'
 import { Trail, type TrailState } from './Trail'
 import type { CountingLiveState, HeldOnTheWire, WireStage } from './types'
 import { grownLineWords, heldLineWords } from './words'
@@ -72,6 +74,7 @@ export function countingLiveOf(value: unknown): CountingLiveState | null {
     ...(isInt(v.columns) && v.columns >= 1 && v.columns <= 9 ? { columns: v.columns } : {}),
     ...(pips ? { pips } : {}),
     ...(held ? { held } : {}),
+    ...(v.ends === true ? { ends: true } : {}),
   }
 }
 
@@ -184,9 +187,19 @@ export function CountingObserverView({ state, isDark, aside, itemRef, note }: Ob
       const lastOn = live.lastTimed?.on ? live.lastTimed.value : undefined
       const hereAt = lastOn === undefined ? -1 : values.lastIndexOf(lastOn)
       const boxOpen = stage === 'entry' || stage === 'timed'
+      // A right try past the end: where she is, as her screen draws it
+      const placed =
+        judged && typed.length > 0 ? placeOnChain(stretch.run, stretch.item, Number(typed)) : null
+      const past =
+        placed?.on && placed.index > stretch.item.count ? placed.index - stretch.item.count : 0
+      // A wrong try is held only where the run carries on (a tab before the
+      // review sends no `ends`: held, as it was)
+      const holds = live.ends !== true
       const trail: TrailState = judged
         ? verdict === 'correct'
-          ? { state: 'right' }
+          ? past > 0
+            ? { state: 'right', beyond: beyondOf(stretch.run, stretch.item, past) }
+            : { state: 'right' }
           : { state: 'held', typed: Number(typed) }
         : {
             state: 'typing',
@@ -195,10 +208,10 @@ export function CountingObserverView({ state, isDark, aside, itemRef, note }: Ob
           }
       grown =
         judged && verdict === 'incorrect'
-          ? heldLineWords(stretch.run, stretch.item)
+          ? heldLineWords(stretch.run, stretch.item, holds)
           : grownLineWords(stretch.run, stretch.item)
       const picture = judged
-        ? verdict === 'incorrect'
+        ? verdict === 'incorrect' && holds
           ? 'held'
           : null
         : (live.picture ?? stage === 'gate')

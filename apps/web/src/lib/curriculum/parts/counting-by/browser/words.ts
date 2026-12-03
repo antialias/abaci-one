@@ -49,19 +49,21 @@ export function grownLineWords(run: ChainRun, item: CountingItem): string {
 /**
  * C97–C98: the grown-up's line over a wrong stretch held until the tick:
  * `Counting by 3 from 12 gets to 21. Set 21 and carry on.`, `Taking away 4
- * from 47 gets to 31. …`, `Adding 31 to 40 from 465 gets to 820. …`
+ * from 47 gets to 31. …`, `Adding 31 to 40 from 465 gets to 820. …`; at a
+ * run's end (`carryOn` false), the first sentence alone
  */
-export function heldLineWords(run: ChainRun, item: CountingItem): string {
+export function heldLineWords(run: ChainRun, item: CountingItem, carryOn = true): string {
   const expected = expectedOf(run, item)
   const start = valueAt(run, item.from)
-  const way = `Set ${expected} and carry on.`
+  // A run's last stretch: the next run starts from its own start, nothing to set
+  const way = carryOn ? ` Set ${expected} and carry on.` : ''
   if (run.chain.shape === 'running') {
     const verb = isDown(run) ? 'Taking away' : 'Adding'
-    return `${verb} ${item.from + 1} to ${item.count} from ${start} gets to ${expected}. ${way}`
+    return `${verb} ${item.from + 1} to ${item.count} from ${start} gets to ${expected}.${way}`
   }
   return isDown(run)
-    ? `Taking away ${stepOf(run)} from ${start} gets to ${expected}. ${way}`
-    : `Counting by ${stepOf(run)} from ${start} gets to ${expected}. ${way}`
+    ? `Taking away ${stepOf(run)} from ${start} gets to ${expected}.${way}`
+    : `Counting by ${stepOf(run)} from ${start} gets to ${expected}.${way}`
 }
 
 /** C82: a summary row's mark for the check-ins on the way */
@@ -97,7 +99,7 @@ export function stretchShortWords(terms: readonly number[], end: number, running
 export function slipTagWords(slip: Diagnosis): string {
   switch (slip.slip) {
     case 'too-many':
-      return (slip.by ?? 1) <= 1 ? 'one too many' : `${slip.by} too many`
+      return (slip.by ?? 1) <= 1 ? 'one hop too many' : `${slip.by} hops too many`
     case 'too-few':
       return 'not there yet'
     case 'bead-astray':

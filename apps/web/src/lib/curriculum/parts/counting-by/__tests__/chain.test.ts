@@ -10,7 +10,9 @@ import {
   cueHolds,
   diagnose,
   expectedOf,
+  landingOf,
   nearest,
+  nextInRun,
   placeOnChain,
   termAt,
   termsOf,
@@ -225,5 +227,53 @@ describe('cueHolds', () => {
       }
       expect(run).toBe(content.runs.length - 1)
     }
+  })
+})
+
+describe('landingOf: a hop or few past the end is right (sketch 3, the review)', () => {
+  const item = (from: number, count: number): CountingItem => ({
+    itemId: 'x',
+    run: 0,
+    from,
+    count,
+    cue: { cue: 'count', n: count },
+  })
+  it("the end is 0; past it by up to three, strictly before the next stretch's end", () => {
+    // By 3 from 12: this stretch ends at 21 (index 3), the next at 30 (index 6)
+    const a = item(0, 3)
+    const next = item(3, 6)
+    expect(landingOf(byThreeFrom12, a, next, 21)).toBe(0)
+    expect(landingOf(byThreeFrom12, a, next, 24)).toBe(1)
+    expect(landingOf(byThreeFrom12, a, next, 27)).toBe(2)
+    // The next stretch's end: the cap
+    expect(landingOf(byThreeFrom12, a, next, 30)).toBeNull()
+    // Before the end, off the chain, before the stretch: not a landing
+    expect(landingOf(byThreeFrom12, a, next, 18)).toBeNull()
+    expect(landingOf(byThreeFrom12, a, next, 25)).toBeNull()
+    // A next stretch of one hop leaves no room past the end
+    expect(landingOf(byThreeFrom12, a, item(3, 4), 24)).toBeNull()
+  })
+  it("a run's last stretch: up to PAST_CUE (3) past", () => {
+    const a = item(0, 3)
+    expect(landingOf(byThreeFrom12, a, undefined, 30)).toBe(3)
+    expect(landingOf(byThreeFrom12, a, undefined, 33)).toBeNull()
+  })
+  it('counting down and the running sum', () => {
+    // Down by 3 from 30: ends at 21; one past is 18
+    expect(landingOf(downByThreeFrom30, item(0, 3), item(3, 7), 18)).toBe(1)
+    expect(landingOf(downByThreeFrom30, item(0, 3), item(3, 7), 24)).toBeNull()
+    // Running sum up: 1..10 ends at 55; one past (adding 11) is 66
+    expect(landingOf(runningUp, item(0, 10), item(10, 20), 66)).toBe(1)
+    expect(landingOf(runningUp, item(0, 10), item(10, 20), 67)).toBeNull()
+  })
+  it('nextInRun: the stretch that starts where this one ends, in its run', () => {
+    const items: CountingItem[] = [
+      { ...item(0, 3), itemId: 'a' },
+      { ...item(3, 6), itemId: 'b' },
+      { ...item(0, 4), itemId: 'c', run: 1 },
+    ]
+    expect(nextInRun(items, items[0])?.itemId).toBe('b')
+    expect(nextInRun(items, items[1])).toBeUndefined()
+    expect(nextInRun(items, items[2])).toBeUndefined()
   })
 })

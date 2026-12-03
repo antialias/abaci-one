@@ -66,7 +66,28 @@ const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
 
 // One run, adding 3 from 12: c0 passes 20 at 21 (3 additions), c1 passes 29
 // at 30 (3 more), c2 passes 38 at 39
-function countingPlan(): SessionPlan {
+const ONE_RUN = {
+  runs: [{ chain: { shape: 'same', step: 3 }, direction: 'up', start: 12, skills: [] }],
+  items: [
+    { itemId: 'c0', run: 0, from: 0, count: 3, cue: { cue: 'pass', target: 20 } },
+    { itemId: 'c1', run: 0, from: 3, count: 6, cue: { cue: 'pass', target: 29 } },
+    { itemId: 'c2', run: 0, from: 6, count: 9, cue: { cue: 'pass', target: 38 } },
+  ],
+}
+// Two runs: adding 3 from 12 (c0 to 21, c1 to 30), then adding 4 from 7 (d0 to 19)
+const TWO_RUNS = {
+  runs: [
+    { chain: { shape: 'same', step: 3 }, direction: 'up', start: 12, skills: [] },
+    { chain: { shape: 'same', step: 4 }, direction: 'up', start: 7, skills: [] },
+  ],
+  items: [
+    { itemId: 'c0', run: 0, from: 0, count: 3, cue: { cue: 'pass', target: 20 } },
+    { itemId: 'c1', run: 0, from: 3, count: 6, cue: { cue: 'pass', target: 29 } },
+    { itemId: 'd0', run: 1, from: 0, count: 3, cue: { cue: 'pass', target: 18 } },
+  ],
+}
+
+function countingPlan(chains: typeof ONE_RUN = ONE_RUN): SessionPlan {
   const part: CountingPart = {
     kind: 'counting_by',
     presentation: 'chain',
@@ -74,12 +95,7 @@ function countingPlan(): SessionPlan {
     content: {
       level: 1,
       secondsPerAddition: 6,
-      runs: [{ chain: { shape: 'same', step: 3 }, direction: 'up', start: 12, skills: [] }],
-      items: [
-        { itemId: 'c0', run: 0, from: 0, count: 3, cue: { cue: 'pass', target: 20 } },
-        { itemId: 'c1', run: 0, from: 3, count: 6, cue: { cue: 'pass', target: 29 } },
-        { itemId: 'c2', run: 0, from: 6, count: 9, cue: { cue: 'pass', target: 38 } },
-      ],
+      ...chains,
     },
   } as unknown as CountingPart
   return {
@@ -99,11 +115,11 @@ type Sent = {
   payload?: { kind?: string; timed?: { atMs: number; value: number }[] }
 }
 
-function renderView() {
+function renderView(chains: typeof ONE_RUN = ONE_RUN) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const onPause = vi.fn()
   const client = new QueryClient()
-  const plan = countingPlan()
+  const plan = countingPlan(chains)
   render(
     <QueryClientProvider client={client}>
       <SessionShell
@@ -306,6 +322,67 @@ describe('CountingItemView', () => {
     expect(onAnswer.mock.calls[1][0].responseTimeMs).toBe(4_000)
   })
 
+  it('one hop past the end is right: green, her number past the box, no red; the next starts from her number, one hop fewer, no picture', () => {
+    const { onAnswer } = renderView()
+    type('24')
+    press('Enter')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0].studentAnswer).toBe(24)
+    expect(trailState()).toBe('right')
+    expect(text('counting-answer-digits')).toBe('21')
+    expect(attr('counting-beyond', 'data-at')).toBe('24')
+    expect(attr('counting-beyond', 'data-hops')).toBe('1')
+    expect(document.querySelector('[data-element="counting-struck"]')).toBeNull()
+    expect(document.querySelector('[data-element="counting-picture"]')).toBeNull()
+    // The same layout as before she typed (one row)
+    expect(
+      document
+        .querySelector('[data-element="problem-container"] [data-component="counting-trail"]')
+        ?.getAttribute('data-rows')
+    ).toBe('1')
+
+    tick(500)
+    tick(150)
+    finishSlide()
+    expect(itemOnScreen()).toBe('c1')
+    expect(stage()).toBe('trail')
+    expect(attr('counting-trail-start', 'data-value')).toBe('24')
+    expect(all('[data-element="counting-hop"]').map((h) => h.textContent)).toEqual(['+3', '+3'])
+    expect(document.querySelector('[data-element="counting-picture"]')).toBeNull()
+    type('30')
+    press('Enter')
+    expect(onAnswer.mock.calls[1][0]).toMatchObject({ slotId: 'c1', studentAnswer: 30 })
+    expect(trailState()).toBe('right')
+  })
+
+  it("a wrong try at a run's end is not held: no picture, no tick, no set-back; then the next run's start with its picture (F1)", () => {
+    const { onAnswer } = renderView(TWO_RUNS)
+    type('21')
+    press('Enter')
+    tick(500)
+    tick(150)
+    finishSlide()
+    expect(itemOnScreen()).toBe('c1')
+    type('31')
+    press('Enter')
+    expect(onAnswer).toHaveBeenCalledTimes(2)
+    expect(trailState()).toBe('held')
+    expect(attr('counting-struck', 'data-value')).toBe('31')
+    expect(text('counting-answer-digits')).toBe('30')
+    expect(document.querySelector('[data-element="counting-picture"]')).toBeNull()
+    expect(document.querySelector('[data-action="counting-set"]')).toBeNull()
+    expect(text('counting-grown-line')).toBe('Counting by 3 from 21 gets to 30.')
+
+    tick(1500)
+    tick(150)
+    finishSlide()
+    expect(itemOnScreen()).toBe('d0')
+    expect(stage()).toBe('trail')
+    expect(attr('counting-trail-start', 'data-value')).toBe('7')
+    expect(attr('counting-picture', 'data-value')).toBe('7')
+    expect(document.querySelector('[data-action="counting-set"]')).toBeNull()
+  })
+
   it('Enter on the held stretch is the tick', () => {
     renderView()
     type('20')
@@ -363,14 +440,24 @@ describe('placeTyped (A39 D2)', () => {
     count: 6,
     cue: { cue: 'pass', target: 29 },
   } as const
-  it('the end is right; the trail before it is on the way (its start too); past it or off it is wrong', () => {
-    expect(placeTyped(by3, item, 30)).toEqual({ kind: 'right' })
-    expect(placeTyped(by3, item, 21)).toEqual({ kind: 'on-the-way', index: 3 })
-    expect(placeTyped(by3, item, 27)).toEqual({ kind: 'on-the-way', index: 5 })
+  // The run's next stretch, 30 → 39 (three hops)
+  const next = { count: 9 }
+  it('the end is right; the trail before it is on the way (its start too); off it is wrong', () => {
+    expect(placeTyped(by3, item, next, 30)).toEqual({ kind: 'right', past: 0 })
+    expect(placeTyped(by3, item, next, 21)).toEqual({ kind: 'on-the-way', index: 3 })
+    expect(placeTyped(by3, item, next, 27)).toEqual({ kind: 'on-the-way', index: 5 })
     // Earlier on the run, before this stretch: wrong
-    expect(placeTyped(by3, item, 18)).toEqual({ kind: 'wrong' })
-    expect(placeTyped(by3, item, 33)).toEqual({ kind: 'wrong' })
-    expect(placeTyped(by3, item, 29)).toEqual({ kind: 'wrong' })
+    expect(placeTyped(by3, item, next, 18)).toEqual({ kind: 'wrong' })
+    expect(placeTyped(by3, item, next, 29)).toEqual({ kind: 'wrong' })
+  })
+  it("a hop or two past the end is right, short of the next stretch's end (sketch 3)", () => {
+    expect(placeTyped(by3, item, next, 33)).toEqual({ kind: 'right', past: 1 })
+    expect(placeTyped(by3, item, next, 36)).toEqual({ kind: 'right', past: 2 })
+    // The next stretch's end itself, and past it: wrong
+    expect(placeTyped(by3, item, next, 39)).toEqual({ kind: 'wrong' })
+    // A run's last stretch: up to three past
+    expect(placeTyped(by3, item, undefined, 39)).toEqual({ kind: 'right', past: 3 })
+    expect(placeTyped(by3, item, undefined, 42)).toEqual({ kind: 'wrong' })
   })
   it('counting down and the running sum', () => {
     const down: CountingRun = {
@@ -380,12 +467,14 @@ describe('placeTyped (A39 D2)', () => {
       start: 47,
     }
     const d = { itemId: 'd', run: 0, from: 0, count: 4, cue: { cue: 'pass', target: 32 } } as const
-    expect(placeTyped(down, d, 31)).toEqual({ kind: 'right' })
-    expect(placeTyped(down, d, 39)).toEqual({ kind: 'on-the-way', index: 2 })
+    expect(placeTyped(down, d, undefined, 31)).toEqual({ kind: 'right', past: 0 })
+    expect(placeTyped(down, d, undefined, 39)).toEqual({ kind: 'on-the-way', index: 2 })
+    expect(placeTyped(down, d, undefined, 27)).toEqual({ kind: 'right', past: 1 })
     const running: CountingRun = { ...by3, chain: { shape: 'running' }, start: 0 }
     const r = { itemId: 'r', run: 0, from: 0, count: 10, cue: { cue: 'count', n: 10 } } as const
-    expect(placeTyped(running, r, 55)).toEqual({ kind: 'right' })
-    expect(placeTyped(running, r, 15)).toEqual({ kind: 'on-the-way', index: 5 })
-    expect(placeTyped(running, r, 16)).toEqual({ kind: 'wrong' })
+    expect(placeTyped(running, r, { count: 20 }, 55)).toEqual({ kind: 'right', past: 0 })
+    expect(placeTyped(running, r, { count: 20 }, 15)).toEqual({ kind: 'on-the-way', index: 5 })
+    expect(placeTyped(running, r, { count: 20 }, 66)).toEqual({ kind: 'right', past: 1 })
+    expect(placeTyped(running, r, { count: 20 }, 16)).toEqual({ kind: 'wrong' })
   })
 })

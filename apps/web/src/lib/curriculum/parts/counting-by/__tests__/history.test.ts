@@ -33,6 +33,8 @@ interface Stretch {
   right: boolean
   ms: number
   timed?: CountingPayload['timed']
+  /** Right a hop or few past the end: the server's slip */
+  past?: number
 }
 
 function rowOf(id: string, day: number, stretches: Stretch[]): HistoryRow {
@@ -55,6 +57,7 @@ function rowOf(id: string, day: number, stretches: Stretch[]): HistoryRow {
         terms: Array.from({ length: item.count - item.from }, () => 2),
       },
       ...(s.timed ? { timed: s.timed } : {}),
+      ...(s.past ? { slip: { slip: 'too-many' as const, by: s.past } } : {}),
       secondsPerAddition: 6,
     }
     return {
@@ -113,6 +116,22 @@ describe("Counting by's history", () => {
     expect(session).toMatchObject({ sessionId: 's1', level: 2, firstTries: [true, false, true] })
     // Only clean stretches give a pace: 30 s over 5 additions
     expect(session.paces).toEqual([{ secondsPerAddition: 6 }, { secondsPerAddition: 6 }])
+  })
+
+  it('a right try past its end is half a first try; it and the stretch after it give no pace', () => {
+    const [session] = countingSessionsOf(
+      [
+        rowOf('s2', 1, [
+          { itemId: 'a', right: true, ms: 30_000, past: 1 },
+          { itemId: 'b', right: true, ms: 20_000 },
+          { itemId: 'c', right: true, ms: 30_000 },
+        ]),
+      ],
+      'chain'
+    )
+    expect(session.firstTries).toEqual([0.5, true, true])
+    // Only c: a's was past its end, b started where a left her (one hop short)
+    expect(session.paces).toEqual([{ secondsPerAddition: 6 }])
   })
 
   it('the pace: the median of the newest twelve clean stretches, clamped, else the default', () => {

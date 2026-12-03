@@ -187,7 +187,8 @@ describe("Counting by's planner (CB10 PR 1)", () => {
     expect(offer).toMatchObject({
       name: 'Counting by',
       family: 'abacus',
-      sentence: 'Keep adding the same number on your abacus and type what it shows at the end of each stretch.',
+      sentence:
+        'Keep adding the same number on your abacus and type what it shows at the end of each stretch.',
       startingMinutes: 3,
       standing: { state: 'ready' },
       level: { level: 1, of: 9, label: 'By 2s and 5s', labels: LABELS },

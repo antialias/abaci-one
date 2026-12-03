@@ -37,7 +37,8 @@ export const countingChain: Presentation<CountingPart, CountingSettings> = {
   emoji: '🪜',
   family: 'abacus',
   // C99 (A39; was C63's "check in when you pass a target")
-  sentence: 'Keep adding the same number on your abacus and type what it shows at the end of each stretch.',
+  sentence:
+    'Keep adding the same number on your abacus and type what it shows at the end of each stretch.',
   startingMinutes: 3,
   settings: { defaults: {}, parse: parseCountingSettings },
   masteryMode: null,

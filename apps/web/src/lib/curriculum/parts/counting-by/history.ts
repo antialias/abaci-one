@@ -12,7 +12,7 @@
 import { isCountedTry, isExcludedTry } from '@/db/schema/session-plan-helpers'
 import { normalizeTries } from '@/db/schema/session-plan-normalize'
 import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
-import type { LevelSession } from '../ladder'
+import type { FirstTryCredit, LevelSession } from '../ladder'
 import {
   COUNTING_KIND,
   countingContentOf,
@@ -60,6 +60,26 @@ export function isCleanStretch(t: { isCorrect: boolean; payload: unknown }): boo
   return t.isCorrect && countingPayloadOnTheWay(t.payload).every((c) => c.placement.on === true)
 }
 
+/**
+ * Whether a right first try landed past its stretch's end (A39 as amended:
+ * a hop or few too many, on the chain, still right; the server's slip says
+ * so)
+ */
+export function isOvershoot(t: { isCorrect: boolean; payload: unknown }): boolean {
+  const slip = (t.payload as { slip?: { slip?: unknown } } | null | undefined)?.slip
+  return t.isCorrect && slip?.slip === 'too-many'
+}
+
+/**
+ * A first try's credit on the ladder: a clean stretch 1 (`true`); a right
+ * one past its end half (it holds a kid back from moving up, and never
+ * moves her down); anything else 0 (`false`)
+ */
+export function creditOfStretch(t: { isCorrect: boolean; payload: unknown }): FirstTryCredit {
+  if (!isCleanStretch(t)) return false
+  return isOvershoot(t) ? 0.5 : true
+}
+
 /** Rows newest first → the sessions of `presentation`, at most 12 */
 export function countingSessionsOf(
   rows: readonly HistoryRow[],
@@ -85,18 +105,24 @@ export function countingSessionsOf(
     // Ended before the part was reached (or every try excluded): not a session of it
     if (tries.length === 0) continue
     const paces: StretchPace[] = []
+    // Where a right try past its end left a run: the stretch after it starts
+    // there, shorter than the plan's, so it stays out of the pace too
+    const overshotAt = new Set<string>()
     for (const t of tries) {
       const item = countingPayloadItem(t.payload)
       const additions = item ? item.count - item.from : 0
       const ms = t.result.responseTimeMs
-      if (!isCleanStretch(t) || additions <= 0 || typeof ms !== 'number' || !(ms > 0)) continue
+      const after = item !== null && overshotAt.has(`${item.run}:${item.from}`)
+      if (item && isOvershoot(t)) overshotAt.add(`${item.run}:${item.count}`)
+      if (!isCleanStretch(t) || isOvershoot(t) || after) continue
+      if (additions <= 0 || typeof ms !== 'number' || !(ms > 0)) continue
       paces.push({ secondsPerAddition: ms / 1000 / additions })
     }
     sessions.push({
       sessionId: row.id,
       completedAt: isoOf(row.completedAt),
       level: countingContentOf(row.parts[partIndex]).level,
-      firstTries: tries.map((t) => isCleanStretch(t)),
+      firstTries: tries.map((t) => creditOfStretch(t)),
       paces,
     })
   }

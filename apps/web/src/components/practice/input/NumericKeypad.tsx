@@ -34,6 +34,11 @@ interface NumericKeypadProps {
   showSubmitButton?: boolean
   /** Digits only, no backspace or submit key: a kind whose one digit is the answer (K9) */
   digitsOnly?: boolean
+  /**
+   * Only the submit key takes a press; the digits and backspace show dimmed
+   * (Counting by's held stretch, where ✓ is the tick and digits do nothing)
+   */
+  submitOnly?: boolean
 }
 
 /**
@@ -70,6 +75,7 @@ export function NumericKeypad({
   disabled = false,
   showSubmitButton = true,
   digitsOnly = false,
+  submitOnly = false,
 }: NumericKeypadProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
@@ -97,6 +103,7 @@ export function NumericKeypad({
   const handleKeyPress = useCallback(
     (button: string) => {
       if (disabled) return
+      if (submitOnly && button !== ENTER_KEY) return
 
       if (button === BKSP_KEY) {
         onBackspace()
@@ -106,7 +113,7 @@ export function NumericKeypad({
         onDigit(button)
       }
     },
-    [disabled, onDigit, onBackspace, onSubmit]
+    [disabled, submitOnly, onDigit, onBackspace, onSubmit]
   )
 
   // Memoize CSS variables to avoid re-creating object on every render
@@ -118,6 +125,7 @@ export function NumericKeypad({
       <div
         data-component="numeric-keypad"
         data-layout="portrait"
+        data-submit-only={submitOnly || undefined}
         style={cssVars}
         className={`keypad-portrait-container ${css({
           position: 'fixed',
@@ -127,6 +135,10 @@ export function NumericKeypad({
           zIndex: 1000,
           opacity: disabled ? 0.5 : 1,
           pointerEvents: disabled ? 'none' : 'auto',
+          '&[data-submit-only] .hg-button:not([data-skbtn="{enter}"])': {
+            opacity: 0.35,
+            cursor: 'default',
+          },
           borderTop: '1px solid',
           borderColor: isDark ? 'gray.700' : 'gray.300',
         })}`}
@@ -151,6 +163,7 @@ export function NumericKeypad({
       <div
         data-component="numeric-keypad"
         data-layout="landscape"
+        data-submit-only={submitOnly || undefined}
         style={{ ...cssVars, width: LANDSCAPE_KEYPAD_WIDTH }}
         className={`keypad-landscape-container ${css({
           position: 'fixed',
@@ -160,6 +173,10 @@ export function NumericKeypad({
           zIndex: 1000,
           opacity: disabled ? 0.5 : 1,
           pointerEvents: disabled ? 'none' : 'auto',
+          '&[data-submit-only] .hg-button:not([data-skbtn="{enter}"])': {
+            opacity: 0.35,
+            cursor: 'default',
+          },
           borderLeft: '1px solid',
           borderColor: isDark ? 'gray.700' : 'gray.300',
         })}`}

@@ -4,9 +4,10 @@
  * stretch before it. Pure: the kid's screen and the wire read them.
  */
 
-import { termAt, termsOf, valueAt } from '../chain'
+import { landingOf, termAt, termsOf, valueAt } from '../chain'
 import type { ChainRun, CountingContent, CountingItem } from '../content'
 import { runOf } from '../content'
+import type { Beyond, TrailState } from './Trail'
 
 /** The value at each offset of the stretch: its start … its end */
 export function valuesOf(run: ChainRun, item: CountingItem): number[] {
@@ -63,4 +64,35 @@ export function previousItemOf(
 ): CountingItem | undefined {
   const index = content.items.findIndex((i) => i.itemId === item.itemId)
   return index > 0 ? content.items[index - 1] : undefined
+}
+
+/** The stretch before this one in its run (it ends where this one starts); none for a run's first */
+export function previousInRunOf(
+  content: CountingContent,
+  item: Pick<CountingItem, 'run' | 'from'>
+): CountingItem | undefined {
+  if (item.from === 0) return undefined
+  return content.items.find((i) => i.run === item.run && i.count === item.from)
+}
+
+/** The stretch as the kid counts it: from `startAt` (where a right try past the last end left her) */
+export function shiftedOf(item: CountingItem, startAt: number | undefined): CountingItem {
+  return startAt === undefined || startAt === item.from ? item : { ...item, from: startAt }
+}
+
+/** A right try's trail: green, and the hops past the end when she went a hop or few on */
+export function rightOf(
+  run: ChainRun,
+  item: CountingItem,
+  next: Pick<CountingItem, 'count'> | undefined,
+  typed: string
+): TrailState {
+  const past = typed.length > 0 ? landingOf(run, item, next, Number(typed)) : null
+  return past ? { state: 'right', beyond: beyondOf(run, item, past) } : { state: 'right' }
+}
+
+/** The hops past a stretch's end: their terms and the value after each */
+export function beyondOf(run: ChainRun, item: CountingItem, past: number): Beyond {
+  const offsets = Array.from({ length: past }, (_, k) => item.count + 1 + k)
+  return { terms: offsets.map((n) => termAt(run, n)), values: offsets.map((n) => valueAt(run, n)) }
 }

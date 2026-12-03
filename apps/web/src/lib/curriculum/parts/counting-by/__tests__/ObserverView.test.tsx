@@ -73,6 +73,26 @@ describe('the watcher draws the trail (a tab on this bundle)', () => {
     expect(q('counting-picture')?.getAttribute('data-value')).toBe('21')
   })
 
+  it("a wrong try at a run's end: the right number, no picture, no set-back (F1)", () => {
+    draw(
+      state(
+        { stage: 'entry', ends: true },
+        { phase: 'feedback', isCorrect: false, studentAnswer: '20' }
+      )
+    )
+    expect(trailState()).toBe('held')
+    expect(q('counting-struck')?.getAttribute('data-value')).toBe('20')
+    expect(q('counting-picture')).toBeNull()
+    expect(q('counting-grown-line')?.textContent).toBe('Counting by 3 from 12 gets to 21.')
+  })
+
+  it('a right try a hop past the end: green, with her number past the box', () => {
+    draw(state({ stage: 'entry' }, { phase: 'feedback', isCorrect: true, studentAnswer: '24' }))
+    expect(trailState()).toBe('right')
+    expect(q('counting-beyond')?.getAttribute('data-at')).toBe('24')
+    expect(q('counting-struck')).toBeNull()
+  })
+
   it('the stretch before, held until the tick, while the next one waits', () => {
     draw(
       state(
@@ -204,6 +224,22 @@ describe("this tab's broadcast in a watcher before A39", () => {
       held: { startValue: 12, typed: 20, terms: [3, 3, 3] },
     })
     for (const s of [trail, fix]) expect(OLD_STAGES).toContain(s.stage)
+    // c1 ends the run: a wrong try there is not held
+    expect(fix.ends).toBe(true)
+    expect(trail.ends).toBeUndefined()
+    // Past the last end: the next stretch from where she is (24), one hop fewer
+    const shifted = countingSessionKind.broadcastOf(
+      [part] as unknown as SessionPart[],
+      attemptOf(1, { stage: 'trail', picture: false, startAt: 4 }),
+      {
+        phase: 'problem',
+        isCorrect: null,
+        startedAt: 0,
+        item: { partIndex: 0, itemId: 'c1', doOver: false, round: 0 },
+      }
+    )
+    expect(shifted.currentProblem.terms).toEqual([24, 3, 3])
+    expect(shifted.presentationState).toMatchObject({ startValue: 24 })
     // This bundle's reader takes both back
     expect(countingLiveOf(fix)?.held?.typed).toBe(20)
   })

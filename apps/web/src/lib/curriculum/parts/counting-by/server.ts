@@ -17,7 +17,16 @@
 import { MalformedTrySubmissionError } from '../../malformed-try-error'
 import { retryRoundsCursor } from '../cursor/retry-rounds'
 import type { ItemFacts, PartKind, TryStory } from '../kind'
-import { cueHolds, diagnose, expectedOf, placeOnChain, termsOf, valueAt } from './chain'
+import {
+  cueHolds,
+  diagnose,
+  expectedOf,
+  landingOf,
+  nextInRun,
+  placeOnChain,
+  termsOf,
+  valueAt,
+} from './chain'
 import {
   COUNTING_KIND,
   COUNTING_PRESENTATION,
@@ -156,7 +165,7 @@ function stretchTask(item: CountingPayloadItem): string {
 function slipWords(slip: Diagnosis): string {
   switch (slip.slip) {
     case 'too-many':
-      return slip.by === 1 ? 'one too many' : `${slip.by} too many`
+      return slip.by === 1 ? 'one hop too many' : `${slip.by} hops too many`
     case 'too-few':
       return 'not there yet'
     case 'bead-astray':
@@ -208,7 +217,13 @@ export const countingKind: PartKind<CountingContent, State, ShownItem, CountingP
 
   judge: (content, itemId, answer) => {
     const found = itemIn(content, itemId)
-    return found !== undefined && answer === expectedOf(found.run, found.item)
+    // Right: the end's value, or a hop or few past it while the run's next
+    // stretch is still ahead (A39 as amended): the chain's one rule
+    return (
+      found !== undefined &&
+      typeof answer === 'number' &&
+      landingOf(found.run, found.item, nextInRun(content.items, found.item), answer) !== null
+    )
   },
 
   // Recorded, not counted (CB0 5): no skill-model row, no arithmetic reader

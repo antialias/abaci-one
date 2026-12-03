@@ -91,7 +91,14 @@ describe('the kind, pure', () => {
   it('judges the value against the chain', () => {
     expect(countingKind.isPlayable(content)).toBe(true)
     expect(countingKind.judge(content, 'a', 21)).toBe(true)
-    expect(countingKind.judge(content, 'a', 24)).toBe(false)
+    // A hop or two past the end, short of the next stretch's end (30): right
+    expect(countingKind.judge(content, 'a', 24)).toBe(true)
+    expect(countingKind.judge(content, 'a', 27)).toBe(true)
+    expect(countingKind.judge(content, 'a', 30)).toBe(false)
+    expect(countingKind.judge(content, 'a', 25)).toBe(false)
+    // The run's last stretch (54): up to three past
+    expect(countingKind.judge(content, 'e', 63)).toBe(true)
+    expect(countingKind.judge(content, 'e', 66)).toBe(false)
     expect(countingKind.judge(content, 'b', 30)).toBe(true)
     // The second run counts from its own start
     expect(countingKind.judge(content, 'f', 23)).toBe(true)
@@ -220,7 +227,7 @@ describe('the kind, pure', () => {
         outcome: 'answered',
         payload: payloadOf('a', 24),
       })
-    ).toBe('counted by 3 from 12 to 21: said 24, one too many')
+    ).toBe('counted by 3 from 12 to 21: said 24, one hop too many')
     expect(
       countingKind.describe(part, {
         ...record(13),
@@ -326,7 +333,13 @@ describe('the kind, pure', () => {
         payload: dp,
       })
     ).toBe('counted down by 3 from 30 to 21: 21')
-    expect(countingKind.storyOf?.(down, { result: { studentAnswer: 21 } as SlotResult, outcome: 'answered', payload: dp })?.strategySteps).toEqual(['Count down by 3 from 30 to 21'])
+    expect(
+      countingKind.storyOf?.(down, {
+        result: { studentAnswer: 21 } as SlotResult,
+        outcome: 'answered',
+        payload: dp,
+      })?.strategySteps
+    ).toEqual(['Count down by 3 from 30 to 21'])
     expect(countingKind.itemFacts?.(dc)[0]?.operands).toEqual([30, -3, -3, -3])
   })
 
@@ -466,7 +479,8 @@ describe('through the recorder', () => {
       await record(submission('e', 'skipped', null)),
       await record(submission('f', 'timeout', null)),
     ]
-    expect(verdicts.map((v) => v?.isCorrect)).toEqual([true, false, false, false, false, false])
+    // b: one hop past its end, short of c's: right (sketch 3)
+    expect(verdicts.map((v) => v?.isCorrect)).toEqual([true, true, false, false, false, false])
     // No retry round: each first try moves on, and the part is done after the last
     expect(shown).toEqual(['b', 'c', 'd', 'e', 'f', null])
 
@@ -497,7 +511,8 @@ describe('through the recorder', () => {
       expect(row.payload).toMatchObject({ kind: 'counting_by', presentation: 'chain', level: 3 })
     }
 
-    // The ladder reads the right check-in after an off-chain timed one as not clean
+    // The ladder reads the right check-in after an off-chain timed one as not
+    // clean, and the right one a hop past its end as half
     const sessions = countingSessionsOf(
       [{ id: planId, completedAt: new Date(), parts: plan.parts, results: plan.results }],
       'chain'
@@ -505,7 +520,7 @@ describe('through the recorder', () => {
     expect(sessions).toEqual([
       expect.objectContaining({
         level: 3,
-        firstTries: [false, false, false, false, false, false],
+        firstTries: [false, 0.5, false, false, false, false],
       }),
     ])
   })
