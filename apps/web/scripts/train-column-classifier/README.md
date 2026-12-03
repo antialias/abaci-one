@@ -258,6 +258,12 @@ mode), then loads `/api/vision/models/<type>/<id>/model.json`; the weights resol
 beside it. Only plain-named `.json` / `.bin` files directly in the model folder
 are served, so `heldout/` never is. Nothing is copied into `public/`.
 
+The marker-free frame finder (type `frame-finder`, Gitea #62) is served the
+same way, but its folder's entry is `finder.json` (threshold, and the two
+networks' model files and input sizes; `src/lib/vision/frameFinderManifest.ts`)
+beside two graph models and their weights. The phone loads it in
+`src/lib/vision/frameFinderNets.ts`.
+
 From a laptop to production (uploads the top-level `*.json` / `*.bin` into
 folders readable and searchable by everyone, then switches `active.json` with an
 atomic rename on the far side). An id is published once: browsers cache a
