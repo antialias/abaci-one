@@ -14,16 +14,20 @@ export interface CountingSettings {
   level?: Nudge
 }
 
-/** A stored value as the settings, or null when it is not one (the server keeps the defaults) */
+/**
+ * A stored value as the settings, or null when it is not one (the server
+ * keeps the defaults). A nudge past the top (a tenth level, set before A39
+ * took the ladder to nine) reads as the top
+ */
 export function parseCountingSettings(value: unknown): CountingSettings | null {
   if (typeof value !== 'object' || value === null) return null
   const level = (value as { level?: unknown }).level
   if (level === undefined) return {}
   if (typeof level !== 'object' || level === null) return null
   const { level: n, at } = level as { level?: unknown; at?: unknown }
-  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > COUNTING_STEPS) return null
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1) return null
   if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return null
-  return { level: { level: n, at } }
+  return { level: { level: Math.min(n, COUNTING_STEPS), at } }
 }
 
 export const countingChain: Presentation<CountingPart, CountingSettings> = {

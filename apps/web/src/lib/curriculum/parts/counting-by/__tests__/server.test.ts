@@ -161,7 +161,7 @@ describe('the kind, pure', () => {
     })
   })
 
-  it('keeps well-formed timed check-ins, each placed by the server; drops the rest', () => {
+  it('keeps well-formed check-ins on the way (under `timed`), each placed by the server; drops the rest', () => {
     const timed = [
       { atMs: 20_000, value: 24, placement: { on: false } },
       { atMs: 41_000, value: 26, placement: { on: true, index: 4 } },
@@ -171,8 +171,12 @@ describe('the kind, pure', () => {
       { atMs: 41_000, value: 26, placement: { on: false } },
     ])
     const one = { atMs: 1000, value: 24 }
+    // Up to twelve (A39; an old tab sends at most three)
+    const twelve = Array.from({ length: 12 }, (_, i) => ({ atMs: 1000 + i, value: 24 }))
+    expect(snap('b', 30, { timed: twelve })?.payload.timed).toHaveLength(12)
+    expect(snap('b', 30, { timed: [one, one, one] })?.payload.timed).toHaveLength(3)
     for (const bad of [
-      [one, one, one, one],
+      [...twelve, one],
       [{ atMs: 1000.5, value: 24 }],
       [{ atMs: 1000, value: 24.5 }],
       [{ atMs: -1, value: 24 }],
@@ -209,35 +213,35 @@ describe('the kind, pure', () => {
     const record = (studentAnswer: number) => ({ result: { studentAnswer } as SlotResult })
     const right = { ...record(21), outcome: 'answered' as const, payload: payloadOf('a', 21) }
     expect(countingKind.evidenceOf(part, right)).toBeNull()
-    expect(countingKind.describe(part, right)).toBe('counted by 3 from 12 past 20: 21')
+    expect(countingKind.describe(part, right)).toBe('counted by 3 from 12 to 21: 21')
     expect(
       countingKind.describe(part, {
         ...record(24),
         outcome: 'answered',
         payload: payloadOf('a', 24),
       })
-    ).toBe('counted by 3 from 12 past 20: said 24, one too many')
+    ).toBe('counted by 3 from 12 to 21: said 24, one too many')
     expect(
       countingKind.describe(part, {
         ...record(13),
         outcome: 'answered',
         payload: payloadOf('a', 13),
       })
-    ).toBe('counted by 3 from 12 past 20: said 13, a bead went astray')
+    ).toBe('counted by 3 from 12 to 21: said 13, a bead went astray')
     expect(
       countingKind.describe(part, {
         ...record(21),
         outcome: 'skipped',
         payload: payloadOf('a', null),
       })
-    ).toBe('skipped counting by 3 from 12 past 20')
+    ).toBe('skipped counting by 3 from 12 to 21')
     expect(
       countingKind.describe(part, {
         ...record(21),
         outcome: 'timeout',
         payload: snap('a', null)!.payload,
       })
-    ).toBe('timed out counting by 3 from 12 past 20')
+    ).toBe('timed out counting by 3 from 12 to 21')
     expect(
       countingKind.describe(part, {
         ...record(21),
@@ -249,13 +253,13 @@ describe('the kind, pure', () => {
           ],
         }),
       })
-    ).toBe('counted by 3 from 12 past 20: 21; checked in 2 times, 1 off the way')
+    ).toBe('counted by 3 from 12 to 21: 21; checked in 2 times, 1 off the way')
 
     expect(countingKind.storyOf?.(part, right)).toEqual({
       answer: 21,
       kidAnswer: 21,
       itemSkills: ['basic.directAddition'],
-      strategySteps: ['Count by 3 from 12 until you pass 20'],
+      strategySteps: ['Count by 3 from 12 to 21'],
       helpTags: [],
     })
     expect(countingKind.itemFacts?.(content)[1]).toEqual({
@@ -264,7 +268,7 @@ describe('the kind, pure', () => {
     })
     // The second run's story and facts are its own
     const f = { ...record(23), outcome: 'answered' as const, payload: payloadOf('f', 23) }
-    expect(countingKind.describe(part, f)).toBe('counted by 4 from 7 past 20: 23')
+    expect(countingKind.describe(part, f)).toBe('counted by 4 from 7 to 23: 23')
     expect(countingKind.storyOf?.(part, f)?.itemSkills).toEqual([
       'basic.directAddition',
       'tenComplements.4=10-6',
@@ -321,7 +325,8 @@ describe('the kind, pure', () => {
         outcome: 'answered',
         payload: dp,
       })
-    ).toBe('counted down by 3 from 30 below 22: 21')
+    ).toBe('counted down by 3 from 30 to 21: 21')
+    expect(countingKind.storyOf?.(down, { result: { studentAnswer: 21 } as SlotResult, outcome: 'answered', payload: dp })?.strategySteps).toEqual(['Count down by 3 from 30 to 21'])
     expect(countingKind.itemFacts?.(dc)[0]?.operands).toEqual([30, -3, -3, -3])
   })
 
@@ -359,13 +364,16 @@ describe('the kind, pure', () => {
     ).toMatchObject({ runs: [], items: [] })
   })
 
-  it('takes a nudge (1 to 9) as its only setting', () => {
+  it('takes a nudge (1 to 9; a stored 10 from before A39 reads as 9) as its only setting', () => {
     const at = '2026-11-29T00:00:00.000Z'
     expect(parseCountingSettings({})).toEqual({})
     expect(parseCountingSettings({ level: { level: 9, at } })).toEqual({
       level: { level: 9, at },
     })
-    expect(parseCountingSettings({ level: { level: 10, at } })).toBe(null)
+    expect(parseCountingSettings({ level: { level: 10, at } })).toEqual({
+      level: { level: 9, at },
+    })
+    expect(parseCountingSettings({ level: { level: 0, at } })).toBe(null)
     expect(parseCountingSettings('x')).toBe(null)
   })
 })

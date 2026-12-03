@@ -3,9 +3,9 @@
  * (counting by CB4, CB5.2): one per completed session that ran the part and
  * holds at least one counted first try of it, newest first, with the level
  * its part ran at and its first tries as *clean stretches*: a first try is
- * clean when its check-in was right and no timed check-in in it was off the
- * chain. A right check-in after an off-chain timed one is a stretch with a
- * slip in it; the ladder sees the slip, the row still reads right. Pure: the
+ * clean when its check-in was right and no check-in on the way in it was off
+ * the chain. A right check-in after an off-chain one (a row stored before
+ * A39, when a timer asked for them) is a stretch with a slip in it; the ladder sees the slip, the row still reads right. Pure: the
  * planner's one query hands it the rows.
  */
 
@@ -17,7 +17,7 @@ import {
   COUNTING_KIND,
   countingContentOf,
   countingPayloadItem,
-  countingPayloadTimed,
+  countingPayloadOnTheWay,
 } from './content'
 import { countingLevel } from './levels'
 
@@ -51,9 +51,13 @@ function isoOf(value: Date | string): string {
   return typeof value === 'string' ? new Date(value).toISOString() : value.toISOString()
 }
 
-/** Whether a first try is a clean stretch: right, and every timed check-in on the chain */
+/**
+ * Whether a first try is a clean stretch: right, and every check-in on the
+ * way on the chain (since A39 the screen keeps none off it: an off-chain
+ * value is the try; rows stored before can hold one)
+ */
 export function isCleanStretch(t: { isCorrect: boolean; payload: unknown }): boolean {
-  return t.isCorrect && countingPayloadTimed(t.payload).every((c) => c.placement.on === true)
+  return t.isCorrect && countingPayloadOnTheWay(t.payload).every((c) => c.placement.on === true)
 }
 
 /** Rows newest first → the sessions of `presentation`, at most 12 */

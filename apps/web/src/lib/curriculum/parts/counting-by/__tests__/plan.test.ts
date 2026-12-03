@@ -15,6 +15,7 @@ import { termAt, valueAt } from '../chain'
 import type { CountingContent, CountingItem } from '../content'
 import { COUNTING_STEPS, countingLevel } from '../levels'
 import { countingItemCount, drawCountingContent } from '../plan'
+import { countingPlacement } from '../planner'
 import { yieldToRunner } from '@/test/golden-plan-sample'
 import { ALL_SKILLS, seeded } from './helpers'
 
@@ -406,5 +407,23 @@ describe('the item count', () => {
     expect(countingLevel(0).level).toBe(1)
     expect(countingLevel(4.4).level).toBe(4)
     expect(countingLevel(99).level).toBe(9)
+  })
+})
+
+describe('where a kid with no history starts (A39: the same rung by content)', () => {
+  const rungOf = (skills: string[] | undefined) => countingLevel(countingPlacement(skills)).label
+  it('a ten complement in practice: "By 3s and 4s", as before A39; else the first rung, "By 2s and 5s"', () => {
+    expect(rungOf(['basic.directAddition', 'fiveComplements.4=5-1', 'tenComplements.9=10-1'])).toBe(
+      'By 3s and 4s'
+    )
+    expect(rungOf(['basic.directAddition', 'fiveComplements.4=5-1'])).toBe('By 2s and 5s')
+    expect(rungOf(['basic.directAddition'])).toBe('By 2s and 5s')
+    expect(rungOf(undefined)).toBe('By 2s and 5s')
+    // Never below the first rung, never past the ladder
+    for (const skills of [[], ALL_SKILLS, BASIC]) {
+      const level = countingPlacement(skills)
+      expect(level).toBeGreaterThanOrEqual(1)
+      expect(level).toBeLessThanOrEqual(COUNTING_STEPS)
+    }
   })
 })
