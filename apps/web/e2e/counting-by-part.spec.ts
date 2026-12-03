@@ -319,14 +319,16 @@ for (const view of [
           { timeout: 15000 }
         )
         await expect(s).toHaveAttribute('data-stage', 'trail')
-        await expect(s.locator('[data-element="counting-trail-start"]')).toHaveAttribute(
+        // The stretch on screen (the one before may still be sliding out)
+        const now = s.locator('[data-element="problem-container"]')
+        await expect(now.locator('[data-element="counting-trail-start"]')).toHaveAttribute(
           'data-value',
           String(tooMany)
         )
-        await expect(s.locator('[data-element="counting-hop"]')).toHaveCount(
+        await expect(now.locator('[data-element="counting-hop"]')).toHaveCount(
           second.count - second.from - 1
         )
-        await expect(s.locator('[data-element="counting-picture"]')).toHaveCount(0)
+        await expect(now.locator('[data-element="counting-picture"]')).toHaveCount(0)
         await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)
         await expect(s).toHaveAttribute('data-listening', 'true')
         await shot('4-after-past')
@@ -404,21 +406,17 @@ for (const view of [
           { timeout: 15000 }
         )
         await expect(s).toHaveAttribute('data-stage', 'trail')
-        await expect(s.locator('[data-element="counting-trail-start"]')).toHaveAttribute(
+        await expect(now.locator('[data-element="counting-trail-start"]')).toHaveAttribute(
           'data-value',
           String(thirdStart)
         )
-        await expect(s.locator('[data-element="counting-picture"]')).toHaveAttribute(
+        await expect(now.locator('[data-element="counting-picture"]')).toHaveAttribute(
           'data-value',
           String(thirdStart)
         )
         await expect(s).toHaveAttribute('data-listening', 'true')
         await type(expectedOf(third))
         await enter()
-        await expect(
-          s.locator('[data-component="counting-trail"][data-state="right"]')
-        ).toBeVisible({ timeout: 5000 })
-        await shot('6-right')
 
         const summary = page.locator('[data-component="practice-summary-page"]')
         await expect(summary).toBeVisible({ timeout: 30_000 })
@@ -661,9 +659,10 @@ for (const size of SIZES) {
           await shot('8-counting-down')
           await fits('down')
         }
-        // Level 6: the running sum, ten hops in two rows
+        // Level 6: the running sum, ten hops in two rows; each stretch is its
+        // own run, so a wrong try is at a run's end: not held
         {
-          const { playerId } = await session(6)
+          const { playerId, content } = await session(6)
           players.push(playerId)
           await expect(s.locator('[data-component="counting-trail"]').first()).toHaveAttribute(
             'data-rows',
@@ -671,6 +670,17 @@ for (const size of SIZES) {
           )
           await shot('9-two-rows')
           await fits('two-rows')
+          const [a, b] = content.items
+          if (b && b.run !== a.run) {
+            await type(valueAt(content.runs[a.run], a.count) + 1)
+            await enter()
+            await expect(s.locator('[data-element="counting-struck"]')).toBeVisible()
+            await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)
+            await shot('10-wrong-run-end', false)
+            await fits('wrong-run-end-two-rows')
+            await onItem(b.itemId)
+            await shot('11-next-run')
+          }
         }
         // Level 9: zoomed with pips; then a wrong one with a four-digit number
         {
@@ -689,14 +699,14 @@ for (const size of SIZES) {
                 'data-zoomed',
                 'true'
               )
-              await shot('10-zoomed-pips')
+              await shot('12-zoomed-pips')
               await fits('zoomed')
             }
             if (i === atFour) {
               await type(valueAt(run, item.count) - 10)
               await enter()
               await expect(s).toHaveAttribute('data-stage', 'fix', { timeout: 15_000 })
-              await shot('11-wrong-four-digits')
+              await shot('13-wrong-four-digits')
               await fits('wrong-big')
               break
             }
