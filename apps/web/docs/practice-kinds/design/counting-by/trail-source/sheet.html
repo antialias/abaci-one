@@ -1,0 +1,169 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e5e7eb; font-family: -apple-system, 'Inter', 'Helvetica Neue', Arial, sans-serif; }
+  .sheet { display: grid; grid-template-columns: repeat(3, 390px); gap: 44px 36px; padding: 36px; width: max-content; zoom: 1.5; }
+  .cell h2 { margin: 0 0 4px; font-size: 17px; color: #111827; }
+  .cell p { margin: 0 0 10px; font-size: 13px; line-height: 1.35; color: #4b5563; height: 54px; }
+  .phone { width: 390px; height: 690px; background: #f3f4f6; border-radius: 22px; overflow: hidden; position: relative; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+  .top { height: 46px; background: #7c7c80; color: #fff; font-weight: 700; font-size: 17px; padding: 12px 16px; }
+  .bar { height: 62px; background: #f9fafb; border-bottom: 1px solid #111827; display: flex; align-items: center; gap: 8px; padding: 0 12px; }
+  .av { width: 34px; height: 34px; border-radius: 50%; background: #f87171; display: grid; place-items: center; font-size: 18px; }
+  .chip { width: 22px; height: 22px; border-radius: 5px; border: 1.5px solid #9ca3af; background: #e5e7eb; }
+  .chip.on { background: #fbbf24; border-color: #d97706; } .chip.ok { background: #bbf7d0; border-color: #16a34a; }
+  .left { margin-left: auto; font-size: 13px; color: #4b5563; border: 1.5px solid #e5e7eb; border-radius: 12px; padding: 8px 10px; background: #fff; }
+  .card { position: absolute; left: 10px; right: 10px; top: 108px; bottom: 58px; background: #fff; border-radius: 0 0 14px 14px; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  .grown { position: absolute; left: 0; right: 0; top: 14px; text-align: center; font-size: 12.5px; color: #9ca3af; }
+  .fab { position: absolute; right: 8px; bottom: 8px; width: 54px; height: 54px; border-radius: 12px; background: #fff; border: 3px solid #fcd34d; box-shadow: 0 0 18px rgba(251,191,36,.55); display: grid; place-items: center; }
+  .keys { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; padding: 6px 3px 8px; border-top: 1px solid #111827; background: #f3f4f6; }
+  .keys div { background: #fff; border: 1px solid #d1d5db; border-bottom-width: 3px; border-radius: 7px; display: grid; place-items: center; font-weight: 700; font-size: 17px; color: #111827; }
+  svg text { font-family: -apple-system, 'Inter', 'Helvetica Neue', Arial, sans-serif; }
+</style></head>
+<body><div class="sheet" id="sheet"></div>
+<script>
+const BLUE = { fill: '#dbeafe', stroke: '#3b82f6', text: '#1e3a8a' }
+const GREEN = { fill: '#dcfce7', stroke: '#16a34a', text: '#166534' }
+const GREY = { fill: '#f1f5f9', stroke: '#94a3b8', text: '#475569' }
+const AMBER = '#f59e0b'
+
+/** A drawn soroban showing `value`: one heaven bead and four earth beads a rod; beads that count touch the bar */
+function abacus(value, scale = 1, cols) {
+  const digits = String(value).split('').map(Number)
+  while (digits.length < (cols || 2)) digits.unshift(0)
+  const pitch = 38, bw = 30, bh = 17, bar = 44, slot = 19, pad = 12
+  const w = digits.length * pitch + pad * 2, h = bar + 14 + slot * 5 + 6
+  const bead = (x, y) => `<polygon points="${x - bw / 2},${y} ${x},${y - bh / 2} ${x + bw / 2},${y} ${x},${y + bh / 2}" fill="#64748b" stroke="#334155" stroke-width="1"/>`
+  let s = `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="8" fill="#fffbeb" stroke="#92400e" stroke-width="2.5"/>`
+  digits.forEach((d, i) => {
+    const x = pad + pitch / 2 + i * pitch
+    s += `<line x1="${x}" y1="5" x2="${x}" y2="${h - 5}" stroke="${AMBER}" stroke-width="3.5"/>`
+    s += bead(x, d >= 5 ? bar - 11 : 15)
+    const k = d % 5
+    for (let j = 0; j < 4; j++) s += bead(x, bar + 14 + (j < k ? j : j + 1) * slot)
+  })
+  s += `<rect x="3" y="${bar - 2.5}" width="${w - 6}" height="5" fill="#451a03"/>`
+  return { w: w * scale, h: h * scale, svg: `<g transform="scale(${scale})">${s}</g>` }
+}
+
+/** A tiny ghost abacus: "the number on your abacus goes here" */
+function ghost(cx, cy) {
+  const a = abacus(0, 0.26)
+  return `<g opacity="0.45" transform="translate(${cx - a.w / 2},${cy - a.h / 2})">${a.svg}</g>`
+}
+
+const W = 346
+/**
+ * The trail: nodes[0] is the start box, the last is the box she types in, the rest are stops.
+ * node: { n?: number|string, look?: BLUE|GREEN|GREY, here?: bool, was?: string }
+ * hops: labels; hot: index of a hop to light
+ */
+function trail({ nodes, hops, y = 150, end = 'wait', hot = -1, x0 = 36, x1 = W - 40, small = false, noStartBox = false, noEndBox = false, fade = false }) {
+  const n = nodes.length, xs = nodes.map((_, i) => x0 + ((x1 - x0) * i) / (n - 1))
+  const r = small ? 12 : 17, sw0 = small ? 40 : 58, sh = small ? 36 : 50, ew0 = small ? 46 : 66, eh = small ? 40 : 56
+  let s = ''
+  hops.forEach((label, i) => {
+    if (label === '…') {
+      for (let k = 1; k <= 3; k++) s += `<circle cx="${xs[i] + ((xs[i + 1] - xs[i]) * k) / 4}" cy="${y}" r="2.6" fill="#64748b"/>`
+      return
+    }
+    const a = xs[i], b = xs[i + 1], top = y - (small ? 20 : 30), peak = y - (small ? 52 : 74), mid = (a + b) / 2
+    const col = i === hot ? AMBER : '#64748b', wd = i === hot ? 4 : 2.2
+    s += `<path d="M ${a + 6} ${top} Q ${mid} ${peak} ${b - 6} ${top}" fill="none" stroke="${col}" stroke-width="${wd}" stroke-linecap="round" marker-end="url(#${i === hot ? 'ah' : 'a'})"/>`
+    const fs = small ? 13 : 17, pw = (small ? 9 : 11) * String(label).length + 8, py = (top + peak) / 2 - (small ? 6 : 10)
+    s += `<rect x="${mid - pw / 2}" y="${py - fs + 2}" width="${pw}" height="${fs + 6}" rx="${(fs + 6) / 2}" fill="#fff" stroke="${col}" stroke-width="${i === hot ? 2 : 1.2}"/>`
+    s += `<text x="${mid}" y="${py + 3}" text-anchor="middle" font-size="${fs}" font-weight="800" fill="${i === hot ? '#b45309' : '#1f2937'}">${label}</text>`
+  })
+  nodes.forEach((nd, i) => {
+    const x = xs[i], look = nd.look || BLUE
+    const sw = Math.max(sw0, String(nd.n ?? '').length * (small ? 11 : 15) + 16), ew = Math.max(ew0, String(nd.n ?? '').length * (small ? 12 : 16) + 18)
+    if (i === 0 && !noStartBox) {
+      s += `<rect x="${x - sw / 2}" y="${y - sh / 2}" width="${sw}" height="${sh}" rx="10" fill="${look.fill}" stroke="${look.stroke}" stroke-width="2.5"/>`
+      s += `<text x="${x}" y="${y + (small ? 6 : 9)}" text-anchor="middle" font-size="${small ? 18 : 26}" font-weight="800" fill="${look.text}">${nd.n}</text>`
+    } else if (i === n - 1 && !noEndBox) {
+      const st = end === 'right' ? GREEN.stroke : AMBER, fl = end === 'right' ? GREEN.fill : '#fffbeb'
+      if (end !== 'right') s += `<rect x="${x - ew / 2 - 4}" y="${y - eh / 2 - 4}" width="${ew + 8}" height="${eh + 8}" rx="14" fill="none" stroke="#fde68a" stroke-width="4"/>`
+      s += `<rect x="${x - ew / 2}" y="${y - eh / 2}" width="${ew}" height="${eh}" rx="11" fill="${fl}" stroke="${st}" stroke-width="3"/>`
+      if (nd.n !== undefined) s += `<text x="${x}" y="${y + (small ? 7 : 10)}" text-anchor="middle" font-size="${small ? 19 : 28}" font-weight="800" fill="${end === 'right' ? GREEN.text : '#111827'}">${nd.n}</text>`
+      else s += ghost(x - (small ? 6 : 8), y) + `<line x1="${x + (small ? 12 : 16)}" y1="${y - 13}" x2="${x + (small ? 12 : 16)}" y2="${y + 13}" stroke="#111827" stroke-width="2"/>`
+      if (end === 'right') s += `<circle cx="${x + ew / 2 - 2}" cy="${y - eh / 2 + 2}" r="11" fill="#16a34a"/><path d="M ${x + ew / 2 - 7} ${y - eh / 2 + 2} l 4 4 l 7 -8" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`
+      if (nd.was) s += `<text x="${x - 38}" y="${y + eh / 2 + 22}" text-anchor="middle" font-size="19" font-weight="700" fill="#dc2626" text-decoration="line-through">${nd.was}</text>`
+    } else if (nd.n !== undefined) {
+      s += `<circle cx="${x}" cy="${y}" r="${r + 1}" fill="${look.fill}" stroke="${look.stroke}" stroke-width="2.2"/>`
+      s += `<text x="${x}" y="${y + (small ? 4.5 : 5.5)}" text-anchor="middle" font-size="${small ? 12 : 15.5}" font-weight="800" fill="${look.text}">${nd.n}</text>`
+    } else if (nd.dot) {
+      s += `<circle cx="${x}" cy="${y}" r="3.5" fill="#cbd5e1"/>`
+    } else {
+      s += `<circle cx="${x}" cy="${y}" r="${r - 4}" fill="#fff" stroke="#cbd5e1" stroke-width="2.2"/>`
+    }
+    if (nd.here) s += `<polygon points="${x - 9},${y + r + 16} ${x + 9},${y + r + 16} ${x},${y + r + 4}" fill="#2563eb"/>`
+  })
+  if (fade) s += `<rect x="${W - 60}" y="${y - 90}" width="62" height="130" fill="url(#fade)"/>`
+  return { svg: s, xs, y, eh, sh }
+}
+
+/** An abacus picture hung under a node: "yours looks like this" */
+function hang(t, i, value, top, look = '#93c5fd') {
+  const a = abacus(value, 0.92), x = Math.min(Math.max(t.xs[i] - a.w / 2, 12), W - a.w - 12), y = top
+  return `<line x1="${t.xs[i]}" y1="${t.y + 30}" x2="${t.xs[i]}" y2="${y - 8}" stroke="${look}" stroke-width="2.5" stroke-dasharray="3 5" stroke-linecap="round"/>` +
+    `<rect x="${x - 8}" y="${y - 8}" width="${a.w + 16}" height="${a.h + 16}" rx="12" fill="#fff" stroke="${look}" stroke-width="2.5"/>` +
+    `<g transform="translate(${x},${y})">${a.svg}</g>`
+}
+
+/** The long run at a glance: one pip per ten numbers */
+function pips(done, total, y = 34, from = 0) {
+  const pw = 26, gap = 6, x0 = (W - (10 * pw + 9 * gap)) / 2
+  let s = ''
+  for (let i = 0; i < total; i++) {
+    const x = x0 + (i % 10) * (pw + gap), yy = y + Math.floor(i / 10) * 30
+    const fill = i < done ? '#22c55e' : i === done ? AMBER : '#e2e8f0'
+    s += `<rect x="${x}" y="${yy}" width="${pw}" height="10" rx="5" fill="${fill}"/>`
+    s += `<text x="${x + pw / 2}" y="${yy + 22}" text-anchor="middle" font-size="9.5" font-weight="${i === done ? 800 : 500}" fill="${i === done ? '#b45309' : '#94a3b8'}">${from + (i + 1) * 10}</text>`
+  }
+  return s
+}
+
+const tick = (cx, cy) => `<circle cx="${cx}" cy="${cy}" r="27" fill="#2563eb"/><path d="M ${cx - 11} ${cy + 1} l 8 8 l 15 -17" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`
+
+const frames = [
+  { title: '1. Start', note: 'The start number with a picture of it. Each hop says what to add. The box with the little abacus is where she types what hers shows.', grown: 'Add 3 each hop. Type what your abacus shows.',
+    draw() { const t = trail({ nodes: [{ n: 12 }, {}, {}, {}], hops: ['+3', '+3', '+3'] }); return t.svg + hang(t, 0, 12, 222) } },
+  { title: '2. Right', note: 'She typed 21. The stops fill in (counting by 3s), and the trail carries on from 21. Nothing to reset.', grown: 'Add 3 each hop. Type what your abacus shows.',
+    draw() { const t = trail({ nodes: [{ n: 12, look: GREEN }, { n: 15, look: GREEN }, { n: 18, look: GREEN }, { n: 21 }], hops: ['+3', '+3', '+3'], end: 'right' }); return t.svg } },
+  { title: '3. On the trail, not at the box yet', note: 'She typed 18: right adding, one hop short. The marker shows where she is and the last hop lights. No red. One hop too many is the same: the trail goes on from there.', grown: 'Add 3 each hop. Type what your abacus shows.',
+    draw() { const t = trail({ nodes: [{ n: 12 }, { n: 15 }, { n: 18, here: true }, {}], hops: ['+3', '+3', '+3'], hot: 2 }); return t.svg } },
+  { title: '4. Off the trail', note: 'She typed 20: a bead went astray. The right number shows with its picture to copy, then the tick. This is the only time she fixes her abacus.', grown: 'Counting by 3 from 12 gets to 21. Set 21 and carry on.',
+    draw() { const t = trail({ nodes: [{ n: 12, look: GREY }, { n: 15, look: GREY }, { n: 18, look: GREY }, { n: 21, was: '20' }], hops: ['+3', '+3', '+3'] }); return t.svg + hang(t, 3, 21, 246, '#fcd34d') + tick(118, 318) } },
+  { title: '5. Counting down', note: 'The same picture with take-away hops (levels 5 and 6).', grown: 'Take away 4 each hop. Type what your abacus shows.',
+    draw() { const t = trail({ nodes: [{ n: 47 }, {}, {}, {}, {}], hops: ['−4', '−4', '−4', '−4'] }); return t.svg + hang(t, 0, 47, 222) } },
+  { title: '6. Add 1, then 2, then 3…', note: 'The running sum (levels 7 to 10): ten hops that grow, in two rows, checked at the tenth.', grown: 'Add 1, then 2, then 3… up to 10. Type what your abacus shows.',
+    draw() {
+      const a = trail({ nodes: [{ n: 0 }, {}, {}, {}, {}, {}], hops: ['+1', '+2', '+3', '+4', '+5'], y: 120, small: true, x0: 26, x1: W - 30, noEndBox: true })
+      const b = trail({ nodes: [{ dot: true }, {}, {}, {}, {}, {}], hops: ['+6', '+7', '+8', '+9', '+10'], y: 230, small: true, x0: 26, x1: W - 34, noStartBox: true })
+      const turn = `<path d="M ${W - 30} 134 C ${W - 6} 176, 40 150, 26 214" fill="none" stroke="#cbd5e1" stroke-width="2.2" stroke-dasharray="4 5" stroke-linecap="round"/>`
+      return turn + a.svg + b.svg
+    } },
+  { title: '7. Add 1 to 100: the trail zooms out', note: 'One trail is ten numbers. The first three hops and the last are drawn, the dots are the ones between. The pips show the whole run: three tens done, this is the fourth.', grown: 'Add 31, then 32… up to 40. Type what your abacus shows.',
+    draw() { const t = trail({ nodes: [{ n: 465 }, {}, {}, {}, {}, {}], hops: ['+31', '+32', '+33', '…', '+40'], y: 190, small: true, x0: 32, x1: W - 32 }); return pips(3, 10) + t.svg } },
+  { title: '8. A slip with a big number', note: 'She typed 810 at the fourth ten. The right number shows on a four-rod picture to copy, then the tick. The same as for a beginner.', grown: 'Adding 31 to 40 from 465 gets to 820. Set 820 and carry on.',
+    draw() { const t = trail({ nodes: [{ n: 465, look: GREY }, {}, {}, {}, {}, { n: 820, was: '810' }], hops: ['+31', '+32', '+33', '…', '+40'], y: 190, small: true, x0: 32, x1: W - 36 }); const a = abacus(820, 0.92, 4); return pips(3, 10) + t.svg + `<rect x="${W - a.w - 20}" y="258" width="${a.w + 16}" height="${a.h + 16}" rx="12" fill="#fff" stroke="#fcd34d" stroke-width="2.5"/><g transform="translate(${W - a.w - 12},266)">${a.svg}</g>` + tick(86, 340) } },
+  { title: '9. Beyond 100', note: 'The same picture keeps going: a second row of pips, bigger hops. How far depends on the rods: four rods hold the sum up to 140 (9,870); five or more go on to 200 and past.', grown: 'Add 101, then 102… up to 110. Type what your abacus shows.',
+    draw() { const t = trail({ nodes: [{ n: 5050 }, {}, {}, {}, {}, {}], hops: ['+101', '+102', '+103', '…', '+110'], y: 220, small: true, x0: 38, x1: W - 32 }); return pips(10, 20) + t.svg } },
+]
+
+const keys = ['1','2','3','4','5','6','7','8','9','0','⌫','✓'].map(k => `<div>${k}</div>`).join('')
+const fab = (() => { const a = abacus(0, 0.3, 4); return `<svg width="${a.w}" height="${a.h}">${a.svg}</svg>` })()
+const defs = `<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker>
+  <marker id="ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="${AMBER}"/></marker>
+  <linearGradient id="fade" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>`
+const only = new URLSearchParams(location.search).get('f')
+document.getElementById('sheet').innerHTML = frames.filter((_, i) => !only || only.split(',').includes(String(i + 1))).map(f => `
+  <div class="cell"><h2>${f.title}</h2><p>${f.note}</p>
+    <div class="phone"><div class="top">Abaci One</div>
+      <div class="bar"><div class="av">🐛</div><div class="chip ok"></div><div class="chip ok"></div><div class="chip on"></div><div class="chip"></div><div class="chip"></div><div class="left">3 left</div></div>
+      <div class="card"><div class="grown">${f.grown}</div>
+        <svg width="${W}" height="500" viewBox="0 0 ${W} 500" style="position:absolute;left:12px;top:26px">${defs}${f.draw()}</svg>
+        <div class="fab">${fab}</div></div>
+      <div class="keys">${keys}</div></div></div>`).join('')
+</script></body></html>
