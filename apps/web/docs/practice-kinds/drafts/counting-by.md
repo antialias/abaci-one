@@ -1,5 +1,7 @@
 # Counting by (kind `counting_by`, presentation `chain`): specified to build
 
+> **Superseded in part by A39 (2026-12-02, `plan-of-record.md`).** A stretch is now a trail of hops that takes digits from the start; a number on the trail before its end is a check-in on the way, not a try; a wrong try is held with the right number's picture until a tick. CB5's timer and CB8's screens are gone, the ladder has nine levels from "By 2s and 5s" (CB4's table is one place off), and the grown-up's line (C93–C98) replaces the kid's words. The rest stands.
+
 Draft, 2026-11-29. Written against the code at `docs/new-kinds-spec` (K9 Friends and K10 Listening as built, A35/A37). Numbered so a builder and a reviewer can cite it: **CB1** … **CB12**, copy rows **C63–C84**, acceptance **T1–T13**. Where this and `plan-of-record.md` disagree on the kit (the contract, the ladder, the recorder), the plan of record wins; where they disagree on this kind, this file does, until it is folded in as an amendment.
 
 **The owner's words.** "Adding numbers counting by ones, twos, threes, etc… with check ins to see if the kid is on track or if they made a mistake." On when a check-in happens: "Check after target is passed and also the system keeps a check in timer." On the problems: "we make the problems according to their skill and accuracy levels like we do with other problem types." The working name is **Counting by**; the tile's name is the owner's to choose (CB12 Q1).

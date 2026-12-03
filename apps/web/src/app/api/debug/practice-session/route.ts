@@ -824,7 +824,6 @@ function divideDebugFactsOf(facts: KidFacts, options: DivideDebugOptions): KidFa
  * at level n, built directly as the `counting-by` presets build theirs (no
  * flag, no standing); any other value is a 400.
  *
- *
  * `preset: 'times-tables'` takes `level` (1 to 7) and `items` (1 to 64) for
  * its Times tables part; any other value is a 400.
  *
