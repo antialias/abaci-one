@@ -74,7 +74,8 @@ export function quadWidth(q: QuadCorners): number {
 /** How many corners of `b` are further from those of `a` than AGREE_SHARE of a's width. */
 export function cornersOff(a: QuadCorners, b: QuadCorners): number {
   const limit = AGREE_SHARE * quadWidth(a)
-  return KEYS.filter((k) => Math.hypot(a[k].x - b[k].x, a[k].y - b[k].y) > limit).length
+  // A corner that isn't a finite number counts as off, never as agreeing
+  return KEYS.filter((k) => !(Math.hypot(a[k].x - b[k].x, a[k].y - b[k].y) <= limit)).length
 }
 
 /** Drop a hold that has gone HOLD_FOR_MS without support (also called on frames with no result). */
@@ -93,7 +94,8 @@ export function stepHold(state: HoldState, reading: FinderReading, threshold: nu
   })
   const q = reading.corners
 
-  if (!(reading.here >= threshold)) return step({ ...s, pending: null }, 'unsure')
+  const finite = KEYS.every((k) => Number.isFinite(q[k].x) && Number.isFinite(q[k].y))
+  if (!(reading.here >= threshold) || !finite) return step({ ...s, pending: null }, 'unsure')
 
   if (!s.held) {
     if (s.pending && cornersOff(s.pending, q) === 0) {

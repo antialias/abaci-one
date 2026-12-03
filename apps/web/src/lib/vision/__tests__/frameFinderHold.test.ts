@@ -184,4 +184,26 @@ describe('stepHold', () => {
     expect(decisions).toEqual(['unsure', 'unsure', 'drop+unsure'])
     expect(state.held).toBeNull()
   })
+
+  it('never takes, refreshes or moves to corners that are not finite numbers', () => {
+    const bad = shift(A, Number.NaN, 0, ['topLeft'])
+    expect(cornersOff(A, bad)).toBe(1)
+    // a reference with a non-finite corner has no width to measure against: every corner is off
+    expect(cornersOff(bad, bad)).toBe(4)
+    // a confident non-finite reading is unsure: it neither starts nor supports a hold
+    expect(
+      run([
+        { corners: bad, t: 0 },
+        { corners: bad, t: 100 },
+      ]).decisions
+    ).toEqual(['unsure', 'unsure'])
+    const held = run([
+      { corners: A, t: 0 },
+      { corners: A, t: 100 },
+    ])
+    expect(held.decisions).toEqual(['wait', 'take'])
+    const after = run([{ corners: shift(A, Number.POSITIVE_INFINITY, 0), t: 200 }], held.state)
+    expect(after.decisions).toEqual(['unsure'])
+    expect(after.state.held).toEqual(A)
+  })
 })

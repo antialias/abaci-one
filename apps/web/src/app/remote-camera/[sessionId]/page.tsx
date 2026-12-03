@@ -308,27 +308,28 @@ export default function RemoteCameraPage() {
     }
 
     const detectLoop = () => {
-      // The finder is loaded once it is served (a missing one is remembered by its loader)
-      if (!finderRef.current && !finderLoadingRef.current) {
-        finderLoadingRef.current = true
-        loadFrameFinder()
-          .then((finder) => {
-            finderRef.current = finder
-          })
-          .finally(() => {
-            finderLoadingRef.current = false
-          })
-      }
-
       if (video.readyState >= 2) {
         const detectStart = performance.now()
         const result = detectMarkers(video, frame)
+        // The finder is wanted only when the markers give no quad and the laptop isn't
+        // calibrating (nothing uses it then), so a phone reading a print with markers neither
+        // downloads nor runs it. A local trial (trial log on) runs it on every frame, so its log
+        // holds marker-labelled frames to score the finder against.
+        const finderWanted =
+          TRIAL_LOG_ENABLED || (!result.quadCorners && !desktopIsCalibratingRef.current)
+        // Loaded the first time it is wanted (its loader remembers a missing or failed finder)
+        if (finderWanted && !finderRef.current && !finderLoadingRef.current) {
+          finderLoadingRef.current = true
+          loadFrameFinder()
+            .then((finder) => {
+              finderRef.current = finder
+            })
+            .finally(() => {
+              finderLoadingRef.current = false
+            })
+        }
         const finder = finderRef.current
-        // The finder runs only when the markers give no quad, so a phone reading a print with
-        // markers does no extra work. A local trial (trial log on) runs it on every frame, so its
-        // log holds marker-labelled frames to score the finder against.
-        const finderStarts =
-          finder !== null && !finderBusyRef.current && (!result.quadCorners || TRIAL_LOG_ENABLED)
+        const finderStarts = finder !== null && !finderBusyRef.current && finderWanted
         const logged = trialRecorderRef.current?.(result, frame, performance.now() - detectStart, {
           finderOn: finder !== null,
           finderStarts,
@@ -346,9 +347,11 @@ export default function RemoteCameraPage() {
             runFrameFinder(pixels)
               .then((run) => {
                 if (!run) return
+                // Stamped when the result arrives, the clock the hold expires on, so a slow
+                // phone's back-to-back runs keep a hold alive
                 const step = stepHold(
                   holdRef.current,
-                  { corners: run.found.corners, here: run.found.here, t: takenAt },
+                  { corners: run.found.corners, here: run.found.here, t: performance.now() },
                   run.finder.threshold
                 )
                 holdRef.current = step.state
@@ -471,7 +474,7 @@ export default function RemoteCameraPage() {
               setCalibration(buildPhoneGrid(held, desktopColumnCount))
               if (isSending) {
                 setFrameMode('cropped')
-                sendAutoFrame(frame, held)
+                sendAutoFrame(frame, held, 'finder')
               }
               cutBy('finder')
             } else {

@@ -1462,11 +1462,13 @@ export function initializeSocketServer(httpServer: HTTPServer) {
         mode,
         videoDimensions,
         detectedCorners,
+        cutBy,
       }: {
         sessionId: string
         imageData: string // Base64 JPEG
         timestamp: number
         mode?: 'raw' | 'cropped'
+        cutBy?: 'markers' | 'finder'
         videoDimensions?: { width: number; height: number }
         detectedCorners?: {
           topLeft: { x: number; y: number }
@@ -1486,6 +1488,7 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           mode,
           videoDimensions,
           detectedCorners,
+          cutBy: cutBy === 'finder' ? 'finder' : undefined,
         })
       }
     )

@@ -95,8 +95,9 @@ async function load(): Promise<LoadedFrameFinder | null> {
 }
 
 /**
- * The served finder, loaded once; null while none is served or it could not be loaded (a
- * failed load is tried again when next asked; "none served" is remembered).
+ * The served finder, loaded once; null while none is served or it could not be loaded. "None
+ * served", an unusable finder.json and a failed load are remembered for the page's life; a
+ * store that can't be reached is asked again (at most every 30 s) when next wanted.
  */
 export async function loadFrameFinder(): Promise<LoadedFrameFinder | null> {
   if (loaded) return loaded
@@ -107,7 +108,10 @@ export async function loadFrameFinder(): Promise<LoadedFrameFinder | null> {
       return finder
     })
     .catch((error) => {
-      console.error('[FrameFinder] Could not load the finder:', error)
+      // Not tried again on this page (no WebGL, a model that won't load): the page goes on
+      // without it, as with markers only, rather than asking again on every frame
+      console.error('[FrameFinder] Could not load the finder; going on without it:', error)
+      none = true
       return null
     })
     .finally(() => {

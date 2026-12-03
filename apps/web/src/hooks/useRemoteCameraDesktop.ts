@@ -7,6 +7,8 @@ import type { QuadCorners } from '@/types/vision'
 
 /** Frame mode: raw sends uncropped frames, cropped applies calibration */
 export type FrameMode = 'raw' | 'cropped'
+/** What a cropped frame was cut at: the printed markers, or the marker-free frame finder (Gitea #62) */
+export type FrameCutBy = 'markers' | 'finder'
 
 /** LocalStorage key for persisting session ID */
 const STORAGE_KEY = 'remote-camera-session-id'
@@ -17,6 +19,8 @@ interface RemoteCameraFrame {
   mode?: FrameMode // What mode the frame was captured in
   videoDimensions?: { width: number; height: number } // Original video dimensions (for raw mode)
   detectedCorners?: QuadCorners | null // Corners detected by phone's marker detection (only in raw mode)
+  /** Cropped frames: 'finder' when cut at the marker-free frame finder's corners (never training data) */
+  cutBy?: FrameCutBy
 }
 
 /**
