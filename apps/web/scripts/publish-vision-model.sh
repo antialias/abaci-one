@@ -16,7 +16,8 @@
 # An id is published once: its files are cached by browsers for a year, so an
 # id that already exists at the destination is refused (train again for a new
 # id; there is no force flag). Every weight file model.json names must be
-# present before anything is sent. The files go up under a temporary folder
+# present before anything is sent (a frame finder: finder.json, the two model
+# files it names, and their weight files). The files go up under a temporary folder
 # name and are renamed to <id> only when all of them have arrived, so an
 # upload that stops halfway never leaves a half-made id behind.
 #
@@ -67,9 +68,13 @@ fi
 TYPE="${POSITIONAL[0]}"
 ID="${POSITIONAL[1]}"
 
+# The file each model folder holds, naming the rest (src/lib/vision/activeModel.ts
+# modelEntryFile): model.json, or a frame finder's finder.json, which names two
+# model files (src/lib/vision/frameFinderManifest.ts).
 case "$TYPE" in
-  column-classifier | boundary-detector) ;;
-  *) echo "Unknown model type: $TYPE (column-classifier or boundary-detector)" >&2; exit 2 ;;
+  column-classifier | boundary-detector) ENTRY=model.json ;;
+  frame-finder) ENTRY=finder.json ;;
+  *) echo "Unknown model type: $TYPE (column-classifier, boundary-detector or frame-finder)" >&2; exit 2 ;;
 esac
 # Same rule as the server's (src/lib/vision/activeModel.ts isModelId).
 if ! printf '%s' "$ID" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'; then
@@ -81,25 +86,33 @@ SRC="$MODELS_DIR/$TYPE/$ID"
 MISSING=""
 if [ "$ACTIVATE_ONLY" -eq 1 ]; then
   : # nothing is read from this laptop
-elif [ ! -f "$SRC/model.json" ]; then
-  echo "No model.json in $SRC" >&2
+elif [ ! -f "$SRC/$ENTRY" ]; then
+  echo "No $ENTRY in $SRC" >&2
   exit 1
-# Every weight file model.json names, present beside it as a plain file.
+# Every model file the entry names (finder.json names two; model.json is its
+# own), and every weight file each of those names, present as plain files.
 elif ! MISSING="$(node -e '
   const fs = require("fs"), path = require("path")
-  const dir = process.argv[1]
-  let manifest
-  try { manifest = JSON.parse(fs.readFileSync(path.join(dir, "model.json"), "utf8")).weightsManifest }
-  catch (e) { console.log("model.json (not JSON)"); process.exit(0) }
-  if (!Array.isArray(manifest)) { console.log("model.json (no weightsManifest)"); process.exit(0) }
-  for (const group of manifest) for (const p of (group && group.paths) || []) {
-    const plain = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(String(p))
-    let ok = false
-    try { ok = plain && fs.lstatSync(path.join(dir, p)).isFile() } catch (e) {}
-    if (!ok) console.log(p)
+  const [dir, entry] = process.argv.slice(1)
+  const plain = (p) => /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(String(p))
+  const isFile = (p) => { try { return plain(p) && fs.lstatSync(path.join(dir, p)).isFile() } catch (e) { return false } }
+  let models = [entry]
+  if (entry === "finder.json") {
+    let finder
+    try { finder = JSON.parse(fs.readFileSync(path.join(dir, entry), "utf8")) }
+    catch (e) { console.log(entry + " (not JSON)"); process.exit(0) }
+    models = [finder && finder.find && finder.find.model, finder && finder.refine && finder.refine.model]
   }
-' "$SRC")"; then
-  echo "Could not read $SRC/model.json (node is needed)" >&2
+  for (const model of models) {
+    if (!isFile(model)) { console.log(String(model)); continue }
+    let manifest
+    try { manifest = JSON.parse(fs.readFileSync(path.join(dir, model), "utf8")).weightsManifest }
+    catch (e) { console.log(model + " (not JSON)"); continue }
+    if (!Array.isArray(manifest)) { console.log(model + " (no weightsManifest)"); continue }
+    for (const group of manifest) for (const p of (group && group.paths) || []) if (!isFile(p)) console.log(p)
+  }
+' "$SRC" "$ENTRY")"; then
+  echo "Could not read $SRC/$ENTRY (node is needed)" >&2
   exit 1
 fi
 if [ -n "$MISSING" ]; then
@@ -201,7 +214,7 @@ cleanup() {
 trap cleanup EXIT
 
 if [ "$ACTIVATE_ONLY" -eq 1 ]; then
-  if ! exists_at_dest "$MODEL_DEST/model.json"; then
+  if ! exists_at_dest "$MODEL_DEST/$ENTRY"; then
     echo "Not serving: $TYPE/$ID is not published at $(dest_spec "$MODEL_DEST")." >&2
     exit 1
   fi

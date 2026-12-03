@@ -176,6 +176,45 @@ describe.skipIf(!hasTools)('publish-vision-model.sh', () => {
     expect(await served()).toBe('model-b')
   })
 
+  it('a frame finder: sends finder.json and both networks, refuses one without its weights', async () => {
+    const dir = path.join(src, 'frame-finder', 'finder-a')
+    await fs.mkdir(dir, { recursive: true })
+    const finder = {
+      version: 1,
+      threshold: 0.57,
+      find: { model: 'find-model.json', input: [320, 192, 3] },
+      refine: { model: 'refine-model.json', input: [64, 64, 3] },
+    }
+    await fs.writeFile(path.join(dir, 'finder.json'), JSON.stringify(finder))
+    for (const net of ['find', 'refine']) {
+      await fs.writeFile(
+        path.join(dir, `${net}-model.json`),
+        JSON.stringify({ weightsManifest: [{ paths: [`${net}.bin`] }] })
+      )
+    }
+    await fs.writeFile(path.join(dir, 'find.bin'), 'find weights')
+
+    const refused = publish(['frame-finder', 'finder-a'])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain('refine.bin')
+
+    await fs.writeFile(path.join(dir, 'refine.bin'), 'refine weights')
+    const run = publish(['frame-finder', 'finder-a'])
+    expect(run.status, run.stderr).toBe(0)
+    expect((await fs.readdir(path.join(dest, 'frame-finder', 'finder-a'))).sort()).toEqual([
+      'find-model.json',
+      'find.bin',
+      'finder.json',
+      'refine-model.json',
+      'refine.bin',
+    ])
+    const pointer = JSON.parse(
+      await fs.readFile(path.join(dest, 'frame-finder', 'active.json'), 'utf8')
+    )
+    expect(pointer.id).toBe('finder-a')
+    expect(publish(['--activate-only', 'frame-finder', 'finder-a']).status).toBe(0)
+  })
+
   it('rejects ids and types that are not plain names', async () => {
     expect(publish([TYPE, '../escape']).status).toBe(2)
     expect(publish(['other-type', 'model-a']).status).toBe(2)

@@ -67,6 +67,30 @@ describe('GET /api/vision/models/[type]/active', () => {
     const res = await get(active, { type: 'abacus-column-classifier' })
     expect(res.status).toBe(404)
   })
+
+  it('serves a frame finder by its finder.json and the two networks it names', async () => {
+    const dir = join(models, 'frame-finder', 'f1')
+    mkdirSync(dir, { recursive: true })
+    const finder = {
+      version: 1,
+      threshold: 0.57,
+      find: { model: 'find-model.json', input: [320, 192, 3] },
+      refine: { model: 'refine-model.json', input: [64, 64, 3] },
+    }
+    writeFileSync(join(dir, 'finder.json'), JSON.stringify(finder))
+    for (const net of ['find', 'refine']) {
+      writeFileSync(join(dir, `${net}-model.json`), MODEL_JSON.replace('group1-shard1of1', net))
+      writeFileSync(join(dir, `${net}.bin`), WEIGHTS)
+    }
+    const { activateModel } = await import('@/lib/vision/modelStore')
+    await activateModel({ type: 'frame-finder', id: 'f1' })
+    expect(await (await get(active, { type: 'frame-finder' })).json()).toMatchObject({ id: 'f1' })
+    const res = await get(file, { type: 'frame-finder', id: 'f1', file: 'finder.json' })
+    expect(await res.json()).toEqual(finder)
+    expect((await get(file, { type: 'frame-finder', id: 'f1', file: 'refine.bin' })).status).toBe(
+      200
+    )
+  })
 })
 
 describe('GET /api/vision/models/[type]/[id]/[file]', () => {
