@@ -138,7 +138,8 @@ export function straightenForCounter(
   }
   // A big abacus: shrink the picture by k first (cv2.resize with fx = fy = k, INTER_AREA), only
   // where the warp will look
-  const k = (1.5 * span) / wpx
+  // float32, as NumPy 2 computes it (a Python float meeting np.float32 wpx)
+  const k = f32(f32(1.5 * span) / wpx)
   // OpenCV's dsize from fx: saturate_cast<int>, nearest, halves to even
   const sw = toInt(picture.width * k)
   const sh = toInt(picture.height * k)

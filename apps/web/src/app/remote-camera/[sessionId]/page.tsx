@@ -38,6 +38,9 @@ import { css } from '../../../../styled-system/css'
 
 type ConnectionStatus = 'connecting' | 'connected' | 'error' | 'expired'
 
+/** After the column counter's loader gave nothing, how long before asking it again (ms) */
+const COUNTER_ASK_AGAIN_MS = 30_000
+
 /**
  * Phone Camera Page
  *
@@ -143,6 +146,9 @@ export default function RemoteCameraPage() {
   // travels with the frame. Without one the frame goes as before and the laptop's setting stands.
   const counterRef = useRef<LoadedColumnCounter | null>(null)
   const counterLoadingRef = useRef(false)
+  // When the loader last gave nothing (none served, or the store unreachable): it is asked again
+  // only after COUNTER_ASK_AGAIN_MS, not on every frame
+  const counterGaveNothingAtRef = useRef<number | null>(null)
   const counterBusyRef = useRef(false)
   const countHoldRef = useRef<CountHold>(NO_COUNT)
   // Bumped when the count is dropped, so a run started before that is ignored
@@ -347,13 +353,21 @@ export default function RemoteCameraPage() {
      * as before, at the laptop's setting).
      */
     const countAt = (quad: QuadCorners, pixels: ImageData | undefined) => {
-      if (desktopIsCalibratingRef.current || !pixels) return undefined
+      // Not while the laptop calibrates, nor while its manual calibration is in force: those
+      // frames are cut by the calibration, not by the count
+      if (desktopIsCalibratingRef.current || desktopCalibration || !pixels) return undefined
       // Loaded the first time it is wanted (its loader remembers a missing or failed counter)
-      if (!counterRef.current && !counterLoadingRef.current) {
+      const gaveNothingAt = counterGaveNothingAtRef.current
+      if (
+        !counterRef.current &&
+        !counterLoadingRef.current &&
+        (gaveNothingAt === null || performance.now() - gaveNothingAt >= COUNTER_ASK_AGAIN_MS)
+      ) {
         counterLoadingRef.current = true
         loadColumnCounter()
           .then((counter) => {
             counterRef.current = counter
+            counterGaveNothingAtRef.current = counter ? null : performance.now()
           })
           .finally(() => {
             counterLoadingRef.current = false

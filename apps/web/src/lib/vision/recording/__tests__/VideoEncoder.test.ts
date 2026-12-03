@@ -73,7 +73,11 @@ describe.skipIf(!ready)('VideoEncoder with ffmpeg', () => {
     const dir = join(root, 'odd')
     await frames(dir, Array(5).fill('247x410'))
     const out = join(root, 'odd.mp4')
-    const result = await VideoEncoder.encode({ framesDir: dir, outputPath: out, preset: 'ultrafast' })
+    const result = await VideoEncoder.encode({
+      framesDir: dir,
+      outputPath: out,
+      preset: 'ultrafast',
+    })
     expect(result).toMatchObject({ success: true })
     expect(await probe(out)).toMatchObject({
       width: 248,
@@ -86,7 +90,11 @@ describe.skipIf(!ready)('VideoEncoder with ffmpeg', () => {
     const dir = join(root, 'change')
     await frames(dir, [...Array(4).fill('310x410'), ...Array(4).fill('1065x410')])
     const out = join(root, 'change.mp4')
-    const result = await VideoEncoder.encode({ framesDir: dir, outputPath: out, preset: 'ultrafast' })
+    const result = await VideoEncoder.encode({
+      framesDir: dir,
+      outputPath: out,
+      preset: 'ultrafast',
+    })
     expect(result).toMatchObject({ success: true })
     expect(await probe(out)).toMatchObject({ width: 310, height: 410, nb_read_frames: '8' })
   }, 60_000)
