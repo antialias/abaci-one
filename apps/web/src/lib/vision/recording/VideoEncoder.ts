@@ -77,6 +77,11 @@ export class VideoEncoder {
         ffmpeg()
           .input(inputPattern)
           .inputFPS(fps)
+          // libx264's yuv420p needs even sides, and a phone frame cut on its slots (Gitea #68) is
+          // odd-wide at some column counts: pad one pixel of edge rather than fail. A size change
+          // part way (the count changed) is scaled to the first frame's size by ffmpeg's
+          // -autoscale, on by default since ffmpeg 4.4.
+          .videoFilters('pad=ceil(iw/2)*2:ceil(ih/2)*2')
           .outputOptions([
             '-c:v libx264', // H.264 codec
             `-crf ${quality}`, // Quality (0-51, lower is better)
