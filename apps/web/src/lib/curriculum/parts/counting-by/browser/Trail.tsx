@@ -447,10 +447,17 @@ export const Trail = forwardRef<SVGGElement, TrailProps>(function Trail(
       data-rows={layout.rows}
       data-zoomed={layout.zoomed}
       data-state={trail.state}
+      style={{ ['--trail-aspect' as string]: W / height }}
       className={css({
         containerType: 'inline-size',
         width: '100%',
         maxWidth: '30rem',
+        // A phone held sideways: the trail as wide as its height allows,
+        // so the whole of it, answer box and all, is on screen beside the
+        // keypad and clear of the floating abacus button (D13)
+        '@media (max-height: 500px)': {
+          maxWidth: 'min(30rem, calc((100dvh - 150px) * var(--trail-aspect)))',
+        },
         display: 'flex',
         flexDirection: 'column',
         minHeight: 0,

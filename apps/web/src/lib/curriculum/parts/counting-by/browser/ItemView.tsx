@@ -576,6 +576,9 @@ export function CountingItemView({
           minHeight: 0,
           minWidth: 0,
           padding: { base: '0.625rem 0.5rem', md: '1rem 1.5rem' },
+          // Room under the trail for the floating abacus button, so a card
+          // that scrolls brings the held picture clear of it (D13)
+          paddingBottom: { base: '80px', md: '96px' },
           backgroundColor: isDark ? 'gray.800' : 'white',
           borderRadius: '16px',
           boxShadow: 'md',

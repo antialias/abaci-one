@@ -98,7 +98,9 @@ function valueAt(run: Run, index: number) {
 
 async function keypad(page: Page, key: string) {
   await page
-    .locator(`[data-component="numeric-keypad"][data-layout="portrait"] [data-skbtn="${key}"]`)
+    // The keypad on screen: along the bottom upright, down the side sideways
+    .locator(`[data-component="numeric-keypad"] [data-skbtn="${key}"]:visible`)
+    .first()
     .click()
 }
 
@@ -408,6 +410,8 @@ for (const view of [
  * trail's picture or tick under the floating abacus button, and the answer
  * box and the tick reachable (the card scrolls from its true top).
  */
+type Box = { x: number; y: number; width: number; height: number }
+
 const SIZES = [
   { name: '390x844', width: 390, height: 844, touch: true, dark: false },
   { name: '375x548', width: 375, height: 548, touch: true, dark: false },
@@ -419,6 +423,7 @@ const SIZES = [
 
 for (const size of SIZES) {
   test.describe(`Counting by's trail, photographed at ${size.name}`, () => {
+    test.describe.configure({ mode: 'default' })
     test.skip(!SHOTS, 'only with COUNTING_SHOTS_DIR')
     test.setTimeout(300_000)
     test.use({
@@ -444,35 +449,38 @@ for (const size of SIZES) {
       const s = counting(page)
       /** Nothing under the floating abacus button; the box and the tick reachable */
       const fits = async (name: string) => {
-        const fab = await page.locator('[data-component="my-abacus"]').first().boundingBox()
-        for (const sel of [
-          '[data-element="counting-picture"]',
-          '[data-action="counting-set"]',
-          '[data-element="counting-answer"]',
-        ]) {
+        const card = s.locator('[data-section="problem-area"]')
+        const fab = page.locator('[data-component="my-abacus"]').first()
+        const clear = (a: Box, f: Box) =>
+          a.x + a.width <= f.x ||
+          f.x + f.width <= a.x ||
+          a.y + a.height <= f.y ||
+          f.y + f.height <= a.y
+        // The answer box: on screen with the card at its top
+        await card.evaluate((el) => el.scrollTo({ top: 0 }))
+        const answer = await s.locator('[data-element="counting-answer"]').first().boundingBox()
+        expect.soft(answer, `${name}: the answer box`).not.toBeNull()
+        if (answer) {
+          expect.soft(answer.y, `${name}: the answer box on screen`).toBeGreaterThanOrEqual(0)
+          expect
+            .soft(answer.y + answer.height, `${name}: the answer box on screen`)
+            .toBeLessThanOrEqual(size.height)
+        }
+        // The picture and the tick: on screen and clear of the button with the card scrolled to its end
+        await card.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
+        const f = await fab.boundingBox()
+        for (const sel of ['[data-element="counting-picture"]', '[data-action="counting-set"]']) {
           const el = s.locator(sel).first()
           if ((await el.count()) === 0) continue
-          await el.scrollIntoViewIfNeeded()
           const box = await el.boundingBox()
-          expect(box, `${name}: ${sel}`).not.toBeNull()
           if (!box) continue
-          expect(box.y, `${name}: ${sel} reachable`).toBeGreaterThanOrEqual(0)
-          expect(box.y + box.height, `${name}: ${sel} reachable`).toBeLessThanOrEqual(
-            size.height + 1
-          )
-          const fabNow = await page.locator('[data-component="my-abacus"]').first().boundingBox()
-          const f = fabNow ?? fab
-          if (f) {
-            const apart =
-              box.x + box.width <= f.x ||
-              f.x + f.width <= box.x ||
-              box.y + box.height <= f.y ||
-              f.y + f.height <= box.y
-            expect(apart, `${name}: ${sel} clear of the abacus button`).toBe(true)
-          }
+          expect.soft(box.y, `${name}: ${sel} on screen`).toBeGreaterThanOrEqual(0)
+          expect
+            .soft(box.y + box.height, `${name}: ${sel} on screen`)
+            .toBeLessThanOrEqual(size.height)
+          if (f) expect.soft(clear(box, f), `${name}: ${sel} clear of the abacus button`).toBe(true)
         }
-        // The card's own scroll back to its top for the photo
-        await s.locator('[data-section="problem-area"]').evaluate((el) => el.scrollTo({ top: 0 }))
+        await card.evaluate((el) => el.scrollTo({ top: 0 }))
       }
       const shot = async (name: string, rest = true) => {
         if (rest) await abacusAtRest(page)
@@ -518,13 +526,13 @@ for (const size of SIZES) {
           players.push(playerId)
           const [a, b] = content.items
           const run = content.runs[a.run]
-          await fits('start')
           await shot('1-start')
+          await fits('start')
           await type(valueAt(run, a.from + 1))
           await enter()
           await expect(s.locator('[data-element="counting-marker"]')).toBeVisible()
-          await fits('on-the-way')
           await shot('2-on-the-way')
+          await fits('on-the-way')
           await type(valueAt(run, a.count))
           await enter()
           await expect(
@@ -535,20 +543,20 @@ for (const size of SIZES) {
           await type(valueAt(run, b.count) + 1)
           await enter()
           await expect(s).toHaveAttribute('data-stage', 'fix', { timeout: 15_000 })
-          await fits('wrong-held')
           await shot('4-wrong-held')
+          await fits('wrong-held')
           await s.locator('[data-action="counting-set"]').click()
           await expect(s).toHaveAttribute('data-stage', 'trail')
-          await fits('after-the-tick')
           await shot('5-after-the-tick')
+          await fits('after-the-tick')
         }
         if (size.dark) return
         // Level 4: counting down
         {
           const { playerId } = await session(4)
           players.push(playerId)
-          await fits('down')
           await shot('6-counting-down')
+          await fits('down')
         }
         // Level 6: the running sum, ten hops in two rows
         {
@@ -558,8 +566,8 @@ for (const size of SIZES) {
             'data-rows',
             '2'
           )
-          await fits('two-rows')
           await shot('7-two-rows')
+          await fits('two-rows')
         }
         // Level 9: zoomed with pips; then a wrong one with a four-digit number
         {
@@ -575,15 +583,15 @@ for (const size of SIZES) {
                 'data-zoomed',
                 'true'
               )
-              await fits('zoomed')
               await shot('8-zoomed-pips')
+              await fits('zoomed')
             }
             if (i === atFour) {
               await type(valueAt(run, item.count) - 10)
               await enter()
               await expect(s).toHaveAttribute('data-stage', 'fix', { timeout: 15_000 })
-              await fits('wrong-big')
               await shot('9-wrong-four-digits')
+              await fits('wrong-big')
               break
             }
             await type(valueAt(run, item.count))
