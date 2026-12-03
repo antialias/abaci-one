@@ -1,11 +1,14 @@
 /**
- * What a Counting by part holds (counting by CB1, amended 2026-11-30): one
- * or more runs, each a chain of additions on the real abacus from its own
- * start value, cut into stretches; each stretch ends at a cue ("until you
- * pass 20", "add up to 10") where the kid checks in by typing what the
- * abacus shows. A run's first item is where the kid sets its start, so a
- * part may ask for a start more than once. Pure, client-safe: the screen,
- * the server's kind and the planner read it.
+ * What a Counting by part holds (counting by CB1, amended 2026-11-30 and by
+ * A39): one or more runs, each a chain of additions on the real abacus from
+ * its own start value, cut into stretches; the kid counts a stretch as a
+ * trail of hops and types what the abacus shows at its end. A run's first
+ * item is where the kid sets its start, so a part may ask for a start more
+ * than once. Each item still carries the cue the screen before A39 wrote its
+ * words from ("until you pass 20", "add up to 10"): the planner keeps
+ * writing it and `isPlayable` keeps checking it, for a tab still on that
+ * bundle; the trail never reads it. Pure, client-safe: the screen, the
+ * server's kind and the planner read it.
  */
 
 import type { TryPayload } from '@/db/schema/session-plans'
@@ -23,7 +26,7 @@ export type ChainShape =
 
 export type Direction = 'up' | 'down'
 
-/** The kid's cue to stop and check in */
+/** The old screen's cue to stop and check in (kept for old tabs, A39; the trail does not read it) */
 export type Cue =
   /** "until you pass 20" (up) / "until you go below 10" (down) */
   | { cue: 'pass'; target: number }
@@ -58,7 +61,7 @@ export interface CountingContent {
   level: number
   /** In the order the kid counts them; every run has at least one item */
   runs: CountingRun[]
-  /** The kid's pace the timer budgets from (CB5.2), seconds per addition */
+  /** The kid's pace (CB5.2), seconds per addition: the planner's estimate of how many stretches fit */
   secondsPerAddition: number
   /** True when no run inside the kid's skills existed and the skill filter was relaxed (CB6.3) */
   relaxed?: boolean
@@ -82,8 +85,13 @@ export interface Diagnosis {
   by?: number
 }
 
-/** A timed check-in as the server stores it: the screen's value, the server's placement (CB5.4) */
-export interface TimedCheckIn {
+/**
+ * A check-in on the way (A39): a value the kid typed that lay on the trail
+ * before its end, which is not a try. As the server stores it: the screen's
+ * value and time, the server's placement (CB5.4). Before A39 a timer asked
+ * for these; on the wire and in storage they keep that time's key, `timed`.
+ */
+export interface CheckInOnTheWay {
   atMs: number
   value: number
   placement: Placement
@@ -110,8 +118,12 @@ export interface CountingPayload extends TryPayload {
   item: CountingPayloadItem
   /** The server's reading of an answered check-in; absent on a skip */
   slip?: Diagnosis
-  /** The timed check-ins the screen carried, each re-judged by the server; absent when none well formed */
-  timed?: TimedCheckIn[]
+  /**
+   * The check-ins on the way the screen carried, each placed by the server;
+   * absent when none, or not well formed. The key is `timed`, its name from
+   * when a timer asked for them (A39)
+   */
+  timed?: CheckInOnTheWay[]
   secondsPerAddition: number
 }
 
@@ -172,17 +184,17 @@ export function countingPayloadItem(payload: unknown): CountingPayloadItem | nul
     : null
 }
 
-/** A stored try's timed check-ins (the server's), empty when it has none */
-export function countingPayloadTimed(payload: unknown): TimedCheckIn[] {
+/** A stored try's check-ins on the way (the server's, under `timed`), empty when it has none */
+export function countingPayloadOnTheWay(payload: unknown): CheckInOnTheWay[] {
   const timed = (payload as { timed?: unknown } | null | undefined)?.timed
   return Array.isArray(timed)
     ? timed.filter(
-        (t): t is TimedCheckIn =>
+        (t): t is CheckInOnTheWay =>
           typeof t === 'object' &&
           t !== null &&
-          typeof (t as TimedCheckIn).value === 'number' &&
-          typeof (t as TimedCheckIn).placement === 'object' &&
-          (t as TimedCheckIn).placement !== null
+          typeof (t as CheckInOnTheWay).value === 'number' &&
+          typeof (t as CheckInOnTheWay).placement === 'object' &&
+          (t as CheckInOnTheWay).placement !== null
       )
     : []
 }

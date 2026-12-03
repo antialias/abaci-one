@@ -1,13 +1,14 @@
 'use client'
 
 /**
- * Counting by's browser half (counting by CB3, CB5, CB7, CB8): the
+ * Counting by's browser half (counting by CB3, CB7, CB8, A39): the
  * optimistic check (display only; the server judges), the try items, the
- * views, and the wire it writes (the record body with its timed check-ins,
- * the do-over write, the observer broadcast). The broadcast is the shared
- * `BroadcastState`: the stretch's start and terms as
+ * views, and the wire it writes (the record body with its check-ins on the
+ * way, the do-over write, the observer broadcast). The broadcast is the
+ * shared `BroadcastState`: the stretch's start and terms as
  * `currentProblem.terms`, the expected value as its `answer`, and the live
- * phase in `presentationState`.
+ * phase in `presentationState`, which a watcher on the bundle before A39
+ * reads too (`CountingLiveState`).
  */
 
 import { RetryTransitionScreen } from '@/components/practice/session/RetryTransitionScreen'
@@ -17,7 +18,8 @@ import { startTryClock, type TryResult } from '@/components/practice/session/use
 import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
 import type { BrowserKind } from '../browser-kind'
 import type { RetryRoundItem } from '../cursor/retry-rounds'
-import { expectedOf, termsOf, valueAt } from './chain'
+import { expectedOf, landingOf, nextInRun, termsOf, valueAt } from './chain'
+import { columnsOf, pipsOf, previousInRunOf, shiftedOf } from './browser/stretch'
 import { COUNTING_KIND, type CountingItem, countingContentOf, runOf } from './content'
 import { CountingItemCard } from './browser/ItemCard'
 import { CountingItemView } from './browser/ItemView'
@@ -29,17 +31,30 @@ import type {
   CountingOutgoing,
   CountingTryItem,
 } from './browser/types'
-import { timedMarkWords } from './browser/words'
-import { isCleanStretch } from './history'
-import { countingPayloadTimed } from './content'
+import { onTheWayMarkWords, slipTagWords } from './browser/words'
+import { isCleanStretch, isOvershoot } from './history'
+import { type CountingPayload, countingPayloadOnTheWay } from './content'
 
 /** No retry rounds: one first try per stretch (CB1) */
 const MAX_ROUNDS = 0
 
-/** What the check reads: an attempt, with the value its check-in asks for (the view sets it) */
-type Checked = { expected?: number }
+/**
+ * What the check reads: an attempt, with the value its check-in asks for
+ * and the chain's rule's inputs (the view sets both)
+ */
+type Checked = Pick<CountingAttempt, 'expected' | 'judgeBy' | 'startAt'> & {
+  item?: CountingItem
+}
 
-const check = (at: Checked, answer: number) => at.expected !== undefined && answer === at.expected
+/** Right: the chain's one rule (`landingOf`, as the server's judge), else the value asked for */
+const check = (at: Checked, answer: number) => {
+  if (at.judgeBy && at.item) {
+    return (
+      landingOf(at.judgeBy.run, shiftedOf(at.item, at.startAt), at.judgeBy.next, answer) !== null
+    )
+  }
+  return at.expected !== undefined && answer === at.expected
+}
 
 export const countingBrowserKind: BrowserKind<Checked, number> = {
   id: COUNTING_KIND,
@@ -58,18 +73,46 @@ function wireOf(
   const content = countingContentOf(part)
   const run = runOf(content, attempt.item)
   if (!run) return null
-  const startValue = valueAt(run, attempt.item.from)
+  // The stretch as she counts it: from where a right try past the last end left her
+  const item = shiftedOf(attempt.item, attempt.startAt)
+  const startValue = valueAt(run, item.from)
+  const pips = pipsOf(content, attempt.item)
+  const next = nextInRun(content.items, attempt.item)
+  // The stretch before in its run, held on its wrong try until the tick (A39 D3)
+  const before =
+    attempt.stage === 'fix' && attempt.heldTyped !== undefined
+      ? previousInRunOf(content, attempt.item)
+      : undefined
+  const previous = before ? shiftedOf(before, attempt.heldFrom) : undefined
+  const previousRun = previous ? runOf(content, previous) : undefined
+  const previousPips = previous ? pipsOf(content, previous) : undefined
   return {
-    terms: [startValue, ...termsOf(run, attempt.item)],
+    terms: [startValue, ...termsOf(run, item)],
     answer: expectedOf(run, attempt.item),
     live: {
       cue: attempt.item.cue,
       startValue,
-      timed: attempt.timed.length,
-      ...(attempt.lastTimed
-        ? { lastTimed: { value: attempt.lastTimed.value, on: attempt.lastTimed.on } }
+      timed: attempt.onTheWay.length,
+      ...(attempt.here !== undefined
+        ? { lastTimed: { value: valueAt(run, attempt.here), on: true } }
         : {}),
-      ...(attempt.stage ? { stage: attempt.stage } : {}),
+      // A watcher before A39 knows `gate` (set the start: here the held
+      // stretch's end, the next start) and `entry` (the box with its digits)
+      ...(attempt.stage ? { stage: attempt.stage === 'fix' ? 'gate' : 'entry' } : {}),
+      ...(attempt.picture !== undefined ? { picture: attempt.picture } : {}),
+      columns: columnsOf(content, attempt.item),
+      ...(pips ? { pips } : {}),
+      ...(next ? {} : { ends: true }),
+      ...(previous && previousRun && attempt.heldTyped !== undefined
+        ? {
+            held: {
+              startValue: valueAt(previousRun, previous.from),
+              terms: termsOf(previousRun, previous),
+              typed: attempt.heldTyped,
+              ...(previousPips ? { pips: previousPips } : {}),
+            },
+          }
+        : {}),
     },
   }
 }
@@ -99,14 +142,20 @@ export function countingObservedStateOf(display: unknown): BroadcastState | null
 }
 
 /**
- * A right check-in whose stretch had a timed check-in off the way (CB4,
- * CB8): the summary lists it greyed, not as a miss, in C82's words; null
- * for a clean stretch or a wrong one (a miss already)
+ * A right try with a slip in it: one a hop or few past its end (A39 as
+ * amended, "one hop too many"), or one whose stretch had a check-in off the
+ * way (CB4, CB8; only a row stored before A39 can have one, C82's words).
+ * The summary lists it greyed, not as a miss; null for a clean stretch or a
+ * wrong one (a miss already)
  */
 export function countingSlipOnTheWayOf(result: SlotResult): string | null {
-  if (!result.isCorrect || isCleanStretch({ isCorrect: true, payload: result.payload })) return null
-  const timed = countingPayloadTimed(result.payload)
-  return timedMarkWords(timed.length, timed.filter((t) => !t.placement.on).length)
+  if (!result.isCorrect) return null
+  // A right try a hop or few past its end (A39 as amended): greyed with its slip
+  const slip = (result.payload as Partial<CountingPayload> | null | undefined)?.slip
+  if (isOvershoot({ isCorrect: true, payload: result.payload }) && slip) return slipTagWords(slip)
+  if (isCleanStretch({ isCorrect: true, payload: result.payload })) return null
+  const onTheWay = countingPayloadOnTheWay(result.payload)
+  return onTheWayMarkWords(onTheWay.length, onTheWay.filter((t) => !t.placement.on).length)
 }
 
 function CountingInterlude({ isVisible, round, itemCount, student, onComplete }: InterludeProps) {
@@ -137,8 +186,7 @@ export const countingSessionKind: SessionKind<
       ...item,
       ...startTryClock(),
       userAnswer: '',
-      timed: [],
-      lastIndex: item.item.from,
+      onTheWay: [],
     }),
     outgoingOf: (attempt: CountingAttempt, result: TryResult) => ({
       key: `${attempt.partIndex}-${attempt.itemId}-${attempt.round}`,

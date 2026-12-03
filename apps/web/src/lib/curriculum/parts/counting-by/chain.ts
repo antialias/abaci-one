@@ -112,3 +112,33 @@ export function nearest(
   }
   return best
 }
+
+/** The stretch after this one in its run: the item that starts where it ends; none at a run's end */
+export function nextInRun(
+  items: readonly CountingItem[],
+  item: Pick<CountingItem, 'run' | 'count'>
+): CountingItem | undefined {
+  return items.find((i) => i.run === item.run && i.from === item.count)
+}
+
+/**
+ * Whether a typed value finishes the stretch, and how many hops past its
+ * end it lies (A39 as the review amended it; sketch 3: "one hop too many
+ * is the same: the trail goes on from there"): 0 for the end's value; 1 to
+ * `PAST_CUE` for a value on the chain that far past the end and, when the
+ * run has a next stretch (`next`), short of that stretch's end; null for
+ * anything else (a wrong try). The server's judge and the screen's check
+ * are this function.
+ */
+export function landingOf(
+  run: ChainRun,
+  item: CountingItem,
+  next: Pick<CountingItem, 'count'> | undefined,
+  value: number
+): number | null {
+  if (value === expectedOf(run, item)) return 0
+  const placed = placeOnChain(run, item, value)
+  if (!placed.on || placed.index <= item.count) return null
+  if (next && placed.index >= next.count) return null
+  return placed.index - item.count
+}

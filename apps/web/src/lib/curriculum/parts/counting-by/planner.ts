@@ -58,14 +58,13 @@ async function loadHistory(playerId: string): Promise<CountingSession[]> {
 }
 
 /**
- * Where a kid with no history starts (CB4): level 1; 2 with a five
- * complement in practice; 3 with a ten complement; never higher
+ * Where a kid with no history starts (CB4, A39): level 1 ("By 2s and 5s");
+ * 2 with a ten complement in practice; never higher. (Before A39 a five
+ * complement placed a kid on "By 2s and 5s", which is now the first level.)
  */
 export function countingPlacement(practisingSkillIds: readonly string[] | undefined): number {
   const ids = practisingSkillIds ?? []
-  if (ids.some((id) => id.startsWith('tenComplements.'))) return 3
-  if (ids.some((id) => id.startsWith('fiveComplements.'))) return 2
-  return 1
+  return ids.some((id) => id.startsWith('tenComplements.')) ? 2 : 1
 }
 
 /** The level the next session runs at: placed, a nudge, then the ladder */

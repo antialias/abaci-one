@@ -33,6 +33,8 @@ interface Stretch {
   right: boolean
   ms: number
   timed?: CountingPayload['timed']
+  /** Right a hop or few past the end: the server's slip */
+  past?: number
 }
 
 function rowOf(id: string, day: number, stretches: Stretch[]): HistoryRow {
@@ -55,6 +57,7 @@ function rowOf(id: string, day: number, stretches: Stretch[]): HistoryRow {
         terms: Array.from({ length: item.count - item.from }, () => 2),
       },
       ...(s.timed ? { timed: s.timed } : {}),
+      ...(s.past ? { slip: { slip: 'too-many' as const, by: s.past } } : {}),
       secondsPerAddition: 6,
     }
     return {
@@ -115,6 +118,22 @@ describe("Counting by's history", () => {
     expect(session.paces).toEqual([{ secondsPerAddition: 6 }, { secondsPerAddition: 6 }])
   })
 
+  it('a right try past its end is half a first try; it and the stretch after it give no pace', () => {
+    const [session] = countingSessionsOf(
+      [
+        rowOf('s2', 1, [
+          { itemId: 'a', right: true, ms: 30_000, past: 1 },
+          { itemId: 'b', right: true, ms: 20_000 },
+          { itemId: 'c', right: true, ms: 30_000 },
+        ]),
+      ],
+      'chain'
+    )
+    expect(session.firstTries).toEqual([0.5, true, true])
+    // Only c: a's was past its end, b started where a left her (one hop short)
+    expect(session.paces).toEqual([{ secondsPerAddition: 6 }])
+  })
+
   it('the pace: the median of the newest twelve clean stretches, clamped, else the default', () => {
     const at = (ms: number[], day: number, id: string) =>
       rowOf(
@@ -122,11 +141,11 @@ describe("Counting by's history", () => {
         day,
         ms.map((m, i) => ({ itemId: ['a', 'b', 'c'][i % 3], right: true, ms: m }))
       )
-    // Two clean stretches: the level's default (levels 1–2: 6 s; 3–6: 7 s; 7–10: 5 s)
+    // Two clean stretches: the level's default (level 1: 6 s; 2–5: 7 s; 6–9: 5 s)
     const two = countingSessionsOf([at([20_000, 25_000], 2, 'x')], 'chain')
-    expect(secondsPerAdditionOf(two, 2)).toBe(6)
-    expect(secondsPerAdditionOf(two, 4)).toBe(7)
-    expect(secondsPerAdditionOf(two, 9)).toBe(5)
+    expect(secondsPerAdditionOf(two, 1)).toBe(6)
+    expect(secondsPerAdditionOf(two, 3)).toBe(7)
+    expect(secondsPerAdditionOf(two, 8)).toBe(5)
     // Three: 4, 5 and 8 s an addition → 5
     const three = countingSessionsOf([at([20_000, 25_000, 40_000], 2, 'y')], 'chain')
     expect(secondsPerAdditionOf(three, 2)).toBe(5)

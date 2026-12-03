@@ -12,7 +12,7 @@ import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
 import type {
   CountingItem,
   CountingPart,
-  TimedCheckIn,
+  CheckInOnTheWay,
 } from '@/lib/curriculum/parts/counting-by/content'
 import { observedResultsFromReport } from '@/lib/curriculum/observer-report'
 import { reportOf, SESSION_REPORT_NOW } from '@/test/fixtures/session-report'
@@ -44,11 +44,13 @@ const part: CountingPart = {
 const T0 = Date.UTC(2026, 10, 29, 9)
 let n = 0
 
-function rowOf(i: number, answer: number, timed: TimedCheckIn[] = []) {
+function rowOf(i: number, answer: number, timed: CheckInOnTheWay[] = [], past = false) {
   const { itemId, ...item } = ITEMS[i]
   const startValue = 12 + 3 * item.from
   const expected = 12 + 3 * item.count
-  const isCorrect = answer === expected
+  // A row stored before the review took a hop past the end as wrong; `past`
+  // is one stored after it (right, with the slip)
+  const isCorrect = answer === expected || past
   return {
     slotId: itemId,
     partNumber: 1,
@@ -78,7 +80,7 @@ function rowOf(i: number, answer: number, timed: TimedCheckIn[] = []) {
       level: 1,
       secondsPerAddition: 6,
       item: { ...RUN, ...item, startValue, expected, terms: [3, 3, 3] },
-      slip: isCorrect ? { slip: 'right' } : { slip: 'too-many', by: 1 },
+      slip: answer === expected ? { slip: 'right' } : { slip: 'too-many', by: 1 },
       ...(timed.length > 0 ? { timed } : {}),
     },
   } as unknown as SlotResult
@@ -133,7 +135,7 @@ describe('the summary of a session with a Counting by part (T11)', () => {
     const said = byNumber(1).querySelector(
       '[data-component="counting-try-card"] [data-element="counting-try-said"]'
     )
-    expect(said?.textContent).toBe('said 24, one too many')
+    expect(said?.textContent).toBe('said 24, one hop too many')
     expect(byNumber(1).querySelector('[data-element="counting-try-line"]')?.textContent).toBe(
       '12 → +3 +3 +3 → 21'
     )
@@ -146,6 +148,19 @@ describe('the summary of a session with a Counting by part (T11)', () => {
       'data-off-the-way',
       '1'
     )
+  })
+
+  it('a right try a hop past its end is listed greyed, not as a miss, with its words (A39 review)', () => {
+    const { report, problems, byNumber } = summaryOf([
+      rowOf(0, 24, [], true),
+      rowOf(1, 30),
+      rowOf(2, 39),
+    ])
+    expect(report.totals.firstTryCorrect).toBe(3)
+    expect(problems.map((p) => p.result.slotId)).toEqual(['c0'])
+    expect(byNumber(1)).toHaveAttribute('data-greyed', 'true')
+    expect(within(byNumber(1)).getAllByText(/one hop too many/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Perfect!/)).toBeNull()
   })
 
   it('"Perfect!" is absent when the only listing is a right stretch off the way', () => {

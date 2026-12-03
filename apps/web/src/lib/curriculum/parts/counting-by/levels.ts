@@ -1,8 +1,10 @@
 /**
- * Counting by's ladder (counting by CB4): ten levels on the shared rule.
- * Levels 1–6 keep adding (or taking away) one step; 7–10 are the schools'
- * running sum 1 + 2 + 3 + …, checked at every tenth number. Labels are the
- * copy deck's C77. Pure, client-safe.
+ * Counting by's ladder (counting by CB4, amended A39): nine levels on the
+ * shared rule. Levels 1–5 keep adding (or taking away) one step; 6–9 are the
+ * schools' running sum 1 + 2 + 3 + …, checked at every tenth number. A39
+ * took away the first level ("By 1s and 10s": no challenge) and gave the new
+ * first level 3 to 4 additions a stretch; a stored level is a place on this
+ * list. Labels are the copy deck's C77. Pure, client-safe.
  */
 
 import type { Direction } from './content'
@@ -11,7 +13,7 @@ export interface CountingLevel {
   level: number
   shape: 'same' | 'running'
   direction: Direction
-  /** The steps a `same` chain draws from (levels 1–6) */
+  /** The steps a `same` chain draws from (levels 1–5) */
   steps: readonly number[]
   /** The start value's range (up), or the start's range for a down chain */
   start: readonly [number, number]
@@ -34,26 +36,15 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     level: 1,
     shape: 'same',
     direction: 'up',
-    steps: [1, 10],
-    start: [0, 9],
-    additions: [4, 6],
-    maxPerRun: SAME_MAX_PER_RUN,
-    defaultSecondsPerAddition: 6,
-    label: 'By 1s and 10s',
-  },
-  {
-    level: 2,
-    shape: 'same',
-    direction: 'up',
     steps: [2, 5],
     start: [0, 9],
-    additions: [4, 6],
+    additions: [3, 4],
     maxPerRun: SAME_MAX_PER_RUN,
     defaultSecondsPerAddition: 6,
     label: 'By 2s and 5s',
   },
   {
-    level: 3,
+    level: 2,
     shape: 'same',
     direction: 'up',
     steps: [3, 4],
@@ -64,7 +55,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     label: 'By 3s and 4s',
   },
   {
-    level: 4,
+    level: 3,
     shape: 'same',
     direction: 'up',
     steps: [6, 7, 8, 9],
@@ -75,7 +66,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     label: 'By 6s to 9s',
   },
   {
-    level: 5,
+    level: 4,
     shape: 'same',
     direction: 'down',
     steps: [2, 3, 4, 5],
@@ -86,7 +77,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     label: 'Counting down',
   },
   {
-    level: 6,
+    level: 5,
     shape: 'same',
     direction: 'down',
     steps: [6, 7, 8, 9],
@@ -97,7 +88,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     label: 'Counting down, big steps',
   },
   {
-    level: 7,
+    level: 6,
     shape: 'running',
     direction: 'up',
     steps: [],
@@ -108,7 +99,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     label: 'Add 1 to 10',
   },
   {
-    level: 8,
+    level: 7,
     shape: 'running',
     direction: 'down',
     steps: [],
@@ -119,7 +110,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     label: 'Take 1 to 10 back',
   },
   {
-    level: 9,
+    level: 8,
     shape: 'running',
     direction: 'up',
     steps: [],
@@ -130,7 +121,7 @@ export const COUNTING_LEVELS: readonly CountingLevel[] = [
     label: 'Add 1 to 20 and on',
   },
   {
-    level: 10,
+    level: 9,
     shape: 'running',
     direction: 'up',
     steps: [],

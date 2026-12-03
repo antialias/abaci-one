@@ -1,69 +1,65 @@
 'use client'
 
 /**
- * Counting by's item view (counting by CB3, CB5, CB8; the six accepted
- * screens in `docs/practice-kinds/design/counting-by/`). One stretch: the
- * set gate when the kid must set a value first (a run's first item, or the
- * item after a wrong or skipped check-in), the running prompt with its one
- * button, the answer box after the cue, and the check-in timer's card. The
- * screen checks at once for display; the verdict stored is the server's
- * (the shell's submit), and the slip shown follows it.
+ * Counting by's item view (A39; the owner's sketches 7 and 8 in
+ * `docs/practice-kinds/design/counting-by/`). One stretch is one trail: the
+ * start, a hop per addition, and the answer box at its end, which takes
+ * digits from the start. A typed number is the stretch's try when it is
+ * the end's value, or off the trail; a number on the trail before its end
+ * is a check-in on the way, which is not a try (D2). After a wrong try the
+ * finished trail stays, with the right number's picture and the tick, until
+ * the kid has set it (D3). No words a kid must read: one grey line for a
+ * grown-up at the top (D8). The screen checks at once for display; the
+ * verdict stored is the server's (the shell's submit).
  *
  * The frame is the other kinds': the problem card, the slide to the next
  * item, the note slot, the keypad.
+ *
+ * The held stretch (D3) needs no change to the shell: the shell moves on to
+ * the next item after its usual pause, and this view opens that item on
+ * its `fix` stage, drawn from the try it sent, in place (no slide), until the
+ * tick. A reload, which has no such try in hand, opens the next stretch on
+ * its trail with the start's picture.
  */
 
 import { animated, useSpring } from '@react-spring/web'
-import {
-  forwardRef,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
 import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
 import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
 import type { ItemViewProps } from '@/components/practice/session/sessionKind'
-import type { TryResult } from '@/components/practice/session/useTryLifecycle'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { GeneratedProblem, SessionPlan } from '@/db/schema/session-plans'
 import { MAX_RESPONSE_TIME_CAP_MS } from '@/lib/curriculum/timing/constants'
 import { css } from '../../../../../../styled-system/css'
-import { diagnose, expectedOf, nearest, placeOnChain, valueAt } from '../chain'
+import { expectedOf, landingOf, nextInRun, placeOnChain } from '../chain'
 import {
   type ChainRun,
   COUNTING_KIND,
   COUNTING_PRESENTATION,
+  type CountingContent,
   type CountingItem,
   countingContentOf,
   runOf,
 } from '../content'
-import type { CountingAttempt, CountingOutgoing, CountingTryItem, StretchStage } from './types'
-import { useStretchClock } from './useStretchClock'
 import {
-  cueButtonWords,
-  cueWords,
-  carryOnWords,
-  ITS_SET,
-  ON_TRACK,
-  setGateWords,
-  slipWords,
-  TYPE_WHAT_IT_SHOWS,
-  timedOffWords,
-  timedOnWords,
-  WHAT_DOES_IT_SHOW,
-  WHERE_ARE_YOU,
-  youreOnWords,
-} from './words'
+  columnsOf,
+  pipsOf,
+  previousInRunOf,
+  previousItemOf,
+  rightOf,
+  shiftedOf,
+  trailOf,
+} from './stretch'
+import { Trail, type TrailState } from './Trail'
+import type { CountingAttempt, CountingOutgoing, CountingTryItem, StretchStage } from './types'
+import { grownLineWords, heldLineWords, SUBMIT } from './words'
 
 /** The widest value any level reaches (5,050), with room */
 const MAX_DIGITS = 5
-/** How long "On track" shows after a timed check-in on the way (CB5.3) */
-export const TIMED_ON_MS = 1500
+/** The most check-ins on the way a stretch records (the server keeps as many) */
+export const MAX_ON_THE_WAY = 12
 /** `atMs`'s ceiling on the wire (the server drops a longer one, CB5.4) */
 const MAX_AT_MS = 3_600_000
 
@@ -74,6 +70,14 @@ export type CountingItemViewProps = ItemViewProps<
   never,
   number
 >
+
+/** A try this screen sent: the server's verdict once settled, the number typed, and where its stretch started */
+export interface SentTry {
+  isCorrect: boolean
+  answer: number
+  /** The chain index the stretch started at on screen, when not its planned start */
+  from?: number
+}
 
 /** A key sent to something that takes typing: a field, a list or editable text */
 export function isTypingTarget(target: EventTarget | null): boolean {
@@ -87,39 +91,25 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
 }
 
-/** Whether the page is visible: a hidden tab stops the timer, which re-arms in full (CB5.1) */
-function useDocumentVisible(): boolean {
-  const [visible, setVisible] = useState(
-    () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
-  )
-  useEffect(() => {
-    const onChange = () => setVisible(document.visibilityState !== 'hidden')
-    document.addEventListener('visibilitychange', onChange)
-    return () => document.removeEventListener('visibilitychange', onChange)
-  }, [])
-  return visible
-}
-
 /**
- * Whether a stretch opens on the set gate (CB3, CB8, amended CB1): a run's
- * first item (the kid sets the run's start), and an item whose previous
- * item's first try in this part was wrong, skipped or timed out. Read from
- * the plan's results, so a reload shows it again; a try the screen sent and
- * the plan does not hold yet (an optimistic advance, the outbox) counts by
- * the verdict the screen holds for it (`sent`, the server's once settled).
+ * Whether a stretch shows the start's picture (CB3, CB8, amended CB1 and
+ * A39): a run's first item (the kid sets the run's start), and an item
+ * whose previous item's first try in this part was wrong, skipped or timed
+ * out. Read from the plan's results, so a reload shows it again; a try the
+ * screen sent and the plan does not hold yet (an optimistic advance, the
+ * outbox) counts by the verdict the screen holds for it (`sent`, the
+ * server's once settled).
  */
 export function needsGate(
   plan: Pick<SessionPlan, 'parts' | 'results'>,
   partIndex: number,
   item: Pick<CountingItem, 'itemId' | 'from'>,
-  sent?: ReadonlyMap<string, boolean>
+  sent?: ReadonlyMap<string, Pick<SentTry, 'isCorrect'>>
 ): boolean {
   if (item.from === 0) return true
   const part = plan.parts[partIndex]
   if (!part) return true
-  const items = countingContentOf(part).items
-  const index = items.findIndex((i) => i.itemId === item.itemId)
-  const previous = index > 0 ? items[index - 1] : undefined
+  const previous = previousItemOf(countingContentOf(part), item)
   if (!previous) return true
   const first = plan.results.find(
     (r) =>
@@ -129,282 +119,138 @@ export function needsGate(
       !r.voided
   )
   if (first) return !first.isCorrect || (first.outcome ?? 'answered') !== 'answered'
-  return sent?.get(`${partIndex}:${previous.itemId}`) === false
+  return sent?.get(`${partIndex}:${previous.itemId}`)?.isCorrect === false
 }
 
-/** The digits typed, as the answer box shows them (Read the abacus's box) */
-const AnswerBox = forwardRef<
-  HTMLOutputElement,
-  {
-    text: string
-    verdict: TryResult | undefined
-    focused: boolean
-    isDark: boolean
-    /** Its accessible name: the question it answers */
-    label: string
+/**
+ * Where a stretch starts for the kid (A39 as amended): a hop or few past
+ * its planned start when the stretch before it in its run was right past
+ * its end (her abacus is there, and the trail goes on from there); else
+ * its planned start. Read from the plan's results, so a reload and the
+ * watcher show the same; a try the plan does not hold yet counts by what
+ * the screen holds for it (`sent`).
+ */
+export function startAtOf(
+  plan: Pick<SessionPlan, 'parts' | 'results'>,
+  partIndex: number,
+  item: CountingItem,
+  sent?: ReadonlyMap<string, SentTry>
+): number {
+  const part = plan.parts[partIndex]
+  if (!part) return item.from
+  const content = countingContentOf(part)
+  const previous = previousInRunOf(content, item)
+  const run = runOf(content, item)
+  if (!previous || !run) return item.from
+  const first = plan.results.find(
+    (r) =>
+      r.partNumber === part.partNumber &&
+      r.slotId === previous.itemId &&
+      (r.kind ?? 'first') === 'first' &&
+      !r.voided
+  )
+  let answer: number | undefined
+  if (first) {
+    const answered = (first.outcome ?? 'answered') === 'answered'
+    if (first.isCorrect && answered && typeof first.studentAnswer === 'number') {
+      answer = first.studentAnswer
+    }
+  } else {
+    const mine = sent?.get(`${partIndex}:${previous.itemId}`)
+    if (mine?.isCorrect) answer = mine.answer
   }
->(function AnswerBox({ text, verdict, focused, isDark, label }, ref) {
-  const border =
-    verdict === 'correct'
-      ? isDark
-        ? 'green.400'
-        : 'green.500'
-      : verdict === 'incorrect'
-        ? isDark
-          ? 'red.400'
-          : 'red.500'
-        : focused
-          ? 'blue.400'
-          : isDark
-            ? 'gray.600'
-            : 'gray.300'
-  return (
-    <output
-      ref={ref}
-      data-element="counting-answer"
-      data-verdict={verdict ?? 'none'}
-      aria-label={label}
-      tabIndex={-1}
-      className={css({
-        display: 'block',
-        minWidth: '6ch',
-        minHeight: '3.25rem',
-        padding: '0.25rem 1rem',
-        borderRadius: '12px',
-        border: '3px solid',
-        borderColor: border,
-        backgroundColor:
-          verdict === 'correct'
-            ? isDark
-              ? 'green.900'
-              : 'green.50'
-            : verdict === 'incorrect'
-              ? isDark
-                ? 'red.900'
-                : 'red.50'
-              : isDark
-                ? 'gray.900'
-                : 'gray.50',
-        color: isDark ? 'gray.100' : 'gray.900',
-        fontFamily: 'monospace',
-        fontSize: { base: '2rem', md: '2.25rem' },
-        fontWeight: 'bold',
-        textAlign: 'center',
-        lineHeight: '2.5rem',
-      })}
-    >
-      {text || ' '}
-    </output>
-  )
-})
-
-/** A card of words under the answer box: a slip (red) or "on track" (green) */
-function WordsCard({
-  tone,
-  title,
-  line,
-  way,
-  isDark,
-  element,
-}: {
-  tone: 'red' | 'green'
-  title: string
-  line?: string
-  way?: string
-  isDark: boolean
-  element: string
-}) {
-  return (
-    <div
-      data-element={element}
-      className={css({
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: '0.375rem',
-        maxWidth: '22rem',
-        padding: '1rem 1.5rem',
-        borderRadius: '12px',
-        textAlign: 'center',
-        backgroundColor: isDark ? `${tone}.900` : `${tone}.100`,
-      })}
-    >
-      <div
-        data-element="card-title"
-        className={css({
-          fontSize: '1.5rem',
-          fontWeight: 'bold',
-          lineHeight: '1.2',
-          color: isDark ? `${tone}.200` : `${tone}.700`,
-        })}
-      >
-        {title}
-      </div>
-      {line && (
-        <div
-          data-element="card-line"
-          className={css({
-            fontSize: '1.125rem',
-            color: isDark ? `${tone}.200` : `${tone}.700`,
-          })}
-        >
-          {line}
-        </div>
-      )}
-      {way && (
-        <div
-          data-element="card-way"
-          className={css({
-            fontSize: '1.25rem',
-            fontWeight: 'bold',
-            color: isDark ? 'gray.100' : 'gray.900',
-          })}
-        >
-          {way}
-        </div>
-      )}
-    </div>
-  )
+  if (answer === undefined) return item.from
+  const past = landingOf(run, previous, item, answer)
+  return past !== null && past > 0 ? previous.count + past : item.from
 }
 
-/** The screens' one big button */
-const BigButton = forwardRef<
-  HTMLButtonElement,
-  { action: string; onClick: () => void; disabled: boolean; children: ReactNode }
->(function BigButton({ action, onClick, disabled, children }, ref) {
+/**
+ * What a typed number does on a stretch's trail (A39 D2, amended): the
+ * stretch's try when it finishes the stretch (`right`: the end's value, or
+ * `past` hops beyond it, `landingOf`) or is off the trail (`wrong`); a
+ * check-in on the way when it lies on the trail before its end, at chain
+ * index `index` (`from` … `count − 1`).
+ */
+export function placeTyped(
+  run: ChainRun,
+  item: CountingItem,
+  next: Pick<CountingItem, 'count'> | undefined,
+  value: number
+): { kind: 'right'; past: number } | { kind: 'on-the-way'; index: number } | { kind: 'wrong' } {
+  const past = landingOf(run, item, next, value)
+  if (past !== null) return { kind: 'right', past }
+  const placed = placeOnChain(run, item, value)
+  if (placed.on && placed.index >= item.from && placed.index < item.count) {
+    return { kind: 'on-the-way', index: placed.index }
+  }
+  return { kind: 'wrong' }
+}
+
+/** What the screen draws for an item: its trail's input, its pictures' rods, its run's pips */
+function drawnOf(content: CountingContent, item: CountingItem) {
+  const run = runOf(content, item)
+  if (!run) return null
+  return {
+    run,
+    ...trailOf(run, item),
+    pips: pipsOf(content, item),
+    columns: columnsOf(content, item),
+  }
+}
+
+/** The round ✓ that sends the box's number, with no keypad on screen */
+function SubmitTick({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
   return (
     <button
-      ref={ref}
       type="button"
-      data-action={action}
+      data-action="submit"
+      aria-label={SUBMIT}
       onClick={onClick}
       disabled={disabled}
       className={css({
-        minWidth: '8rem',
-        padding: '0.75rem 2rem',
-        fontSize: '1.5rem',
-        fontWeight: 'bold',
-        borderRadius: '12px',
+        width: '54px',
+        height: '54px',
+        borderRadius: '50%',
         border: 'none',
+        display: 'grid',
+        placeItems: 'center',
         cursor: 'pointer',
-        backgroundColor: 'blue.500',
+        backgroundColor: 'blue.600',
         color: 'white',
-        _hover: { backgroundColor: 'blue.600' },
-        _disabled: { cursor: 'not-allowed', opacity: 0.6 },
+        _hover: { backgroundColor: 'blue.700' },
+        _disabled: { cursor: 'not-allowed', opacity: 0.4 },
       })}
     >
-      {children}
+      <svg viewBox="0 0 54 54" width="54" height="54" aria-hidden="true">
+        <path
+          d="M 16 28 l 8 8 l 15 -17"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
     </button>
   )
-})
+}
 
-/** The timed check-in's clock (picture 5): a plain face, drawn */
-function ClockFace({ isDark }: { isDark: boolean }) {
+/** The grown-up's one line at the top of the card (D8) */
+function GrownLine({ text, isDark }: { text: string; isDark: boolean }) {
   return (
-    <svg
-      data-element="timed-clock"
-      viewBox="0 0 48 48"
-      aria-hidden="true"
+    <div
+      data-element="counting-grown-line"
       className={css({
-        width: '3rem',
-        height: '3rem',
-        color: isDark ? 'gray.300' : 'gray.700',
+        flexShrink: 0,
+        width: '100%',
+        textAlign: 'center',
+        fontSize: '12.5px',
+        lineHeight: '1.3',
+        color: isDark ? 'gray.500' : 'gray.400',
       })}
     >
-      <circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" strokeWidth="3" />
-      <path
-        d="M24 11 V25 L31 31"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
-const bigLine = (isDark: boolean) =>
-  css({
-    fontSize: '1.75rem',
-    fontWeight: 'bold',
-    lineHeight: '1.25',
-    textAlign: 'center',
-    maxWidth: '18ch',
-    color: isDark ? 'gray.100' : 'gray.900',
-  })
-
-const askLine = (isDark: boolean) =>
-  css({
-    fontSize: '1.5rem',
-    fontWeight: 'bold',
-    textAlign: 'center',
-    color: isDark ? 'gray.100' : 'gray.900',
-  })
-
-const greyLine = (isDark: boolean, size: string) =>
-  css({
-    fontSize: size,
-    textAlign: 'center',
-    color: isDark ? 'gray.400' : 'gray.600',
-  })
-
-/** A stretch answered: its value in the box and the card that says what it was (CB3) */
-/**
- * What a stretch's answered card says: the slip as the chain reads it. When
- * the stored verdict is not the screen's own (the shell's glitch note under
- * the item explains it), no line built from the screen's reading: only the
- * way on (C73) to the expected value. Null for a right one.
- */
-export function answeredWordsOf(
-  run: ChainRun,
-  item: CountingItem,
-  typed: string,
-  result: TryResult
-): { title: string; line?: string; way?: string } | null {
-  if (result !== 'incorrect') return null
-  const value = Number(typed)
-  const read = diagnose(run, item, value)
-  if (read.slip === 'right') return { title: carryOnWords(expectedOf(run, item)) }
-  return slipWords(run, item, value, read)
-}
-
-function AnsweredFace({
-  run,
-  item,
-  typed,
-  result,
-  isDark,
-}: {
-  run: ChainRun
-  item: CountingItem
-  typed: string
-  result: TryResult
-  isDark: boolean
-}) {
-  const words = answeredWordsOf(run, item, typed, result)
-  return (
-    <>
-      <AnswerBox
-        text={typed}
-        verdict={result}
-        focused={false}
-        isDark={isDark}
-        label={WHAT_DOES_IT_SHOW}
-      />
-      {words ? (
-        <WordsCard
-          tone="red"
-          element="counting-slip"
-          title={words.title}
-          line={words.line}
-          way={words.way}
-          isDark={isDark}
-        />
-      ) : (
-        <WordsCard tone="green" element="counting-on-track" title={ON_TRACK} isDark={isDark} />
-      )}
-    </>
+      {text}
+    </div>
   )
 }
 
@@ -414,7 +260,6 @@ export function CountingItemView({
   lifecycle,
   channel,
   slidePending,
-  handle,
   hidden,
   showing,
   banner,
@@ -441,16 +286,51 @@ export function CountingItemView({
   const content = part ? countingContentOf(part) : null
   const run = attempt && content ? runOf(content, attempt.item) : undefined
   const expected = run && attempt ? expectedOf(run, attempt.item) : undefined
+  // The run's next stretch: a try past the end counts only short of its end,
+  // and a wrong try is held (set the right number, carry on) only before it
+  const next = attempt && content ? nextInRun(content.items, attempt.item) : undefined
 
-  // The verdicts of the tries this screen sent, by part and item: the
-  // server's once settled (the gate reads them until the plan holds the try)
-  const sent = useRef(new Map<string, boolean>())
+  // The tries this screen sent, by part and item: the server's verdict once
+  // settled (the picture reads them until the plan holds the try), and the
+  // number typed; and the last one sent (only the stretch right after it
+  // can be held on it)
+  const sent = useRef(new Map<string, SentTry>())
+  const lastSent = useRef<string | null>(null)
 
-  const stage: StretchStage =
-    attempt?.stage ??
-    (attempt && needsGate(plan, attempt.partIndex, attempt.item, sent.current) ? 'gate' : 'prompt')
+  /**
+   * The wrong try the stretch before this one in its run was held on, sent
+   * from this screen just now; none at a run's first stretch (a new run
+   * starts from its own start: nothing to set back, F1)
+   */
+  const heldBefore = (at: CountingTryItem): SentTry | undefined => {
+    if (!content) return undefined
+    const previous = previousInRunOf(content, at.item)
+    if (!previous) return undefined
+    const key = `${at.partIndex}:${previous.itemId}`
+    const s = sent.current.get(key)
+    return lastSent.current === key && s && !s.isCorrect ? s : undefined
+  }
 
-  // The first stage is decided once, on the attempt (the watcher reads it there)
+  // Where the stretch opens, decided once, on the attempt (the watcher reads it there)
+  const decided = attempt?.stage !== undefined
+  const derivedHeld = attempt && !decided ? heldBefore(attempt) : undefined
+  const stage: StretchStage = attempt?.stage ?? (derivedHeld !== undefined ? 'fix' : 'trail')
+  const heldTyped = decided ? attempt?.heldTyped : derivedHeld?.answer
+  const heldFrom = decided ? attempt?.heldFrom : derivedHeld?.from
+  const startAt = decided
+    ? attempt?.startAt
+    : attempt
+      ? startAtOf(plan, attempt.partIndex, attempt.item, sent.current)
+      : undefined
+  const picture =
+    attempt?.picture ??
+    (attempt
+      ? startAt === attempt.item.from &&
+        needsGate(plan, attempt.partIndex, attempt.item, sent.current)
+      : false)
+  // The stretch as she counts it: from where her abacus is
+  const counted = attempt ? shiftedOf(attempt.item, startAt) : undefined
+
   const inputting = phase.phase === 'inputting' ? phase.attempt : null
   useLayoutEffect(() => {
     if (!inputting || inputting.stage !== undefined || expected === undefined) return
@@ -458,10 +338,21 @@ export function CountingItemView({
       prev.phase === 'inputting' &&
       prev.attempt.tryId === inputting.tryId &&
       prev.attempt.stage === undefined
-        ? { phase: 'inputting', attempt: { ...prev.attempt, stage, expected } }
+        ? {
+            phase: 'inputting',
+            attempt: {
+              ...prev.attempt,
+              stage,
+              picture,
+              expected,
+              ...(startAt !== undefined && startAt !== prev.attempt.item.from ? { startAt } : {}),
+              ...(heldTyped !== undefined ? { heldTyped } : {}),
+              ...(heldFrom !== undefined ? { heldFrom } : {}),
+            },
+          }
         : prev
     )
-  }, [inputting, stage, expected, setPhase])
+  }, [inputting, stage, picture, heldTyped, heldFrom, startAt, expected, setPhase])
 
   /** Moves the attempt on screen on, while it is the one inputting */
   const update = useCallback(
@@ -475,42 +366,28 @@ export function CountingItemView({
     [setPhase]
   )
 
-  const visible = useDocumentVisible()
-  const listening =
-    showing && visible && canAcceptInput && !isSubmitting && phase.phase === 'inputting'
-  const typing = listening && (stage === 'entry' || stage === 'timed')
+  const listening = showing && canAcceptInput && !isSubmitting && phase.phase === 'inputting'
+  const typing = listening && stage === 'trail'
+  const fixing = listening && stage === 'fix'
 
-  // The set gate's tap: the prompt shows, and the stretch's clock starts now
-  const onSet = useCallback(() => {
-    if (!inputting || !listening) return
+  // The tick after a wrong stretch: this stretch's trail, and its clock starts now
+  const onTick = useCallback(() => {
+    if (!inputting || !fixing) return
     update(inputting.tryId, (at) => ({
       ...at,
-      stage: 'prompt',
+      stage: 'trail',
+      userAnswer: '',
       startTime: Date.now(),
       accumulatedPauseMs: 0,
       accumulatedHiddenMs: 0,
     }))
-  }, [inputting, listening, update])
-
-  // "I passed it": the answer box opens
-  const onCue = useCallback(() => {
-    if (!inputting || !listening) return
-    update(inputting.tryId, (at) => ({ ...at, stage: 'entry', userAnswer: '' }))
-  }, [inputting, listening, update])
-
-  // After C79, "It's set": the prompt again
-  const onSetAfterTimed = useCallback(() => {
-    if (!inputting || !listening) return
-    update(inputting.tryId, (at) => ({ ...at, stage: 'prompt', userAnswer: '' }))
-  }, [inputting, listening, update])
+  }, [inputting, fixing, update])
 
   const setTyped = useCallback(
     (next: (current: string) => string) => {
       if (!inputting) return
       update(inputting.tryId, (at) =>
-        at.stage === 'entry' || at.stage === 'timed'
-          ? { ...at, userAnswer: next(at.userAnswer) }
-          : at
+        at.stage === 'trail' ? { ...at, userAnswer: next(at.userAnswer) } : at
       )
     },
     [inputting, update]
@@ -527,24 +404,31 @@ export function CountingItemView({
     setTyped((a) => a.slice(0, -1))
   }, [typing, setTyped])
 
-  // The stretch's check-in: the one try, with its timed check-ins on it
-  const submitCheckIn = useCallback(
+  // The stretch's try, with its check-ins on the way on it
+  const submitTry = useCallback(
     (at: CountingAttempt) => {
       if (at.userAnswer.length === 0 || expected === undefined) return
       const answer = Number(at.userAnswer)
       const key = `${at.partIndex}:${at.itemId}`
-      const timed = at.timed
-      const sentAt: CountingAttempt = { ...at, expected }
+      const onTheWay = at.onTheWay
+      const from = at.startAt
+      // The screen's check reads the chain's rule (`landingOf`) from these
+      const sentAt: CountingAttempt = run
+        ? { ...at, expected, judgeBy: { run, ...(next ? { next } : {}) } }
+        : { ...at, expected }
+      lastSent.current = key
       void channel.submit(sentAt, {
         answer,
-        // Self-paced (`autoPause` false): its own timer finds a lost kid, so
-        // the cap is the server's ceiling, not the arithmetic idle threshold
+        // Self-paced (`autoPause` false): the cap is the server's ceiling,
+        // not the arithmetic idle threshold
         capMs: MAX_RESPONSE_TIME_CAP_MS,
         onVerdict: (isCorrect) => {
-          sent.current.set(key, isCorrect)
+          sent.current.set(key, { isCorrect, answer, ...(from !== undefined ? { from } : {}) })
         },
         onSettled: (isCorrect) => {
-          if (isCorrect !== null) sent.current.set(key, isCorrect)
+          if (isCorrect !== null) {
+            sent.current.set(key, { isCorrect, answer, ...(from !== undefined ? { from } : {}) })
+          }
         },
         resultOf: ({ isCorrect, timing, hiddenTimeExcludedMs }) => ({
           tryId: at.tryId,
@@ -564,106 +448,54 @@ export function CountingItemView({
           usedOnScreenAbacus: false,
           incorrectAttempts: 0,
           hadHelp: false,
-          // What the screen saw; the server re-judges every timed check-in
+          // What the screen saw; the server places every check-in on the
+          // way. Their key stays `timed`, its name from when a timer asked
+          // for them (A39)
           payload: {
             kind: COUNTING_KIND,
             presentation: COUNTING_PRESENTATION,
-            ...(timed.length > 0 ? { timed } : {}),
+            ...(onTheWay.length > 0 ? { timed: onTheWay } : {}),
           },
         }),
       })
     },
-    [channel, expected]
+    [channel, expected, run, next]
   )
 
-  // A timed check-in: placed on the chain at once (display), kept for the
-  // check-in. On the chain at or past the target it is the stretch's own
-  // check-in, sent as its answer (CB5.3, amended 2026-11-30)
-  const submitTimed = useCallback(
-    (at: CountingAttempt) => {
-      if (at.userAnswer.length === 0 || !run) return
-      const value = Number(at.userAnswer)
-      const placed = placeOnChain(run, at.item, value)
-      if (placed.on && placed.index >= at.item.count) {
-        submitCheckIn(at)
-        return
-      }
-      const atMs = Math.min(MAX_AT_MS, Math.max(0, Math.round(Date.now() - at.startTime)))
-      update(at.tryId, (prev) => {
-        const timed = [...prev.timed, { atMs, value }]
-        if (placed.on) {
-          return {
-            ...prev,
-            stage: 'timed-on',
-            userAnswer: '',
-            timed,
-            lastIndex: placed.index,
-            lastTimed: { value, on: true },
-          }
-        }
-        const near = nearest(run, prev.item, value)
-        return {
-          ...prev,
-          stage: 'timed-off',
-          userAnswer: '',
-          timed,
-          lastIndex: near.index,
-          lastTimed: { value, on: false, nearest: near.value },
-        }
-      })
-    },
-    [run, update, submitCheckIn]
-  )
-
+  // A typed number (D2): the try, or a check-in on the way kept for it
   const handleSubmit = useCallback(() => {
-    if (!typing || !inputting) return
-    if (inputting.stage === 'entry') submitCheckIn(inputting)
-    else if (inputting.stage === 'timed') submitTimed(inputting)
-  }, [typing, inputting, submitCheckIn, submitTimed])
+    if (!inputting || !run) return
+    if (fixing) {
+      onTick()
+      return
+    }
+    if (!typing || inputting.userAnswer.length === 0) return
+    const value = Number(inputting.userAnswer)
+    const placed = placeTyped(run, shiftedOf(inputting.item, inputting.startAt), next, value)
+    if (placed.kind !== 'on-the-way') {
+      submitTry(inputting)
+      return
+    }
+    const atMs = Math.min(MAX_AT_MS, Math.max(0, Math.round(Date.now() - inputting.startTime)))
+    update(inputting.tryId, (at) => ({
+      ...at,
+      userAnswer: '',
+      here: placed.index,
+      onTheWay:
+        at.onTheWay.length < MAX_ON_THE_WAY ? [...at.onTheWay, { atMs, value }] : at.onTheWay,
+    }))
+  }, [inputting, run, next, fixing, typing, onTick, submitTry, update])
 
-  // Debug: check in with a value straight away, for automated tests (`?debug=1`)
+  // Debug: send a value as the try straight away, for automated tests (`?debug=1`)
   const debugSubmit = useCallback(
     (value: number) => {
       if (!inputting) return
-      const at: CountingAttempt = { ...inputting, stage: 'entry', userAnswer: String(value) }
+      const at: CountingAttempt = { ...inputting, stage: 'trail', userAnswer: String(value) }
       flushSync(() => setPhase({ phase: 'inputting', attempt: at }))
-      submitCheckIn(at)
+      submitTry(at)
     },
-    [inputting, setPhase, submitCheckIn]
+    [inputting, setPhase, submitTry]
   )
-
-  // "On track" after a timed check-in on the way shows for a moment, then the prompt
-  const timedOnTry = inputting?.stage === 'timed-on' ? inputting.tryId : null
-  const timedCount = inputting?.timed.length ?? 0
-  useEffect(() => {
-    if (!timedOnTry) return
-    const timer = setTimeout(
-      () =>
-        update(timedOnTry, (at) =>
-          at.stage === 'timed-on' && at.timed.length === timedCount
-            ? { ...at, stage: 'prompt' }
-            : at
-        ),
-      TIMED_ON_MS
-    )
-    return () => clearTimeout(timer)
-  }, [timedOnTry, timedCount, update])
-
-  // The check-in timer (CB5) and the kind's own idle pause
-  const [resumes, setResumes] = useState(0)
-  handle.current = { onResumed: () => setResumes((n) => n + 1) }
-  const tryId = attempt?.tryId
-  useStretchClock({
-    runKey: tryId,
-    running: listening && stage === 'prompt',
-    secondsPerAddition: content?.secondsPerAddition ?? 6,
-    remainingAdditions: attempt ? attempt.item.count - attempt.lastIndex : 0,
-    timedSoFar: attempt?.timed.length ?? 0,
-    onDue: (due) => update(due, (at) => (at.stage === 'prompt' ? { ...at, stage: 'timed' } : at)),
-    idle: showing && visible && !isPaused && phase.phase === 'inputting' && stage === 'timed',
-    idleKey: `${tryId}:${attempt?.userAnswer ?? ''}:${resumes}`,
-    onIdle: () => channel.pause({ pausedAt: new Date(), reason: 'auto-timeout' }),
-  })
 
   const hasPhysicalKeyboard = useHasPhysicalKeyboard()
   // Once the keypad was shown it stays (as the other kinds')
@@ -671,49 +503,47 @@ export function CountingItemView({
   if (hasPhysicalKeyboard === false) keypadWasShownRef.current = true
   const showOnScreenKeypad = hasPhysicalKeyboard === false || keypadWasShownRef.current
 
-  // A physical keyboard: digits, Backspace, Enter, while the answer box is
-  // open. Listened for until the device is known to have none (K7's rule)
+  // A physical keyboard: digits, Backspace, Enter on the trail; Enter for the
+  // tick. Listened for until the device is known to have none (K7's rule)
   useEffect(() => {
-    if (hasPhysicalKeyboard === false || !typing) return
+    if (hasPhysicalKeyboard === false || !(typing || fixing)) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
       // A key typed into a field (a teacher's note, the debug panel) is not an answer
       if (isTypingTarget(e.target)) return
-      if (e.key === 'Backspace' || e.key === 'Delete') {
-        e.preventDefault()
-        handleBackspace()
-      } else if (e.key === 'Enter') {
+      if (e.key === 'Enter') {
+        // A focused button takes its own Enter
+        if (e.target instanceof HTMLButtonElement) return
         e.preventDefault()
         handleSubmit()
+      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault()
+        handleBackspace()
       } else if (/^[0-9]$/.test(e.key)) {
         handleDigit(e.key)
       }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [hasPhysicalKeyboard, typing, handleBackspace, handleSubmit, handleDigit])
+  }, [hasPhysicalKeyboard, typing, fixing, handleBackspace, handleSubmit, handleDigit])
 
-  // Each stage's main control takes the focus as the stage opens, so a
-  // keyboard user is never left on the page body: its button, or the answer
-  // box when the keys are a physical keyboard's
-  const mainButton = useRef<HTMLButtonElement>(null)
-  const answerBox = useRef<HTMLOutputElement>(null)
+  // The stage's control takes the focus as it opens, so a keyboard user is
+  // never left on the page body: the tick, or the answer box when the keys
+  // are a physical keyboard's
+  const tick = useRef<HTMLButtonElement>(null)
+  const answerBox = useRef<SVGGElement>(null)
+  const tryId = attempt?.tryId
   const focusStage = phase.phase === 'inputting' ? stage : null
   useEffect(() => {
     if (!focusStage || !listening) return
-    const typed = focusStage === 'entry' || focusStage === 'timed'
-    const target = typed
-      ? hasPhysicalKeyboard === false
-        ? null
-        : answerBox.current
-      : focusStage === 'timed-on'
-        ? null
-        : mainButton.current
+    const target =
+      focusStage === 'fix' ? tick.current : hasPhysicalKeyboard === false ? null : answerBox.current
     target?.focus({ preventScroll: true })
   }, [focusStage, tryId, listening, hasPhysicalKeyboard])
 
   // The slide to the next item, as the other kinds': the shell sets
-  // `slidePending` when it starts a transition
+  // `slidePending` when it starts a transition. After a wrong try the next
+  // item opens held on it (its `fix` stage) in place: no slide
   const outgoingRef = useRef<HTMLDivElement>(null)
   const [track, trackApi] = useSpring(() => ({
     x: 0,
@@ -725,7 +555,12 @@ export function CountingItemView({
     if (!slidePending.current) return
     slidePending.current = false
     const width = outgoingRef.current?.offsetWidth ?? 0
-    if (width === 0) {
+    // A wrong try the next stretch is held on opens it in place (no slide)
+    const held =
+      outgoingAttempt?.result === 'incorrect' &&
+      content !== null &&
+      nextInRun(content.items, outgoingAttempt.attempt.item) !== undefined
+    if (width === 0 || held) {
       completeTransition()
       return
     }
@@ -744,178 +579,68 @@ export function CountingItemView({
       })
     }, 150)
     return () => clearTimeout(timer)
-  }, [outgoingAttempt, trackApi, completeTransition, slidePending])
+  }, [outgoingAttempt, content, trackApi, completeTransition, slidePending])
 
-  if (hidden || !part || !content || !attempt || !run || expected === undefined) return null
+  if (hidden || !part || !content || !attempt || !counted || !run || expected === undefined) {
+    return null
+  }
+  const drawn = drawnOf(content, counted)
+  if (!drawn) return null
 
   const settled = phase.phase === 'showingFeedback' ? phase.result : undefined
   const outgoing = outgoingAttempt
-  const outgoingRun = outgoing ? runOf(content, outgoing.attempt.item) : undefined
-  const startValue = valueAt(run, attempt.item.from)
-  const column = css({
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: '1.25rem',
-  })
+  const outgoingItem = outgoing ? shiftedOf(outgoing.attempt.item, outgoing.attempt.startAt) : null
+  const outgoingDrawn = outgoingItem ? drawnOf(content, outgoingItem) : null
+  const outgoingHolds = !!outgoing && nextInRun(content.items, outgoing.attempt.item) !== undefined
+  // A wrong try here is held (set the right number and carry on) only when
+  // the run carries on from it (F1)
+  const holds = next !== undefined
 
-  // Where the kid is now: the stretch's start, or after a timed check-in the
-  // value it placed (on the way) or the one it told them to set (C79)
-  const onValue = attempt.timed.length > 0 ? valueAt(run, attempt.lastIndex) : startValue
-  const typingBox = !settled && (stage === 'entry' || stage === 'timed')
+  // The stretch held on (D3): this one after a wrong try (feedback), or the
+  // one before it in its run while this one waits on the tick
+  const before = stage === 'fix' ? previousInRunOf(content, attempt.item) : undefined
+  const previous = before ? shiftedOf(before, heldFrom) : undefined
+  const previousDrawn = previous ? drawnOf(content, previous) : null
+  const holding = stage === 'fix' && previous && previousDrawn && heldTyped !== undefined
 
-  // What the polite live region reads: the card that answers a check-in, and
-  // the timer's cards (which come from a timer, not a key the kid pressed)
-  let liveWords = ''
-  if (settled) {
-    const words = answeredWordsOf(run, attempt.item, attempt.userAnswer, settled)
-    liveWords = words ? [words.title, words.line, words.way].filter(Boolean).join(' ') : ON_TRACK
-  } else if (stage === 'timed') {
-    liveWords = `${WHERE_ARE_YOU} ${TYPE_WHAT_IT_SHOWS}`
-  } else if (stage === 'timed-on') {
-    liveWords = timedOnWords(run, attempt.item)
-  } else if (stage === 'timed-off') {
-    const off = timedOffWords(
-      attempt.lastTimed?.value ?? 0,
-      attempt.lastTimed?.nearest ?? startValue
+  let grown: string
+  let trailEl: ReactNode
+  if (holding) {
+    grown = heldLineWords(previousDrawn.run, previous)
+    trailEl = (
+      <Trail
+        {...previousDrawn}
+        trail={{ state: 'held', typed: heldTyped }}
+        picture="held"
+        isDark={isDark}
+        onTick={onTick}
+        tickDisabled={!fixing}
+        tickRef={tick}
+      />
     )
-    liveWords = `${off.title} ${off.line} ${off.way}`
-  }
-
-  let face: ReactNode
-  if (settled) {
-    face = (
-      <AnsweredFace
-        run={run}
-        item={attempt.item}
-        typed={attempt.userAnswer}
-        result={settled}
+  } else {
+    const t: TrailState =
+      settled === 'correct'
+        ? rightOf(run, counted, next, attempt.userAnswer)
+        : settled === 'incorrect'
+          ? { state: 'held', typed: Number(attempt.userAnswer) }
+          : { state: 'typing', typed: attempt.userAnswer, here: offsetOf(attempt) }
+    grown =
+      settled === 'incorrect' ? heldLineWords(run, counted, holds) : grownLineWords(run, counted)
+    trailEl = (
+      <Trail
+        ref={answerBox}
+        {...drawn}
+        trail={t}
+        picture={
+          settled === 'incorrect' ? (holds ? 'held' : null) : !settled && picture ? 'start' : null
+        }
         isDark={isDark}
       />
     )
-  } else if (stage === 'gate') {
-    face = (
-      <>
-        <div aria-hidden="true" className={css({ fontSize: '4rem', lineHeight: '1' })}>
-          🪜
-        </div>
-        <div data-element="counting-gate" className={bigLine(isDark)}>
-          {setGateWords(startValue)}
-        </div>
-        <BigButton ref={mainButton} action="counting-set" onClick={onSet} disabled={!listening}>
-          {ITS_SET}
-        </BigButton>
-      </>
-    )
-  } else if (stage === 'prompt') {
-    face = (
-      <>
-        <div data-element="counting-on" className={greyLine(isDark, '1.25rem')}>
-          {youreOnWords(onValue)}
-        </div>
-        <div data-element="counting-cue" className={bigLine(isDark)}>
-          {cueWords(run, attempt.item)}
-        </div>
-        <BigButton ref={mainButton} action="counting-cue" onClick={onCue} disabled={!listening}>
-          {cueButtonWords(run, attempt.item)}
-        </BigButton>
-      </>
-    )
-  } else if (stage === 'entry') {
-    face = (
-      <>
-        <div data-element="counting-cue" className={greyLine(isDark, '1rem')}>
-          {cueWords(run, attempt.item)}
-        </div>
-        <div data-element="counting-ask" className={askLine(isDark)}>
-          {WHAT_DOES_IT_SHOW}
-        </div>
-        <AnswerBox
-          ref={answerBox}
-          text={attempt.userAnswer}
-          verdict={undefined}
-          focused={typing}
-          isDark={isDark}
-          label={WHAT_DOES_IT_SHOW}
-        />
-      </>
-    )
-  } else if (stage === 'timed') {
-    face = (
-      <>
-        <ClockFace isDark={isDark} />
-        <div data-element="counting-timed" className={bigLine(isDark)}>
-          {WHERE_ARE_YOU}
-        </div>
-        <div className={greyLine(isDark, '1.25rem')}>{TYPE_WHAT_IT_SHOWS}</div>
-        <AnswerBox
-          ref={answerBox}
-          text={attempt.userAnswer}
-          verdict={undefined}
-          focused={typing}
-          isDark={isDark}
-          label={WHERE_ARE_YOU}
-        />
-      </>
-    )
-  } else if (stage === 'timed-on') {
-    face = (
-      <>
-        <AnswerBox
-          text={String(attempt.lastTimed?.value ?? '')}
-          verdict="correct"
-          focused={false}
-          isDark={isDark}
-          label={WHERE_ARE_YOU}
-        />
-        <WordsCard
-          tone="green"
-          element="counting-timed-on"
-          title={timedOnWords(run, attempt.item)}
-          isDark={isDark}
-        />
-      </>
-    )
-  } else {
-    const off = timedOffWords(
-      attempt.lastTimed?.value ?? 0,
-      attempt.lastTimed?.nearest ?? startValue
-    )
-    face = (
-      <>
-        <AnswerBox
-          text={String(attempt.lastTimed?.value ?? '')}
-          verdict="incorrect"
-          focused={false}
-          isDark={isDark}
-          label={WHERE_ARE_YOU}
-        />
-        <WordsCard
-          tone="red"
-          element="counting-timed-off"
-          title={off.title}
-          line={off.line}
-          way={off.way}
-          isDark={isDark}
-        />
-        <BigButton
-          ref={mainButton}
-          action="counting-set"
-          onClick={onSetAfterTimed}
-          disabled={!listening}
-        >
-          {ITS_SET}
-        </BigButton>
-      </>
-    )
   }
 
-  const keypadShown =
-    showInputArea &&
-    !isPaused &&
-    showOnScreenKeypad &&
-    (stage === 'entry' || stage === 'timed') &&
-    !settled
+  const keypadShown = showInputArea && !isPaused && showOnScreenKeypad
 
   return (
     <div
@@ -943,18 +668,24 @@ export function CountingItemView({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
-          gap: { base: '0.75rem', md: '1rem' },
+          gap: '0.5rem',
           flex: '1 1 100%',
           minHeight: 0,
           minWidth: 0,
-          padding: { base: '1rem', md: '1.5rem 2rem' },
+          padding: { base: '0.625rem 0.5rem', md: '1rem 1.5rem' },
+          // Room under the trail for the floating abacus button, so a card
+          // that scrolls brings the held picture clear of it (D13)
+          paddingBottom: { base: '80px', md: '96px' },
           backgroundColor: isDark ? 'gray.800' : 'white',
           borderRadius: '16px',
           boxShadow: 'md',
-          overflow: 'hidden',
+          // A short screen scrolls the card from its true top (D13)
+          overflowY: 'auto',
+          overflowX: 'hidden',
         })}
       >
+        <GrownLine text={grown} isDark={isDark} />
+
         {/* The shell's do-over banner */}
         {banner}
 
@@ -964,7 +695,11 @@ export function CountingItemView({
             display: 'flex',
             justifyContent: 'center',
             width: '100%',
-            minHeight: 0,
+            // At one place under the grown-up's line whatever hangs below
+            // the trail (a picture, the hops past its end), so the trail
+            // never moves within a stretch (F4)
+            marginTop: 'min(5dvh, 48px)',
+            marginBottom: 'auto',
           })}
         >
           <animated.div
@@ -972,10 +707,11 @@ export function CountingItemView({
             style={{
               display: 'flex',
               alignItems: 'flex-start',
+              width: '100%',
               transform: track.x.to((x) => `translateX(${x}px)`),
             }}
           >
-            {outgoing && outgoingRun && (
+            {outgoing && outgoingDrawn && (
               <animated.div
                 ref={outgoingRef}
                 data-element="outgoing-problem"
@@ -983,15 +719,25 @@ export function CountingItemView({
                   opacity: track.outgoingOpacity,
                   marginRight: '2rem',
                   position: 'relative' as const,
+                  flex: '0 0 100%',
+                  display: 'flex',
+                  justifyContent: 'center',
                 }}
-                className={column}
               >
                 {/* The feedback stays with the outgoing item: its settled verdict (G12) */}
-                <AnsweredFace
-                  run={outgoingRun}
-                  item={outgoing.attempt.item}
-                  typed={outgoing.attempt.userAnswer}
-                  result={outgoing.result}
+                <Trail
+                  {...outgoingDrawn}
+                  trail={
+                    outgoing.result === 'correct' && outgoingItem
+                      ? rightOf(
+                          outgoingDrawn.run,
+                          outgoingItem,
+                          nextInRun(content.items, outgoing.attempt.item),
+                          outgoing.attempt.userAnswer
+                        )
+                      : { state: 'held', typed: Number(outgoing.attempt.userAnswer) }
+                  }
+                  picture={outgoing.result === 'incorrect' && outgoingHolds ? 'held' : null}
                   isDark={isDark}
                 />
               </animated.div>
@@ -1001,11 +747,16 @@ export function CountingItemView({
               data-element="problem-container"
               data-item-id={attempt.itemId}
               data-correct-answer={expected}
-              data-start-value={startValue}
-              style={{ opacity: track.activeOpacity }}
-              className={column}
+              data-start-value={drawn.values[0]}
+              data-picture={picture}
+              style={{
+                opacity: track.activeOpacity,
+                flex: '0 0 100%',
+                display: 'flex',
+                justifyContent: 'center',
+              }}
             >
-              {face}
+              {trailEl}
             </animated.div>
           </animated.div>
         </div>
@@ -1025,7 +776,7 @@ export function CountingItemView({
         )}
       </div>
 
-      {/* Read aloud: the card that answers the kid, and the timer's card */}
+      {/* Read aloud: the held stretch's line */}
       <div
         data-element="counting-live"
         aria-live="polite"
@@ -1038,11 +789,11 @@ export function CountingItemView({
           whiteSpace: 'nowrap',
         })}
       >
-        {liveWords}
+        {holding || settled === 'incorrect' ? grown : ''}
       </div>
 
-      {/* No keypad on screen: a Submit button says how to send it (as Read the abacus) */}
-      {showInputArea && !isPaused && typingBox && !showOnScreenKeypad && (
+      {/* No keypad on screen: a round ✓ sends the box's number (the tick does in `fix`) */}
+      {showInputArea && !isPaused && !showOnScreenKeypad && (
         <div
           data-section="input-area"
           className={css({
@@ -1050,33 +801,15 @@ export function CountingItemView({
             justifyContent: 'center',
             flexShrink: 0,
             marginBottom: '0.75rem',
-            minHeight: '48px',
+            minHeight: '54px',
           })}
         >
-          <button
-            type="button"
-            data-action="submit"
-            onClick={handleSubmit}
-            disabled={!typing || attempt.userAnswer.length === 0}
-            className={css({
-              padding: '0.75rem 2rem',
-              fontSize: '1.125rem',
-              fontWeight: 'bold',
-              borderRadius: '8px',
-              border: 'none',
-              cursor: 'pointer',
-              backgroundColor: 'blue.500',
-              color: 'white',
-              _hover: { backgroundColor: 'blue.600' },
-              _disabled: {
-                cursor: 'not-allowed',
-                backgroundColor: isDark ? 'gray.700' : 'gray.300',
-                color: isDark ? 'gray.400' : 'gray.500',
-              },
-            })}
-          >
-            Submit
-          </button>
+          {stage === 'trail' && !settled && (
+            <SubmitTick
+              onClick={handleSubmit}
+              disabled={!typing || attempt.userAnswer.length === 0}
+            />
+          )}
         </div>
       )}
 
@@ -1086,7 +819,8 @@ export function CountingItemView({
             onDigit={handleDigit}
             onBackspace={handleBackspace}
             onSubmit={handleSubmit}
-            disabled={!typing}
+            disabled={!(typing || fixing)}
+            submitOnly={fixing}
             currentValue={attempt.userAnswer}
             showSubmitButton
           />
@@ -1109,4 +843,9 @@ export function CountingItemView({
       {overlays}
     </div>
   )
+}
+
+/** The marker's offset on the trail: where the last check-in on the way put the kid */
+function offsetOf(at: CountingAttempt): number | undefined {
+  return at.here === undefined ? undefined : at.here - (at.startAt ?? at.item.from)
 }

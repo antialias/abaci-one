@@ -278,7 +278,7 @@ export const countingFixtures: KindFixtures = {
       presentation: 'chain',
       partNumber,
       content: {
-        level: 2,
+        level: 1,
         runs: runs.map((start) => ({
           chain: { shape: 'same' as const, step: 2 },
           direction: 'up' as const,

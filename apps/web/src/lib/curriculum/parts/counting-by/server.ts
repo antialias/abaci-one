@@ -1,22 +1,32 @@
 /**
- * Counting by, the server's kind (counting by CB1–CB3, CB5.4, CB7): one or
- * more runs, each a chain of additions on the real abacus from its own
- * start, one check-in per stretch. Pure: the
+ * Counting by, the server's kind (counting by CB1–CB3, CB5.4, CB7, A39): one
+ * or more runs, each a chain of additions on the real abacus from its own
+ * start, one try per stretch: the value typed at the trail's end. Pure: the
  * recorder judges with the chain and builds every stored try's payload from
- * the part (`snapshotOf`), whatever the client sent. The screen's timed
- * check-ins (`payload.timed`) are kept only when well formed, and each is
- * re-judged here: the stored placement is the server's. A timed check-in
+ * the part (`snapshotOf`), whatever the client sent. The screen's check-ins
+ * on the way (values on the trail before its end, which are not tries; on
+ * the wire as `payload.timed`) are kept only when well formed, and each is
+ * placed here: the stored placement is the server's. A check-in on the way
  * never changes the try's verdict.
  *
- * Its cursor is the shared one with no retry rounds: a wrong check-in shows
- * the right value and the chain carries on from it. Its tries are recorded
- * and not counted (`evidenceOf` is null).
+ * Its cursor is the shared one with no retry rounds: a wrong try shows the
+ * right value and the chain carries on from it. Its tries are recorded and
+ * not counted (`evidenceOf` is null).
  */
 
 import { MalformedTrySubmissionError } from '../../malformed-try-error'
 import { retryRoundsCursor } from '../cursor/retry-rounds'
 import type { ItemFacts, PartKind, TryStory } from '../kind'
-import { cueHolds, diagnose, expectedOf, placeOnChain, termsOf, valueAt } from './chain'
+import {
+  cueHolds,
+  diagnose,
+  expectedOf,
+  landingOf,
+  nextInRun,
+  placeOnChain,
+  termsOf,
+  valueAt,
+} from './chain'
 import {
   COUNTING_KIND,
   COUNTING_PRESENTATION,
@@ -28,10 +38,10 @@ import {
   type CountingRun,
   countingContentOf,
   countingPayloadItem,
-  countingPayloadTimed,
+  countingPayloadOnTheWay,
+  type CheckInOnTheWay,
   type Diagnosis,
   runOf,
-  type TimedCheckIn,
 } from './content'
 import { countingChain } from './presentations'
 
@@ -40,10 +50,10 @@ const cursor = retryRoundsCursor((content: CountingContent) => content.items, { 
 type State = ReturnType<typeof cursor.initialState>
 type ShownItem = NonNullable<ReturnType<typeof cursor.expectedItem>>
 
-/** The most timed check-ins one stretch may carry (CB5.3) */
-export const MAX_TIMED = 3
+/** The most check-ins on the way one stretch may carry (A39; 3 before, which an old tab still sends at most) */
+export const MAX_ON_THE_WAY = 12
 const MAX_AT_MS = 3_600_000
-const MAX_TIMED_VALUE = 99_999
+const MAX_ON_THE_WAY_VALUE = 99_999
 
 /** An item and its run, when the content holds both */
 function itemIn(
@@ -84,23 +94,23 @@ const isIntIn = (v: unknown, hi: number): v is number =>
   Number.isInteger(v) && (v as number) >= 0 && (v as number) <= hi
 
 /**
- * The screen's timed check-ins, when well formed (an array of at most three,
- * each `atMs` 0 to an hour and `value` 0 to 99,999, all integers), each
- * placed on the chain by the server; undefined otherwise. Never a refusal:
- * the check-in itself stands.
+ * The screen's check-ins on the way (`payload.timed`), when well formed (an
+ * array of at most twelve, each `atMs` 0 to an hour and `value` 0 to
+ * 99,999, all integers), each placed on the chain by the server; undefined
+ * otherwise. Never a refusal: the try itself stands.
  */
-function timedOf(
+function onTheWayOf(
   run: CountingRun,
   item: CountingItem,
   payload: unknown
-): TimedCheckIn[] | undefined {
-  const timed = (payload as { timed?: unknown } | null | undefined)?.timed
-  if (!Array.isArray(timed) || timed.length === 0 || timed.length > MAX_TIMED) return undefined
-  const kept: TimedCheckIn[] = []
-  for (const entry of timed) {
+): CheckInOnTheWay[] | undefined {
+  const sent = (payload as { timed?: unknown } | null | undefined)?.timed
+  if (!Array.isArray(sent) || sent.length === 0 || sent.length > MAX_ON_THE_WAY) return undefined
+  const kept: CheckInOnTheWay[] = []
+  for (const entry of sent) {
     if (typeof entry !== 'object' || entry === null) return undefined
     const { atMs, value } = entry as { atMs?: unknown; value?: unknown }
-    if (!isIntIn(atMs, MAX_AT_MS) || !isIntIn(value, MAX_TIMED_VALUE)) return undefined
+    if (!isIntIn(atMs, MAX_AT_MS) || !isIntIn(value, MAX_ON_THE_WAY_VALUE)) return undefined
     kept.push({ atMs, value, placement: placeOnChain(run, item, value) })
   }
   return kept
@@ -122,41 +132,40 @@ function payloadItemOf(run: CountingRun, item: CountingItem): CountingPayloadIte
 }
 
 /**
- * The stretch in words, from a stored try's item: `counted by 3 from 12
- * past 20`, or as a skip or a timeout names it, `counting by 3 from 12 past 20`
+ * The stretch in words (C100, A39), from a stored try's item and its
+ * `expected`, never its cue (the kid never sees a target), so a row stored
+ * before A39 reads the same way: `counted by 3 from 12 to 21`, `counted
+ * down by 4 from 47 to 31`, or as a skip or a timeout names it, `counting by
+ * 3 from 12 to 21`. The running sum's: `added 1 to 10 from 0`
  */
 function stretchWords(item: CountingPayloadItem, skipped = false): string {
   const first = item.terms[0] ?? 0
   const down = first < 0
-  if (item.cue.cue === 'count') {
+  if (item.chain.shape === 'running') {
     const verb = down ? (skipped ? 'taking away' : 'took away') : skipped ? 'adding' : 'added'
     return `${verb} ${item.from + 1} to ${item.count} from ${item.startValue}`
   }
   const step = Math.abs(first)
   const verb = skipped ? 'counting' : 'counted'
-  return down
-    ? `${verb} down by ${step} from ${item.startValue} below ${item.cue.target}`
-    : `${verb} by ${step} from ${item.startValue} past ${item.cue.target}`
+  return `${verb}${down ? ' down' : ''} by ${step} from ${item.startValue} to ${item.expected}`
 }
 
-/** The task as one kid-readable line (the song's strategy step) */
+/** The task as one line (the song's strategy step, C100): `Count by 3 from 12 to 21` */
 function stretchTask(item: CountingPayloadItem): string {
   const first = item.terms[0] ?? 0
-  if (item.cue.cue === 'count') {
+  if (item.chain.shape === 'running') {
     return first < 0
       ? `Take away ${item.from + 1} to ${item.count} from ${item.startValue}`
       : `Add ${item.from + 1} to ${item.count} from ${item.startValue}`
   }
   const step = Math.abs(first)
-  return first < 0
-    ? `Count down by ${step} from ${item.startValue} until you go below ${item.cue.target}`
-    : `Count by ${step} from ${item.startValue} until you pass ${item.cue.target}`
+  return `Count${first < 0 ? ' down' : ''} by ${step} from ${item.startValue} to ${item.expected}`
 }
 
 function slipWords(slip: Diagnosis): string {
   switch (slip.slip) {
     case 'too-many':
-      return slip.by === 1 ? 'one too many' : `${slip.by} too many`
+      return slip.by === 1 ? 'one hop too many' : `${slip.by} hops too many`
     case 'too-few':
       return 'not there yet'
     case 'bead-astray':
@@ -166,10 +175,11 @@ function slipWords(slip: Diagnosis): string {
   }
 }
 
-function timedWords(timed: readonly TimedCheckIn[]): string {
-  if (timed.length === 0) return ''
-  const off = timed.filter((t) => !t.placement.on).length
-  const times = timed.length === 1 ? '1 time' : `${timed.length} times`
+/** `; checked in 2 times`, and `, 1 off the way` only where a stored row (before A39) has one */
+function onTheWayWords(checkIns: readonly CheckInOnTheWay[]): string {
+  if (checkIns.length === 0) return ''
+  const off = checkIns.filter((t) => !t.placement.on).length
+  const times = checkIns.length === 1 ? '1 time' : `${checkIns.length} times`
   return `; checked in ${times}${off > 0 ? `, ${off} off the way` : ''}`
 }
 
@@ -207,7 +217,13 @@ export const countingKind: PartKind<CountingContent, State, ShownItem, CountingP
 
   judge: (content, itemId, answer) => {
     const found = itemIn(content, itemId)
-    return found !== undefined && answer === expectedOf(found.run, found.item)
+    // Right: the end's value, or a hop or few past it while the run's next
+    // stretch is still ahead (A39 as amended): the chain's one rule
+    return (
+      found !== undefined &&
+      typeof answer === 'number' &&
+      landingOf(found.run, found.item, nextInRun(content.items, found.item), answer) !== null
+    )
   },
 
   // Recorded, not counted (CB0 5): no skill-model row, no arithmetic reader
@@ -216,16 +232,16 @@ export const countingKind: PartKind<CountingContent, State, ShownItem, CountingP
   describe(_part, t) {
     const item = countingPayloadItem(t.payload)
     if (!item) return 'counting by'
-    const timed = timedWords(countingPayloadTimed(t.payload))
-    if (t.outcome === 'timeout') return `timed out ${stretchWords(item, true)}${timed}`
-    if (t.outcome !== 'answered') return `skipped ${stretchWords(item, true)}${timed}`
+    const way = onTheWayWords(countingPayloadOnTheWay(t.payload))
+    if (t.outcome === 'timeout') return `timed out ${stretchWords(item, true)}${way}`
+    if (t.outcome !== 'answered') return `skipped ${stretchWords(item, true)}${way}`
     const words = stretchWords(item)
     const said = t.result.studentAnswer
     if (said === item.expected || typeof said !== 'number') {
-      return `${words}: ${item.expected}${timed}`
+      return `${words}: ${item.expected}${way}`
     }
     const slip = (t.payload as Partial<CountingPayload>).slip
-    return `${words}: said ${said}${slip ? `, ${slipWords(slip)}` : ''}${timed}`
+    return `${words}: said ${said}${slip ? `, ${slipWords(slip)}` : ''}${way}`
   },
 
   // The snapshot lives in the payload (§3.1); the stored row is the payload
@@ -243,7 +259,7 @@ export const countingKind: PartKind<CountingContent, State, ShownItem, CountingP
     // The answer is the whole value on the abacus; anything else is refused
     // as the recorder refuses any other malformed envelope (as K7's)
     if (answered && !isValue(t.answer)) throw new MalformedTrySubmissionError('answer')
-    const timed = timedOf(run, item, t.payload)
+    const onTheWay = onTheWayOf(run, item, t.payload)
     const expected = expectedOf(run, item)
     const payload: CountingPayload = {
       kind: COUNTING_KIND,
@@ -251,7 +267,7 @@ export const countingKind: PartKind<CountingContent, State, ShownItem, CountingP
       level: content.level,
       item: payloadItemOf(run, item),
       ...(answered ? { slip: diagnose(run, item, t.answer as number) } : {}),
-      ...(timed !== undefined ? { timed } : {}),
+      ...(onTheWay !== undefined ? { timed: onTheWay } : {}),
       secondsPerAddition: content.secondsPerAddition,
     }
     return {
