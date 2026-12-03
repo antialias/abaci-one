@@ -105,6 +105,32 @@ describe('the draw', () => {
     }
   })
 
+  it("a relaxed part is gentle: one stretch a run, starts in the level's range, at most two moves outside her skills a stretch (review F3)", () => {
+    const random = seeded(31)
+    const row = countingLevel(1)
+    const basic = new Set(BASIC)
+    let worst = 0
+    for (let i = 0; i < 200; i++) {
+      const itemCount = 2 + (i % 11)
+      const content = drawCountingContent(
+        { level: 1, itemCount, secondsPerAddition: 6, facts: { practisingSkillIds: BASIC } },
+        random,
+        newId
+      )
+      expect(content.relaxed).toBe(true)
+      expect(content.items).toHaveLength(itemCount)
+      for (const [r, items] of itemsByRun(content).entries()) {
+        expect(items, `run ${r}`).toHaveLength(1)
+        const run = content.runs[r]
+        expect(run.start).toBeGreaterThanOrEqual(row.start[0])
+        expect(run.start).toBeLessThanOrEqual(row.start[1])
+        const outside = movesOfRun(content, r).filter((m) => m.some((id) => !basic.has(id)))
+        worst = Math.max(worst, outside.length)
+      }
+    }
+    expect(worst).toBeLessThanOrEqual(2)
+  })
+
   it('level 1 (by 2s and 5s) needs the five complements: the basic moves alone are relaxed, with them almost never (A39)', () => {
     const random = seeded(12)
     const withFives = [...BASIC, ...ALL_SKILLS.filter((id) => id.startsWith('fiveComplements.'))]
@@ -285,7 +311,9 @@ describe('the draw', () => {
       newId
     )
     expect(none.relaxed).toBe(true)
-    expect(none.items.map((i) => i.count)).toEqual([10, 20, 30, 40, 50])
+    // Relaxed, every run is one stretch, fresh from its start (review F3)
+    expect(none.items.map((i) => [i.from, i.count])).toEqual([0, 1, 2, 3, 4].map(() => [0, 10]))
+    expect(none.runs).toHaveLength(5)
   })
 
   it('the running levels: 6 and 7 repeat their one stretch, 8 restarts after four checkpoints, 9 after ten', () => {

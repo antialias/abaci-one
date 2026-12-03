@@ -10,7 +10,9 @@
  * with a start and step other than the last run's where the level has more
  * than one. Among equals the run with the most additions on a weak skill
  * wins. Only when no run of even one stretch is inside the kid's skills is
- * the skill filter dropped, and the part says so (`relaxed`). Pure but for
+ * the skill filter dropped, and the part says so (`relaxed`): then every
+ * run is one stretch, the candidate whose additions step outside her
+ * skills the fewest times (then variety). Pure but for
  * the random draws and the ids. Bounded and never throws: at most one run
  * per stretch wanted, each from the same number of candidates; a kid with
  * no usable facts still gets a part.
@@ -229,7 +231,11 @@ export function drawCountingContent(
   // A running level's run is the same every draw
   const tries = row.shape === 'running' ? 1 : CANDIDATES
 
-  /** The best run of up to `n` stretches: other than the last, then longest, then weakest */
+  /**
+   * The best run of up to `n` stretches: other than the last, then longest,
+   * then weakest. Relaxed (no filter): the run whose additions step outside
+   * the kid's skills the fewest times, then other than the last
+   */
   const choose = (n: number, prev: ChainRun | null, filter: ReadonlySet<string> | null) => {
     let best: (Chosen & { score: number }) | null = null
     for (let i = 0; i < tries; i++) {
@@ -238,7 +244,10 @@ export function drawCountingContent(
       const stretches = usable.additions.length
       if (stretches === 0) continue
       const onWeak = usable.steps.filter((s) => s.some((id) => weak.has(id))).length
-      const score = variety(prev, candidate.run) * 1e6 + stretches * 1e3 + onWeak + random() * 0.5
+      const outside = usable.steps.filter((s) => s.some((id) => !allowed.has(id))).length
+      const score = filter
+        ? variety(prev, candidate.run) * 1e6 + stretches * 1e3 + onWeak + random() * 0.5
+        : -outside * 1e6 + variety(prev, candidate.run) * 1e3 + onWeak + random() * 0.5
       if (!best || score > best.score) {
         best = {
           run: candidate.run,
@@ -263,12 +272,14 @@ export function drawCountingContent(
   while (items.length < wanted && runs.length < wanted) {
     const n = Math.min(wanted - items.length, row.maxPerRun)
     const prev = runs[runs.length - 1] ?? null
-    let next: Chosen | null = choose(n, prev, relaxed ? null : allowed)
+    // Relaxed, a run is one stretch: the gentlest one, fresh from its own start
+    let next: Chosen | null = relaxed ? choose(1, prev, null) : choose(n, prev, allowed)
     if (!next && !relaxed && chosen.length === 0) {
       // No run inside the kid's skills at the level: the rods still hold,
-      // the skill filter does not
+      // the skill filter does not; each run is one stretch, the one that
+      // steps outside her skills the fewest times
       relaxed = true
-      next = choose(n, prev, null)
+      next = choose(1, prev, null)
     }
     if (!next && chosen.length > 0) {
       // This run's candidates all missed where an earlier run's did not:

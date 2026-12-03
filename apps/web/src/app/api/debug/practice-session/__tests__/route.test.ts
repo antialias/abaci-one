@@ -254,10 +254,13 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     expect(at.status, JSON.stringify(at.json)).toBe(200)
     const nine = (await planOf(at.json.sessionId as string)).parts[1] as unknown as CountingPart
     expect(nine.content.level).toBe(8)
-    expect(nine.content.items.map((i) => i.cue)).toEqual([
-      { cue: 'count', n: 10 },
-      { cue: 'count', n: 20 },
-      { cue: 'count', n: 30 },
+    // The preset's kid has no complements: relaxed, so each run is one
+    // stretch from its own start (A39 review F3)
+    expect(nine.content.relaxed).toBe(true)
+    expect(nine.content.items.map((i) => [i.from, i.cue])).toEqual([
+      [0, { cue: 'count', n: 10 }],
+      [0, { cue: 'count', n: 10 }],
+      [0, { cue: 'count', n: 10 }],
     ])
   })
 
