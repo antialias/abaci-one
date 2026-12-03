@@ -30,7 +30,7 @@ The [Abacus Studio](/create/abacus) lets you design and 3D-print your own abacus
 - It split that picture into equal strips. On a real Studio print the columns don't sit in equal strips of the whole frame: the end columns are set in from the edges, so equal strips land beside the outer columns rather than on them.
 - The part that reads each column had only ever learned from 4-column cuts.
 
-So a 10-column print, or a 17-column one, was read through the wrong window. Seventeen columns matter in particular: that is the width of a standard soroban, and it is the next abacus we want the camera to read.
+So a 10-column print, or a 17-column one, was read through the wrong window. Seventeen columns matter in particular: 17 is a common width for a standard soroban, and a 17-column soroban is the next abacus we want the camera to read.
 
 ## The chain, on one drawing
 
@@ -82,7 +82,7 @@ It doesn't always get it right. Here a 17-column abacus, small and dim in the pi
 
 <figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/wrong.jpg" alt="A small dim 17-column abacus with two columns read wrong" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">A wrong number: 15 of 17 digits right, which still makes the whole number wrong.</figcaption></figure>
 
-Hands are the everyday problem. A child's fingers are on the beads most of the time, and a column half under a finger can look like a different digit. We taught the reader that a covered column is "not a column" it should read. Here a drawn finger reaches over the two right-hand columns. The reader still reads the third one (correctly), refuses the last (?), and the app shows no number until the finger moves.
+Hands are the everyday problem. A child's fingers are often on the beads, and a column half under a finger can look like a different digit. We taught the reader that a covered column is "not a column" it should read. Here a drawn finger reaches over the two right-hand columns. The reader still reads the third one (correctly), refuses the last (?), and the app shows no number until the finger moves.
 
 <figure style="margin: 1.5rem 0;"><img src="/blog/column-counting/covered.jpg" alt="A drawn hand over a 4-column abacus; three columns read, the covered one refused" style="max-width: 100%; height: auto; border-radius: 8px;" /><figcaption style="font-size: 0.9rem; opacity: 0.8;">Three columns read; the most covered one is refused, so no number is shown.</figcaption></figure>
 
@@ -110,7 +110,7 @@ The bigger change shows up once hands and pens are allowed in the picture. Acros
 
 ## Where it stands
 
-- **It is not good enough yet.** Our target is at least 99 % of numbers right, with at most one wrong number shown in 300, at 3, 4, 9 and 10 columns. The retrained reader reaches that only at 3 columns. At 10 columns it gets about 92 % right.
+- **It is not good enough yet.** Our target is at least 99 % of numbers right, with at most one wrong number shown in 300, at 3, 4, 9 and 10 columns. On drawings with every column in plain view, the retrained reader reaches that only at 3 columns. At 10 columns it gets about 92 % right. Reaching the target at every width is its own piece of work, after the soroban.
 - **Every number here is measured on drawings.** Drawings have no lens distortion, no smudges and no real lighting surprises. A real room will be harder, and we haven't scored it.
 - **It isn't switched on for everyone.** The marker-free finder is live. Column counting and slot cuts are being tried at home on our own printed abaci. Nothing changes in the app for anyone else until that try goes well.
 - **The app has one advantage the drawings can't show.** It waits for three frames in a row to agree before it accepts a number. That should catch many one-frame mistakes, but we can't measure that on still pictures.
@@ -119,6 +119,6 @@ The bigger change shows up once hands and pens are allowed in the picture. Acros
 
 - **The reader.** The mistakes we measured come mostly from columns partly covered by a hand or a pen, from heaven beads caught partway along their travel, and from abaci that are very small in the picture. Each of those is something more targeted training can work on.
 - **A real room.** Trying it on real prints, at real desks, is the test that counts.
-- **The 17-column soroban.** A standard shop soroban is 17 columns wide. It gets its own project once the Studio prints read reliably.
+- **The 17-column soroban.** A standard soroban is a different abacus from a Studio print, often 17 columns wide. It is the next project.
 
 For the geometry, the training recipes, the full tables and everything that didn't work, see the [technical report](/blog/column-counting-technical-report).

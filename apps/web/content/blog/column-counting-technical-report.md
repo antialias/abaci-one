@@ -375,8 +375,8 @@ The browser side is built and is being tried on our own 4-column prints. Nothing
 
 ## 10. Next steps
 
-- **Decide what this stage is judged on.** One option keeps the whole-number target for this stage. The other closes the stage on a docked try with 4-column prints and moves the reader at other widths to its own piece of work.
+- **How this stage closes.** It closes on a docked try with our 4-column prints. The whole-number target at every width becomes its own piece of work, after the soroban.
 - **The reader.** Target heaven beads near the threshold, small abaci and partial cover. Then choose an accept floor on the check set, not on the scoring slice.
 - **Real pictures.** Score the finder, the counter and the reader on photographs of real prints, named in advance, and keep them apart from the drawing scores.
 - **The held-back set.** Score once, when the models are final.
-- **The 17-column soroban.** A standard shop soroban gets its own project once Studio prints read reliably. It needs its own geometry, because the slot pitch and margins above are the Studio's.
+- **The 17-column soroban.** A standard soroban, often 17 columns wide, is the next project. It needs its own geometry, because the slot pitch and margins above are the Studio's.
