@@ -6,7 +6,10 @@
  */
 
 import type { CalibrationGrid, ColumnMargins, ROI } from '@/types/vision'
+import { rgbaPixels } from './cvPort'
+import type { FrameColumnsBy } from './frameColumns'
 import { isOpenCVReady, rectifyQuadrilateral } from './perspectiveTransform'
+import { COLUMN_H, COLUMN_W, cutSlotColumns } from './slotCut'
 
 /**
  * Default margins to apply when slicing columns.
@@ -344,4 +347,65 @@ export function processImageFrame(
     // Resize to model input size
     return resizeImageData(gray, columnWidth, columnHeight)
   })
+}
+
+/** What a phone frame says about its columns (RemoteCameraFrame's fields) */
+export interface PhoneFrameColumns {
+  columns?: number
+  columnsBy?: FrameColumnsBy
+}
+
+/**
+ * A phone frame (auto mode, already cut by the phone) as column pictures for the reader.
+ *
+ * A frame that carries a column count is that count's slot canvas (Gitea #68): each column is cut
+ * on its slot (slotCut.ts). A frame without one (an older phone page, or a phone that couldn't
+ * count) is split evenly at the laptop's setting, as before. `count` is the number of columns
+ * cut, `by` where it came from; `columns` is empty when the picture is not the slot canvas its
+ * count says.
+ */
+export function processPhoneFrame(
+  image: HTMLImageElement,
+  frame: PhoneFrameColumns,
+  settingColumns: number
+): { columns: ImageData[]; count: number; by: FrameColumnsBy } {
+  if (frame.columns === undefined) {
+    return {
+      columns: processImageFrame(image, null, settingColumns),
+      count: settingColumns,
+      by: 'setting',
+    }
+  }
+  const count = frame.columns
+  const by = frame.columnsBy ?? 'counted'
+  const canvas = document.createElement('canvas')
+  canvas.width = image.naturalWidth || image.width
+  canvas.height = image.naturalHeight || image.height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return { columns: [], count, by }
+  ctx.drawImage(image, 0, 0)
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  const cut = cutSlotColumns(rgbaPixels(pixels), count)
+  if (!cut) {
+    console.warn(
+      '[frameProcessor] A frame for',
+      count,
+      'columns is not their slot canvas:',
+      canvas.width,
+      canvas.height
+    )
+    return { columns: [], count, by }
+  }
+  return { columns: cut.map(greyToImageData), count, by }
+}
+
+function greyToImageData(grey: Uint8Array): ImageData {
+  const rgba = new Uint8ClampedArray(COLUMN_W * COLUMN_H * 4)
+  for (let i = 0; i < grey.length; i++) {
+    rgba[i * 4] = grey[i]
+    rgba[i * 4 + 1] = grey[i]
+    rgba[i * 4 + 2] = grey[i]
+    rgba[i * 4 + 3] = 255
+  }
+  return new ImageData(rgba, COLUMN_W, COLUMN_H)
 }

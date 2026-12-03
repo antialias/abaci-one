@@ -21,13 +21,15 @@ type Frame = {
   videoDimensions?: { width: number; height: number }
   detectedCorners?: Record<string, { x: number; y: number }> | null
   cutBy?: 'markers' | 'finder'
+  columns?: number
+  columnsBy?: 'counted' | 'setting'
 }
 
 const h = vi.hoisted(() => ({
   remote: {} as Record<string, unknown>,
   emitVisionFrame: vi.fn(),
   maybeCapture: vi.fn(),
-  processImageFrame: vi.fn(),
+  processPhoneFrame: vi.fn(),
   visionSourceRef: { current: null as unknown },
   // Stable across renders, as the real hooks' results are
   stability: {
@@ -85,7 +87,7 @@ vi.mock('@/hooks/useColumnClassifier', () => ({
   useColumnClassifier: () => h.classifier,
 }))
 vi.mock('@/lib/vision/frameProcessor', () => ({
-  processImageFrame: h.processImageFrame,
+  processPhoneFrame: h.processPhoneFrame,
   processVideoFrame: vi.fn(() => []),
   digitsToNumber: vi.fn(() => 0),
 }))
@@ -93,6 +95,18 @@ vi.mock('@soroban/abacus-react', () => ({ AbacusReact: () => null }))
 vi.mock('../VisionCameraFeed', () => ({ VisionCameraFeed: () => null }))
 
 import { DockedVisionFeed } from '../DockedVisionFeed'
+
+/**
+ * processPhoneFrame's choice, without the pixels: a frame's own count, or the setting. It cuts no
+ * columns, so nothing is classified.
+ */
+function phoneFrameCuts() {
+  h.processPhoneFrame.mockImplementation((_img, f: Frame, setting: number) =>
+    f.columns === undefined
+      ? { columns: [], count: setting, by: 'setting' }
+      : { columns: [], count: f.columns, by: f.columnsBy ?? 'counted' }
+  )
+}
 
 const corners = {
   topLeft: { x: 0, y: 0 },
@@ -137,7 +151,7 @@ function mount(first: Frame) {
   phoneSends(first)
   const view = render(<DockedVisionFeed />)
   vi.clearAllMocks()
-  h.processImageFrame.mockReturnValue([])
+  phoneFrameCuts()
   const next = (...frames: Frame[]) => {
     for (const f of frames) phoneSends(f)
     view.rerender(<DockedVisionFeed />)
@@ -147,7 +161,7 @@ function mount(first: Frame) {
 
 const shownImg = () => screen.getByAltText('Phone camera view') as HTMLImageElement
 const shownSrc = () => shownImg().src
-const readSrcs = () => h.processImageFrame.mock.calls.map(([img]) => (img as HTMLImageElement).src)
+const readSrcs = () => h.processPhoneFrame.mock.calls.map(([img]) => (img as HTMLImageElement).src)
 const sentData = () => h.emitVisionFrame.mock.calls.map(([f]) => f.imageData as string)
 const src = (name: string) => `data:image/jpeg;base64,${name}`
 
@@ -157,7 +171,7 @@ describe('DockedVisionFeed: full-desk frames are not the abacus picture', () => 
   beforeEach(() => {
     vi.clearAllMocks()
     latestCropped = null
-    h.processImageFrame.mockReturnValue([])
+    phoneFrameCuts()
     h.visionSourceRef.current = null
     // Make the remote <img> look decoded, let time run past every throttle,
     // and stop the observer broadcast loop after its first pass.
@@ -192,7 +206,7 @@ describe('DockedVisionFeed: full-desk frames are not the abacus picture', () => 
     next(raw('desk-1', 1000))
 
     expect(shownSrc()).toBe(src('desk-1'))
-    expect(h.processImageFrame).not.toHaveBeenCalled()
+    expect(h.processPhoneFrame).not.toHaveBeenCalled()
     expect(h.emitVisionFrame).not.toHaveBeenCalled()
     expect(h.visionSourceRef.current).toBeNull()
     expect(h.maybeCapture).toHaveBeenCalledWith('desk-1', corners, 640, 480)
@@ -254,12 +268,12 @@ describe('DockedVisionFeed: full-desk frames are not the abacus picture', () => 
       expect(shownSrc()).toBe(src('abacus-1'))
     }
     h.emitVisionFrame.mockClear()
-    h.processImageFrame.mockClear()
+    h.processPhoneFrame.mockClear()
 
     next(raw('desk-late', 1000 + ABACUS_FRAME_MAX_LAG_MS + 200))
 
     expect(shownSrc()).toBe(src('desk-late'))
-    expect(h.processImageFrame).not.toHaveBeenCalled()
+    expect(h.processPhoneFrame).not.toHaveBeenCalled()
     expect(h.emitVisionFrame).not.toHaveBeenCalled()
     expect(h.visionSourceRef.current).toBeNull()
     expect(h.maybeCapture).toHaveBeenLastCalledWith('desk-late', corners, 640, 480)
@@ -275,5 +289,73 @@ describe('DockedVisionFeed: full-desk frames are not the abacus picture', () => 
       element: shownImg(),
       trainable: true,
     })
+  })
+})
+
+describe('DockedVisionFeed: frames cut on the slots (Gitea #68)', () => {
+  let clock = 2_000_000
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    latestCropped = null
+    phoneFrameCuts()
+    h.visionSourceRef.current = null
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(100)
+    vi.spyOn(performance, 'now').mockImplementation(() => {
+      clock += 1000
+      return clock
+    })
+    vi.stubGlobal('requestAnimationFrame', vi.fn())
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  const chip = () => document.querySelector('[data-element="column-count"]')
+
+  it("reads a counted frame at the phone's count and says it was counted", () => {
+    const next = mount(cropped('abacus-0', 800))
+    next({ ...cropped('abacus-1', 1000), columns: 7, columnsBy: 'counted' })
+
+    expect(h.processPhoneFrame).toHaveBeenCalledTimes(1)
+    const [img, frame, setting] = h.processPhoneFrame.mock.calls[0]
+    expect((img as HTMLImageElement).src).toBe(src('abacus-1'))
+    expect(frame).toMatchObject({ columns: 7, columnsBy: 'counted' })
+    expect(setting).toBe(5)
+    expect(chip()?.textContent).toBe('7 cols · counted')
+    expect(chip()?.getAttribute('data-columns-by')).toBe('counted')
+    // Training pictures are cut the same way as the frame is read
+    expect(h.visionSourceRef.current).toEqual({
+      type: 'image',
+      element: shownImg(),
+      trainable: true,
+      columns: 7,
+      columnsBy: 'counted',
+    })
+  })
+
+  it('reads a frame without a count (an older phone page) at the setting, as before', () => {
+    const next = mount(cropped('abacus-0', 800))
+    next(cropped('abacus-1', 1000))
+
+    expect(readSrcs()).toEqual([src('abacus-1')])
+    expect(h.processPhoneFrame.mock.calls[0][1].columns).toBeUndefined()
+    expect(chip()?.textContent).toBe('5 cols · setting')
+    expect(h.visionSourceRef.current).toEqual({
+      type: 'image',
+      element: shownImg(),
+      trainable: true,
+    })
+  })
+
+  it("a counted frame cut at the finder's corners is still never a training picture", () => {
+    const next = mount(cropped('abacus-0', 800))
+    next({ ...cropped('abacus-1', 1000), cutBy: 'finder', columns: 12, columnsBy: 'counted' })
+
+    expect(chip()?.textContent).toBe('12 cols · counted')
+    expect(h.visionSourceRef.current).toMatchObject({ trainable: false, columns: 12 })
   })
 })
