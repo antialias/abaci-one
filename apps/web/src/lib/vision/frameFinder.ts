@@ -15,6 +15,9 @@
  */
 
 import type { QuadCorners } from '@/types/vision'
+import { toByte, toInt, warpLinear } from './cvPort'
+
+export { toByte }
 
 /** The picture the networks were trained on: upright, 9:16, 720 × 1280. */
 export const PICTURE_W = 720
@@ -81,13 +84,6 @@ interface Taps {
   start: Int32Array
 }
 
-/** OpenCV's saturate_cast to a byte: nearest, halves to even (its cvRound is rint). */
-export function toByte(v: number): number {
-  if (!(v > 0)) return 0
-  if (v >= 255) return 255
-  return toInt(v)
-}
-
 /** Area weights along one axis: each output pixel averages the source span it covers. */
 function areaTaps(src: number, dst: number): Taps {
   const s = src / dst
@@ -131,13 +127,6 @@ function enlargeTaps(src: number, dst: number): Int32Array {
     )
   }
   return taps
-}
-
-/** cvRound: nearest, halves to even. */
-function toInt(v: number): number {
-  const f = Math.floor(v)
-  const d = v - f
-  return d > 0.5 || (d === 0.5 && f % 2 !== 0) ? f + 1 : f
 }
 
 function enlarge(src: BgrImage, width: number, height: number): BgrImage {
@@ -404,33 +393,12 @@ export function patchMap(q: Quad, i: number): Mat3 {
  * them to a 1/32 px grid), black outside the picture, rounded to bytes half to even.
  */
 export function cutPatch(picture: BgrImage, m: Mat3, out: Float32Array, offset: number): void {
-  const { width, height, data } = picture
-  for (let y = 0; y < PATCH; y++) {
-    for (let x = 0; x < PATCH; x++) {
-      const w = m[6] * x + m[7] * y + m[8]
-      const fx = w ? (m[0] * x + m[1] * y + m[2]) / w : 0
-      const fy = w ? (m[3] * x + m[4] * y + m[5]) / w : 0
-      const x0 = Math.floor(fx)
-      const y0 = Math.floor(fy)
-      const ax = fx - x0
-      const ay = fy - y0
-      const o = offset + (y * PATCH + x) * 3
-      for (let c = 0; c < 3; c++) {
-        let v = 0
-        for (let dy = 0; dy < 2; dy++) {
-          const yy = y0 + dy
-          if (yy < 0 || yy >= height) continue
-          const wy = dy ? ay : 1 - ay
-          for (let dx = 0; dx < 2; dx++) {
-            const xx = x0 + dx
-            if (xx < 0 || xx >= width) continue
-            v += data[(yy * width + xx) * 3 + c] * wy * (dx ? ax : 1 - ax)
-          }
-        }
-        out[o + c] = toByte(v)
-      }
-    }
-  }
+  warpLinear({ ...picture, channels: 3 }, m, PATCH, PATCH, 'constant', {
+    data: out,
+    offset,
+    channels: 3,
+    take: [0, 1, 2],
+  })
 }
 
 /** The mean place of one close-up's GRID² probabilities, in close-up px. */

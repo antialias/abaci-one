@@ -7,9 +7,21 @@ import {
   isOpenCVReady,
   loadOpenCV,
   rectifyQuadrilateralToBase64,
+  warpSlotCanvasCv,
 } from '@/lib/vision/perspectiveTransform'
+import type { FrameColumnsBy } from '@/lib/vision/frameColumns'
 import type { QuadCorners } from '@/types/vision'
 import type { FrameCutBy } from './useRemoteCameraDesktop'
+
+/**
+ * Cut on the slots (Gitea #68): the frame's pixels (RGBA, the frame the corners were found in or
+ * held for) and the column count to straighten the abacus at.
+ */
+export interface SlotCut {
+  pixels: ImageData
+  columns: number
+  columnsBy: FrameColumnsBy
+}
 
 /** Frame mode: raw sends uncropped frames, cropped applies calibration */
 export type FrameMode = 'raw' | 'cropped'
@@ -70,9 +82,17 @@ interface UseRemoteCameraPhoneReturn {
   captureAndSendCroppedPreviewFrame: (video: HTMLVideoElement, corners: QuadCorners) => void
   /**
    * Auto mode: send the still frame that marker detection just looked at, cut
-   * at the corners found in it, or uncut if they weren't all found (null)
+   * at the corners found in it, or uncut if they weren't all found (null).
+   * With `slots`, straightened at the abacus's true shape for that column
+   * count and sent with the count (the slot canvas, slotCut.ts); without, the
+   * 300 × 400 cut as before
    */
-  sendAutoFrame: (frame: HTMLCanvasElement, corners: QuadCorners | null, cutBy?: FrameCutBy) => void
+  sendAutoFrame: (
+    frame: HTMLCanvasElement,
+    corners: QuadCorners | null,
+    cutBy?: FrameCutBy,
+    slots?: SlotCut
+  ) => void
 }
 
 /**
@@ -700,7 +720,12 @@ export function useRemoteCameraPhone(
    * arrive (pickAbacusFrame).
    */
   const sendAutoFrame = useCallback(
-    (frame: HTMLCanvasElement, corners: QuadCorners | null, cutBy: FrameCutBy = 'markers') => {
+    (
+      frame: HTMLCanvasElement,
+      corners: QuadCorners | null,
+      cutBy: FrameCutBy = 'markers',
+      slots?: SlotCut
+    ) => {
       const socket = socketRef.current
       const sessionId = sessionIdRef.current
       if (!socket || !sessionId || !isConnectedRef.current) return
@@ -710,6 +735,21 @@ export function useRemoteCameraPhone(
       const now = performance.now()
       if (now - lastFrameTimeRef.current < 1000 / targetFps) return
       lastFrameTimeRef.current = now
+
+      if (corners && slots) {
+        const imageData = slotCanvasJpeg(slots, corners, jpegQuality)
+        if (!imageData) return
+        socket.emit('remote-camera:frame', {
+          sessionId,
+          imageData,
+          timestamp: Date.now(),
+          mode: 'cropped' as const,
+          cutBy,
+          columns: slots.columns,
+          columnsBy: slots.columnsBy,
+        })
+        return
+      }
 
       if (corners) {
         const imageData = cropToQuad(frame, corners)
@@ -738,7 +778,7 @@ export function useRemoteCameraPhone(
         detectedCorners: null,
       })
     },
-    [targetFps, cropToQuad, captureRawFrame, rawWidth]
+    [targetFps, cropToQuad, captureRawFrame, rawWidth, jpegQuality]
   )
 
   // Cleanup on unmount
@@ -773,4 +813,17 @@ export function useRemoteCameraPhone(
     captureAndSendCroppedPreviewFrame,
     sendAutoFrame,
   }
+}
+
+/** The slot canvas for the frame's pixels at these corners and count, as base64 JPEG (no prefix) */
+function slotCanvasJpeg(slots: SlotCut, corners: QuadCorners, quality: number): string | null {
+  const picture = warpSlotCanvasCv(slots.pixels, corners, slots.columns)
+  if (!picture) return null
+  const canvas = document.createElement('canvas')
+  canvas.width = picture.width
+  canvas.height = picture.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.putImageData(picture, 0, 0)
+  return canvas.toDataURL('image/jpeg', quality).split(',')[1] ?? null
 }

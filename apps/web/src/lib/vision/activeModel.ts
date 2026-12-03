@@ -15,6 +15,7 @@ export const VISION_MODEL_TYPES = [
   'column-classifier',
   'boundary-detector',
   'frame-finder',
+  'column-counter',
 ] as const
 export type VisionModelType = (typeof VISION_MODEL_TYPES)[number]
 

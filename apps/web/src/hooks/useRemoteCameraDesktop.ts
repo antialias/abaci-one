@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Socket } from 'socket.io-client'
 import { createSocket } from '@/lib/socket'
+import type { FrameColumnsBy } from '@/lib/vision/frameColumns'
 import type { QuadCorners } from '@/types/vision'
 
 /** Frame mode: raw sends uncropped frames, cropped applies calibration */
@@ -21,6 +22,13 @@ interface RemoteCameraFrame {
   detectedCorners?: QuadCorners | null // Corners detected by phone's marker detection (only in raw mode)
   /** Cropped frames: 'finder' when cut at the marker-free frame finder's corners (never training data) */
   cutBy?: FrameCutBy
+  /**
+   * Cropped frames cut on the slots (Gitea #68): the column count the picture was straightened
+   * at (it is that count's slot canvas, slotCut.ts), and where the count came from. Absent: the
+   * 300 × 400 cut, split evenly at the laptop's setting.
+   */
+  columns?: number
+  columnsBy?: FrameColumnsBy
 }
 
 /**

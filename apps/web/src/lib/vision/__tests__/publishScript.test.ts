@@ -215,6 +215,29 @@ describe.skipIf(!hasTools)('publish-vision-model.sh', () => {
     expect(publish(['--activate-only', 'frame-finder', 'finder-a']).status).toBe(0)
   })
 
+  it('a column counter: sends model.json and its weights, as a column classifier does', async () => {
+    const dir = path.join(src, 'column-counter', 'counter-a')
+    await fs.mkdir(dir, { recursive: true })
+    await fs.writeFile(
+      path.join(dir, 'model.json'),
+      JSON.stringify({ weightsManifest: [{ paths: ['group1-shard1of1.bin'] }] })
+    )
+    await fs.writeFile(path.join(dir, 'column-counter.keras'), 'keras')
+    expect(publish(['column-counter', 'counter-a']).status).toBe(1)
+
+    await fs.writeFile(path.join(dir, 'group1-shard1of1.bin'), 'counter weights')
+    const run = publish(['column-counter', 'counter-a'])
+    expect(run.status, run.stderr).toBe(0)
+    expect((await fs.readdir(path.join(dest, 'column-counter', 'counter-a'))).sort()).toEqual([
+      'group1-shard1of1.bin',
+      'model.json',
+    ])
+    const pointer = JSON.parse(
+      await fs.readFile(path.join(dest, 'column-counter', 'active.json'), 'utf8')
+    )
+    expect(pointer.id).toBe('counter-a')
+  })
+
   it('rejects ids and types that are not plain names', async () => {
     expect(publish([TYPE, '../escape']).status).toBe(2)
     expect(publish(['other-type', 'model-a']).status).toBe(2)

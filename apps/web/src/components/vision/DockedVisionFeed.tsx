@@ -10,7 +10,8 @@ import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { useColumnClassifier } from '@/hooks/useColumnClassifier'
 import { useDeskTrialLog } from '@/hooks/useDeskTrialLog'
 import { usePassiveBoundaryCapture } from '@/hooks/usePassiveBoundaryCapture'
-import { processVideoFrame, processImageFrame, digitsToNumber } from '@/lib/vision/frameProcessor'
+import type { FrameColumnsBy } from '@/lib/vision/frameColumns'
+import { digitsToNumber, processPhoneFrame, processVideoFrame } from '@/lib/vision/frameProcessor'
 import { VisionCameraFeed } from './VisionCameraFeed'
 import { css } from '../../../styled-system/css'
 
@@ -84,6 +85,19 @@ export function DockedVisionFeed({
   const [detectedValue, setDetectedValue] = useState<number | null>(null)
   const [confidence, setConfidence] = useState(0)
   const [columnDigits, setColumnDigits] = useState<number[]>([])
+  // The column count the phone's last frame carried (Gitea #68) and where it came from, or null
+  // for a frame without one (read at the setting, as before: nothing shown); kept as the same
+  // object while it doesn't change
+  const [readColumns, setReadColumnsState] = useState<{ count: number; by: FrameColumnsBy } | null>(
+    null
+  )
+  const setReadColumns = useCallback((next: { count: number; by: FrameColumnsBy } | null) => {
+    setReadColumnsState((prev) =>
+      prev === next || (prev && next && prev.count === next.count && prev.by === next.by)
+        ? prev
+        : next
+    )
+  }, [])
   // Use persisted mirror mode from context (survives component remounts)
   const showAbacusMirror = visionConfig.showMirrorMode ?? false
   const setShowAbacusMirror = setVisionMirrorMode
@@ -229,6 +243,9 @@ export function DockedVisionFeed({
         element: remoteImageRef.current,
         // A frame cut at the marker-free finder's corners may be cut wrong: never training data
         trainable: remoteAbacusFrame.cutBy !== 'finder',
+        // Cut on its slots at this count (Gitea #68): training pictures take the same cut
+        columns: remoteAbacusFrame.columns,
+        columnsBy: remoteAbacusFrame.columnsBy,
       }
     }
 
@@ -351,8 +368,13 @@ export function DockedVisionFeed({
     if (isInferringRef.current) return
     if (!claimFrame(remoteAbacusFrame)) return
 
-    // Phone sends pre-cropped frames in auto mode, so no calibration needed
-    const columnImages = processImageFrame(image, null, columnCount)
+    // Phone sends pre-cropped frames in auto mode, so no calibration needed. A frame that
+    // carries a column count is cut on its slots at that count; otherwise at the setting.
+    const cut = processPhoneFrame(image, remoteAbacusFrame, columnCount)
+    setReadColumns(
+      remoteAbacusFrame.columns === undefined ? null : { count: cut.count, by: cut.by }
+    )
+    const columnImages = cut.columns
     if (columnImages.length === 0) return
 
     // Use ML-based digit classification (async)
@@ -369,7 +391,7 @@ export function DockedVisionFeed({
           view: 'docked',
           reader: 'model',
           frame: remoteAbacusFrame,
-          columns: columnCount,
+          columns: cut.count,
           digits,
           confidences,
         })
@@ -396,6 +418,7 @@ export function DockedVisionFeed({
     claimFrame,
     pushFrame,
     trialRead,
+    setReadColumns,
   ])
   const triggerRemoteRead = useCropReadTrigger(readRemoteCrop)
 
@@ -878,11 +901,13 @@ export function DockedVisionFeed({
                   src={`data:image/jpeg;base64,${remoteShownFrame.imageData}`}
                   onLoad={triggerRemoteRead}
                   alt="Phone camera view"
-                  className={css({
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'cover',
-                  })}
+                  // A frame cut on its slots (Gitea #68) grows with the count (up to 1388 × 410
+                  // at 21): shown whole. Other frames are cropped to fill, as before.
+                  className={
+                    remoteShownFrame.columns !== undefined
+                      ? css({ width: '100%', height: '100%', objectFit: 'contain' })
+                      : css({ width: '100%', height: '100%', objectFit: 'cover' })
+                  }
                 />
               )}
             </div>
@@ -982,6 +1007,26 @@ export function DockedVisionFeed({
                 >
                   {detectedValue !== null ? detectedValue : '---'}
                 </span>
+                {/* Columns read: counted by the phone from the picture, or the setting */}
+                {isRemoteCamera && readColumns && (
+                  <span
+                    data-element="column-count"
+                    data-columns={readColumns.count}
+                    data-columns-by={readColumns.by}
+                    title={
+                      readColumns.by === 'counted'
+                        ? 'Columns counted from the picture'
+                        : 'Columns from the column-count setting'
+                    }
+                    className={css({
+                      fontSize: 'xs',
+                      color: readColumns.by === 'counted' ? 'green.300' : 'gray.400',
+                      whiteSpace: 'nowrap',
+                    })}
+                  >
+                    {readColumns.count} cols · {readColumns.by}
+                  </span>
+                )}
                 {/* Stability dots - show detection stability */}
                 {stability.consecutiveFrames > 0 && (
                   <div

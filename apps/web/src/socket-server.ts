@@ -45,6 +45,7 @@ import { incrementShareViewCount } from './lib/session-share'
 import { resolveSocketViewer } from './lib/socket-identity'
 import { socketViewerId } from './lib/socket-viewer'
 import { mayUseTask } from './lib/task-socket-access'
+import { frameColumnFields } from './lib/vision/frameColumns'
 import { type PracticeStateInput, type VisionFrame, VisionRecorder } from './lib/vision/recording'
 
 // Throttle map for DVR buffer info emissions (sessionId -> last emit timestamp)
@@ -1463,12 +1464,17 @@ export function initializeSocketServer(httpServer: HTTPServer) {
         videoDimensions,
         detectedCorners,
         cutBy,
+        columns,
+        columnsBy,
       }: {
         sessionId: string
         imageData: string // Base64 JPEG
         timestamp: number
         mode?: 'raw' | 'cropped'
         cutBy?: 'markers' | 'finder'
+        /** Cut on the slots at this column count (Gitea #68); passed on only with a valid columnsBy */
+        columns?: number
+        columnsBy?: 'counted' | 'setting'
         videoDimensions?: { width: number; height: number }
         detectedCorners?: {
           topLeft: { x: number; y: number }
@@ -1489,6 +1495,7 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           videoDimensions,
           detectedCorners,
           cutBy: cutBy === 'finder' ? 'finder' : undefined,
+          ...frameColumnFields(columns, columnsBy),
         })
       }
     )

@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import type { FrameColumnsBy } from '@/lib/vision/frameColumns'
 import type { ColumnImageData } from '@/lib/vision/trainingData'
 import { imageDataToBase64Png } from '@/lib/vision/trainingData'
 import type { CalibrationGrid } from '@/types/vision'
@@ -268,6 +269,9 @@ export interface VisionSourceRef {
   element: HTMLVideoElement | HTMLImageElement
   /** False when the picture was cut at the frame finder's corners: its columns are never saved as training data */
   trainable?: boolean
+  /** A phone picture cut on its slots at this column count (Gitea #68): cut the same way as it is read */
+  columns?: number
+  columnsBy?: FrameColumnsBy
 }
 
 const MyAbacusContext = createContext<MyAbacusContextValue | undefined>(undefined)
@@ -484,7 +488,7 @@ export function MyAbacusProvider({ children }: { children: React.ReactNode }) {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const {
           processVideoFrame,
-          processImageFrame,
+          processPhoneFrame,
           toGrayscale,
           resizeImageData,
           sliceIntoColumns,
@@ -525,8 +529,8 @@ export function MyAbacusProvider({ children }: { children: React.ReactNode }) {
           const image = source.element as HTMLImageElement
           if (!image || !image.complete || image.naturalWidth === 0) return null
 
-          // Phone camera - no calibration needed
-          columnImages = processImageFrame(image, null, columnCount)
+          // Phone camera - no calibration needed; on its slots when it carries a count, as read
+          columnImages = processPhoneFrame(image, source, columnCount).columns
         }
 
         if (columnImages.length === 0) return null

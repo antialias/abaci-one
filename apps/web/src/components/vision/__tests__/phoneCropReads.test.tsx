@@ -63,6 +63,13 @@ vi.mock('@/hooks/useColumnClassifier', () => ({
 }))
 vi.mock('@/lib/vision/frameProcessor', () => ({
   processImageFrame: h.processImageFrame,
+  // The phone's crops here carry no column count: read at the setting through
+  // processImageFrame, as the real processPhoneFrame does (Gitea #68)
+  processPhoneFrame: (image: HTMLImageElement, _frame: unknown, setting: number) => ({
+    columns: h.processImageFrame(image, null, setting),
+    count: setting,
+    by: 'setting',
+  }),
   processVideoFrame: h.processVideoFrame,
   digitsToNumber: (digits: number[]) => Number(digits.join('')),
 }))

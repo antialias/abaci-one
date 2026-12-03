@@ -10,7 +10,7 @@ import { useFrameStability } from '@/hooks/useFrameStability'
 import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
 import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { analyzeColumns, analysesToDigits } from '@/lib/vision/beadDetector'
-import { processImageFrame } from '@/lib/vision/frameProcessor'
+import { processImageFrame, processPhoneFrame } from '@/lib/vision/frameProcessor'
 import { isOpenCVReady, loadOpenCV, rectifyQuadrilateral } from '@/lib/vision/perspectiveTransform'
 import type { CalibrationGrid, Point, QuadCorners, ROI } from '@/types/vision'
 import { DEFAULT_STABILITY_CONFIG } from '@/types/vision'
@@ -681,12 +681,17 @@ export function AbacusVisionBridge({
     // In manual mode, use the desktop calibration
     const calibration = remoteCalibrationMode === 'auto' ? null : remoteCalibration
 
-    // Process frame through CV pipeline
-    const columnImages = processImageFrame(image, calibration, columnCount)
+    // Process frame through CV pipeline. In auto mode a frame that carries a column count is
+    // cut on its slots at that count (Gitea #68); otherwise split evenly at the setting.
+    const cut =
+      calibration === null
+        ? processPhoneFrame(image, frame, columnCount)
+        : { columns: processImageFrame(image, calibration, columnCount), count: columnCount }
+    const columnImages = cut.columns
     if (columnImages.length === 0) return
 
     const pushDigits = (reader: 'model' | 'beads', digits: number[], confidences: number[]) => {
-      trialRead({ view: 'setup', reader, frame, columns: columnCount, digits, confidences })
+      trialRead({ view: 'setup', reader, frame, columns: cut.count, digits, confidences })
       const detectedValue = digits.reduce((acc, d) => acc * 10 + d, 0)
       remotePushFrame(detectedValue, Math.min(...confidences))
     }
