@@ -127,17 +127,17 @@ test.describe('The slim bar (A41)', () => {
         await page.keyboard.press('Escape')
         await expect(controls).toBeHidden()
 
+        // ≡ opens the header's own menu (HamburgerMenu): a full-screen
+        // sheet on a phone, a dropdown on a tablet
         await page.getByRole('button', { name: 'Site menu' }).click()
         const site = page.locator('[data-component="site-menu"]')
-        await expect(site.getByRole('menuitem')).toHaveText([
-          /Home/,
-          /Create/,
-          /Practice/,
-          /Games/,
-          /Settings/,
-        ])
+        await expect(site).toBeVisible()
+        for (const label of ['Home', 'Create', 'Practice', 'Games'])
+          await expect(site.getByText(label, { exact: true }).first()).toBeVisible()
         await page.screenshot({ path: `${SHOTS}/${label}-site-menu.png` })
-        await page.keyboard.press('Escape')
+        const close = page.getByRole('button', { name: 'Close menu' })
+        if (await close.isVisible()) await close.click()
+        else await page.keyboard.press('Escape')
         await expect(site).toBeHidden()
       }
     } finally {

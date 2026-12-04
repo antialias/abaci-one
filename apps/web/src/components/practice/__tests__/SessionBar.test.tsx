@@ -27,6 +27,39 @@ vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) =>
     ({ home: 'Home', create: 'Create', practice: 'Practice', games: 'Games' })[key] ?? key,
 }))
+// The header's menu (HamburgerMenu), rendered for real: what it reads
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/practice/s1',
+  useRouter: () => ({ push: vi.fn() }),
+}))
+vi.mock('@/contexts/FullscreenContext', () => ({
+  useFullscreen: () => ({
+    isFullscreen: false,
+    toggleFullscreen: vi.fn(),
+    exitFullscreen: vi.fn(),
+  }),
+}))
+vi.mock('@tidepool/debug-panel', () => ({
+  useDeploymentInfoPanel: () => ({ isOpen: false, open: vi.fn(), close: vi.fn(), toggle: vi.fn() }),
+}))
+vi.mock('@/contexts/VisualDebugContext', () => ({
+  useVisualDebug: () => ({
+    isVisualDebugEnabled: false,
+    toggleVisualDebug: vi.fn(),
+    isDevelopment: false,
+    isDebugAllowed: false,
+  }),
+}))
+vi.mock('next-auth/react', () => ({
+  useSession: () => ({ data: null, status: 'unauthenticated' }),
+  signOut: vi.fn(),
+}))
+vi.mock('@/components/AbacusDisplayDropdown', () => ({
+  AbacusDisplayDropdown: () => <div data-testid="abacus-style" />,
+}))
+vi.mock('@/components/ThemeToggle', () => ({
+  ThemeToggle: () => <div data-testid="theme-toggle" />,
+}))
 vi.mock('@/hooks/useStudentStakeholders', () => ({
   useStudentStakeholders: () => ({ data: undefined }),
 }))
@@ -85,12 +118,14 @@ describe('SessionBar: one slim row in the sheet’s order', () => {
   it('the picture, ⏸ ▾, the dots (windowed), the mood face, then ≡', () => {
     render(<SessionBar student={student} sessionHud={hud()} />)
     expect(bar()).toHaveAttribute('data-variant', 'slim')
-    const order = Array.from(row().children).map(
-      (el) =>
-        el.getAttribute('data-element') ??
-        el.querySelector('[data-testid]')?.getAttribute('data-testid') ??
-        el.tagName
-    )
+    const order = Array.from(row().children)
+      .filter((el) => el.tagName !== 'STYLE')
+      .map(
+        (el) =>
+          el.getAttribute('data-element') ??
+          el.querySelector('[data-testid]')?.getAttribute('data-testid') ??
+          el.tagName
+      )
     expect(order).toEqual([
       'student-avatar',
       'session-controls',
@@ -184,20 +219,18 @@ describe('SessionBar: the session controls’ menu', () => {
   })
 })
 
-describe('SessionBar: the site’s menu (≡)', () => {
-  it('Home, Create, Practice, Games, then Settings', async () => {
+describe('SessionBar: the site’s menu (≡) is the header’s', () => {
+  it('opens the header’s own menu: the pages, the abacus style, the theme', async () => {
     const user = userEvent.setup()
     render(<SessionBar student={student} sessionHud={hud()} />)
-    await user.click(screen.getByRole('button', { name: 'Site menu' }))
-    const items = await screen.findAllByRole('menuitem')
-    const label = (i: HTMLElement) => i.querySelector('span:last-child')?.textContent
-    expect(items.map((i) => [label(i), i.getAttribute('href')])).toEqual([
-      ['Home', '/'],
-      ['Create', '/create'],
-      ['Practice', '/practice'],
-      ['Games', '/games'],
-      ['Settings', '/settings'],
-    ])
+    const trigger = screen.getByRole('button', { name: 'Site menu' })
+    await user.click(trigger)
+    const menu = await screen.findByRole('menu')
+    expect(menu).toHaveAttribute('data-component', 'site-menu')
+    for (const label of ['Home', 'Create', 'Practice', 'Games'])
+      expect(within(menu).getByText(label)).toBeInTheDocument()
+    expect(within(menu).getByTestId('abacus-style')).toBeInTheDocument()
+    expect(within(menu).getByTestId('theme-toggle')).toBeInTheDocument()
   })
 })
 

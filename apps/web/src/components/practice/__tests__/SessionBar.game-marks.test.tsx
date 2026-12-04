@@ -24,6 +24,13 @@ vi.mock('@/hooks/useStudentStakeholders', () => ({
 }))
 vi.mock('@/components/my-stuff/PlayerStuffModal', () => ({ PlayerStuffModal: () => null }))
 vi.mock('../RelationshipCard', () => ({ RelationshipCard: () => null }))
+vi.mock('@/components/nav/SiteMenu', () => ({
+  HamburgerMenu: ({ trigger }: { trigger: React.ReactNode }) => trigger,
+}))
+vi.mock('@/contexts/FullscreenContext', () => ({
+  useFullscreen: () => ({ isFullscreen: false, toggleFullscreen: () => {} }),
+}))
+vi.mock('next/navigation', () => ({ usePathname: () => '/practice/s1', useRouter: () => ({}) }))
 vi.mock('../SessionMoodIndicator', () => ({ SessionMoodIndicator: () => null }))
 vi.mock('../SessionProgressIndicator', () => ({
   SessionProgressIndicator: (props: Record<string, unknown>) => {

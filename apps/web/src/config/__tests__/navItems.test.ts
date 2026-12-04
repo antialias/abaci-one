@@ -13,7 +13,7 @@ import { commonMessages } from '@/i18n/locales/common/messages'
 import { NAV_ITEMS, type NavSurface, navItemsFor } from '../navItems'
 
 const APP_DIR = path.resolve(__dirname, '../../app')
-const SURFACES: NavSurface[] = ['drawer', 'dropdown', 'desktop', 'floating', 'session']
+const SURFACES: NavSurface[] = ['drawer', 'dropdown', 'desktop', 'floating']
 
 describe('NAV_ITEMS', () => {
   it('has unique hrefs and unique label keys', () => {
@@ -84,12 +84,6 @@ describe('navItemsFor', () => {
       '/create',
       '/practice',
       '/flowchart',
-      '/games',
-    ])
-    expect(navItemsFor('session').map((i) => i.href)).toEqual([
-      '/',
-      '/create',
-      '/practice',
       '/games',
     ])
     expect(navItemsFor('drawer')).toHaveLength(NAV_ITEMS.length)

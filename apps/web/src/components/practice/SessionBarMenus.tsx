@@ -3,17 +3,18 @@
 /**
  * The slim bar's two menus (plan of record A41): the session controls (⏸ ▾:
  * Pause, Browse the problems, Back to the dashboard, End the session) and the
- * site's menu (≡: the session surface of the one nav config, then Settings).
+ * site's menu (≡: the header's own menu, `HamburgerMenu`).
  * The buttons are icons with an aria-label; the menus are the grown-up's, so
  * they use words.
  */
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import Link from 'next/link'
-import { useTranslations } from 'next-intl'
+import { usePathname, useRouter } from 'next/navigation'
 import type { ReactNode } from 'react'
-import { navItemsFor } from '@/config/navItems'
+import { HamburgerMenu } from '@/components/nav/SiteMenu'
 import { Z_INDEX } from '@/constants/zIndex'
+import { useFullscreen } from '@/contexts/FullscreenContext'
 import { css } from '../../../styled-system/css'
 
 export function PauseIcon() {
@@ -240,13 +241,24 @@ export function SessionControlsMenu({
   )
 }
 
-/** ≡ and the site's menu: the one nav config's session surface, then Settings */
+/**
+ * ≡ and the site's menu: the header's own menu (`HamburgerMenu`, the same
+ * contents and words: the pages, the abacus style, the theme, fullscreen,
+ * the account), opened from the slim bar's ≡
+ */
 export function SiteMenu({ isDark }: { isDark: boolean }) {
-  const t = useTranslations('common.nav')
-  const itemClass = menuItemClass(isDark)
+  const pathname = usePathname()
+  const router = useRouter()
+  const { isFullscreen, toggleFullscreen } = useFullscreen()
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
+    <HamburgerMenu
+      isFullscreen={isFullscreen}
+      isArcadePage={!!pathname?.startsWith('/arcade')}
+      pathname={pathname}
+      toggleFullscreen={toggleFullscreen}
+      router={router}
+      align="end"
+      trigger={
         <button
           type="button"
           data-element="site-menu-trigger"
@@ -264,31 +276,7 @@ export function SiteMenu({ isDark }: { isDark: boolean }) {
             <MenuIcon />
           </span>
         </button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          data-component="site-menu"
-          side="bottom"
-          align="end"
-          sideOffset={6}
-          className={menuContentClass(isDark)}
-        >
-          {navItemsFor('session').map((item) => (
-            <DropdownMenu.Item key={item.href} asChild className={itemClass}>
-              <Link href={item.href} data-action="site-nav" data-href={item.href}>
-                <ItemIcon>{item.emoji}</ItemIcon>
-                <span>{t(item.labelKey)}</span>
-              </Link>
-            </DropdownMenu.Item>
-          ))}
-          <DropdownMenu.Item asChild className={itemClass}>
-            <Link href="/settings" data-action="site-nav" data-href="/settings">
-              <ItemIcon>⚙️</ItemIcon>
-              <span>Settings</span>
-            </Link>
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+      }
+    />
   )
 }

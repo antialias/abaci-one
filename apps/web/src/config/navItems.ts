@@ -1,11 +1,11 @@
 /**
  * The one list of app-navigation destinations.
  *
- * Five surfaces render app nav: the hamburger drawer and the desktop dropdown
+ * Four surfaces render app nav: the hamburger drawer and the desktop dropdown
  * (both inside `AppNavBar`), the handful of always-visible links in that same
- * bar, the standalone `FloatingHamburgerMenu` used on distraction-free
- * pages, and the site menu (≡) of a live practice session's slim bar. Before
- * this file each kept its own hardcoded array, and they had already drifted — the floating menu showed 🏠/🎯 where the drawer showed
+ * bar, and the standalone `FloatingHamburgerMenu` used on distraction-free
+ * pages. Before this file each kept its own hardcoded array, and they had
+ * already drifted — the floating menu showed 🏠/🎯 where the drawer showed
  * 🧮/📚 for the very same two routes.
  *
  * Surfaces may now differ in *which* items they show and nothing else: a
@@ -27,8 +27,6 @@ export type NavSurface =
   | 'desktop'
   /** The standalone `FloatingHamburgerMenu` on distraction-free pages. */
   | 'floating'
-  /** The site menu (≡) at the end of a live practice session's slim bar. */
-  | 'session'
 
 /**
  * The breakpoint at which a desktop-bar link becomes visible. The bar reveals
@@ -66,7 +64,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     labelKey: 'home',
     label: 'Home',
     emoji: '🧮',
-    surfaces: [...ALL_MENUS, 'floating', 'session'],
+    surfaces: [...ALL_MENUS, 'floating'],
   },
   {
     href: '/create',
@@ -74,7 +72,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: 'Create',
     emoji: '✏️',
     desktopFrom: 'sm',
-    surfaces: [...ALL_MENUS, 'desktop', 'floating', 'session'],
+    surfaces: [...ALL_MENUS, 'desktop', 'floating'],
   },
   {
     href: '/practice',
@@ -82,7 +80,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: 'Practice',
     emoji: '📚',
     desktopFrom: 'md',
-    surfaces: [...ALL_MENUS, 'desktop', 'floating', 'session'],
+    surfaces: [...ALL_MENUS, 'desktop', 'floating'],
   },
   {
     href: '/my-stuff',
@@ -104,7 +102,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: 'Games',
     emoji: '🎮',
     desktopFrom: 'lg',
-    surfaces: [...ALL_MENUS, 'desktop', 'floating', 'session'],
+    surfaces: [...ALL_MENUS, 'desktop', 'floating'],
   },
   {
     href: '/toys',
