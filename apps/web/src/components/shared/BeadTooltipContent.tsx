@@ -8,6 +8,7 @@
  */
 
 import * as Tooltip from '@radix-ui/react-tooltip'
+import type { Ref } from 'react'
 import { PedagogicalDecompositionDisplay } from '../tutorial/PedagogicalDecompositionDisplay'
 
 export interface BeadTooltipContentProps {
@@ -34,6 +35,10 @@ export interface BeadTooltipContentProps {
   collisionBoundary?: Element | null
   /** Opt-in: hide the bubble while its bead is outside the boundary */
   hideWhenDetached?: boolean
+  /** The bubble's own element (Radix's content), for a caller that measures it */
+  contentRef?: Ref<HTMLDivElement>
+  /** Hidden in place (`visibility`): Radix keeps placing it, so it can be measured */
+  hidden?: boolean
 }
 
 /**
@@ -52,6 +57,8 @@ export function BeadTooltipContent({
   theme = 'light',
   collisionBoundary,
   hideWhenDetached,
+  contentRef,
+  hidden = false,
 }: BeadTooltipContentProps) {
   const isDark = theme === 'dark'
 
@@ -63,6 +70,8 @@ export function BeadTooltipContent({
         </Tooltip.Trigger>
         <Tooltip.Portal>
           <Tooltip.Content
+            ref={contentRef}
+            data-hidden={hidden || undefined}
             side={side}
             align="center"
             sideOffset={20}
@@ -90,6 +99,7 @@ export function BeadTooltipContent({
               wordBreak: 'break-word',
               zIndex: 50,
               opacity: 0.95,
+              ...(hidden ? { visibility: 'hidden' as const, pointerEvents: 'none' as const } : {}),
               // Named properties, not `all`: visibility must not ride the
               // transition, or a bubble hidden with its bead (hideWhenDetached)
               // stays painted for the 0.3 s
