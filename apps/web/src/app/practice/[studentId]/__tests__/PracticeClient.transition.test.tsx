@@ -75,7 +75,7 @@ function MockActiveSession(props: { plan: SessionPlan }) {
 vi.mock('@/components/practice', () => ({
   SessionShell: (props: { plan: SessionPlan }) => <MockActiveSession {...props} />,
   PracticeErrorBoundary: ({ children }: { children: ReactNode }) => <>{children}</>,
-  PracticeSubNav: ({ sessionHud }: { sessionHud?: unknown }) => {
+  SessionBar: ({ sessionHud }: { sessionHud?: unknown }) => {
     h.hud = sessionHud
     return null
   },

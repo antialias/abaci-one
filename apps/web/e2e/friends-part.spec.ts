@@ -14,6 +14,7 @@
  */
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
 import { answerArithmetic } from './helpers/answerArithmetic'
+import { toggleBrowse } from './helpers/sessionBar'
 
 const FLAG = 'practice_kinds.friends'
 const SHOTS = process.env.K9_SHOTS_DIR
@@ -321,7 +322,7 @@ test.describe('Friends of 5 and 10 in a session (K9)', () => {
       ).toBeVisible()
 
       // Browse opens on the kid's dot; a friends dot shows its sentence
-      await page.locator('[data-action="toggle-browse"]').click()
+      await toggleBrowse(page)
       const browse = page.locator('[data-component="browse-mode-view"]')
       await expect(browse).toHaveAttribute('data-browse-index', String(onDot))
       // (indexes from 0: the first friends sentence is problem #3)
@@ -333,7 +334,7 @@ test.describe('Friends of 5 and 10 in a session (K9)', () => {
       // The sentence filled with the kid's (right) digit
       await expect(card).toHaveText(`${first.shown}+${first.target - first.shown}=${first.target}`)
       await shot(page, 'browse-friends')
-      await page.locator('[data-action="toggle-browse"]').click()
+      await toggleBrowse(page)
 
       // Redoing Visualize #1 (dot 5), the way back names the kid's dot
       await page.locator(`[data-linear-index="${onDot - 1}"]`).click()

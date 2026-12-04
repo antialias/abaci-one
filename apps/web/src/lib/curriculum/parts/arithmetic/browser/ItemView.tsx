@@ -494,6 +494,8 @@ export function ArithmeticItemView({
 
   // The item card: its own scroll box (content taller than the card scrolls)
   const [cardEl, setCardEl] = useState<HTMLDivElement | null>(null)
+  // The help panel: the bead bubble keeps off it (A41)
+  const [helpPanelEl, setHelpPanelEl] = useState<HTMLDivElement | null>(null)
 
   // A new item starts at the card's top (the card itself stays mounted from
   // item to item, so its scroll would carry over)
@@ -1183,6 +1185,7 @@ export function ArithmeticItemView({
                           }}
                           visible={!helpAbacusDismissed}
                           tooltipBoundary={cardEl}
+                          tooltipAvoid={helpPanelEl}
                         />
                       ) : undefined
                     }
@@ -1218,6 +1221,7 @@ export function ArithmeticItemView({
                 {/* Help panel - beside the problem, or under it */}
                 {showHelpPanel && helpContext && (
                   <div
+                    ref={setHelpPanelEl}
                     data-element="help-panel"
                     data-problem-digits={problemDigits}
                     className={css({

@@ -1,5 +1,5 @@
 /**
- * The practice page's shell (Gitea #51): one fixed column under the app nav,
+ * The practice page's shell (Gitea #51): one fixed column from the top (A41),
  * the session bar at its own height and the session's box in the rest. At a
  * phone held upright, an iPhone SE with Safari's bars in, that phone turned
  * and a tablet, the box starts exactly where the bar ends, the box's top is
@@ -14,8 +14,8 @@
  * the thing under its own centre (at 667x375 and 568x320) and the box ending
  * at its left edge. The pad stays drawn through the practice part (dimmed
  * while paused: no sideways jump from item to item) and yields its region in
- * the game break; held upright or on a tablet, the site's bar is back and the
- * shell starts under it.
+ * the game break. Held upright or on a tablet the site's bar stays aside too
+ * (the slim bar, plan of record A41) and the shell starts at the top.
  *
  * Turns `practice_kinds.divide` on for the run and puts it back after.
  *
@@ -295,22 +295,17 @@ test.describe('The practice shell (Gitea #51)', () => {
         await expect(page.locator('[data-component="app-nav-bar"]')).toBeHidden()
       }
 
-      // A phone held upright and a tablet keep the site's bar, the shell under it
+      // A phone held upright and a tablet: no site bar either, the shell at
+      // the top under the session's one slim bar (plan of record A41)
       for (const size of [
         { width: 390, height: 844 },
         { width: 1180, height: 820 },
       ]) {
         await page.setViewportSize(size)
-        const nav = page.locator('[data-component="app-nav-bar"]')
-        await expect(nav).toBeVisible()
+        await expect(page.locator('[data-component="app-nav-bar"]')).toBeHidden()
         await expect(async () => {
-          const n = (await nav.boundingBox())!
           const m = await shellLayout(page)
-          // The bar's own 1 px bottom border may overlap the shell's top
-          expect(
-            Math.abs(m.shellTop - (n.y + n.height)),
-            `${size.width}x${size.height}: the shell starts under the site's bar`
-          ).toBeLessThanOrEqual(1)
+          expect(m.shellTop, `${size.width}x${size.height}: the shell starts at the top`).toBe(0)
         }).toPass({ timeout: 5000 })
       }
     })

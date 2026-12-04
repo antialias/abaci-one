@@ -4,12 +4,13 @@ import { useEffect, useState } from 'react'
 import { ThemeProvider } from '@/contexts/ThemeContext'
 import type { ProblemSlot, SessionPart, SlotResult } from '@/db/schema/session-plans'
 import { css } from '../../../styled-system/css'
+import { PracticeSubNav } from './PracticeSubNav'
 import {
   type GameBreakHudData,
-  PracticeSubNav,
+  SessionBar,
   type SessionHudData,
   type TimingData,
-} from './PracticeSubNav'
+} from './SessionBar'
 
 const meta: Meta<typeof PracticeSubNav> = {
   title: 'Practice/PracticeSubNav',
@@ -387,9 +388,8 @@ export const SummaryPage: Story = {
 export const SessionAbacusPart: Story = {
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 2,
@@ -404,9 +404,8 @@ export const SessionAbacusPart: Story = {
 export const SessionVisualizationPart: Story = {
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'visualization',
           completedProblems: 7,
@@ -421,9 +420,8 @@ export const SessionVisualizationPart: Story = {
 export const SessionLinearPart: Story = {
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'linear',
           completedProblems: 12,
@@ -442,9 +440,8 @@ export const SessionLinearPart: Story = {
 export const SessionJustStarted: Story = {
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 0,
@@ -459,9 +456,8 @@ export const SessionJustStarted: Story = {
 export const SessionMidway: Story = {
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'visualization',
           completedProblems: 8,
@@ -477,9 +473,8 @@ export const SessionMidway: Story = {
 export const SessionNearEnd: Story = {
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'linear',
           completedProblems: 14,
@@ -500,9 +495,8 @@ export const TimingNoData: Story = {
   name: 'Timing: No Prior Data (First Problem)',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 0,
@@ -518,9 +512,8 @@ export const TimingFewSamples: Story = {
   name: 'Timing: Few Samples (No SpeedMeter)',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 2,
@@ -536,9 +529,8 @@ export const TimingWithSpeedMeter: Story = {
   name: 'Timing: With SpeedMeter (3+ Samples)',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 5,
@@ -554,9 +546,8 @@ export const TimingManyDataPoints: Story = {
   name: 'Timing: Many Data Points',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'visualization',
           completedProblems: 10,
@@ -576,9 +567,8 @@ export const TimingManyDataPoints: Story = {
 export const HealthGood: Story = {
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 6,
@@ -594,9 +584,8 @@ export const HealthGood: Story = {
 export const HealthWarning: Story = {
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={{ ...mockStudent, emoji: '🤔', color: '#FBBF24' }}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'visualization',
           completedProblems: 8,
@@ -612,9 +601,8 @@ export const HealthWarning: Story = {
 export const HealthStruggling: Story = {
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={{ ...mockStudent, emoji: '😅', color: '#F87171' }}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'linear',
           completedProblems: 5,
@@ -634,9 +622,8 @@ export const HealthStruggling: Story = {
 export const SessionPaused: Story = {
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           isPaused: true,
           partType: 'abacus',
@@ -665,9 +652,8 @@ export const DarkModeDashboard: Story = {
 export const DarkModeSession: Story = {
   render: () => (
     <NavWrapper darkMode>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'visualization',
           completedProblems: 7,
@@ -683,9 +669,8 @@ export const DarkModeSession: Story = {
 export const DarkModeWithWarning: Story = {
   render: () => (
     <NavWrapper darkMode>
-      <PracticeSubNav
+      <SessionBar
         student={{ ...mockStudent, emoji: '🌙', color: '#818CF8' }}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'linear',
           completedProblems: 10,
@@ -710,9 +695,8 @@ export const MobileSession: Story = {
   },
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 5,
@@ -733,9 +717,8 @@ export const MobileSessionLongName: Story = {
   },
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudentLongName}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'visualization',
           completedProblems: 8,
@@ -769,9 +752,8 @@ export const MobileDarkMode: Story = {
   },
   render: () => (
     <NavWrapper darkMode>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'linear',
           completedProblems: 12,
@@ -796,9 +778,8 @@ export const TabletSession: Story = {
   },
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 6,
@@ -828,9 +809,8 @@ export const DifferentStudents: Story = {
       <div className={css({ display: 'flex', flexDirection: 'column', gap: '0' })}>
         {students.map((student, i) => (
           <NavWrapper key={student.id}>
-            <PracticeSubNav
+            <SessionBar
               student={student}
-              pageContext="session"
               sessionHud={createSessionHud({
                 partType: i === 0 ? 'abacus' : i === 1 ? 'visualization' : 'linear',
                 completedProblems: 3 + i * 3,
@@ -860,9 +840,8 @@ export const NoTimingData: Story = {
   name: 'Edge: No Timing Data',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 5,
@@ -878,9 +857,8 @@ export const NoHealthData: Story = {
   name: 'Edge: No Health Data',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 5,
@@ -897,9 +875,8 @@ export const LargeSessionCount: Story = {
   name: 'Edge: Large Problem Count',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'visualization',
           completedProblems: 47,
@@ -954,9 +931,8 @@ function AnimatedGameBreakNav({
 
   return (
     <NavWrapper darkMode={darkMode}>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         gameBreakHud={{
           startTime: adjustedStartTime,
           maxDurationMs: MAX_DURATION_MS,
@@ -998,11 +974,7 @@ export const GameBreakFullTime: Story = {
   name: 'Game Break: 100% Time (5:00)',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
-        student={mockStudent}
-        pageContext="session"
-        gameBreakHud={createGameBreakHud(MAX_DURATION_MS)}
-      />
+      <SessionBar student={mockStudent} gameBreakHud={createGameBreakHud(MAX_DURATION_MS)} />
     </NavWrapper>
   ),
 }
@@ -1011,11 +983,7 @@ export const GameBreakSeventyFive: Story = {
   name: 'Game Break: 75% Time (3:45)',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
-        student={mockStudent}
-        pageContext="session"
-        gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.75)}
-      />
+      <SessionBar student={mockStudent} gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.75)} />
     </NavWrapper>
   ),
 }
@@ -1024,11 +992,7 @@ export const GameBreakFifty: Story = {
   name: 'Game Break: 50% Time (2:30) - Yellow',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
-        student={mockStudent}
-        pageContext="session"
-        gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.5)}
-      />
+      <SessionBar student={mockStudent} gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.5)} />
     </NavWrapper>
   ),
 }
@@ -1037,11 +1001,7 @@ export const GameBreakThirty: Story = {
   name: 'Game Break: 30% Time (1:30) - Yellow',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
-        student={mockStudent}
-        pageContext="session"
-        gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.3)}
-      />
+      <SessionBar student={mockStudent} gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.3)} />
     </NavWrapper>
   ),
 }
@@ -1050,11 +1010,7 @@ export const GameBreakTwenty: Story = {
   name: 'Game Break: 20% Time (1:00) - Red',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
-        student={mockStudent}
-        pageContext="session"
-        gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.2)}
-      />
+      <SessionBar student={mockStudent} gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.2)} />
     </NavWrapper>
   ),
 }
@@ -1063,11 +1019,7 @@ export const GameBreakTen: Story = {
   name: 'Game Break: 10% Time (0:30) - Critical Red',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
-        student={mockStudent}
-        pageContext="session"
-        gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.1)}
-      />
+      <SessionBar student={mockStudent} gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.1)} />
     </NavWrapper>
   ),
 }
@@ -1096,11 +1048,7 @@ export const GameBreakDarkMode: Story = {
   name: 'Game Break: Dark Mode - Full Time',
   render: () => (
     <NavWrapper darkMode>
-      <PracticeSubNav
-        student={mockStudent}
-        pageContext="session"
-        gameBreakHud={createGameBreakHud(MAX_DURATION_MS)}
-      />
+      <SessionBar student={mockStudent} gameBreakHud={createGameBreakHud(MAX_DURATION_MS)} />
     </NavWrapper>
   ),
 }
@@ -1109,11 +1057,7 @@ export const GameBreakDarkModeFifty: Story = {
   name: 'Game Break: Dark Mode - 50% Time',
   render: () => (
     <NavWrapper darkMode>
-      <PracticeSubNav
-        student={mockStudent}
-        pageContext="session"
-        gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.5)}
-      />
+      <SessionBar student={mockStudent} gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.5)} />
     </NavWrapper>
   ),
 }
@@ -1122,11 +1066,7 @@ export const GameBreakDarkModeCritical: Story = {
   name: 'Game Break: Dark Mode - Critical (10%)',
   render: () => (
     <NavWrapper darkMode>
-      <PracticeSubNav
-        student={mockStudent}
-        pageContext="session"
-        gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.1)}
-      />
+      <SessionBar student={mockStudent} gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.1)} />
     </NavWrapper>
   ),
 }
@@ -1145,11 +1085,7 @@ export const GameBreakMobile: Story = {
   },
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
-        student={mockStudent}
-        pageContext="session"
-        gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.65)}
-      />
+      <SessionBar student={mockStudent} gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.65)} />
     </NavWrapper>
   ),
 }
@@ -1158,14 +1094,13 @@ export const GameBreakDifferentStudent: Story = {
   name: 'Game Break: Different Student (Marcus)',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={{
           id: 'student-marcus',
           name: 'Marcus',
           emoji: '🚀',
           color: '#3b82f6',
         }}
-        pageContext="session"
         gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.7)}
       />
     </NavWrapper>
@@ -1176,9 +1111,8 @@ export const GameBreakLongName: Story = {
   name: 'Game Break: Long Student Name',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudentLongName}
-        pageContext="session"
         gameBreakHud={createGameBreakHud(MAX_DURATION_MS * 0.8)}
       />
     </NavWrapper>
@@ -1193,9 +1127,8 @@ export const GameBreakIndicatorStart: Story = {
   name: 'Game Break Indicator: Part 1 Start (5 until break)',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 0,
@@ -1212,9 +1145,8 @@ export const GameBreakIndicatorMidway: Story = {
   name: 'Game Break Indicator: Part 1 Progress (3 until break)',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 2,
@@ -1231,9 +1163,8 @@ export const GameBreakIndicatorAlmostThere: Story = {
   name: 'Game Break Indicator: Almost Done (1 until break) - Green Pulse',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 4,
@@ -1250,9 +1181,8 @@ export const GameBreakIndicatorPart2: Story = {
   name: 'Game Break Indicator: Part 2 (Shows passed break from Part 1)',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'visualization',
           completedProblems: 6,
@@ -1269,9 +1199,8 @@ export const GameBreakIndicatorLastPart: Story = {
   name: 'Game Break Indicator: Part 3/Last (No countdown - no break after)',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'linear',
           completedProblems: 11,
@@ -1288,9 +1217,8 @@ export const GameBreakIndicatorDisabled: Story = {
   name: 'Game Break Indicator: Game Breaks Disabled (No icons or badge)',
   render: () => (
     <NavWrapper>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 2,
@@ -1307,9 +1235,8 @@ export const GameBreakIndicatorDarkMode: Story = {
   name: 'Game Break Indicator: Dark Mode (3 until break)',
   render: () => (
     <NavWrapper darkMode>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 2,
@@ -1326,9 +1253,8 @@ export const GameBreakIndicatorDarkAlmostThere: Story = {
   name: 'Game Break Indicator: Dark Mode Almost There (1 until break)',
   render: () => (
     <NavWrapper darkMode>
-      <PracticeSubNav
+      <SessionBar
         student={mockStudent}
-        pageContext="session"
         sessionHud={createSessionHud({
           partType: 'abacus',
           completedProblems: 4,

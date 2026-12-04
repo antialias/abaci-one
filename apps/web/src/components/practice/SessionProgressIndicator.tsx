@@ -68,6 +68,13 @@ export interface SessionProgressIndicatorProps {
   compact?: boolean
   /** Whether game breaks are enabled (shows game break icons between parts) */
   gameBreakEnabled?: boolean
+  /**
+   * The slim bar's window (plan of record A41): the strip always shows the
+   * kid's mark second from its start, the one done before it first, so the
+   * marks ahead fill the rest. Otherwise the mark is centred only when it
+   * leaves the strip
+   */
+  windowed?: boolean
 }
 
 /** The part's presentation as the dots name it (`compact`: Abacus / Visual / Mental) */
@@ -686,6 +693,7 @@ export function SessionProgressIndicator({
   isDark,
   compact = false,
   gameBreakEnabled = false,
+  windowed = false,
 }: SessionProgressIndicatorProps) {
   // Calculate linear index for current position
   const currentLinearIndex = useMemo(() => {
@@ -705,20 +713,29 @@ export function SessionProgressIndicator({
   }, [parts, currentPartIndex, currentSlotIndex])
 
   // Keep the kid's mark in view: a long part's marks overflow a narrow
-  // header (24 or more on a phone), and the strip only scrolls by hand
+  // header (24 or more on a phone), and the strip only scrolls by hand.
+  // Windowed (the slim bar, not browsing): the mark before it starts the strip
   const sectionsRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const strip = sectionsRef.current
     const mark = strip?.querySelector<HTMLElement>(`[data-linear-index="${currentLinearIndex}"]`)
     if (!strip || !mark) return
-    const box = mark.getBoundingClientRect()
     const view = strip.getBoundingClientRect()
+    if (windowed && !isBrowseMode) {
+      const before = strip.querySelector<HTMLElement>(
+        `[data-linear-index="${currentLinearIndex - 1}"]`
+      )
+      const lead = (before ?? mark).getBoundingClientRect()
+      strip.scrollLeft = Math.max(0, lead.left - view.left + strip.scrollLeft - 2)
+      return
+    }
+    const box = mark.getBoundingClientRect()
     if (box.left < view.left || box.right > view.right) {
       // Centre it: its left edge in the strip's scroll, less half the room around it
       const left = box.left - view.left + strip.scrollLeft
       strip.scrollLeft = Math.max(0, left - (strip.clientWidth - box.width) / 2)
     }
-  }, [currentLinearIndex, isBrowseMode])
+  }, [currentLinearIndex, isBrowseMode, windowed])
 
   // Track linear offset for each part
   let linearOffset = 0

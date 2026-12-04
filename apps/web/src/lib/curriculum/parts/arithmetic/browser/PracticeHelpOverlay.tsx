@@ -22,6 +22,7 @@ import { calculateTooltipPositioning } from '@/utils/beadTooltipUtils'
 import { calculateBeadDiffFromValues } from '@/utils/beadDiff'
 import { BeadTooltipContent } from '@/components/shared/BeadTooltipContent'
 import { HelpAbacus } from '@/components/practice/HelpAbacus'
+import { useBubbleMeetsPanel } from './bubbleClearOfPanel'
 
 export interface PracticeHelpOverlayProps {
   /** Current abacus value (prefix sum the kid entered) */
@@ -45,6 +46,8 @@ export interface PracticeHelpOverlayProps {
    * keeps inside it, and hides while its bead is scrolled out of it
    */
   tooltipBoundary?: HTMLElement | null
+  /** The help panel: the bubble hides while it would meet it (A41) */
+  tooltipAvoid?: HTMLElement | null
 }
 
 /**
@@ -68,6 +71,7 @@ export function PracticeHelpOverlay({
   debugTiming,
   visible = true,
   tooltipBoundary,
+  tooltipAvoid,
 }: PracticeHelpOverlayProps) {
   const { resolvedTheme } = useTheme()
   const theme = resolvedTheme === 'dark' ? 'dark' : 'light'
@@ -192,6 +196,15 @@ export function PracticeHelpOverlay({
     return null
   }, [sequence, currentStepIndex])
 
+  // The bubble hides while, placed beside its bead, it would meet the help
+  // panel (its text or its ✕): scrolled down, Radix keeps a bubble whose bead
+  // is near the card's top inside the card by sliding it down, onto the panel
+  // (A41). While hidden it keeps its place, so it shows again once clear
+  const { bubbleRef, meets: bubbleMeetsPanel } = useBubbleMeetsPanel(
+    tooltipAvoid ?? null,
+    tooltipBoundary ?? null
+  )
+
   // Calculate tooltip positioning using shared utility
   const tooltipPositioning = useMemo(() => {
     if (currentPhase !== 'bead-tooltip' || isAtTarget) return null
@@ -234,6 +247,8 @@ export function PracticeHelpOverlay({
           theme={theme}
           collisionBoundary={tooltipBoundary}
           hideWhenDetached={!!tooltipBoundary}
+          contentRef={bubbleRef}
+          hidden={bubbleMeetsPanel}
         />
       ),
       offset: { x: 0, y: 0 },
@@ -241,6 +256,8 @@ export function PracticeHelpOverlay({
     }
   }, [
     visible,
+    bubbleRef,
+    bubbleMeetsPanel,
     tooltipBoundary,
     tooltipPositioning,
     isAtTarget,

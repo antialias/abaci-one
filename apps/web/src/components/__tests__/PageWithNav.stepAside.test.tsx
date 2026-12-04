@@ -1,5 +1,4 @@
 import { render, screen } from '@testing-library/react'
-import { usePathname } from 'next/navigation'
 import { vi } from 'vitest'
 import { Suspense } from 'react'
 import { AppNavBar } from '../AppNavBar'
@@ -79,9 +78,11 @@ vi.mock('../nav/GameNavContent', () => ({
   ),
 }))
 
-// Gitea #54: inside the practice session on a phone held sideways, a game in
-// the break wraps itself in its own PageWithNav; its nav steps aside with the
-// session's, and a game opened on its own keeps its nav
+// Plan of record A41 and Gitea #54: a live practice session's nav steps aside
+// on every screen (`page`), and in a game break on a phone held sideways only
+// (`short-landscape`); a game in the break wraps itself in its own
+// PageWithNav and its nav steps aside the same way, and a game opened on its
+// own keeps its nav
 describe('PageWithNav: a nav beneath a page whose nav steps aside', () => {
   beforeEach(() => {
     mockUsePathname.mockReturnValue('/practice/student-1')
@@ -94,7 +95,7 @@ describe('PageWithNav: a nav beneath a page whose nav steps aside', () => {
 
   it('a nested page (standard) steps aside too, its nav and its wrapper', () => {
     const { container } = render(
-      <PageWithNav stepAsideOnShortLandscape>
+      <PageWithNav navStepsAside="page">
         <PageWithNav>
           <div data-testid="game">game</div>
         </PageWithNav>
@@ -104,17 +105,17 @@ describe('PageWithNav: a nav beneath a page whose nav steps aside', () => {
     expect(screen.getByTestId('game')).toBeInTheDocument()
     expect(navs(container)).toHaveLength(2)
     for (const nav of navs(container)) {
-      expect(nav).toHaveAttribute('data-step-aside', 'short-landscape')
+      expect(nav).toHaveAttribute('data-step-aside', 'page')
     }
     expect(wrappers(container)).toHaveLength(2)
     for (const wrapper of wrappers(container)) {
-      expect(wrapper).toHaveAttribute('data-nav-step-aside', 'short-landscape')
+      expect(wrapper).toHaveAttribute('data-nav-step-aside', 'page')
     }
   })
 
-  it('a nested game page (navTitle) steps its game nav aside', async () => {
+  it('in a game break, a nested game page (navTitle) steps its nav aside on a short landscape screen only', async () => {
     const { container } = render(
-      <PageWithNav stepAsideOnShortLandscape>
+      <PageWithNav navStepsAside="short-landscape">
         <Suspense fallback={null}>
           <PageWithNav navTitle="Card sorting">
             <div data-testid="game">game</div>

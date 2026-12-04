@@ -9,7 +9,7 @@ import {
   type BroadcastState,
   type GameBreakHudData,
   PracticeErrorBoundary,
-  PracticeSubNav,
+  SessionBar,
   type SessionHudData,
   SessionShell,
 } from '@/components/practice'
@@ -145,13 +145,13 @@ interface PracticeClientProps {
 }
 
 /**
- * A phone held sideways (Gitea #54), while a session is on screen: the
- * session has the whole screen. The site's top bar steps aside (the page's
- * `PageWithNav stepAsideOnShortLandscape`) and the shell starts at the top
- * (the session bar keeps "Back to dashboard"). The answer pad's room is the
- * session body's own layout (A40), not a rule here. The bar's rows lose some
- * vertical padding (its tap targets keep their size). Nothing measured, no
- * `:has()`: every other page and every other screen size are untouched.
+ * The live session has the whole screen (plan of record A41): the site's top
+ * bar steps aside on every screen (the page's `PageWithNav navStepsAside`
+ * `page`) and the shell starts at the top, under the session's one slim bar,
+ * which carries the site's menu. In a game break the bar steps aside only on
+ * a phone held sideways (`short-landscape`, Gitea #54), as do the game's own
+ * navs: a game keeps its setup and new-game controls on a tablet. The answer
+ * pad's room is the session body's own layout (A40), not a rule here.
  */
 const SHORT_LANDSCAPE_SESSION_CSS = `
 @media (orientation: landscape) and (max-height: 500px) {
@@ -160,18 +160,6 @@ const SHORT_LANDSCAPE_SESSION_CSS = `
   [data-component="practice-page"] > [data-component="browse-mode-view"] {
     height: 100%;
     overflow-y: auto;
-  }
-  [data-component="practice-shell"] [data-element="sub-nav-main-row"] {
-    padding-top: 2px;
-    padding-bottom: 2px;
-  }
-  [data-component="practice-shell"] [data-element="session-mood-indicator"] {
-    padding-top: 4px;
-    padding-bottom: 4px;
-  }
-  [data-component="practice-shell"] [data-element="focus-skill-banner"] {
-    padding-top: 2px;
-    padding-bottom: 2px;
   }
 }
 `
@@ -202,7 +190,7 @@ export function PracticeClient({
   const [timingData, setTimingData] = useState<AttemptTimingData | null>(null)
   // Track broadcast state for session observation (digit-by-digit updates from SessionShell)
   const [broadcastState, setBroadcastState] = useState<BroadcastState | null>(null)
-  // Browse mode state - lifted here so PracticeSubNav can trigger it
+  // Browse mode state - lifted here so the slim bar can trigger it
   const [isBrowseMode, setIsBrowseMode] = useState(false)
   // Browse index - lifted for navigation from SessionProgressIndicator
   const [browseIndex, setBrowseIndex] = useState(0)
@@ -1041,7 +1029,7 @@ export function PracticeClient({
     logGameBreakTrace('flow-state', { flowState, showGameBreak, showGameBreakResults })
   }, [flowState, showGameBreak, showGameBreakResults, logGameBreakTrace])
 
-  // Build session HUD data for PracticeSubNav
+  // Build session HUD data for the slim bar
   const sessionHud: SessionHudData | undefined = currentPart
     ? {
         isPaused,
@@ -1090,7 +1078,7 @@ export function PracticeClient({
       }
     : undefined
 
-  // Build game break HUD data for PracticeSubNav (when on game break)
+  // Build game break HUD data for the slim bar (when on game break)
   const gameBreakHud: GameBreakHudData | undefined = showGameBreak
     ? {
         startTime: gameBreakStartTime,
@@ -1100,14 +1088,15 @@ export function PracticeClient({
     : undefined
 
   return (
-    <PageWithNav stepAsideOnShortLandscape>
+    <PageWithNav navStepsAside={showGameBreak ? 'short-landscape' : 'page'}>
       <AnswerPadProvider>
         <style dangerouslySetInnerHTML={{ __html: SHORT_LANDSCAPE_SESSION_CSS }} />
-        {/* One fixed column from the app nav's bottom to the viewport's: the
-          session bar at its own height, then the session's box in the rest,
-          so the box starts exactly where the bar ends whatever the bar holds
-          (its focus banner, a wrapped row; Gitea #51). The bar comes first
-          and keeps its z-index, so its popovers and menus open over the box */}
+        {/* One fixed column from the site's bar's bottom to the screen's (the
+          top of the screen while that bar steps aside, A41): the slim bar at its own height, then
+          the session's box in the rest, so the box starts exactly where the
+          bar ends whatever the bar holds (its focus banner, the save pill's
+          row; Gitea #51). The bar comes first and keeps its z-index, so its
+          popovers and menus open over the box */}
         <div
           data-component="practice-shell"
           className={css({
@@ -1120,14 +1109,12 @@ export function PracticeClient({
             flexDirection: 'column',
           })}
         >
-          {/* Practice Sub-Navigation with Session HUD or Game Break HUD */}
-          <PracticeSubNav
+          {/* The session's one slim bar, with the game break's HUD in a break (A41) */}
+          <SessionBar
             student={player}
-            pageContext="session"
             sessionHud={sessionHud}
             gameBreakHud={gameBreakHud}
             focusSkills={focusSkills}
-            placement="column"
           />
 
           {/* The session body: the problem's box, then the answer pad (A40),

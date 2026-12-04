@@ -14,7 +14,7 @@ import type { Player as DBPlayer } from '@/db/schema/players'
 import { identityKeys } from '@/hooks/useUserId'
 import { roomKeys, type RoomData } from '@/hooks/useRoomData'
 import { AppNavBar } from '@/components/AppNavBar'
-import { PracticeSubNav, type GameBreakHudData } from '@/components/practice'
+import { type GameBreakHudData, SessionBar } from '@/components/practice'
 import { matchingGame } from './index'
 
 const MatchingProvider = matchingGame.Provider
@@ -28,8 +28,8 @@ import { css } from '../../../styled-system/css'
  *
  * These stories use the REAL game components (not mocks) to debug full-screen layout issues.
  * INCLUDES the full page context with:
- * - AppNavBar (main navigation)
- * - PracticeSubNav with game break HUD (timer, progress bar, skip button)
+ * - AppNavBar (main navigation; steps aside on a phone held sideways)
+ * - SessionBar with game break HUD (timer, progress bar, skip button)
  * - The matching game in the main content area
  *
  * Architecture:
@@ -235,8 +235,8 @@ interface MatchingGameStoryWrapperProps {
 
 /**
  * Wrapper component that sets up the FULL practice page context including:
- * - AppNavBar (main navigation)
- * - PracticeSubNav with game break HUD
+ * - AppNavBar (main navigation; steps aside on a phone held sideways)
+ * - SessionBar with game break HUD
  * - The matching game in the main content area
  */
 function MatchingGameStoryWrapper({
@@ -321,55 +321,62 @@ function MatchingGameStoryWrapper({
                 backgroundColor: isDark ? 'gray.900' : 'gray.50',
               })}
             >
-              {/* Main Navigation Bar */}
-              <AppNavBar navSlot={null} />
+              {/* The site's bar as the practice page has it in a game break:
+                  stepped aside on a phone held sideways only (A41, Gitea #54) */}
+              <AppNavBar navSlot={null} stepAside="short-landscape" />
 
-              {/* Practice Sub-Navigation with Game Break HUD */}
-              <PracticeSubNav
-                student={mockStudent}
-                pageContext="session"
-                gameBreakHud={gameBreakHud}
-              />
-
-              {/* Main content area - positioned exactly like PracticeClient */}
-              <main
-                data-component="practice-page"
-                className={css({
-                  // Fixed positioning to precisely control bounds
-                  position: 'fixed',
-                  // Top: main nav (80px) + sub-nav height (~52px mobile, ~60px desktop)
-                  top: { base: '132px', md: '140px' },
-                  left: 0,
-                  right: 0,
-                  // Bottom: 0 for game break (no keypad needed)
-                  bottom: 0,
-                  overflow: 'hidden',
-                })}
-              >
-                {/* Game Container - matches GameBreakScreen layout */}
+              {/* The practice page's shell: one fixed column from the site's
+                  bar's bottom, the session's slim bar with the game break's
+                  HUD, then the game in the rest (PracticeClient) */}
+              <div data-nav-step-aside="short-landscape">
                 <div
-                  data-component="game-break-screen"
-                  data-phase="playing"
-                  data-element="game-container"
+                  data-component="practice-shell"
                   className={css({
-                    width: '100%',
-                    height: '100%',
-                    overflow: 'hidden',
+                    position: 'fixed',
+                    top: 'var(--app-nav-height)',
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
                   })}
                 >
-                  <GameLayoutProvider mode="container">
-                    <PreviewModeContext.Provider value={previewModeValue}>
-                      <ViewportProvider width={1440} height={900}>
-                        <GameModeProvider {...gameModeProps}>
-                          <MatchingProvider>
-                            <MatchingGameComponent />
-                          </MatchingProvider>
-                        </GameModeProvider>
-                      </ViewportProvider>
-                    </PreviewModeContext.Provider>
-                  </GameLayoutProvider>
+                  <SessionBar student={mockStudent} gameBreakHud={gameBreakHud} />
+
+                  <main
+                    data-component="practice-page"
+                    className={css({
+                      flex: 1,
+                      minHeight: 0,
+                      overflow: 'hidden',
+                    })}
+                  >
+                    {/* Game Container - matches GameBreakScreen layout */}
+                    <div
+                      data-component="game-break-screen"
+                      data-phase="playing"
+                      data-element="game-container"
+                      className={css({
+                        width: '100%',
+                        height: '100%',
+                        overflow: 'hidden',
+                      })}
+                    >
+                      <GameLayoutProvider mode="container">
+                        <PreviewModeContext.Provider value={previewModeValue}>
+                          <ViewportProvider width={1440} height={900}>
+                            <GameModeProvider {...gameModeProps}>
+                              <MatchingProvider>
+                                <MatchingGameComponent />
+                              </MatchingProvider>
+                            </GameModeProvider>
+                          </ViewportProvider>
+                        </PreviewModeContext.Provider>
+                      </GameLayoutProvider>
+                    </div>
+                  </main>
                 </div>
-              </main>
+              </div>
             </div>
           </FullscreenProvider>
         </DeploymentInfoProvider>
@@ -722,8 +729,8 @@ export const Documentation: Story = {
           <strong>AppNavBar</strong>: The main navigation bar (80px height)
         </li>
         <li>
-          <strong>PracticeSubNav</strong>: With game break HUD showing timer, game name, and
-          &quot;Back to Practice&quot; button
+          <strong>SessionBar</strong>: With game break HUD showing timer, game name, and &quot;Back
+          to Practice&quot; button
         </li>
         <li>
           <strong>Main content area</strong>: Positioned exactly like the real practice page (fixed,

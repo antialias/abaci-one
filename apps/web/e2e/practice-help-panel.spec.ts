@@ -118,8 +118,52 @@ const layout = (page: Page) =>
 // box can stay painted after its wrapper is hidden)
 const bubble = (page: Page) => page.locator('[data-radix-popper-content-wrapper] > *').first()
 
+/**
+ * The bubble, its bead and the panel now (A41): whether the bubble is shown,
+ * whether its bead (Radix's anchor) is in the card, and whether the bubble,
+ * where Radix has placed it (hidden ones keep their place), meets the panel
+ * or the ✕ standing 8px out over its top right corner
+ */
+const bubbleState = (page: Page) =>
+  page.evaluate(() => {
+    const card = document.querySelector('[data-section="problem-area"]') as HTMLElement
+    const el = document.querySelector('[data-radix-popper-content-wrapper] > *') as HTMLElement
+    const bead = document.querySelector(
+      '[data-component="practice-help-overlay"] [data-state$="open"]'
+    )
+    const panel = document.querySelector('[data-element="help-panel"]')
+    const c = card.getBoundingClientRect()
+    const b = el.getBoundingClientRect()
+    const a = bead!.getBoundingClientRect()
+    const p = panel!.getBoundingClientRect()
+    const shown = (e: Element) => getComputedStyle(e).visibility !== 'hidden'
+    return {
+      scrollTop: card.scrollTop,
+      maxScroll: card.scrollHeight - card.clientHeight,
+      visible: shown(el) && shown(el.parentElement!),
+      beadInCard: a.top >= c.top - 0.5 && a.bottom <= c.bottom + 0.5,
+      meetsPanel:
+        b.left < p.right + 8 && b.right > p.left && b.top < p.bottom && b.bottom > p.top - 8,
+    }
+  })
+
+/** The bubble shows exactly while its bead is in the card and it is clear of the panel */
+async function expectBubbleRule(page: Page, where: string) {
+  await expect
+    .poll(
+      async () => {
+        const s = await bubbleState(page)
+        return s.visible === (s.beadInCard && !s.meetsPanel) ? 'holds' : JSON.stringify(s)
+      },
+      { message: `${where}: the bubble shows while its bead is in view and clear of the panel` }
+    )
+    .toBe('holds')
+  return bubbleState(page)
+}
+
 /** With help open: every check of the panel, the bubble and the card's scroll */
-async function checkHelp(page: Page, size: Size) {
+/** `abacus`: the Abacus part's problem, whose bead at 390x844 is still in the card at the end */
+async function checkHelp(page: Page, size: Size, abacus = false) {
   const problem = page.locator('[data-component="vertical-problem"]').first()
   const card = page.locator('[data-section="problem-area"]')
   const panel = page.locator('[data-element="help-panel"]')
@@ -207,6 +251,30 @@ async function checkHelp(page: Page, size: Size) {
       .toBe(false)
   }
 
+  // (7) The bubble keeps off the panel and its ✕ (A41)
+  const atEnd = await expectBubbleRule(page, 'scrolled to the end')
+  if (abacus && size.width === 390 && size.height === 844) {
+    // Its bead still in the card, the bubble slid down by Radix would meet
+    // the panel: it hides, and comes back scrolled up to where help opened
+    expect(atEnd.visible, 'at the end the bubble hides').toBe(false)
+    expect(atEnd.beadInCard, 'at the end its bead is still in the card').toBe(true)
+    await card.evaluate((el, top) => el.scrollTo({ top }), l.scrollTop)
+    const back = await expectBubbleRule(page, 'scrolled back up')
+    expect(back.visible, 'scrolled back up, the bubble shows again').toBe(true)
+  }
+  if (size.width === 568 && size.height === 320) {
+    // Down from where help opened, through the lower beads: shown while its
+    // bead is in view and clear of the panel, shown somewhere below the start
+    let shownLower = false
+    const { maxScroll } = await bubbleState(page)
+    for (let top = l.scrollTop; top <= maxScroll; top += 16) {
+      await card.evaluate((el, t) => el.scrollTo({ top: t }), top)
+      const s = await expectBubbleRule(page, `scrolled to ${top}`)
+      if (s.visible && top > l.scrollTop) shownLower = true
+    }
+    expect(shownLower, 'scrolled down to the lower beads, the bubble still shows').toBe(true)
+  }
+
   // Help closed: the card is back at its top
   await page.locator('[data-action="close-help-panel"]').click()
   // (the bubble can sit over this button: its side is Gitea #55's)
@@ -223,12 +291,12 @@ test.describe('The coach panel in an arithmetic problem’s help', () => {
       baseURL,
     }) => {
       test.setTimeout(120_000)
-      // Until the slim top bar (input step 2) the site header, the session bar
-      // and the answer pad leave the card about 90px on an iPhone SE in
-      // Safari: too little for the panel and its bubble. The slim bar brings it back.
+      // At 375 x 548 the full-size answer pad leaves the card 184px under
+      // the slim bar, and the bead bubble is 237.5px tall. Input step 5
+      // (help in the keys' place) brings this size back.
       test.fixme(
         size.width === 375 && size.height === 548,
-        'waits for the slim top bar (input step 2)'
+        'waits for input step 5 (help in the keys’ place)'
       )
       const context = await browser.newContext({
         viewport: { width: size.width, height: size.height },
@@ -250,7 +318,7 @@ test.describe('The coach panel in an arithmetic problem’s help', () => {
         await expect(page.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
         // The first prefix sum asks for help
         await typeDigits(page, size, '345')
-        await checkHelp(page, size)
+        await checkHelp(page, size, true)
       } finally {
         await context.close()
       }

@@ -12,6 +12,7 @@
  */
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
 import { answerArithmetic } from './helpers/answerArithmetic'
+import { toggleBrowse } from './helpers/sessionBar'
 
 const FLAG = 'practice_kinds.read_abacus'
 const SHOTS = process.env.K7_SHOTS_DIR
@@ -280,7 +281,7 @@ test.describe('Read the abacus in a session (K7)', () => {
       ).toBeVisible()
 
       // Browse opens on the kid's own dot, and shows that Visualize problem
-      await page.locator('[data-action="toggle-browse"]').click()
+      await toggleBrowse(page)
       const browse = page.locator('[data-component="browse-mode-view"]')
       await expect(browse).toHaveAttribute('data-browse-index', String(onDot))
       const visualize = plan.parts[2].slots as { problem: { terms: number[] } }[]
@@ -302,7 +303,7 @@ test.describe('Read the abacus in a session (K7)', () => {
         String(plan.parts[1].content?.items[0].value)
       )
       await shot(page, 'browse-read')
-      await page.locator('[data-action="toggle-browse"]').click()
+      await toggleBrowse(page)
 
       // Redoing Visualize #1 (dot 5), the way back names the kid's dot
       await page.locator(`[data-linear-index="${onDot - 1}"]`).click()
