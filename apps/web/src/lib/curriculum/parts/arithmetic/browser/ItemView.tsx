@@ -935,8 +935,10 @@ export function ArithmeticItemView({
   const fitColumn = isVertical && !showHelpOverlay
   // The floating abacus button's corner kept clear (--fab-clear, the
   // practice page's): beside the dock, the dock's column holds it; a column
-  // without the dock keeps out of its side; a sentence keeps above it
-  const fabClear = showAbacusDock ? 'none' : isVertical ? 'x' : 'y'
+  // without the dock keeps out of its side; a sentence keeps above it. With
+  // the coach's help open, the help's own layout as before (its panel needs
+  // the card's width)
+  const fabClear = showAbacusDock || showHelpOverlay ? 'none' : isVertical ? 'x' : 'y'
 
   return (
     <div

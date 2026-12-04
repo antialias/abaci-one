@@ -20,14 +20,16 @@ const SIZES = [
   { width: 390, height: 664, digits: 21 },
   { width: 820, height: 1180, digits: 32 },
 ]
+/** Sizes below the sheet's: their digits are measured and reported, not held to a size */
+const REPORTED = [
+  { width: 375, height: 548 },
+  { width: 667, height: 375 },
+]
 /** The slack under the sheet's sizes, px */
 const SLACK = 3
 
 test.describe('The problem fills the screen (A42)', () => {
-  test('an 8 x 3 Abacus column, every row in view, its digits large', async ({
-    page,
-    request,
-  }) => {
+  test('an 8 x 3 Abacus column, every row in view, its digits large', async ({ page, request }) => {
     test.setTimeout(120_000)
     mkdirSync(SHOTS, { recursive: true })
     const created = await request.post('/api/debug/practice-session', {
@@ -35,6 +37,29 @@ test.describe('The problem fills the screen (A42)', () => {
     })
     expect(created.ok(), await created.text()).toBeTruthy()
     const { playerId, redirectUrl } = await created.json()
+    // The digits' size and whether the card scrolls, in the report's annotations
+    const reportDigits = async (label: string) => {
+      // The cells' size transitions (0.2s) settled after the resize
+      await page.waitForFunction(() =>
+        document
+          .querySelector('[data-section="problem-area"]')!
+          .getAnimations({ subtree: true })
+          .every((x) => x.playState !== 'running')
+      )
+      const r = await page.evaluate(() => {
+        const area = document.querySelector<HTMLElement>('[data-section="problem-area"]')!
+        const cell = area.querySelector('[data-element="digit-cell"]')!
+        return {
+          px: Number.parseFloat(getComputedStyle(cell).fontSize),
+          scrolls: area.scrollHeight > area.clientHeight + 1,
+        }
+      })
+      test.info().annotations.push({
+        type: 'digits',
+        description: `${label}: ${r.px.toFixed(1)}px${r.scrolls ? ', the card scrolls' : ''}`,
+      })
+      console.log(`digits ${label}: ${r.px.toFixed(1)}px${r.scrolls ? ', the card scrolls' : ''}`)
+    }
     try {
       await page.setViewportSize(SIZES[0])
       await page.goto(redirectUrl)
@@ -100,6 +125,14 @@ test.describe('The problem fills the screen (A42)', () => {
             expect(apart(m.fab, m.problem!), `${label}: the column clear of the button`).toBe(true)
         }).toPass({ timeout: 5_000 })
         await page.screenshot({ path: `${SHOTS}/${label}.png` })
+        await reportDigits(label)
+      }
+      for (const size of REPORTED) {
+        const label = `${size.width}x${size.height}`
+        await page.setViewportSize(size)
+        await expect(page.locator('[data-element="digit-cell"]').first()).toBeVisible()
+        await page.screenshot({ path: `${SHOTS}/${label}.png` })
+        await reportDigits(label)
       }
     } finally {
       await request.delete(`/api/players/${playerId}`).catch(() => {})
