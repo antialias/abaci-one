@@ -215,13 +215,15 @@ describe.skipIf(!hasTools)('publish-vision-model.sh', () => {
     expect(publish(['--activate-only', 'frame-finder', 'finder-a']).status).toBe(0)
   })
 
-  it('a column counter: sends model.json and its weights, as a column classifier does', async () => {
+  it('a column counter: sends model.json, its weights and counter.json, as a column classifier does', async () => {
     const dir = path.join(src, 'column-counter', 'counter-a')
-    await fs.mkdir(dir, { recursive: true })
+    await fs.mkdir(path.join(dir, 'heldout'), { recursive: true })
     await fs.writeFile(
       path.join(dir, 'model.json'),
       JSON.stringify({ weightsManifest: [{ paths: ['group1-shard1of1.bin'] }] })
     )
+    await fs.writeFile(path.join(dir, 'counter.json'), '{"version":1}')
+    await fs.writeFile(path.join(dir, 'heldout', 'compare.json'), '{}')
     await fs.writeFile(path.join(dir, 'column-counter.keras'), 'keras')
     expect(publish(['column-counter', 'counter-a']).status).toBe(1)
 
@@ -229,6 +231,7 @@ describe.skipIf(!hasTools)('publish-vision-model.sh', () => {
     const run = publish(['column-counter', 'counter-a'])
     expect(run.status, run.stderr).toBe(0)
     expect((await fs.readdir(path.join(dest, 'column-counter', 'counter-a'))).sort()).toEqual([
+      'counter.json',
       'group1-shard1of1.bin',
       'model.json',
     ])

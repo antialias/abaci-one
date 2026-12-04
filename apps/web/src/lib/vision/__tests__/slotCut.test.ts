@@ -28,7 +28,7 @@ describe('the slot canvas', () => {
     expect(quadWidthMm(4)).toBe(61.5)
   })
 
-  it.each([3, 4, 9, 13, 21])('has every slot window of %i columns inside it', (n) => {
+  it.each([3, 4, 9, 13, 21, 23, 27])('has every slot window of %i columns inside it', (n) => {
     const { width, height } = slotCanvasSize(n)
     expect(SLOT_WINDOW_TOP).toBe(13)
     expect(SLOT_WINDOW_TOP + SLOT_WINDOW_H).toBeLessThanOrEqual(height)
@@ -105,10 +105,11 @@ describe('cutSlotColumns', () => {
 })
 
 describe('the frame count fields', () => {
-  it('pass only a whole count from 3 to 21 with a known source, and only together', () => {
+  it('pass only a whole count from 3 to 27 with a known source, and only together', () => {
     expect(isColumnCount(3)).toBe(true)
     expect(isColumnCount(21)).toBe(true)
-    for (const odd of [2, 22, 7.5, '7', null, Number.NaN]) expect(isColumnCount(odd)).toBe(false)
+    expect(isColumnCount(27)).toBe(true)
+    for (const odd of [2, 28, 7.5, '7', null, Number.NaN]) expect(isColumnCount(odd)).toBe(false)
     expect(frameColumnFields(7, 'counted')).toEqual({ columns: 7, columnsBy: 'counted' })
     expect(frameColumnFields(7, 'setting')).toEqual({ columns: 7, columnsBy: 'setting' })
     expect(frameColumnFields(7, 'guess')).toEqual({})

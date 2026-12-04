@@ -559,7 +559,7 @@ describe('PR 2: the rooms and relays that had no check', () => {
       expect((await oddFrame).cutBy).toBeUndefined()
 
       // A frame cut on its slots carries its column count and where it came from (Gitea #68);
-      // only a whole count from 3 to 21 with a known source is passed on, and only both together
+      // only a whole count from 3 to 27 (a soroban's, Gitea #70) with a known source is passed on, and only both together
       const counted = next(kid, 'remote-camera:frame', 5000)
       phone.emit('remote-camera:frame', {
         sessionId: camera.id,
@@ -573,7 +573,7 @@ describe('PR 2: the rooms and relays that had no check', () => {
       expect(await counted).toMatchObject({ cutBy: 'finder', columns: 13, columnsBy: 'counted' })
       for (const [i, odd] of [
         { columns: 2, columnsBy: 'counted' },
-        { columns: 22, columnsBy: 'setting' },
+        { columns: 28, columnsBy: 'setting' },
         { columns: 7.5, columnsBy: 'counted' },
         { columns: '7', columnsBy: 'counted' },
         { columns: 7, columnsBy: 'guessed' },

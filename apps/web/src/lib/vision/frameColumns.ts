@@ -6,10 +6,13 @@
  * (slotCut.ts): the picture is the slot canvas for that count, and the laptop cuts each column
  * on its slot. A frame without it is today's 300 × 400 cut, split evenly at the laptop's
  * column-count setting.
+ *
+ * The counts run from a Studio abacus's 3 to a soroban's 27 (Gitea #70: a soroban is cut on the
+ * Studio layout at its count, on a virtual quad through its rods).
  */
 
 export const MIN_COLUMNS = 3
-export const MAX_COLUMNS = 21
+export const MAX_COLUMNS = 27
 
 /** Where the count came from: the phone counted it from the picture, or it is the laptop's setting. */
 export type FrameColumnsBy = 'counted' | 'setting'
