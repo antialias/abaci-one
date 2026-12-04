@@ -335,14 +335,7 @@ export function DivideItemView({
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [
-    listening,
-    helpOpen,
-    handleBackspace,
-    handleEnter,
-    handleTab,
-    handleDigit,
-  ])
+  }, [listening, helpOpen, handleBackspace, handleEnter, handleTab, handleDigit])
 
   // The slip the server stored on this try, once its row is in the plan: on
   // the attempt, so the watcher's broadcast carries the server's, not ours

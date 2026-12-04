@@ -66,8 +66,7 @@ export function renderWithAnswerPad(
   }
 }
 
-export const answerPad = () =>
-  document.querySelector<HTMLElement>('[data-component="answer-pad"]')
+export const answerPad = () => document.querySelector<HTMLElement>('[data-component="answer-pad"]')
 
 export const padKey = (key: string) =>
   document.querySelector<HTMLElement>(`[data-component="answer-pad"] [data-key="${key}"]`)

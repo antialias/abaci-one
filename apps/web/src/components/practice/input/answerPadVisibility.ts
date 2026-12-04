@@ -116,8 +116,6 @@ export function createAnswerPadVisibility(
 export const answerPadVisibility = createAnswerPadVisibility()
 
 /** Whether the latch hides the pad now (shown on the server and at hydration) */
-export function useAnswerPadHidden(
-  visibility: AnswerPadVisibility = answerPadVisibility
-): boolean {
+export function useAnswerPadHidden(visibility: AnswerPadVisibility = answerPadVisibility): boolean {
   return useSyncExternalStore(visibility.subscribe, visibility.isHidden, () => false)
 }

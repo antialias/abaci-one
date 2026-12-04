@@ -35,10 +35,7 @@ function binding(over: Partial<AnswerPadBinding> = {}): AnswerPadBinding {
 
 function renderPad(
   b: AnswerPadBinding | null,
-  {
-    placement = 'below' as 'below' | 'right',
-    visibility = memoryVisibility(),
-  } = {}
+  { placement = 'below' as 'below' | 'right', visibility = memoryVisibility() } = {}
 ) {
   const ui = (next: AnswerPadBinding | null) => (
     <AnswerPadProvider visibility={visibility}>

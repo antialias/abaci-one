@@ -142,10 +142,7 @@ export function AnswerPadProvider({
     }
   }, [visibility])
 
-  useEffect(
-    () => visibility.attachLatch(latchTarget ?? document),
-    [visibility, latchTarget]
-  )
+  useEffect(() => visibility.attachLatch(latchTarget ?? document), [visibility, latchTarget])
 
   return createElement(
     RegistryContext.Provider,

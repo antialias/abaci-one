@@ -153,7 +153,7 @@ describe('FriendsItemView — a key is the answer, once', () => {
     expect(onAnswer.mock.calls[0][0].outcome).not.toBe('timeout')
   })
 
-  it("the answer pad: the digits only, the ⌫ and ✓ cells empty in place; a digit is the answer, once", () => {
+  it('the answer pad: the digits only, the ⌫ and ✓ cells empty in place; a digit is the answer, once', () => {
     const { onAnswer } = renderView({ pad: true })
     expect(padState()).toEqual({ keys: 'digits', enabled: true, collapsed: false })
     expect(padKey('submit')).toBeNull()

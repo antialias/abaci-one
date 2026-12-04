@@ -221,14 +221,8 @@ export function CountingItemView({
   const [phase, setPhase] = state
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
-  const {
-    attempt,
-    outgoingAttempt,
-    canAcceptInput,
-    isPaused,
-    isSubmitting,
-    completeTransition,
-  } = lifecycle
+  const { attempt, outgoingAttempt, canAcceptInput, isPaused, isSubmitting, completeTransition } =
+    lifecycle
 
   // The part on screen: a do-over's own part, else the plan's
   const partIndex = attempt?.partIndex ?? plan.currentPartIndex
