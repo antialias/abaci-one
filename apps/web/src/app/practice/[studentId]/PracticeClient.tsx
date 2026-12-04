@@ -146,10 +146,12 @@ interface PracticeClientProps {
 
 /**
  * The live session has the whole screen (plan of record A41): the site's top
- * bar steps aside on every screen (the page's `PageWithNav navStepsAside`)
- * and the shell starts at the top, under the session's one slim bar, which
- * carries the site's menu. The answer pad's room is the session body's own
- * layout (A40), not a rule here. Nothing measured, no `:has()`.
+ * bar steps aside on every screen (the page's `PageWithNav navStepsAside`
+ * `page`) and the shell starts at the top, under the session's one slim bar,
+ * which carries the site's menu. In a game break the bar steps aside only on
+ * a phone held sideways (`short-landscape`, Gitea #54), as do the game's own
+ * navs: a game keeps its setup and new-game controls on a tablet. The answer
+ * pad's room is the session body's own layout (A40), not a rule here.
  */
 const SHORT_LANDSCAPE_SESSION_CSS = `
 @media (orientation: landscape) and (max-height: 500px) {
@@ -1086,11 +1088,11 @@ export function PracticeClient({
     : undefined
 
   return (
-    <PageWithNav navStepsAside>
+    <PageWithNav navStepsAside={showGameBreak ? 'short-landscape' : 'page'}>
       <AnswerPadProvider>
         <style dangerouslySetInnerHTML={{ __html: SHORT_LANDSCAPE_SESSION_CSS }} />
-        {/* One fixed column from the top of the screen to its bottom (the
-          site's bar steps aside, A41): the slim bar at its own height, then
+        {/* One fixed column from the site's bar's bottom to the screen's (the
+          top of the screen while that bar steps aside, A41): the slim bar at its own height, then
           the session's box in the rest, so the box starts exactly where the
           bar ends whatever the bar holds (its focus banner, the save pill's
           row; Gitea #51). The bar comes first and keeps its z-index, so its
@@ -1099,7 +1101,7 @@ export function PracticeClient({
           data-component="practice-shell"
           className={css({
             position: 'fixed',
-            top: 0,
+            top: 'var(--app-nav-height)',
             left: 0,
             right: 0,
             bottom: 0,

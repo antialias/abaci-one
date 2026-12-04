@@ -20,7 +20,7 @@ import { useVisualDebug } from '../contexts/VisualDebugContext'
 import type { Subtitle } from '../data/abaciOneSubtitles'
 import { getRandomSubtitle } from '../data/abaciOneSubtitles'
 import { AbacusDisplayDropdown } from './AbacusDisplayDropdown'
-import { useInheritedNavStepAside } from './nav/navStepAside'
+import { type NavStepAside, useInheritedNavStepAside } from './nav/navStepAside'
 import { ThemeToggle } from './ThemeToggle'
 
 type HomeHeroContextValue = {
@@ -62,8 +62,8 @@ function useOptionalHomeHero(): HomeHeroContextValue {
 interface AppNavBarProps {
   variant?: 'full' | 'minimal'
   navSlot?: React.ReactNode
-  /** Hidden: the page has its own bar (`PageWithNav navStepsAside`; globals.css) */
-  stepAside?: boolean
+  /** Hidden, on every screen or a short landscape one (`PageWithNav navStepsAside`; globals.css) */
+  stepAside?: NavStepAside
 }
 
 /**
@@ -1286,7 +1286,7 @@ function MinimalNav({
   router,
   stepAside,
 }: {
-  stepAside?: 'page'
+  stepAside?: NavStepAside
   isFullscreen: boolean
   isArcadePage: boolean
   pathname: string | null
@@ -1387,12 +1387,12 @@ function MinimalNav({
 export function AppNavBar({
   variant = 'full',
   navSlot,
-  stepAside: stepAsideAsked = false,
+  stepAside: stepAsideAsked,
 }: AppNavBarProps) {
   // Asked by its page, or by a page above it (a game's nav in the practice
   // session's game break)
   const inheritedStepAside = useInheritedNavStepAside()
-  const stepAside = stepAsideAsked || inheritedStepAside ? ('page' as const) : undefined
+  const stepAside = inheritedStepAside ?? stepAsideAsked
   const pathname = usePathname()
   const router = useRouter()
   const isArcadePage = pathname?.startsWith('/arcade')

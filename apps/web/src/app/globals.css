@@ -19,13 +19,23 @@
 }
 
 /* A page that asks the site's top bar to step aside (`PageWithNav
-   navStepsAside`: a live practice session, whose slim bar carries the site's
-   menu; plan of record A41): the bar is hidden and that page starts at the top */
+   navStepsAside`): the bar is hidden and that page starts at the top. `page`:
+   on every screen (a live practice session, whose slim bar carries the site's
+   menu; plan of record A41). `short-landscape`: on a phone held sideways only
+   (the session's game break, Gitea #54) */
 [data-component="app-nav-bar"][data-step-aside="page"] {
   display: none !important;
 }
 [data-nav-step-aside="page"] {
   --app-nav-height: 0px;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  [data-component="app-nav-bar"][data-step-aside="short-landscape"] {
+    display: none !important;
+  }
+  [data-nav-step-aside="short-landscape"] {
+    --app-nav-height: 0px;
+  }
 }
 
 /* Utility class for pages with fixed nav */
