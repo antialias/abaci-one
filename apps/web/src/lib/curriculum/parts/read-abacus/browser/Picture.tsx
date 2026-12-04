@@ -39,6 +39,7 @@ export function ReadAbacusPicture({
   maxHeight,
   beads = 'shown',
   onDark = false,
+  fill = false,
 }: {
   value: number
   columns: number
@@ -48,6 +49,8 @@ export function ReadAbacusPicture({
   beads?: 'shown' | 'hidden'
   /** On a dark card: rods and a bar that can be seen there, beads or no beads */
   onDark?: boolean
+  /** The item's picture (input step 3): drawn at the cap's height, not only under it */
+  fill?: boolean
 }) {
   const appConfig = useAbacusConfig()
   return (
@@ -55,6 +58,7 @@ export function ReadAbacusPicture({
       data-element="read-abacus-picture"
       data-columns={columns}
       data-beads={beads}
+      data-fill={fill ? 'true' : undefined}
       className={css({
         display: 'flex',
         justifyContent: 'center',
@@ -62,6 +66,7 @@ export function ReadAbacusPicture({
         width: '100%',
         '& svg': { width: 'auto', height: 'auto', maxWidth: '100%' },
         '&[data-beads="hidden"] .abacus-bead': { visibility: 'hidden' },
+        '&[data-fill="true"] svg': { height: 'var(--read-abacus-max-h)' },
       })}
       style={{ ['--read-abacus-max-h' as string]: maxHeight }}
     >

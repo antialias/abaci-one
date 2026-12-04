@@ -107,7 +107,7 @@ function AnswerBox({
 }
 
 /** The picture's height cap: the card's room less the answer box's (`cqh`, the card's) */
-const PICTURE_HEIGHT = 'clamp(5rem, calc(100cqh - 6rem), 340px)'
+const PICTURE_HEIGHT = 'clamp(5rem, calc(100cqh - 4.75rem), 340px)'
 
 export function ReadAbacusItemView({
   plan,
@@ -445,6 +445,7 @@ export function ReadAbacusItemView({
                     value={outgoingAttempt.attempt.item.value}
                     columns={outgoingAttempt.attempt.item.columns}
                     maxHeight={pictureHeight}
+                    fill
                     beads={outgoingHides ? 'hidden' : 'shown'}
                     onDark={isDark}
                   />
@@ -494,7 +495,7 @@ export function ReadAbacusItemView({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  maxHeight: 'clamp(5rem, calc(100cqh - 6rem), 340px)',
+                  maxHeight: 'clamp(5rem, calc(100cqh - 4.75rem), 340px)',
                 })}
               >
                 <div>
@@ -502,6 +503,7 @@ export function ReadAbacusItemView({
                     value={attempt.item.value}
                     columns={attempt.item.columns}
                     maxHeight={pictureHeight}
+                    fill
                     beads={picture === 'shown' ? 'shown' : 'hidden'}
                     onDark={isDark}
                   />

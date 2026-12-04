@@ -17,6 +17,8 @@ interface ProgressiveAssistanceUIProps {
    * parts, where the abacus is put away — encouragement and skip still show.
    */
   showHelpAffordance?: boolean
+  /** A packed column's row (input step 3): the skip line's own height, no more */
+  compact?: boolean
 }
 
 export function ProgressiveAssistanceUI({
@@ -27,6 +29,7 @@ export function ProgressiveAssistanceUI({
   onSkip,
   onDismissWrongAnswerSuggestion,
   showHelpAffordance = true,
+  compact = false,
 }: ProgressiveAssistanceUIProps) {
   const { state } = machineState
 
@@ -50,12 +53,18 @@ export function ProgressiveAssistanceUI({
     <div
       data-component="progressive-assistance"
       data-state={state}
+      data-compact={compact ? 'true' : undefined}
       className={css({
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         gap: '0.5rem',
         minHeight: '2.5rem',
+        '&[data-compact="true"]': {
+          minHeight: '1.25rem',
+          gap: '0.25rem',
+          '& [data-action="skip"]': { paddingTop: 0, paddingBottom: 0 },
+        },
       })}
     >
       {/* Encouragement text */}

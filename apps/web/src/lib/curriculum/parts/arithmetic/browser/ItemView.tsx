@@ -944,10 +944,13 @@ export function ArithmeticItemView({
       data-status={isPaused ? 'paused' : 'active'}
       data-phase={phase.phase}
       data-part-type={currentPart.type}
+      data-fit={fitColumn ? 'column' : undefined}
       className={css({
         display: 'flex',
         flexDirection: 'column',
         gap: { base: '0.75rem', md: '1rem' },
+        // A packed column: the room is the digits' (input step 3)
+        '&[data-fit="column"]': { gap: '0.25rem', paddingTop: '0.25rem', paddingBottom: '0.25rem' },
         padding: { base: '0.5rem', md: '1rem' },
         // The whole box the answer pad leaves (input step 3)
         height: '100%',
@@ -1011,8 +1014,8 @@ export function ArithmeticItemView({
             // A packed column (input step 3): little padding, the room is the digits'
             '&[data-fit="column"]': {
               gap: '0.25rem',
-              paddingTop: { base: '0.5rem', md: '1.25rem' },
-              paddingBottom: { base: '0.5rem', md: '1.25rem' },
+              paddingTop: { base: '0.375rem', md: '1.25rem' },
+              paddingBottom: { base: '0.25rem', md: '1.25rem' },
             },
             // Clear of the floating abacus button (--fab-clear): a column
             // keeps out of the button's side, both sides so it stays centred
@@ -1033,7 +1036,11 @@ export function ArithmeticItemView({
           {currentSlot && !isInRedoMode && (
             <div
               data-element="purpose-retry-container"
-              // In the card's top-left corner (input step 3), out of the column's way
+              data-place={fitColumn && showAbacusDock ? 'row' : 'corner'}
+              // In the card's top-left corner (input step 3), out of the
+              // problem's way: a column centred in a wide card passes beside
+              // it; beside the dock the card is narrow and the column fills its
+              // width, so the tag keeps its own row at the card's top left
               className={css({
                 position: 'absolute',
                 top: { base: '0.375rem', md: '0.75rem' },
@@ -1042,6 +1049,13 @@ export function ArithmeticItemView({
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.375rem',
+                '&[data-place="row"]': {
+                  position: 'static',
+                  alignSelf: 'flex-start',
+                  flexShrink: 0,
+                  marginTop: { base: '-0.125rem', md: '-0.5rem' },
+                  marginLeft: { base: '-0.625rem', md: '-1.25rem' },
+                },
               })}
             >
               {/* Retry indicator badge */}
@@ -1491,6 +1505,7 @@ export function ArithmeticItemView({
           onSkip={handleSkip}
           onDismissWrongAnswerSuggestion={assistance.dismissWrongAnswerSuggestion}
           showHelpAffordance={!isLinearActive}
+          compact={fitColumn}
         />
       )}
 
