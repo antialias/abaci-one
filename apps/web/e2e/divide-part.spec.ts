@@ -271,6 +271,29 @@ for (const width of [390, 1180] as const) {
         // turned. The help opens at its top; ✕, Back and Next are reached as
         // a finger reaches them, after a step change too
         if (width === 390) {
+          // A phone turned (an SE, a 14, a Pro Max): the item keeps clear of
+          // the floating abacus button (--fab-clear, A42)
+          for (const size of [
+            { width: 667, height: 375 },
+            { width: 844, height: 390 },
+            { width: 932, height: 430 },
+          ]) {
+            await page.setViewportSize(size)
+            const s = session(page)
+            const fab = page.locator('[data-component="my-abacus"][data-mode="button"]')
+            await expect(fab).toBeVisible()
+            await expect(showMe).toBeEnabled()
+            await page.screenshot({ path: `${SHOTS}/4-fab-${size.width}x${size.height}.png` })
+            await expectDisjoint({
+              button: fab,
+              problem: s.locator(
+                '[data-element="problem-container"] [data-element="divide-problem"]'
+              ),
+              boxes: s.locator('[data-element="problem-container"] [data-element="divide-answer"]'),
+              'last time': s.locator('[data-element="divide-last-time"]'),
+              'Show me': showMe,
+            })
+          }
           for (const size of [
             { width: 375, height: 548 },
             { width: 667, height: 375 },

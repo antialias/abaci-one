@@ -1,6 +1,6 @@
 'use client'
 
-import { css, cx } from '@styled/css'
+import { css } from '@styled/css'
 import { useEffect, useState } from 'react'
 import type { AssistanceMachineState } from './useProgressiveAssistance'
 
@@ -17,7 +17,7 @@ interface ProgressiveAssistanceUIProps {
    * parts, where the abacus is put away — encouragement and skip still show.
    */
   showHelpAffordance?: boolean
-  /** A packed column's row (input step 3): the skip line's own height, no more */
+  /** A packed column's row (input step 3): a smaller gap, Skip's tap height kept */
   compact?: boolean
 }
 
@@ -60,11 +60,8 @@ export function ProgressiveAssistanceUI({
         alignItems: 'center',
         gap: '0.5rem',
         minHeight: '2.5rem',
-        '&[data-compact="true"]': {
-          minHeight: '1.25rem',
-          gap: '0.25rem',
-          '& [data-action="skip"]': { paddingTop: 0, paddingBottom: 0 },
-        },
+        // A packed column's row: a smaller gap; Skip keeps its tap height
+        '&[data-compact="true"]': { gap: '0.25rem' },
       })}
     >
       {/* Encouragement text */}

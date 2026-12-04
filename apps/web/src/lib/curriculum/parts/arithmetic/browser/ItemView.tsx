@@ -1091,15 +1091,21 @@ export function ArithmeticItemView({
             style={
               fitColumn
                 ? {
-                    minHeight: `${verticalFitMinBoxPx(verticalProblemRows(attempt.problem.terms.length))}px`,
+                    minHeight: `${verticalFitMinBoxPx(
+                      verticalProblemRows(
+                        attempt.problem.terms.length,
+                        settledResult === 'incorrect' && showCorrectAnswerOnIncorrect
+                      )
+                    )}px`,
                   }
                 : undefined
             }
             className={css({
               display: 'flex',
               justifyContent: 'center',
-              // The room the card leaves, the problem centred in it
-              alignItems: 'center',
+              // The room the card leaves, the problem centred in it; a column
+              // taller than it keeps its top in reach (safe)
+              alignItems: 'safe center',
               flex: '1 0 auto',
               width: '100%',
               // Query container for LinearProblem's fit-to-width font size (100cqw).
@@ -1300,9 +1306,11 @@ export function ArithmeticItemView({
                       // An upright or turned phone: the floating abacus
                       // button sits over the card's bottom right. The card
                       // scrolls the panel's end clear of it. From md up the
-                      // button can sit inside the card (768x1024: x 644-744,
-                      // y 860-960) but clear of the panel: under, the panel
-                      // ends at x 608; beside, at y 747
+                      // card spans the width the pad leaves (input step 3,
+                      // no 780px cap), so the button sits over its bottom
+                      // right corner there too; the panel, at most 28rem and
+                      // centred (or in the right column, beside), ends short
+                      // of that corner on the tablets the specs cover
                       marginBottom: { base: '2.5rem', md: 0 },
                       '@media (orientation: landscape) and (max-height: 500px)': {
                         marginBottom: '4rem',
@@ -1312,8 +1320,9 @@ export function ArithmeticItemView({
                       // the card's content is then at least the problem's
                       // width + 30rem. The problem measures 56px + 30px per
                       // digit (1.8rem cells, 2px gaps, its padding and
-                      // border), so the thresholds are exact. The card's
-                      // content tops out at 684px: 5 digits and up go under
+                      // border), so the thresholds are exact. 5 digits and
+                      // up always go under: there is no rule for them, though
+                      // the card is no longer capped at 780px
                       '&[data-problem-digits="1"]': {
                         '@container (min-width: 35.375rem)': PANEL_BESIDE,
                       },

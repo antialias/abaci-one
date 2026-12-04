@@ -58,7 +58,12 @@ export function FlashItemView(props: ArithmeticItemViewProps) {
         observed,
       }}
       card={
-        <FlashTerm term={term} index={flash.step === 'term' ? flash.index : null} isDark={isDark} />
+        <FlashTerm
+          term={term}
+          index={flash.step === 'term' ? flash.index : null}
+          isDark={isDark}
+          fill
+        />
       }
       answerElement="flash-answer"
       dataAttributes={{ flash: flash.step }}

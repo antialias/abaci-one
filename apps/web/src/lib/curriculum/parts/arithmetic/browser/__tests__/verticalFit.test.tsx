@@ -25,6 +25,17 @@ describe('the fitted column', () => {
     expect(verticalProblemRows(2)).toBe(3)
   })
 
+  it('counts the struck-through "Your answer" line as a row', () => {
+    expect(verticalProblemRows(8, true)).toBe(10)
+    const terms = [234, 567, 890, 345, 678, 901, 234, 567]
+    const { container } = render(
+      <VerticalProblem terms={terms} userAnswer="1" isCompleted correctAnswer={4416} fit />
+    )
+    const el = container.querySelector<HTMLElement>('[data-component="vertical-problem"]')!
+    expect(container.querySelector('[data-element="user-answer"]')).not.toBeNull()
+    expect(el.style.getPropertyValue('--vp-rows')).toBe('10')
+  })
+
   it('takes the cap in a roomy box and the floor in a cramped one', () => {
     expect(verticalFitFontPx(800, 1200, 9, 5)).toBe(VERTICAL_FIT_MAX_PX)
     expect(verticalFitFontPx(100, 120, 9, 5)).toBe(VERTICAL_FIT_MIN_PX)

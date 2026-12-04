@@ -8,10 +8,12 @@ import type { GenerationTrace } from '@/db/schema/session-plans'
 import { getBaseComplexity } from '@/utils/skillComplexity'
 
 /**
- * A fitted problem's rows (input step 3): one per number and the answer's
+ * A fitted problem's rows (input step 3): one per number and the answer's,
+ * and one more for the struck-through "Your answer" line under a settled
+ * wrong answer when the right one is shown
  */
-export function verticalProblemRows(termCount: number): number {
-  return termCount + 1
+export function verticalProblemRows(termCount: number, showsYourAnswer = false): number {
+  return termCount + 1 + (showsYourAnswer ? 1 : 0)
 }
 
 /**
@@ -37,7 +39,8 @@ export const VERTICAL_FIT_MAX_PX = 32
 export function verticalFitFontPx(boxW: number, boxH: number, rows: number, cols: number): number {
   const byHeight =
     (boxH - VERTICAL_FIT_FIXED_PX - rows * VERTICAL_FIT_GAP_PX) / (rows * VERTICAL_FIT_ROW_EM)
-  const byWidth = (boxW - VERTICAL_FIT_FIXED_PX - cols * VERTICAL_FIT_GAP_PX) / (cols * VERTICAL_FIT_CELL_EM)
+  const byWidth =
+    (boxW - VERTICAL_FIT_FIXED_PX - cols * VERTICAL_FIT_GAP_PX) / (cols * VERTICAL_FIT_CELL_EM)
   return Math.max(VERTICAL_FIT_MIN_PX, Math.min(VERTICAL_FIT_MAX_PX, byHeight, byWidth))
 }
 
@@ -185,7 +188,10 @@ export function VerticalProblem({
       style={
         fit
           ? ({
-              '--vp-rows': verticalProblemRows(terms.length),
+              '--vp-rows': verticalProblemRows(
+                terms.length,
+                isIncorrect && showCorrectAnswerOnIncorrect
+              ),
               '--vp-cols': maxDigits + 1,
             } as CSSProperties)
           : undefined

@@ -19,26 +19,34 @@ export function FlashTerm({
   term,
   index,
   isDark,
+  fill = false,
 }: {
   /** null = the blank card (the lead-in, or between terms) */
   term: number | null
   index: number | null
   isDark: boolean
+  /** The kid's card (input step 3): sized from the card's room (cqw/cqh); the grown-up's view keeps the fixed sizes */
+  fill?: boolean
 }) {
   return (
     <div
       data-element={term === null ? 'flash-blank' : 'flash-term'}
       data-index={index ?? undefined}
+      data-fill={fill ? 'true' : undefined}
       className={css({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         minWidth: '5ch',
-        // As large as the card allows (input step 3: cqw/cqh are the card's
-        // room; the grown-up's view, with no size container, takes the cap)
-        minHeight: '1.3em',
+        minHeight: { base: '7rem', md: '9rem' },
         fontFamily: 'monospace',
-        fontSize: 'clamp(2.5rem, min(34cqh, calc(100cqw / 3.2)), 7rem)',
+        fontSize: { base: '5rem', md: '7rem' },
+        // The kid's card: as large as the card allows (input step 3: cqw/cqh
+        // are the card's room)
+        '&[data-fill="true"]': {
+          minHeight: '1.3em',
+          fontSize: 'clamp(2.5rem, min(34cqh, calc(100cqw / 3.2)), 7rem)',
+        },
         fontWeight: 'bold',
         lineHeight: 1,
         color: term !== null && term < 0 ? (isDark ? 'red.400' : 'red.600') : undefined,

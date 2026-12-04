@@ -342,9 +342,10 @@ export function FriendsItemView({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          // Content taller than the card (a short screen) scrolls from its top
-          // rather than being cut off; the auto margins centre it when it fits
-          justifyContent: 'flex-start',
+          // Centred in the card; content taller than the card (a short
+          // screen) scrolls from its top rather than being cut off (safe).
+          // The corner badge is out of the flow, so no first-child margins
+          justifyContent: 'safe center',
           gap: { base: '0.75rem', md: '1rem' },
           flex: '1 1 100%',
           minHeight: 0,
@@ -355,12 +356,13 @@ export function FriendsItemView({
           boxShadow: 'md',
           overflowX: 'hidden',
           overflowY: 'auto',
-          '& > :first-child': { marginTop: 'auto' },
-          '& > :last-child': { marginBottom: 'auto' },
           // Clear of the floating abacus button (--fab-clear, the practice
           // page's): the line keeps above it, centred in the room left
           // (both conditions, over the md padding shorthand)
-          paddingBottom: { base: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))', md: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))' },
+          paddingBottom: {
+            base: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
+            md: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
+          },
         })}
       >
         {/* The shell's do-over banner */}
