@@ -1,20 +1,28 @@
 /**
- * The column counter in the browser (Gitea #68): loads the served `column-counter` model (one
- * TensorFlow.js graph model, model.json and its weights) on first use, and counts one picture at a
- * time through columnCounter.ts on the WebGL backend.
+ * The column counter in the browser (Gitea #68, #70): loads the served `column-counter` model (one
+ * TensorFlow.js graph model, model.json and its weights, and counter.json naming its classes; a
+ * folder without counter.json is counter c1) on first use, and counts one picture at a time
+ * through columnCounter.ts on the WebGL backend.
+ *
+ * With it comes the served column reader's soroban depth span (sorobanCut.ts): a sure soroban
+ * count is cut on a virtual quad that the reader was taught on.
  */
 
 import type { QuadCorners } from '@/types/vision'
 import { createActiveModelSource } from './activeModel'
 import {
+  COUNTER_C1,
   COUNTER_H,
-  COUNTER_OUTPUTS,
   COUNTER_W,
   type ColumnCounterNet,
-  type CountReading,
+  type CountedReading,
+  type CounterSpec,
+  counterOutputs,
   countColumns,
+  parseCounterSpec,
 } from './columnCounter'
 import type { Pixels } from './cvPort'
+import { loadSorobanDepth, type SorobanDepth } from './sorobanCut'
 import { loadTensorFlowWebgl } from './tensorflowWebgl'
 
 type Tensor = import('@tensorflow/tfjs').Tensor
@@ -23,6 +31,9 @@ export interface LoadedColumnCounter {
   /** The served model's id (for the trial log) */
   id: string
   net: ColumnCounterNet
+  spec: CounterSpec
+  /** The served reader's soroban depth span; null: no soroban is cut (a soroban count is not used) */
+  depth: SorobanDepth | null
 }
 
 const activeModel = createActiveModelSource('column-counter')
@@ -40,6 +51,32 @@ async function load(): Promise<LoadedColumnCounter | null> {
   }
   if (lookup.kind === 'unavailable') return null // asked again (at most every 30 s) when next wanted
   const { model } = lookup
+  // counter.json: a missing one is c1; one this page can't run is no counter
+  let specResponse: Response
+  try {
+    specResponse = await fetch(model.fileUrl('counter.json'))
+  } catch {
+    return null // asked again (at most every 30 s) when next wanted
+  }
+  let spec = COUNTER_C1
+  if (specResponse.ok) {
+    const parsed = parseCounterSpec(await specResponse.json().catch(() => null))
+    if (!parsed) {
+      console.error(
+        '[ColumnCounter] The served counter names classes this page cannot read:',
+        model.id
+      )
+      none = true
+      return null
+    }
+    spec = parsed
+  } else if (specResponse.status !== 404) {
+    return null // asked again (at most every 30 s) when next wanted
+  }
+  const reader = await loadSorobanDepth()
+  if (!reader) return null // the reader's folder could not be asked: asked again later
+  const { depth } = reader
+  const outputs = counterOutputs(spec)
   const tf = await loadTensorFlowWebgl()
   const started = performance.now()
   const graph = await tf.loadGraphModel(model.modelUrl)
@@ -61,14 +98,26 @@ async function load(): Promise<LoadedColumnCounter | null> {
     try {
       y = graph.predict(x) as Tensor
       const out = (await y.data()) as Float32Array
-      if (out.length !== COUNTER_OUTPUTS) throw new Error(`counter gave ${out.length} numbers`)
+      if (out.length !== outputs) throw new Error(`counter gave ${out.length} numbers`)
       return out
     } finally {
       x.dispose()
       y?.dispose()
     }
   }
-  return { id: model.id, net }
+  // One run on a blank picture: a graph model doesn't say its output length, and a counter whose
+  // counter.json names other classes than it gives is no counter
+  const given = (await net(new Float32Array(COUNTER_H * COUNTER_W * 3)).catch(() => null))?.length
+  if (given !== outputs) {
+    console.error(
+      '[ColumnCounter] The served counter does not give what its counter.json says:',
+      model.id
+    )
+    graph.dispose()
+    none = true
+    return null
+  }
+  return { id: model.id, net, spec, depth }
 }
 
 /**
@@ -101,6 +150,6 @@ export function runColumnCounter(
   counter: LoadedColumnCounter,
   picture: Pixels,
   corners: QuadCorners
-): Promise<CountReading> {
-  return countColumns(picture, corners, counter.net)
+): Promise<CountedReading> {
+  return countColumns(picture, corners, counter.net, counter.spec)
 }

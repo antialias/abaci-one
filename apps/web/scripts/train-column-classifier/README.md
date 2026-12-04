@@ -264,6 +264,19 @@ networks' model files and input sizes; `src/lib/vision/frameFinderManifest.ts`)
 beside two graph models and their weights. The phone loads it in
 `src/lib/vision/frameFinderNets.ts`.
 
+The column counter (type `column-counter`, Gitea #68, #70) is one graph model
+named by `model.json`, with `counter.json` beside it naming its class head's
+classes (a kind and a count each: Studio 3..21, soroban 9..27), its side margin
+and its width ceiling (`src/lib/vision/columnCounter.ts` parseCounterSpec); a
+folder without `counter.json` is counter c1. A column reader's folder may hold
+`soroban-cut.json` (`{ "version": 1, "depth": [V0, V1] }`), the depth span of
+the virtual quad a soroban is cut on, which the reader was taught at
+(`src/lib/vision/sorobanCut.ts`); without it, 0..1. Folders for all three types
+are written by `drawn/export_graph_models.py`, which also leaves made-up inputs
+and their Keras outputs in `heldout/compare.json`;
+`check-graph-export.ts <folder>` runs the converted models on them in
+TensorFlow.js and compares.
+
 From a laptop to production (uploads the top-level `*.json` / `*.bin` into
 folders readable and searchable by everyone, then switches `active.json` with an
 atomic rename on the far side). An id is published once: browsers cache a

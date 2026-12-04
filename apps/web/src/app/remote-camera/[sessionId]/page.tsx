@@ -4,10 +4,11 @@ import { useParams } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { VisionCameraFeed } from '@/components/vision/VisionCameraFeed'
 import { usePhoneCamera } from '@/hooks/usePhoneCamera'
-import { useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
+import { type SlotCut, useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
 import { detectMarkers, initArucoDetector, loadAruco } from '@/lib/vision/arucoDetection'
 import {
   type CountHold,
+  type Counted,
   NO_COUNT,
   startCount,
   stepCount,
@@ -26,6 +27,7 @@ import {
   runFrameFinder,
 } from '@/lib/vision/frameFinderNets'
 import { buildPhoneGrid } from '@/lib/vision/phoneGrid'
+import { virtualQuad } from '@/lib/vision/sorobanCut'
 import {
   cameraSettings,
   createPhoneTrialRecorder,
@@ -144,6 +146,8 @@ export default function RemoteCameraPage() {
   // the frame's pixels; its results go through the count hold (columnCountHold.ts). A held count
   // is what the phone draws its grid at and straightens the frame at (the slot canvas), and
   // travels with the frame. Without one the frame goes as before and the laptop's setting stands.
+  // A held soroban count (Gitea #70) is cut on the virtual quad through its rods (sorobanCut.ts),
+  // which the phone draws and sends as the corners, so the laptop cuts it as a Studio abacus.
   const counterRef = useRef<LoadedColumnCounter | null>(null)
   const counterLoadingRef = useRef(false)
   // When the loader last gave nothing (none served, or the store unreachable): it is asked again
@@ -339,7 +343,7 @@ export default function RemoteCameraPage() {
       trialLogRef.current?.line(cropSourceLine(by))
     }
 
-    const showCount = () => setCountedColumns(countHoldRef.current.count)
+    const showCount = () => setCountedColumns(countHoldRef.current.count?.count ?? null)
     const dropCount = () => {
       if (countHoldRef.current === NO_COUNT) return
       countHoldRef.current = NO_COUNT
@@ -349,10 +353,14 @@ export default function RemoteCameraPage() {
 
     /**
      * Count the columns at this quad in this frame when a run is due (none while the laptop is
-     * calibrating), and say what to cut at: the held count's slot canvas, or nothing (the cut
+     * calibrating), and say what to cut at: the held count's slot canvas and the corners to
+     * straighten it from (a soroban's virtual quad, else the quad itself), or nothing (the cut
      * as before, at the laptop's setting).
      */
-    const countAt = (quad: QuadCorners, pixels: ImageData | undefined) => {
+    const countAt = (
+      quad: QuadCorners,
+      pixels: ImageData | undefined
+    ): { slots: SlotCut; corners: QuadCorners } | undefined => {
       // Not while the laptop calibrates, nor while its manual calibration is in force: those
       // frames are cut by the calibration, not by the count
       if (desktopIsCalibratingRef.current || desktopCalibration || !pixels) return undefined
@@ -382,17 +390,27 @@ export default function RemoteCameraPage() {
         runColumnCounter(counter, rgbaPixels(pixels), quad)
           .then((reading) => {
             if (epoch !== countEpochRef.current) return
-            countHoldRef.current = stepCount(countHoldRef.current, reading.count, quad)
+            // A soroban is counted only when the served reader says how to cut one
+            const counted: Counted | null =
+              reading.count !== null &&
+              reading.kind !== null &&
+              (reading.kind === 'studio' || (counter.depth !== null && reading.row !== null))
+                ? { kind: reading.kind, count: reading.count, row: reading.row }
+                : null
+            countHoldRef.current = stepCount(countHoldRef.current, counted, quad)
             showCount()
             trialLogRef.current?.line({
               ev: 'count',
               model: counter.id,
               ms: Math.round(performance.now() - now),
               count: reading.count,
+              kind: reading.kind,
               top: reading.top,
+              topKind: reading.topKind,
               p: Number(reading.p.toFixed(4)),
               peaks: reading.peaks,
-              held: countHoldRef.current.count,
+              held: countHoldRef.current.count?.count ?? null,
+              heldKind: countHoldRef.current.count?.kind ?? null,
             })
           })
           .catch((err) => console.error('[PHONE] Column counter run failed:', err))
@@ -400,8 +418,13 @@ export default function RemoteCameraPage() {
             counterBusyRef.current = false
           })
       }
-      const columns = countHoldRef.current.count
-      return columns === null ? undefined : { pixels, columns, columnsBy: 'counted' as const }
+      const held = countHoldRef.current.count
+      if (held === null) return undefined
+      const slots: SlotCut = { pixels, columns: held.count, columnsBy: 'counted' }
+      if (held.kind === 'studio') return { slots, corners: quad }
+      const depth = counterRef.current?.depth
+      if (!depth || !held.row) return undefined
+      return { slots, corners: virtualQuad(quad, held.row, held.count, depth) }
     }
 
     const detectLoop = () => {
@@ -487,9 +510,13 @@ export default function RemoteCameraPage() {
           console.log('[PHONE] Markers detected! phoneCorners:', JSON.stringify(phoneCorners))
           console.log('[PHONE] desktopIsCalibratingRef.current:', desktopIsCalibratingRef.current)
           console.log('[PHONE] isSending:', isSending, 'frameMode:', frameMode)
-          const slots = countAt(phoneCorners, result.pixels)
+          const cut = countAt(phoneCorners, result.pixels)
           setCalibration(
-            buildPhoneGrid(phoneCorners, slots?.columns ?? desktopColumnCount, slots !== undefined)
+            buildPhoneGrid(
+              cut?.corners ?? phoneCorners,
+              cut?.slots.columns ?? desktopColumnCount,
+              cut !== undefined
+            )
           )
 
           // Raw frames carry corners only when all four markers were seen: the laptop saves raw
@@ -535,7 +562,7 @@ export default function RemoteCameraPage() {
           // immediately when desktop requests raw mode, while state updates asynchronously.
           if (isSending && !desktopIsCalibratingRef.current) {
             setFrameMode('cropped')
-            sendAutoFrame(frame, phoneCorners, 'markers', slots)
+            sendAutoFrame(frame, cut?.corners ?? phoneCorners, 'markers', cut?.slots)
           }
           cutBy('markers')
         } else {
@@ -570,13 +597,17 @@ export default function RemoteCameraPage() {
             }
             const held = holdRef.current.held
             if (held) {
-              const slots = countAt(held, result.pixels)
+              const cut = countAt(held, result.pixels)
               setCalibration(
-                buildPhoneGrid(held, slots?.columns ?? desktopColumnCount, slots !== undefined)
+                buildPhoneGrid(
+                  cut?.corners ?? held,
+                  cut?.slots.columns ?? desktopColumnCount,
+                  cut !== undefined
+                )
               )
               if (isSending) {
                 setFrameMode('cropped')
-                sendAutoFrame(frame, held, 'finder', slots)
+                sendAutoFrame(frame, cut?.corners ?? held, 'finder', cut?.slots)
               }
               cutBy('finder')
             } else {

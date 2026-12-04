@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { QuadCorners } from '@/types/vision'
 import {
-  COUNT_CLASSES,
+  COUNTER_C1,
   COUNTER_H,
   COUNTER_OUTPUTS,
   COUNTER_W,
@@ -15,6 +15,8 @@ import {
   trueShape,
 } from '../columnCounter'
 import type { Quad } from '../frameFinder'
+
+const COUNT_CLASSES = COUNTER_C1.classes.length + 1
 
 /** Network output: heat logits +6 at the given bins, −6 elsewhere; count logits favouring one class */
 function output(peaks: number[], cls: number, margin: number): Float32Array {

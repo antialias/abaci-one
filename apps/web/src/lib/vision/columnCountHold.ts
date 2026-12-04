@@ -2,6 +2,8 @@
  * Keeps the phone's column count steady over frames (Gitea #68).
  *
  * The counter runs off the detection loop, one run at a time, on a frame and the quad found in it.
+ * A count is a kind and a number of columns (a Studio abacus's 7 is not a soroban's 7); with a
+ * soroban come its rods, as shares of the quad's width, taken from the latest run that agreed.
  * A count is taken, or changed, only when two runs in a row agree on it. "Not sure" leaves the
  * count as it is while the abacus stays where it was counted (a hand over it makes the counter
  * unsure without changing the abacus); once the quad has moved away from there, two "not sure"
@@ -16,6 +18,7 @@
  */
 
 import type { QuadCorners } from '@/types/vision'
+import type { AbacusKind, RodRow } from './columnCounter'
 import { quadWidth } from './frameFinderHold'
 
 /** The quad has moved when a corner is further than this share of its width from where it was */
@@ -25,13 +28,24 @@ export const COUNT_GAP_MS = 300
 /** Between runs while settled, ms */
 export const RECOUNT_MS = 2000
 
+/** What one sure run counted */
+export interface Counted {
+  kind: AbacusKind
+  count: number
+  /** The rods, as shares of the quad's width (from the run that counted them) */
+  row: RodRow | null
+}
+
+const same = (a: Counted | null, b: Counted) =>
+  a !== null && a.kind === b.kind && a.count === b.count
+
 export interface CountHold {
   /** The count in use, or null (the laptop's setting) */
-  count: number | null
+  count: Counted | null
   /** Where the quad was when `count` was last supported */
   at: QuadCorners | null
   /** A count seen once, waiting for the next run to agree */
-  pending: number | null
+  pending: Counted | null
   /** "Not sure" runs in a row since the quad moved away from `at` */
   unsure: number
   /** When the last run started, or null before the first */
@@ -62,9 +76,9 @@ export function startCount(hold: CountHold, now: number): CountHold {
 }
 
 /** A run's result (a count, or null: not sure) on a frame whose quad was `quad` */
-export function stepCount(hold: CountHold, count: number | null, quad: QuadCorners): CountHold {
+export function stepCount(hold: CountHold, count: Counted | null, quad: QuadCorners): CountHold {
   if (count !== null) {
-    if (count === hold.count || count === hold.pending) {
+    if (same(hold.count, count) || same(hold.pending, count)) {
       return { ...hold, count, at: quad, pending: null, unsure: 0 }
     }
     return { ...hold, pending: count, unsure: 0 }

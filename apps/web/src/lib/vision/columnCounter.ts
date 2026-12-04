@@ -1,39 +1,99 @@
 /**
- * The column counter c1 (Gitea #68), as the phone runs it: counts a Studio abacus's columns from
- * its four corners. A port of the counter's nets.py (straighten, decode, peaks) and of the rule
- * its scoring chose (score.py, RULE=both TAU=0.95 THR=0.5), in
+ * The column counter (Gitea #68, #70), as the phone runs it: counts an abacus's columns from its
+ * four corners and says which kind it is. A port of the counter's nets.py (c1: Studio abacus
+ * only) and nets2.py (c2: Studio abacus or soroban) — straighten, decode, peaks, slots — and of
+ * the rule their scoring chose (score.py, RULE=both TAU=0.95 THR=0.5), in
  * ~/abaci-vision-data/derived/studio2/counter/.
+ *
+ * What differs between counters is in its CounterSpec: the classes after the heatmap, the side
+ * margin and the width estimate's ceiling. A served counter's folder names them in counter.json
+ * (parseCounterSpec); a folder without one is c1.
  *
  * Input: the frame straightened from the corners (top-left, top-right, bottom-right, bottom-left,
  * heaven on top: the marker-centre quad) onto a 96 × 384 canvas, BGR 0-255. The quad's width
- * spans the middle of the canvas with 20 mm (estimated) of margin each side and 12 mm above and
- * below, so the frame's outer edges show. The mm scale across comes from the corners' estimated
- * true shape (Zhang & He, the principal point at the picture's centre). A big abacus is shrunk
- * first (OpenCV's INTER_AREA) so it doesn't alias. Bilinear, black outside the picture.
+ * spans the middle of the canvas with the spec's margin (estimated mm) each side and 12 mm above
+ * and below, so the frame's outer edges show. The mm scale across comes from the corners'
+ * estimated true shape (Zhang & He, the principal point at the picture's centre). A big abacus is
+ * shrunk first (OpenCV's INTER_AREA) so it doesn't alias. Bilinear, black outside the picture.
  *
- * Output: 192 slot-heatmap logits, then 20 count logits (counts 3 to 21, then "can't count").
- * A count is given only when the count head is at least 95 % sure of it AND the heatmap has
+ * Output: 192 slot-heatmap logits, then one logit per class, then "can't count".
+ * A count is given only when the class head is at least 95 % sure of it AND the heatmap has
  * exactly that many peaks at or above 0.5; otherwise "not sure", and the laptop's setting stands.
+ * A sure count also gives the rod row: the peaks fitted by an evenly spaced row (nets2.slots),
+ * as shares of the quad's width.
  */
 
 import type { QuadCorners } from '@/types/vision'
 import { type Pixels, resizeAreaWindow, toByte, toInt, warpLinear } from './cvPort'
+import { isColumnCount } from './frameColumns'
 import { apply3, type Mat3, mul3, perspective, type Quad, type Vec2 } from './frameFinder'
-import { MAX_COLUMNS, MIN_COLUMNS } from './frameColumns'
 import { QUAD_DEPTH_MM, quadOf } from './slotCut'
 
 export const COUNTER_W = 384
 export const COUNTER_H = 96
 export const HEATMAP_BINS = COUNTER_W / 2
-/** Counts 3..21, then "can't count" */
-export const COUNT_CLASSES = MAX_COLUMNS - MIN_COLUMNS + 2
-const CANT_COUNT = COUNT_CLASSES - 1
-export const COUNTER_OUTPUTS = HEATMAP_BINS + COUNT_CLASSES
-/** The count head must be at least this sure */
+/** The class head must be at least this sure */
 export const MIN_COUNT_P = 0.95
 /** A heatmap peak counts at or above this */
 export const PEAK_THRESHOLD = 0.5
-const MARGIN_X_MM = 20
+
+export type AbacusKind = 'studio' | 'soroban'
+
+/** One class of the class head: an abacus kind at a count */
+export interface CounterClass {
+  kind: AbacusKind
+  count: number
+}
+
+/** What differs between counters (nets.py c1, nets2.py c2) */
+export interface CounterSpec {
+  /** The class head's classes, in order; "can't count" follows them */
+  classes: readonly CounterClass[]
+  /** Canvas margin beyond the quad's left and right lines, estimated mm */
+  marginXMm: number
+  /** The width estimate's ceiling, mm */
+  maxWidthMm: number
+}
+
+const studio = (from: number, to: number): CounterClass[] =>
+  Array.from({ length: to - from + 1 }, (_, i) => ({ kind: 'studio', count: from + i }))
+
+/** Counter c1 (nets.py): Studio 3..21 */
+export const COUNTER_C1: CounterSpec = { classes: studio(3, 21), marginXMm: 20, maxWidthMm: 330 }
+
+/** The number of outputs a counter of this spec gives */
+export function counterOutputs(spec: CounterSpec): number {
+  return HEATMAP_BINS + spec.classes.length + 1
+}
+
+/** c1's output length (Studio 3..21, then "can't count") */
+export const COUNTER_OUTPUTS = counterOutputs(COUNTER_C1)
+
+const KINDS: readonly AbacusKind[] = ['studio', 'soroban']
+
+/**
+ * counter.json, beside a served counter's model.json:
+ *
+ *   { "version": 1, "classes": [["studio", 3], …, ["soroban", 27]], "marginXMm": 32, "maxWidthMm": 760 }
+ *
+ * Null when it is not one this app can run.
+ */
+export function parseCounterSpec(value: unknown): CounterSpec | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { version, classes, marginXMm, maxWidthMm } = value as Record<string, unknown>
+  if (version !== 1 || !Array.isArray(classes) || classes.length === 0) return null
+  const parsed: CounterClass[] = []
+  for (const c of classes) {
+    if (!Array.isArray(c) || c.length !== 2) return null
+    const [kind, count] = c
+    if (!KINDS.includes(kind) || !isColumnCount(count)) return null
+    parsed.push({ kind, count })
+  }
+  const positive = (v: unknown): v is number => typeof v === 'number' && v > 0 && v < 10_000
+  if (!positive(marginXMm) || !positive(maxWidthMm) || maxWidthMm < 35) return null
+  return { classes: parsed, marginXMm, maxWidthMm }
+}
+
 const MARGIN_Y_MM = 12
 
 const UNIT: Quad = [
@@ -94,13 +154,13 @@ export function trueShape(q: Quad, w: number, h: number): number {
 }
 
 /** The abacus's estimated width (between the corner points), mm */
-export function estWidthMm(q: Quad, w: number, h: number): number {
-  return Math.min(330, Math.max(35, trueShape(q, w, h) * QUAD_DEPTH_MM))
+export function estWidthMm(q: Quad, w: number, h: number, spec = COUNTER_C1): number {
+  return Math.min(spec.maxWidthMm, Math.max(35, trueShape(q, w, h) * QUAD_DEPTH_MM))
 }
 
 /** Counter canvas px -> picture px */
-export function counterCanvasMap(q: Quad, wmm: number): Mat3 {
-  const mu = MARGIN_X_MM / wmm
+export function counterCanvasMap(q: Quad, wmm: number, spec = COUNTER_C1): Mat3 {
+  const mu = spec.marginXMm / wmm
   const mv = MARGIN_Y_MM / QUAD_DEPTH_MM
   const S = [
     (1 + 2 * mu) / COUNTER_W,
@@ -123,15 +183,16 @@ export function counterCanvasMap(q: Quad, wmm: number): Mat3 {
 export function straightenForCounter(
   picture: Pixels,
   corners: QuadCorners,
+  spec = COUNTER_C1,
   bgr: readonly [number, number, number] = [2, 1, 0]
 ): Float32Array {
   const q = quadOf(corners)
-  const wmm = estWidthMm(q, picture.width, picture.height)
-  const span = COUNTER_W / (1 + (2 * MARGIN_X_MM) / wmm)
+  const wmm = estWidthMm(q, picture.width, picture.height, spec)
+  const span = COUNTER_W / (1 + (2 * spec.marginXMm) / wmm)
   const wpx = f32(f32(norm32(q[1], q[0]) + norm32(q[2], q[3])) / 2)
   const out = new Float32Array(COUNTER_H * COUNTER_W * 3)
   const target = { data: out, channels: 3, take: bgr }
-  const map = counterCanvasMap(q, wmm)
+  const map = counterCanvasMap(q, wmm, spec)
   if (!(wpx > 1.5 * span)) {
     warpLinear(picture, map, COUNTER_W, COUNTER_H, 'constant', target)
     return out
@@ -196,19 +257,23 @@ function sampledWindow(M: Mat3, sw: number, sh: number) {
   }
 }
 
-/** The heatmap as probabilities and the counts' probabilities, from the network's output */
-export function decodeCounter(out: ArrayLike<number>): { heat: Float64Array; p: Float64Array } {
+/** The heatmap as probabilities and the classes' probabilities, from the network's output */
+export function decodeCounter(
+  out: ArrayLike<number>,
+  spec = COUNTER_C1
+): { heat: Float64Array; p: Float64Array } {
   const heat = new Float64Array(HEATMAP_BINS)
   for (let i = 0; i < HEATMAP_BINS; i++) heat[i] = 1 / (1 + Math.exp(-out[i]))
+  const n = spec.classes.length + 1
   let top = -Infinity
-  for (let i = 0; i < COUNT_CLASSES; i++) top = Math.max(top, out[HEATMAP_BINS + i])
-  const p = new Float64Array(COUNT_CLASSES)
+  for (let i = 0; i < n; i++) top = Math.max(top, out[HEATMAP_BINS + i])
+  const p = new Float64Array(n)
   let s = 0
-  for (let i = 0; i < COUNT_CLASSES; i++) {
+  for (let i = 0; i < n; i++) {
     p[i] = Math.exp(out[HEATMAP_BINS + i] - top)
     s += p[i]
   }
-  for (let i = 0; i < COUNT_CLASSES; i++) p[i] /= s
+  for (let i = 0; i < n; i++) p[i] /= s
   return { heat, p }
 }
 
@@ -228,35 +293,91 @@ export function heatPeaks(h: ArrayLike<number>, thr = PEAK_THRESHOLD): number[] 
   return out
 }
 
+/** Counter-canvas x -> share of the quad's width (nets2.x_to_u) */
+export function canvasXToU(x: number, wmm: number, spec = COUNTER_C1): number {
+  const mu = spec.marginXMm / wmm
+  return ((x + 0.5) / COUNTER_W) * (1 + 2 * mu) - mu
+}
+
+/** An evenly spaced row of rods: rod k at share a + b k of the quad's width */
+export interface RodRow {
+  a: number
+  b: number
+}
+
+/**
+ * The rod row through exactly n peaks (counter-canvas x, in order): the least-squares row
+ * x = c0 + c1 k (nets2.slots with n peaks), as shares of the quad's width (x_to_u, then
+ * cut_soroban1.row_fit, which leaves a row as it is). x_to_u is linear, so the row maps whole.
+ */
+export function rodRow(peaks: readonly number[], wmm: number, spec = COUNTER_C1): RodRow {
+  const n = peaks.length
+  const km = (n - 1) / 2
+  const xm = peaks.reduce((s, x) => s + x, 0) / n
+  let sxy = 0
+  let sxx = 0
+  for (let k = 0; k < n; k++) {
+    sxy += (k - km) * (peaks[k] - xm)
+    sxx += (k - km) ** 2
+  }
+  const c1 = sxx > 0 ? sxy / sxx : 0
+  const c0 = xm - c1 * km
+  const a = canvasXToU(c0, wmm, spec)
+  return { a, b: canvasXToU(c0 + c1, wmm, spec) - a }
+}
+
 export interface CountReading {
   /** The count, or null: not sure (the laptop's setting stands) */
   count: number | null
-  /** The count head's top choice (a count, or null for "can't count") and how sure it is */
+  /** The kind counted (with `count`), or null */
+  kind: AbacusKind | null
+  /** The class head's top choice (a count, or null for "can't count") and how sure it is */
   top: number | null
+  topKind: AbacusKind | null
   p: number
   /** Heatmap peaks at or above PEAK_THRESHOLD */
   peaks: number
+  /** Counter-canvas x of those peaks */
+  peakX: number[]
 }
 
-/** The accept rule: the count head at least MIN_COUNT_P sure, and exactly that many heatmap peaks */
-export function readCount(out: ArrayLike<number>): CountReading {
-  const { heat, p } = decodeCounter(out)
+/** The accept rule: the class head at least MIN_COUNT_P sure, and exactly that many heatmap peaks */
+export function readCount(out: ArrayLike<number>, spec = COUNTER_C1): CountReading {
+  const { heat, p } = decodeCounter(out, spec)
   let a = 0
-  for (let i = 1; i < COUNT_CLASSES; i++) if (p[i] > p[a]) a = i
-  const peaks = heatPeaks(heat).length
-  const top = a === CANT_COUNT ? null : a + MIN_COLUMNS
-  const sure = top !== null && p[a] >= MIN_COUNT_P ? top : null
-  return { count: sure !== null && sure === peaks ? sure : null, top, p: p[a], peaks }
+  for (let i = 1; i < p.length; i++) if (p[i] > p[a]) a = i
+  const peakX = heatPeaks(heat)
+  const cls = a < spec.classes.length ? spec.classes[a] : null
+  const sure = cls !== null && p[a] >= MIN_COUNT_P && cls.count === peakX.length
+  return {
+    count: sure ? cls.count : null,
+    kind: sure ? cls.kind : null,
+    top: cls?.count ?? null,
+    topKind: cls?.kind ?? null,
+    p: p[a],
+    peaks: peakX.length,
+    peakX,
+  }
 }
 
-/** The network, run by the caller: one CH × CW × 3 input -> COUNTER_OUTPUTS numbers */
+/** A reading, with the rod row when it is sure */
+export interface CountedReading extends CountReading {
+  /** The rods as shares of the quad's width, or null when not sure */
+  row: RodRow | null
+}
+
+/** The network, run by the caller: one CH × CW × 3 input -> counterOutputs(spec) numbers */
 export type ColumnCounterNet = (input: Float32Array) => Promise<ArrayLike<number>>
 
 /** Count the columns of the abacus at these corners in one picture */
 export async function countColumns(
   picture: Pixels,
   corners: QuadCorners,
-  net: ColumnCounterNet
-): Promise<CountReading> {
-  return readCount(await net(straightenForCounter(picture, corners)))
+  net: ColumnCounterNet,
+  spec = COUNTER_C1
+): Promise<CountedReading> {
+  const reading = readCount(await net(straightenForCounter(picture, corners, spec)), spec)
+  if (reading.count === null) return { ...reading, row: null }
+  const wmm = estWidthMm(quadOf(corners), picture.width, picture.height, spec)
+  return { ...reading, row: rodRow(reading.peakX, wmm, spec) }
 }
