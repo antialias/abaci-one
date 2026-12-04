@@ -4,8 +4,8 @@
  * remainder box, Enter moving the focus from the quotient box to it, a
  * `remainder-too-big` slip named on the feedback, the item back in the
  * retry round under "Last time: …" with "Show me", the help opened and the
- * item answered, then the summary. Run on a phone (the keypad, its ✓ as
- * Enter) and on a tablet-wide desktop (the keyboard). Level 7: the help's
+ * item answered, then the summary. Run on a phone (the answer pad, its ✓
+ * as Enter) and on a tablet-wide desktop (the keyboard). Level 7: the help's
  * path through a revised guess.
  *
  * Turns `practice_kinds.divide` on for the run and puts it back after.
@@ -110,8 +110,8 @@ async function nextItem(page: Page, items: Map<string, DivideItem>) {
 /** A key: a tap on the keypad, or a key press */
 async function key(page: Page, input: Input, k: string) {
   if (input === 'keypad') {
-    const name = k === 'Enter' ? '{enter}' : k === 'Backspace' ? '{bksp}' : k
-    await page.locator(`[data-layout="portrait"] [data-skbtn="${name}"]`).click()
+    const name = k === 'Enter' ? 'submit' : k === 'Backspace' ? 'backspace' : k
+    await page.locator(`[data-component="answer-pad"] [data-key="${name}"]`).click()
   } else {
     await page.keyboard.press(k)
   }
@@ -191,7 +191,7 @@ for (const width of [390, 1180] as const) {
         await expect(watched).toBeVisible({ timeout: 20_000 })
         await expect(session(page)).toHaveAttribute('data-level', '5')
         if (input === 'keypad') {
-          await expect(page.locator('[data-component="numeric-keypad"]').first()).toBeVisible()
+          await expect(page.locator('[data-component="answer-pad"]')).toBeVisible()
         }
 
         // 1: the quotient, Enter: the focus moves to the remainder box (picture 2)
@@ -306,7 +306,12 @@ for (const width of [390, 1180] as const) {
             await expectReachableEl(page, showMe, 'Show me')
             await showMe.click()
             await expect(help.locator('[data-element="step-help-count"]')).toHaveText(/^1 of /)
-            await expect(page.locator('[data-component="numeric-keypad"]')).toHaveCount(0)
+            // The pad yields its region to the help
+            await expect(page.locator('[data-component="answer-pad"]')).toHaveAttribute(
+              'data-collapsed',
+              'true'
+            )
+            await expect(page.locator('[data-component="answer-pad"]')).toBeHidden()
             console.log(
               `help layout ${size.width}x${size.height}`,
               JSON.stringify(await helpLayout(page))

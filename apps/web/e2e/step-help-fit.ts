@@ -35,7 +35,7 @@ export async function helpLayout(page: Page) {
       back: box('[data-action="step-help-back"]'),
       next: box('[data-action="step-help-next"]'),
       fab: box('[data-component="my-abacus"][data-mode="button"]'),
-      keypad: box('[data-component="numeric-keypad"]'),
+      keypad: box('[data-component="answer-pad"]'),
     }
   })
 }
@@ -43,7 +43,7 @@ export async function helpLayout(page: Page) {
 /**
  * A control of the open help can be reached: scrolled into view if need be,
  * then inside the viewport and the one thing under its centre (no session
- * bar, abacus button or keypad over it)
+ * bar, abacus button or answer pad over it)
  */
 export async function expectReachable(page: Page, action: string) {
   await expectReachableEl(

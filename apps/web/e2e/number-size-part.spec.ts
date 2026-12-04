@@ -16,7 +16,7 @@
  * help overlay with 3-digit terms and a 4-digit answer, the summary card
  * with `Wider`, and the start screen's panel stretching and not ready. The
  * 390 shots are taken as a phone (touch, a phone's user agent), so the
- * on-screen keypad shows as on a kid's phone.
+ * answer pad shows as on a kid's phone.
  *
  *   PORT=3035 npx playwright test e2e/number-size-part.spec.ts --reporter=line
  */
@@ -264,7 +264,7 @@ test.describe('Number size in a session (N9.3)', () => {
     test.setTimeout(600_000)
     const made: string[] = []
     const phoneOrDesk = async (width: number) => {
-      // 390 as a phone (touch: the on-screen keypad), 1180 as a desktop
+      // 390 as a phone (touch: the answer pad), 1180 as a desktop
       const context = await browser.newContext({
         ...(width < 600 ? devices['iPhone 13'] : {}),
         viewport: { width, height: width < 600 ? 844 : 820 },
@@ -275,11 +275,11 @@ test.describe('Number size in a session (N9.3)', () => {
       const shot = async (name: string) => {
         await page.screenshot({ path: `${SHOTS}/${name}-${width}.png` })
       }
-      const keypad = page.locator('[data-component="numeric-keypad"][data-layout="portrait"]')
-      /** Types digits as the kid would: the keypad on a phone, the keys on a desktop */
+      const keypad = page.locator('[data-component="answer-pad"][data-placement="below"]')
+      /** Types digits as the kid would: the answer pad on a phone, the keys on a desktop */
       const type = async (digits: string) => {
         for (const d of digits) {
-          if (width < 600) await keypad.locator(`[data-skbtn="${d}"]`).tap()
+          if (width < 600) await keypad.locator(`[data-key="${d}"]`).tap()
           else await page.keyboard.press(d)
         }
       }
@@ -372,10 +372,14 @@ test.describe('Number size in a session (N9.3)', () => {
         const answer = async (part: number) => {
           const before = (await getPlan(request, playerId, trio.sessionId)).results.length
           await type(String(built.parts[part].slots[0].problem!.answer))
-          // The keypad has no submit key while the answer submits itself when full
-          const enter = keypad.locator('[data-skbtn="{enter}"]')
+          // A full right answer submits itself; ✓ (always on the answer pad)
+          // only while the item still waits for it
           if (width >= 600) await page.keyboard.press('Enter')
-          else if ((await enter.count()) > 0) await enter.tap()
+          else if (
+            (await getPlan(request, playerId, trio.sessionId)).results.length === before &&
+            (await keypad.getAttribute('data-enabled')) === 'true'
+          )
+            await keypad.locator('[data-key="submit"]').tap()
           await expect
             .poll(async () => (await getPlan(request, playerId, trio.sessionId)).results.length, {
               timeout: 15000,

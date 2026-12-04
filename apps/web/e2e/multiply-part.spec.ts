@@ -6,12 +6,11 @@
  * `Show me`; the help steps through to its read, closes, and the product is
  * typed right. The server judges every try and names the slip; the summary
  * names the part and draws its cards. It runs on a tablet with a keyboard
- * (1180 × 820, Submit) and on a phone (390 × 844, touch, the on-screen
- * keypad). Two more phone runs open the help on a level-1 and a level-8
+ * (1180 × 820, Enter) and on a phone (390 × 844, touch, the answer pad). Two more phone runs open the help on a level-1 and a level-8
  * problem and check, at every step and at 390 × 844 and 375 × 667, that the
  * whole card sits between the session bar and the bottom, with its close
  * button, problem line, words and Back/Next in view and clear of the
- * floating abacus button, and the keypad hidden.
+ * floating abacus button, and the answer pad hidden.
  *
  * Turns `practice_kinds.multiply` on for the run and puts it back after.
  * Screenshots go to `MU_SHOTS_DIR` when it is set.
@@ -89,7 +88,7 @@ async function getPlan(request: APIRequestContext, playerId: string, planId: str
   return (await r.json()).plan as Plan
 }
 
-/** A phone: touch, no keyboard, so the item shows the on-screen keypad */
+/** A phone: touch, no keyboard, so the kid answers on the answer pad */
 const PHONE = {
   viewport: { width: 390, height: 844 },
   userAgent: devices['iPhone 13'].userAgent,
@@ -120,12 +119,12 @@ const overlaps = (a: Box, b: Box) =>
 /**
  * The open help fits the screen: the card between the session bar and the
  * bottom; its close button, problem line and Back/Next inside it and clear
- * of the floating abacus button; no keypad
+ * of the floating abacus button; no answer pad
  */
 async function expectHelpFits(page: Page) {
   const s = session(page)
   const help = s.locator('[data-component="step-help"]')
-  await expect(page.locator('[data-component="numeric-keypad"]')).toHaveCount(0)
+  await expect(page.locator('[data-component="answer-pad"]')).toBeHidden()
   await expect(async () => {
     const { height } = page.viewportSize()!
     const bar = (await page.locator('[data-component="practice-sub-nav"]').boundingBox())!
@@ -210,15 +209,14 @@ async function typeAnswer(
   const before = (await getPlan(request, ids.playerId, ids.planId)).results.length
   const box = session(page).locator('[data-element="multiply-answer"]')
   const digits = String(value)
-  const keypad = page.locator('[data-component="numeric-keypad"][data-layout="portrait"]')
+  const keypad = page.locator('[data-component="answer-pad"]')
   if (await keypad.isVisible()) {
-    // A phone: the on-screen keypad
-    for (const d of digits) await keypad.locator(`[data-skbtn="${d}"]`).tap()
+    // The answer pad (on a desktop too, until its first key hides it)
+    for (const d of digits) await keypad.locator(`[data-key="${d}"]`).click()
     await expect(box).toHaveText(digits)
-    await keypad.locator('[data-skbtn="{enter}"]').tap()
+    await keypad.locator('[data-key="submit"]').click()
   } else {
-    // The view listens for keys once it knows the device has a keyboard: the
-    // first digit is pressed until it shows
+    // The keyboard: the first digit is pressed until it shows
     await expect(async () => {
       if (((await box.textContent()) ?? '').trim() === '') await page.keyboard.press(digits[0])
       await expect(box).toHaveText(digits[0], { timeout: 1000 })
@@ -239,8 +237,8 @@ async function stepThrough(page: Page) {
   await s.locator('[data-action="show-me"]').click()
   const help = s.locator('[data-component="step-help"]')
   await expect(help).toBeVisible()
-  // The keypad is hidden while the help is up
-  await expect(s.locator('[data-section="input-area"]')).toHaveCount(0)
+  // The answer pad yields its region while the help is up
+  await expect(page.locator('[data-component="answer-pad"]')).toBeHidden()
   const next = help.locator('[data-action="step-help-next"]')
   while (await next.isEnabled()) await next.click()
   await expect(help).toHaveAttribute('data-step-kind', 'read')
@@ -307,8 +305,8 @@ async function levelFive(page: Page, request: APIRequestContext, phone: boolean)
   await help.locator('[data-action="step-help-next"]').click()
   await shots(page, '5-show-me')
   if (phone) {
-    // The keypad: gone while the help is up
-    await expect(page.locator('[data-component="numeric-keypad"]')).toHaveCount(0)
+    // The answer pad yields its region while the help is up
+    await expect(page.locator('[data-component="answer-pad"]')).toBeHidden()
     await page.setViewportSize({ width: 375, height: 667 })
     await expectHelpFits(page)
     await shots(page, '5-show-me', '5-show-me-375x667')
@@ -422,7 +420,7 @@ test.describe('Multiply in a session (T19)', () => {
         await s.locator('[data-action="show-me"]').click()
         const help = s.locator('[data-component="step-help"]')
         await expect(help.locator('[data-element="step-help-count"]')).toHaveText(/^1 of /)
-        await expect(page.locator('[data-component="numeric-keypad"]')).toHaveCount(0)
+        await expect(page.locator('[data-component="answer-pad"]')).toBeHidden()
         console.log(
           `help layout ${size.width}x${size.height}`,
           JSON.stringify(await helpLayout(page))

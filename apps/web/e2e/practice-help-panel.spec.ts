@@ -62,8 +62,7 @@ const inputting = (page: Page) =>
 
 async function typeDigits(page: Page, size: Size, digits: string) {
   for (const d of digits) {
-    if (size.touch)
-      await page.locator(`[data-component="numeric-keypad"]:visible [data-skbtn="${d}"]`).tap()
+    if (size.touch) await page.locator(`[data-component="answer-pad"] [data-key="${d}"]`).tap()
     else await page.keyboard.press(d)
   }
 }
