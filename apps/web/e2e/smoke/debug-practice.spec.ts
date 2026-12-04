@@ -58,10 +58,13 @@ async function submitCorrectAnswer(page: Page) {
   // Wait for the problem to render
   await expect(page.locator('[data-component="vertical-problem"]')).toBeVisible({ timeout: 15000 })
 
-  // Wait for keyboard detection to resolve — the keydown handler is only registered
-  // when hasPhysicalKeyboard becomes true. The heuristic fires after 100ms, but we also
-  // need React to re-render. Wait for submit button to be actionable as a proxy.
-  await expect(page.locator('[data-action="submit"]')).toBeVisible({ timeout: 5000 })
+  // The item takes input: the answer pad is live (whether or not a key has
+  // hidden it)
+  await expect(page.locator('[data-component="answer-pad"]')).toHaveAttribute(
+    'data-enabled',
+    'true',
+    { timeout: 5000 }
+  )
   // Small additional delay for the keydown listener to be registered after state update
   await page.waitForTimeout(200)
 
