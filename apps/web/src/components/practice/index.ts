@@ -16,11 +16,9 @@ export type {
 export { SessionShell } from './session/SessionShell'
 export { AllProblemsSection } from './AllProblemsSection'
 export { ContinueSessionCard } from './ContinueSessionCard'
-// Hooks
-export {
-  useHasPhysicalKeyboard,
-  useIsTouchDevice,
-} from './input/useDeviceDetection'
+// The answer pad (A40)
+export { AnswerPad, AnswerPadCornerButton } from './input/AnswerPad'
+export { AnswerPadProvider, useAnswerPad } from './input/answerPadBinding'
 export { LiveResultsPanel } from './LiveResultsPanel'
 export { MobileResultsSummary } from './MobileResultsSummary'
 export {
@@ -42,7 +40,6 @@ export { PhotoLightbox } from './PhotoLightbox'
 export type { PhotoViewerEditorPhoto } from './PhotoViewerEditor'
 export { PhotoViewerEditor } from './PhotoViewerEditor'
 export { SessionPhotoGallery } from './SessionPhotoGallery'
-export { NumericKeypad } from './input/NumericKeypad'
 export { PracticeErrorBoundary } from './PracticeErrorBoundary'
 export type {
   RelationshipBadgeProps,

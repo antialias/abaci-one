@@ -4,13 +4,13 @@
  * Times tables' item view (multiply-divide §7.1): the line large and centred
  * in the card, `3 × 4 = ▢`, the box taking the digits typed, and at levels 6
  * and 7 the clock, a bar under the line that empties. Digits (at most two),
- * Backspace, and Enter or ✓ to submit, on the keypad or a physical keyboard;
+ * Backspace, and Enter or ✓ to submit, on the answer pad (A40) or a physical keyboard;
  * keys count only while the item is showing and listening. Time up is a try
  * with no answer (`channel.timeout`). The screen checks at once for display;
  * the verdict stored is the server's (the shell's submit).
  *
  * The frame is the other kinds': the problem card, the slide to the next
- * item, the retry badge, the feedback line, the note slot, the keypad.
+ * item, the retry badge, the feedback line, the note slot.
  */
 
 import { animated, useSpring } from '@react-spring/web'
@@ -18,8 +18,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { flushSync } from 'react-dom'
 import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
-import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
+import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ItemViewProps, TryRecordParts } from '@/components/practice/session/sessionKind'
 import { useItemClock } from '@/components/practice/session/useItemClock'
@@ -127,18 +127,6 @@ function ClockBar({
   )
 }
 
-/** A key sent to something that takes typing: a field, a list or editable text */
-export function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  if (
-    target.isContentEditable ||
-    target.closest('[contenteditable]:not([contenteditable="false"])')
-  )
-    return true
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
-}
-
 export function TimesTablesItemView({
   plan,
   historicalResults,
@@ -163,7 +151,6 @@ export function TimesTablesItemView({
     attempt,
     outgoingAttempt,
     canAcceptInput,
-    showInputArea,
     showFeedback,
     isPaused,
     isSubmitting,
@@ -301,16 +288,22 @@ export function TimesTablesItemView({
     if (now.phase === 'inputting') submitWith(now.attempt.userAnswer)
   }, [submitWith])
 
-  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
-  // Once the keypad was shown it stays (as the other kinds')
-  const keypadWasShownRef = useRef(false)
-  if (hasPhysicalKeyboard === false) keypadWasShownRef.current = true
-  const showOnScreenKeypad = hasPhysicalKeyboard === false || keypadWasShownRef.current
+  // The answer pad (A40)
+  useAnswerPad(
+    hidden
+      ? null
+      : {
+          keys: 'full',
+          enabled: listening,
+          onDigit: typeDigit,
+          onBackspace: backspace,
+          onSubmit: submit,
+        }
+  )
 
-  // A physical keyboard: digits, Backspace and Enter. Listened for until the
-  // device is known to have none (as Read the abacus's)
+  // A physical keyboard: digits, Backspace and Enter, whenever the item listens
   useEffect(() => {
-    if (hasPhysicalKeyboard === false || !listening) return
+    if (!listening) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
       // A digit typed into a field (a teacher's note, the debug panel) is not an answer
@@ -321,7 +314,7 @@ export function TimesTablesItemView({
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [hasPhysicalKeyboard, listening, typeDigit, backspace, submit])
+  }, [listening, typeDigit, backspace, submit])
 
   // No auto-pause (`autoPause` false): levels 6 and 7 run the item's own clock
   handle.current = { onResumed: () => {} }
@@ -560,18 +553,6 @@ export function TimesTablesItemView({
           </div>
         )}
       </div>
-
-      {showInputArea && !isPaused && showOnScreenKeypad && (
-        <div data-section="input-area" className={css({ flexShrink: 0 })}>
-          <NumericKeypad
-            onDigit={typeDigit}
-            onBackspace={backspace}
-            onSubmit={submit}
-            disabled={!listening}
-            currentValue={attempt.userAnswer}
-          />
-        </div>
-      )}
 
       {debug && (
         <DebugOverlay

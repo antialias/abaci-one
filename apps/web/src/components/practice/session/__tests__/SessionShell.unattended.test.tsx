@@ -37,11 +37,6 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
 vi.mock('@/hooks/useSessionPlan', () => ({
   useSetRemoteCameraSession: () => ({ mutate: vi.fn() }),
 }))
-vi.mock('../../input/NumericKeypad', () => ({ NumericKeypad: () => null }))
-vi.mock('../../input/useDeviceDetection', async (importActual) => ({
-  ...(await importActual<typeof import('../../input/useDeviceDetection')>()),
-  useHasPhysicalKeyboard: () => true,
-}))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
 const LIMIT = 5000

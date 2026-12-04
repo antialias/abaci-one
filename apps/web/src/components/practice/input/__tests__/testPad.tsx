@@ -61,7 +61,7 @@ export function renderWithAnswerPad(
   return {
     ...page,
     visibility,
-    rerender: (next: ReactElement) =>
+    rerender: (next: ReactNode) =>
       page.rerender(<AnswerPadHarness visibility={visibility}>{next}</AnswerPadHarness>),
   }
 }

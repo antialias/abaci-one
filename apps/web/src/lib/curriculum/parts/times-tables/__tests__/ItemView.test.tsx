@@ -16,7 +16,12 @@ import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
-import { isTypingTarget } from '../browser/ItemView'
+import {
+  padState,
+  pressPadKey,
+  renderWithAnswerPad,
+} from '@/components/practice/input/__tests__/testPad'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import type { TimesTablesPart } from '../content'
 
 const spring = vi.hoisted(() => ({ onRest: null as null | (() => void) }))
@@ -51,15 +56,12 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     visionConfig: { enabled: false, remoteCameraSessionId: null },
     captureTrainingColumns: vi.fn(),
     setVisionRemoteSession: vi.fn(),
+    setBottomOffset: vi.fn(),
+    setRightOffset: vi.fn(),
   }),
 }))
 vi.mock('@/hooks/useSessionPlan', () => ({
   useSetRemoteCameraSession: () => ({ mutate: vi.fn() }),
-}))
-vi.mock('@/components/practice/input/NumericKeypad', () => ({ NumericKeypad: () => null }))
-vi.mock('@/components/practice/input/useDeviceDetection', async (importActual) => ({
-  ...(await importActual<typeof import('@/components/practice/input/useDeviceDetection')>()),
-  useHasPhysicalKeyboard: () => true,
 }))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
@@ -87,7 +89,7 @@ function timesTablesPlan(level: number): SessionPlan {
 
 type Sent = { outcome?: string; studentAnswer: number; slotId: string }
 
-function renderView({ covered = false, level = 6 } = {}) {
+function renderView({ covered = false, level = 6, pad = false } = {}) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const ui = (c: boolean) => (
     <QueryClientProvider client={client}>
@@ -102,7 +104,7 @@ function renderView({ covered = false, level = 6 } = {}) {
   )
   const client = new QueryClient()
   const plan = timesTablesPlan(level)
-  const page = render(ui(covered))
+  const page = (pad ? renderWithAnswerPad : render)(ui(covered))
   return { onAnswer, cover: (c: boolean) => page.rerender(ui(c)) }
 }
 
@@ -164,6 +166,21 @@ describe('TimesTablesItemView — the box, then Enter, once', () => {
     expect(onAnswer).toHaveBeenCalledTimes(1)
     expect(onAnswer.mock.calls[0][0]).toMatchObject({ slotId: 't0', studentAnswer: 6 })
     expect(onAnswer.mock.calls[0][0].outcome).not.toBe('timeout')
+  })
+
+  it('the answer pad: digits, ⌫ and ✓ while the item listens; an empty ✓ sends nothing', () => {
+    const { onAnswer } = renderView({ pad: true })
+    expect(padState()).toEqual({ keys: 'full', enabled: true, collapsed: false })
+    pressPadKey('submit')
+    expect(onAnswer).not.toHaveBeenCalled()
+    pressPadKey('1')
+    pressPadKey('3')
+    pressPadKey('backspace')
+    pressPadKey('2')
+    expect(box()).toBe('12')
+    pressPadKey('submit')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(padState().enabled).toBe(false)
   })
 
   it('an empty box sends nothing; letters are not taken', () => {

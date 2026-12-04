@@ -2,8 +2,9 @@
 
 /**
  * Multiply's item view (multiply-divide §7.2, §8, §10; concepts 1, 3, 4, 5):
- * the problem, large and horizontal (`23 × 4`), the answer box, the shared
- * keypad. The kid works on the real abacus. The screen checks at once for
+ * the problem, large and horizontal (`23 × 4`), the answer box, typed on
+ * the answer pad (A40; its region yields to the step help while that is
+ * open). The kid works on the real abacus. The screen checks at once for
  * display; the verdict stored is the server's (the shell's submit).
  *
  * Wrong with rounds left: `Not quite.` and the slip line when one is named
@@ -21,8 +22,7 @@ import { animated, useSpring } from '@react-spring/web'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
-import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
+import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
 import { SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ItemViewProps } from '@/components/practice/session/sessionKind'
 import { StepHelp } from '@/components/practice/session/StepHelp'
@@ -215,7 +215,6 @@ export function MultiplyItemView({
     attempt,
     outgoingAttempt,
     canAcceptInput,
-    showInputArea,
     showFeedback,
     isPaused,
     isSubmitting,
@@ -326,15 +325,29 @@ export function MultiplyItemView({
     touch()
   }, [touch])
 
-  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
-  // Once the keypad was shown it stays (as arithmetic's)
-  const keypadWasShownRef = useRef(false)
-  if (hasPhysicalKeyboard === false) keypadWasShownRef.current = true
-  const showOnScreenKeypad = hasPhysicalKeyboard === false || keypadWasShownRef.current
+  // The answer pad (A40): a key restarts the idle clock; while StepHelp is
+  // open the pad's region yields to it
+  useAnswerPad(
+    hidden
+      ? null
+      : {
+          keys: helpOpen ? 'none' : 'full',
+          enabled: canAcceptInput && !helpOpen && !isSubmitting,
+          onDigit: (d) => {
+            touch()
+            handleDigit(d)
+          },
+          onBackspace: () => {
+            touch()
+            handleBackspace()
+          },
+          onSubmit: handleSubmit,
+        }
+  )
 
   // A physical keyboard: digits, Backspace, Enter; the help owns the keys while open
   useEffect(() => {
-    if (hasPhysicalKeyboard === false || !canAcceptInput || helpOpen) return
+    if (!canAcceptInput || helpOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault()
@@ -348,7 +361,7 @@ export function MultiplyItemView({
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [hasPhysicalKeyboard, canAcceptInput, helpOpen, handleBackspace, handleSubmit, handleDigit])
+  }, [canAcceptInput, helpOpen, handleBackspace, handleSubmit, handleDigit])
 
   // The idle pause (§10): only while the item shows and the tab is visible
   const tabVisible = useTabVisible()
@@ -611,62 +624,6 @@ export function MultiplyItemView({
           </div>
         )}
       </SorobanProblemArea>
-
-      {showInputArea && !isPaused && !helpOpen && (
-        <div data-section="input-area" className={css({ flexShrink: 0 })}>
-          {!showOnScreenKeypad && (
-            <div
-              className={css({
-                display: 'flex',
-                justifyContent: 'center',
-                marginBottom: '0.75rem',
-                minHeight: '48px',
-              })}
-            >
-              <button
-                type="button"
-                data-action="submit"
-                onClick={handleSubmit}
-                disabled={!canAcceptInput || isSubmitting || attempt.userAnswer.length === 0}
-                className={css({
-                  padding: '0.75rem 2rem',
-                  fontSize: '1.125rem',
-                  fontWeight: 'bold',
-                  borderRadius: '8px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  backgroundColor: 'blue.500',
-                  color: 'white',
-                  _hover: { backgroundColor: 'blue.600' },
-                  _disabled: {
-                    cursor: 'not-allowed',
-                    backgroundColor: isDark ? 'gray.700' : 'gray.300',
-                    color: isDark ? 'gray.400' : 'gray.500',
-                  },
-                })}
-              >
-                Submit
-              </button>
-            </div>
-          )}
-          {showOnScreenKeypad && (
-            <NumericKeypad
-              onDigit={(d) => {
-                touch()
-                handleDigit(d)
-              }}
-              onBackspace={() => {
-                touch()
-                handleBackspace()
-              }}
-              onSubmit={handleSubmit}
-              disabled={isSubmitting}
-              currentValue={attempt.userAnswer}
-              showSubmitButton
-            />
-          )}
-        </div>
-      )}
 
       {debug && (
         <DebugOverlay

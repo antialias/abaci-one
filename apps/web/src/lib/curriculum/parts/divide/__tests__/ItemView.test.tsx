@@ -17,6 +17,12 @@ import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculato
 import type { BroadcastState } from '@/components/practice/session/types'
 import type { SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
+import {
+  padKey,
+  padState,
+  pressPadKey,
+  renderWithAnswerPad,
+} from '@/components/practice/input/__tests__/testPad'
 import { answerOfBoxes, lastTimeOf } from '../browser/ItemView'
 import type { DividePart } from '../content'
 import { divideIdleMs } from '../levels'
@@ -53,15 +59,12 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     visionConfig: { enabled: false, remoteCameraSessionId: null },
     captureTrainingColumns: vi.fn(),
     setVisionRemoteSession: vi.fn(),
+    setBottomOffset: vi.fn(),
+    setRightOffset: vi.fn(),
   }),
 }))
 vi.mock('@/hooks/useSessionPlan', () => ({
   useSetRemoteCameraSession: () => ({ mutate: vi.fn() }),
-}))
-vi.mock('@/components/practice/input/NumericKeypad', () => ({ NumericKeypad: () => null }))
-vi.mock('@/components/practice/input/useDeviceDetection', async (importActual) => ({
-  ...(await importActual<typeof import('@/components/practice/input/useDeviceDetection')>()),
-  useHasPhysicalKeyboard: () => true,
 }))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
@@ -107,6 +110,8 @@ function renderView(
     plan?: SessionPlan
     historicalResults?: SlotResult[]
     onBroadcastStateChange?: (s: BroadcastState | null) => void
+    /** The session's answer pad in the tree (A40) */
+    pad?: boolean
   } = {}
 ) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
@@ -123,7 +128,9 @@ function renderView(
       />
     </QueryClientProvider>
   )
-  const { rerender } = render(view(opts.plan ?? dividePlan(level)))
+  const { rerender } = (opts.pad ? renderWithAnswerPad : render)(
+    view(opts.plan ?? dividePlan(level))
+  )
   return { onAnswer, rerender: (plan: SessionPlan) => rerender(view(plan)) }
 }
 
@@ -410,6 +417,40 @@ describe('DivideItemView — Show me (DV-H1)', () => {
     })
     expect(area.getAttribute('data-help')).toBe('closed')
     expect(q('[data-component="step-help"]')).toBeNull()
+  })
+
+  it("the answer pad: ✓ is Enter; while Show me is open the pad's region yields to it", () => {
+    const plan = {
+      ...dividePlan(5),
+      partStates: {
+        '0': {
+          slotIndex: 2,
+          retry: {
+            currentEpoch: 1,
+            pendingRetries: [],
+            currentEpochItems: [{ slotId: 'd0', originalSlotIndex: 0, epochNumber: 1 }],
+            currentRetryIndex: 0,
+          },
+        },
+      },
+    } as unknown as SessionPlan
+    renderView(5, { plan, pad: true })
+    tick(RETRY_TRANSITION_COUNTDOWN_MS + 1000)
+    expect(padState()).toEqual({ keys: 'full', enabled: true, collapsed: false })
+    expect(padKey('submit')?.hasAttribute('disabled')).toBe(false)
+    pressPadKey('3')
+    pressPadKey('submit')
+    expect(box('quotient')?.textContent).toBe('3')
+    expect(box('remainder')?.getAttribute('data-focused')).toBe('true')
+
+    act(() => {
+      fireEvent.click(q('[data-action="divide-show-me"]') as Element)
+    })
+    expect(padState()).toEqual({ keys: 'none', enabled: false, collapsed: true })
+    act(() => {
+      fireEvent.click(q('[data-action="step-help-close"]') as Element)
+    })
+    expect(padState()).toEqual({ keys: 'full', enabled: true, collapsed: false })
   })
 })
 

@@ -15,8 +15,7 @@ import { TryPreviewProblem } from '@/lib/curriculum/parts/browser-registry'
 import { presentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../styled-system/css'
 import { AbacusDock } from './input/AbacusDock'
-import { NumericKeypad } from './input/NumericKeypad'
-import { useHasPhysicalKeyboard } from './input/useDeviceDetection'
+import { useAnswerPad } from './input/answerPadBinding'
 
 export interface PracticePreviewProps {
   /** The problem slot to practice */
@@ -87,12 +86,21 @@ export function PracticePreview({
     setWasCorrect(null)
   }, [])
 
-  // Physical keyboard support
-  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
   const canAcceptInput = !isSubmitted && correctAnswer !== undefined
 
+  // The session's answer pad (A40): "practice this problem" types on the
+  // same keys in the same place as the session
+  useAnswerPad({
+    keys: 'full',
+    enabled: canAcceptInput,
+    onDigit: handleDigit,
+    onBackspace: handleBackspace,
+    onSubmit: handleSubmit,
+  })
+
+  // Physical keyboard support
   useEffect(() => {
-    if (!hasPhysicalKeyboard || !canAcceptInput) return
+    if (!canAcceptInput) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
       // Handle digit keys (0-9)
@@ -119,7 +127,7 @@ export function PracticePreview({
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [hasPhysicalKeyboard, canAcceptInput, handleDigit, handleBackspace, handleSubmit, userAnswer])
+  }, [canAcceptInput, handleDigit, handleBackspace, handleSubmit, userAnswer])
 
   // If no problem generated yet, show a message
   if (!problem) {
@@ -370,15 +378,6 @@ export function PracticePreview({
           >
             {userAnswer || '_'}
           </div>
-
-          {/* Numpad */}
-          <NumericKeypad
-            onDigit={handleDigit}
-            onBackspace={handleBackspace}
-            onSubmit={handleSubmit}
-            disabled={!userAnswer}
-            showSubmitButton={true}
-          />
         </div>
       )}
 

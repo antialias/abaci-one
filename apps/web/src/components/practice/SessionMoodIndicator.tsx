@@ -10,7 +10,7 @@ import {
 } from '@/hooks/useSessionTimeEstimate'
 import { calculateStreak } from '@/lib/calculateStreak'
 import { css } from '../../../styled-system/css'
-import { useIsTouchDevice } from './input/useDeviceDetection'
+import { useIsTouchDevice } from '@/hooks/useDeviceCapabilities'
 import { SpeedMeter } from './SpeedMeter'
 
 export interface SessionMoodIndicatorProps {

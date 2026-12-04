@@ -16,15 +16,17 @@
  * `max(90 s, 3 × secondsPerItem)` while the item shows pauses the session.
  *
  * The frame is the other kinds': the problem card, the slide to the next
- * item, the retry badge, the feedback, the note slot, the keypad.
+ * item, the retry badge, the feedback, the note slot; the answer pad's
+ * binding (A40), whose ✓ is Enter. While StepHelp is open the pad's region
+ * yields to it (`keys: 'none'`).
  */
 
 import { animated, useSpring } from '@react-spring/web'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
-import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
+import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import type { ItemViewProps, TryRecordParts } from '@/components/practice/session/sessionKind'
 import { StepHelp } from '@/components/practice/session/StepHelp'
 import { SorobanProblemArea } from '../../soroban/browser/ProblemArea'
@@ -69,18 +71,6 @@ function useDocumentVisible(): boolean {
     return () => document.removeEventListener('visibilitychange', onChange)
   }, [])
   return visible
-}
-
-/** A key sent to something that takes typing: a field, a list or editable text */
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  if (
-    target.isContentEditable ||
-    target.closest('[contenteditable]:not([contenteditable="false"])')
-  )
-    return true
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
 }
 
 const QUOTIENT_TEXT = new RegExp(`^\\d{1,${MAX_ANSWER_DIGITS}}$`)
@@ -144,7 +134,6 @@ export function DivideItemView({
     attempt,
     outgoingAttempt,
     canAcceptInput,
-    showInputArea,
     showFeedback,
     isPaused,
     isSubmitting,
@@ -293,19 +282,6 @@ export function DivideItemView({
     [listening, helpOpen, showRemainder, phase, touch, edit]
   )
 
-  // The Submit button (a physical keyboard's screen) submits from either
-  // box; the keypad's ✓ is Enter, as the keypad has no other
-  const handleCheck = useCallback(() => {
-    if (!listening || helpOpen || phase.phase !== 'inputting') return
-    touch()
-    // Nothing in the quotient: stay there, nothing else (as Enter)
-    if (phase.attempt.quotient === '') {
-      if (phase.attempt.focus !== 'quotient') edit((a) => ({ ...a, focus: 'quotient' }))
-      return
-    }
-    submitAttempt(phase.attempt)
-  }, [listening, helpOpen, phase, touch, edit, submitAttempt])
-
   const focusBox = useCallback(
     (box: DivideBox) => {
       if (!listening || helpOpen) return
@@ -323,16 +299,24 @@ export function DivideItemView({
     setHelpFor(tryId)
   }, [tryId, worked, touch, edit])
 
-  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
-  // Once the keypad was shown it stays (as the other kinds')
-  const keypadWasShownRef = useRef(false)
-  if (hasPhysicalKeyboard === false) keypadWasShownRef.current = true
-  const showOnScreenKeypad = hasPhysicalKeyboard === false || keypadWasShownRef.current
+  // The answer pad (A40): ✓ is Enter (the mock's "✓ puts the number in the
+  // waiting box"); while StepHelp is open the pad's region yields to it
+  useAnswerPad(
+    hidden
+      ? null
+      : {
+          keys: helpOpen ? 'none' : 'full',
+          enabled: listening && !helpOpen,
+          onDigit: handleDigit,
+          onBackspace: handleBackspace,
+          onSubmit: handleEnter,
+        }
+  )
 
-  // A physical keyboard: digits, Backspace, Enter. Listened for until the
-  // device is known to have none; the help takes its own keys while open
+  // A physical keyboard: digits, Backspace, Enter; the help takes its own
+  // keys while open
   useEffect(() => {
-    if (hasPhysicalKeyboard === false || !listening || helpOpen) return
+    if (!listening || helpOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
       // A digit typed into a field (a teacher's note, the debug panel) is not an answer
@@ -352,7 +336,6 @@ export function DivideItemView({
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [
-    hasPhysicalKeyboard,
     listening,
     helpOpen,
     handleBackspace,
@@ -696,54 +679,6 @@ export function DivideItemView({
           </>
         )}
       </SorobanProblemArea>
-
-      {showInputArea && !isPaused && !helpOpen && (
-        <div data-section="input-area" className={css({ flexShrink: 0 })}>
-          {showOnScreenKeypad ? (
-            <NumericKeypad
-              onDigit={handleDigit}
-              onBackspace={handleBackspace}
-              onSubmit={handleEnter}
-              disabled={!listening}
-              showSubmitButton
-            />
-          ) : (
-            <div
-              className={css({
-                display: 'flex',
-                justifyContent: 'center',
-                marginBottom: '0.75rem',
-                minHeight: '48px',
-              })}
-            >
-              <button
-                type="button"
-                data-action="submit"
-                onClick={handleCheck}
-                disabled={!listening || attempt.quotient.length === 0}
-                className={css({
-                  padding: '0.75rem 2rem',
-                  fontSize: '1.125rem',
-                  fontWeight: 'bold',
-                  borderRadius: '8px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  backgroundColor: 'blue.500',
-                  color: 'white',
-                  _hover: { backgroundColor: 'blue.600' },
-                  _disabled: {
-                    cursor: 'not-allowed',
-                    backgroundColor: isDark ? 'gray.700' : 'gray.300',
-                    color: isDark ? 'gray.400' : 'gray.500',
-                  },
-                })}
-              >
-                Submit
-              </button>
-            </div>
-          )}
-        </div>
-      )}
 
       {debug && (
         <DebugOverlay
