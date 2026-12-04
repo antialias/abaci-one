@@ -42,7 +42,8 @@ export interface PracticeHelpOverlayProps {
   visible?: boolean
   /**
    * The scrolling box the help sits in (the item card): the bead bubble
-   * keeps inside it, and hides while its bead is scrolled out of it
+   * keeps inside it, and hides while its bead is scrolled out of it, or
+   * while the help abacus's top is (see `abacusTopInView`)
    */
   tooltipBoundary?: HTMLElement | null
 }
@@ -192,6 +193,27 @@ export function PracticeHelpOverlay({
     return null
   }, [sequence, currentStepIndex])
 
+  // The help abacus's top edge in the card's visible box. Scrolled past it
+  // (the kid reading the help panel below), the bead can still show at the
+  // card's top while the bubble beside it has no room above the panel: kept
+  // inside the card, it would slide down over the panel and its ✕. So the
+  // bubble hides until the abacus's top is back in view (A41).
+  const topSentinelRef = useRef<HTMLDivElement>(null)
+  const [abacusTopInView, setAbacusTopInView] = useState(true)
+  useEffect(() => {
+    const sentinel = topSentinelRef.current
+    if (!tooltipBoundary || !sentinel || typeof IntersectionObserver === 'undefined') {
+      setAbacusTopInView(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => setAbacusTopInView(entry.isIntersecting),
+      { root: tooltipBoundary }
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [tooltipBoundary])
+
   // Calculate tooltip positioning using shared utility
   const tooltipPositioning = useMemo(() => {
     if (currentPhase !== 'bead-tooltip' || isAtTarget) return null
@@ -202,6 +224,7 @@ export function PracticeHelpOverlay({
   const tooltipOverlay: AbacusOverlay | undefined = useMemo(() => {
     // Suppress tooltip when overlay is being dismissed (visible=false)
     if (!visible) return undefined
+    if (!abacusTopInView) return undefined
 
     // Show tooltip in bead-tooltip phase with instructions, or when celebrating
     const showCelebration = isAtTarget
@@ -241,6 +264,7 @@ export function PracticeHelpOverlay({
     }
   }, [
     visible,
+    abacusTopInView,
     tooltipBoundary,
     tooltipPositioning,
     isAtTarget,
@@ -299,6 +323,19 @@ export function PracticeHelpOverlay({
         position: 'relative',
       })}
     >
+      {/* The abacus's top edge, watched in the card (abacusTopInView) */}
+      <div
+        ref={topSentinelRef}
+        aria-hidden="true"
+        className={css({
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '1px',
+          height: '1px',
+          pointerEvents: 'none',
+        })}
+      />
       {/* Interactive abacus with bead arrows - just the abacus, no extra UI */}
       <HelpAbacus
         currentValue={currentValue}
