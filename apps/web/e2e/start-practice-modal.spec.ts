@@ -776,7 +776,13 @@ test.describe('the start screen on the saved plan', () => {
         await expect(problem.or(transition).first()).toBeVisible({ timeout: 15_000 })
         if (await transition.isVisible()) break
         // As abacus-notice-after-break.spec.ts answers: the input is ready, then digit by digit
-        await expect(page.locator('[data-action="submit"]')).toBeVisible({ timeout: 5_000 })
+        // The item takes input: the answer pad is live (whether or not a key has
+        // hidden it)
+        await expect(page.locator('[data-component="answer-pad"]')).toHaveAttribute(
+          'data-enabled',
+          'true',
+          { timeout: 5_000 }
+        )
         await page.waitForTimeout(200)
         const value = await problem.getAttribute('data-correct-answer')
         expect(value).toBeTruthy()

@@ -15,6 +15,11 @@ import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
+import {
+  padState,
+  pressPadKey,
+  renderWithAnswerPad,
+} from '@/components/practice/input/__tests__/testPad'
 import type { ReadAbacusPart } from '../content'
 import { readAbacusLevel } from '../levels'
 import { readAbacusItemOf } from '../plan'
@@ -51,15 +56,12 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     visionConfig: { enabled: false, remoteCameraSessionId: null },
     captureTrainingColumns: vi.fn(),
     setVisionRemoteSession: vi.fn(),
+    setBottomOffset: vi.fn(),
+    setRightOffset: vi.fn(),
   }),
 }))
 vi.mock('@/hooks/useSessionPlan', () => ({
   useSetRemoteCameraSession: () => ({ mutate: vi.fn() }),
-}))
-vi.mock('@/components/practice/input/NumericKeypad', () => ({ NumericKeypad: () => null }))
-vi.mock('@/components/practice/input/useDeviceDetection', async (importActual) => ({
-  ...(await importActual<typeof import('@/components/practice/input/useDeviceDetection')>()),
-  useHasPhysicalKeyboard: () => true,
 }))
 // The picture is the abacus drawing; a stand-in keeps the test on the frame
 vi.mock('../browser/Picture', () => ({
@@ -98,7 +100,7 @@ function readPlan(level: number): SessionPlan {
 
 type Sent = { studentAnswer: number; slotId: string; payload?: { kind: string; again?: number } }
 
-function renderView(level = 5) {
+function renderView(level = 5, { pad = false } = {}) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const client = new QueryClient()
   const plan = readPlan(level)
@@ -114,7 +116,7 @@ function renderView(level = 5) {
       />
     </QueryClientProvider>
   )
-  const page = render(ui(false))
+  const page = (pad ? renderWithAnswerPad : render)(ui(false))
   return { onAnswer, pause: () => page.rerender(ui(true)) }
 }
 
@@ -252,6 +254,18 @@ describe('ReadAbacusItemView at level 5 — Again (A38)', () => {
     expect(root()?.getAttribute('data-phase')).toBe('inputting')
     tick(3 * 60_000)
     expect(root()?.getAttribute('data-phase')).toBe('paused')
+  })
+
+  it('the answer pad: bound while the item listens, dimmed under a pause; ✓ on empty sends nothing', () => {
+    const { onAnswer, pause } = renderView(5, { pad: true })
+    expect(padState()).toEqual({ keys: 'full', enabled: true, collapsed: false })
+    pressPadKey('submit')
+    expect(onAnswer).not.toHaveBeenCalled()
+    pressPadKey('1')
+    pressPadKey('2')
+    expect(answerShown()).toBe('12')
+    pause()
+    expect(padState()).toEqual({ keys: 'full', enabled: false, collapsed: false })
   })
 
   it('keeps the digits typed and takes typing while the picture is up again', () => {

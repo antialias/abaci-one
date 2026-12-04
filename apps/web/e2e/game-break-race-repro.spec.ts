@@ -16,7 +16,13 @@ async function cleanupPlayer(request: APIRequestContext, playerId: string) {
 async function submitCurrentCorrectAnswer(page: Page) {
   const problem = page.locator('[data-component="vertical-problem"]')
   await expect(problem).toBeVisible({ timeout: 15000 })
-  await expect(page.locator('[data-action="submit"]')).toBeVisible({ timeout: 5000 })
+  // The item takes input: the answer pad is live (whether or not a key has
+  // hidden it)
+  await expect(page.locator('[data-component="answer-pad"]')).toHaveAttribute(
+    'data-enabled',
+    'true',
+    { timeout: 5000 }
+  )
   await page.waitForTimeout(200)
 
   const value = await problem.getAttribute('data-correct-answer')

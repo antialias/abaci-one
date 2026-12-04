@@ -386,16 +386,10 @@ export function MyAbacus() {
     const viewportHeight = window.innerHeight
     const buttonSize = viewportWidth >= 768 ? 100 : 60
     const margin = viewportWidth >= 768 ? 24 : 16
-    // Check if we're in landscape mode on a small screen (where keypad is on the right)
-    const isLandscapeSmallScreen = window.matchMedia(
-      '(orientation: landscape) and (max-height: 500px)'
-    ).matches
-    // In landscape small screen: rightOffset applies, bottomOffset doesn't
-    // In portrait/large landscape: bottomOffset applies, rightOffset doesn't
-    const effectiveRightOffset = isLandscapeSmallScreen ? rightOffset : 0
-    const effectiveBottomOffset = isLandscapeSmallScreen ? 0 : bottomOffset
-    const buttonX = viewportWidth - buttonSize - margin - effectiveRightOffset
-    const buttonY = viewportHeight - buttonSize - margin - effectiveBottomOffset
+    // The answer pad sets one offset for where it sits (below: bottom, to
+    // the right: right) and zero for the other, so both apply as they are
+    const buttonX = viewportWidth - buttonSize - margin - rightOffset
+    const buttonY = viewportHeight - buttonSize - margin - bottomOffset
 
     const buttonScale = 0.35
 
@@ -668,18 +662,19 @@ export function MyAbacus() {
           data-dockable={isDockable ? 'true' : undefined}
           onClick={isOpen || isHeroMode ? undefined : dock ? handleDockClick : toggle}
           style={
-            // In button mode, position with offset for on-screen keyboards
-            // Portrait: bottomOffset moves button up
-            // Landscape (small screens): rightOffset moves button left (handled via CSS media query below)
+            // In button mode, clear of the answer pad: it sets whichever
+            // offset is its side (below: bottom, to the right: right)
             !isOpen && !isHeroMode
               ? ({
-                  // Set CSS custom properties for use in media queries
                   '--abacus-bottom-offset': `${bottomOffset}px`,
                   '--abacus-right-offset': `${rightOffset}px`,
                   bottom:
                     bottomOffset > 0
                       ? `calc(1rem + ${bottomOffset}px)` // base: 1rem (16px) + offset
-                      : undefined,
+                      : rightOffset > 0
+                        ? 'calc(1rem + env(safe-area-inset-bottom, 0px))' // the pad's bottom lift
+                        : undefined,
+                  right: rightOffset > 0 ? `calc(1rem + ${rightOffset}px)` : undefined,
                 } as React.CSSProperties)
               : undefined
           }
@@ -687,7 +682,10 @@ export function MyAbacus() {
             position: isHeroMode ? 'absolute' : 'fixed',
             zIndex: 102,
             cursor: isOpen || isHeroMode ? 'default' : 'pointer',
-            transition: 'all 0.6s cubic-bezier(0.4, 0, 0.2, 1)',
+            // Not bottom or right: the answer pad's offsets apply at once, so
+            // the button never glides over the pad's keys as the pad comes back
+            transition:
+              'top 0.6s cubic-bezier(0.4, 0, 0.2, 1), left 0.6s cubic-bezier(0.4, 0, 0.2, 1), transform 0.6s cubic-bezier(0.4, 0, 0.2, 1)',
             // Hide when printing
             _print: { display: 'none' },
             // Three modes: hero (absolute - scrolls with document), button (fixed), open (fixed)
@@ -708,8 +706,9 @@ export function MyAbacus() {
                 : {
                     // Button mode: fixed to bottom-right corner
                     // bottomOffset is added via inline style when needed, otherwise use CSS default
-                    bottom: bottomOffset > 0 ? undefined : { base: '4', md: '6' },
-                    right: { base: '4', md: '6' },
+                    bottom:
+                      bottomOffset > 0 || rightOffset > 0 ? undefined : { base: '4', md: '6' },
+                    right: rightOffset > 0 ? undefined : { base: '4', md: '6' },
                     transform: 'translate(0, 0)',
                   }),
           })}
@@ -889,13 +888,6 @@ export function MyAbacus() {
             @keyframes pulseDock {
               0%, 100% { box-shadow: 0 8px 32px rgba(34, 211, 238, 0.5); }
               50% { box-shadow: 0 12px 48px rgba(34, 211, 238, 0.8); }
-            }
-            /* Landscape mode on small screens: position abacus left of the right-side keypad */
-            @media (orientation: landscape) and (max-height: 500px) {
-              [data-component="my-abacus"][data-mode="button"] {
-                right: calc(1rem + var(--abacus-right-offset, 0px)) !important;
-                bottom: 1rem !important;
-              }
             }
           `,
         }}

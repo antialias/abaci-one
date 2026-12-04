@@ -2,8 +2,8 @@
 
 /**
  * Read the abacus's item view (practice-kinds §5.2): the number on the
- * abacus, drawn read-only, the digits the kid types under it on the shared
- * keypad, and the feedback. At the levels that hide (5 to 9) the abacus is
+ * abacus, drawn read-only, the digits the kid types under it on the answer
+ * pad (A40), and the feedback. At the levels that hide (5 to 9) the abacus is
  * always there and only its beads flash (A38.1): they wait for the slide to
  * the item to end, hide after their time, and an Again button beside the
  * answer shows them once more (A38); the count goes out with the answer. The
@@ -11,7 +11,7 @@
  * shell's submit).
  *
  * The frame is arithmetic's: the problem card, the slide to the next item,
- * the retry badge, the feedback line, the note slot, the keypad.
+ * the retry badge, the feedback line, the note slot.
  */
 
 import { animated, useSpring } from '@react-spring/web'
@@ -19,8 +19,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { flushSync } from 'react-dom'
 import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
-import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
+import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
 import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ItemViewProps } from '@/components/practice/session/sessionKind'
 import { getActivePhase, type TryResult } from '@/components/practice/session/useTryLifecycle'
@@ -32,6 +31,7 @@ import { readAbacusLevel } from '../levels'
 import { ReadAbacusPicture } from './Picture'
 import type { ReadAttempt, ReadOutgoing, ReadTryItem } from './types'
 import { usePictureClock } from './usePictureClock'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 
 /** The widest number any level shows */
 const MAX_DIGITS = 4
@@ -229,19 +229,25 @@ export function ReadAbacusItemView({
     [phase, setPhase, submitAttempt]
   )
 
-  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
-  // Once the keypad was shown it stays (as arithmetic's)
-  const keypadWasShownRef = useRef(false)
-  if (hasPhysicalKeyboard === false) keypadWasShownRef.current = true
-  const showOnScreenKeypad = hasPhysicalKeyboard === false || keypadWasShownRef.current
+  // The answer pad (A40)
+  useAnswerPad(
+    hidden
+      ? null
+      : {
+          keys: 'full',
+          enabled: showInputArea && !isPaused && canAcceptInput && !isSubmitting,
+          onDigit: handleDigit,
+          onBackspace: handleBackspace,
+          onSubmit: handleSubmit,
+        }
+  )
 
-  // A physical keyboard: digits, Backspace, Enter. Listened for until the
-  // device is known to have none: a key pressed is a keyboard, so the first
-  // digit typed while detection runs (this view mounts at the part's start)
-  // is kept, not lost
+  // A physical keyboard: digits, Backspace, Enter, whenever the item listens
   useEffect(() => {
-    if (hasPhysicalKeyboard === false || !canAcceptInput) return
+    if (!canAcceptInput) return
     const onKeyDown = (e: KeyboardEvent) => {
+      // A text field keeps its own keys (the shared rule, A40)
+      if (isTypingTarget(e.target)) return
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault()
         handleBackspace()
@@ -254,7 +260,7 @@ export function ReadAbacusItemView({
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [hasPhysicalKeyboard, canAcceptInput, handleBackspace, handleSubmit, handleDigit])
+  }, [canAcceptInput, handleBackspace, handleSubmit, handleDigit])
 
   // Auto-pause (the presentation's `autoPause`): no key for the threshold
   // pauses the session, as arithmetic's does; a key, a look again or a resume
@@ -336,7 +342,9 @@ export function ReadAbacusItemView({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
+          // Content taller than the card (a short screen) scrolls from its top
+          // rather than being cut off; the auto margins centre it when it fits
+          justifyContent: 'flex-start',
           gap: { base: '0.75rem', md: '1rem' },
           flex: '1 1 100%',
           minHeight: 0,
@@ -345,7 +353,10 @@ export function ReadAbacusItemView({
           backgroundColor: isDark ? 'gray.800' : 'white',
           borderRadius: '16px',
           boxShadow: 'md',
-          overflow: 'hidden',
+          overflowX: 'hidden',
+          overflowY: 'auto',
+          '& > :first-child': { marginTop: 'auto' },
+          '& > :last-child': { marginBottom: 'auto' },
         })}
       >
         {/* The shell's do-over banner */}
@@ -378,6 +389,7 @@ export function ReadAbacusItemView({
             justifyContent: 'center',
             width: '100%',
             minHeight: 0,
+            flexShrink: 0,
           })}
         >
           <animated.div
@@ -548,56 +560,6 @@ export function ReadAbacusItemView({
           </div>
         )}
       </div>
-
-      {showInputArea && !isPaused && (
-        <div data-section="input-area" className={css({ flexShrink: 0 })}>
-          {!showOnScreenKeypad && (
-            <div
-              className={css({
-                display: 'flex',
-                justifyContent: 'center',
-                marginBottom: '0.75rem',
-                minHeight: '48px',
-              })}
-            >
-              <button
-                type="button"
-                data-action="submit"
-                onClick={handleSubmit}
-                disabled={!canAcceptInput || isSubmitting || attempt.userAnswer.length === 0}
-                className={css({
-                  padding: '0.75rem 2rem',
-                  fontSize: '1.125rem',
-                  fontWeight: 'bold',
-                  borderRadius: '8px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  backgroundColor: 'blue.500',
-                  color: 'white',
-                  _hover: { backgroundColor: 'blue.600' },
-                  _disabled: {
-                    cursor: 'not-allowed',
-                    backgroundColor: isDark ? 'gray.700' : 'gray.300',
-                    color: isDark ? 'gray.400' : 'gray.500',
-                  },
-                })}
-              >
-                Submit
-              </button>
-            </div>
-          )}
-          {showOnScreenKeypad && (
-            <NumericKeypad
-              onDigit={handleDigit}
-              onBackspace={handleBackspace}
-              onSubmit={handleSubmit}
-              disabled={isSubmitting}
-              currentValue={attempt.userAnswer}
-              showSubmitButton
-            />
-          )}
-        </div>
-      )}
 
       {debug && (
         <DebugOverlay

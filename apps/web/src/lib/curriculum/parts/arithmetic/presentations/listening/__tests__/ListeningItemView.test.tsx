@@ -15,6 +15,11 @@ import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
+import {
+  padState,
+  pressPadKey,
+  renderWithAnswerPad,
+} from '@/components/practice/input/__tests__/testPad'
 import type { PlayerDeps } from '../browser/player'
 import { PREPARE_LIMIT_MS } from '../browser/useListeningGate'
 import { FakeClock, FakeSpeech, fakeDeps } from './fakeAudio'
@@ -38,15 +43,12 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     visionConfig: { enabled: false, remoteCameraSessionId: null },
     captureTrainingColumns: vi.fn(),
     setVisionRemoteSession: vi.fn(),
+    setBottomOffset: vi.fn(),
+    setRightOffset: vi.fn(),
   }),
 }))
 vi.mock('@/hooks/useSessionPlan', () => ({
   useSetRemoteCameraSession: () => ({ mutate: vi.fn() }),
-}))
-vi.mock('@/components/practice/input/NumericKeypad', () => ({ NumericKeypad: () => null }))
-vi.mock('@/components/practice/input/useDeviceDetection', async (importActual) => ({
-  ...(await importActual<typeof import('@/components/practice/input/useDeviceDetection')>()),
-  useHasPhysicalKeyboard: () => true,
 }))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
@@ -87,7 +89,7 @@ function listeningPlan(): SessionPlan {
 
 type Sent = { studentAnswer: number; slotId: string; payload?: Record<string, unknown> }
 
-function renderView(first: { covered?: boolean; pause?: boolean } = {}) {
+function renderView(first: { covered?: boolean; pause?: boolean } = {}, { pad = false } = {}) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const client = new QueryClient()
   const plan = listeningPlan()
@@ -104,7 +106,7 @@ function renderView(first: { covered?: boolean; pause?: boolean } = {}) {
       />
     </QueryClientProvider>
   )
-  const page = render(ui(first))
+  const page = (pad ? renderWithAnswerPad : render)(ui(first))
   return {
     onAnswer,
     page,
@@ -283,6 +285,24 @@ describe('ListeningItemView', () => {
       replays: 0,
       spoke: 'clips',
     })
+  })
+
+  it('the answer pad: drawn dimmed while the numbers are said, live once the last word ends', async () => {
+    const { onAnswer } = renderView({}, { pad: true })
+    expect(padState()).toEqual({ keys: 'full', enabled: false, collapsed: false })
+    await tapStart()
+    advance(1)
+    expect(padState().enabled).toBe(false)
+    pressPadKey('2')
+    expect(q('[data-element="listening-answer"]')).toBeNull()
+    advance(60)
+    expect(step()).toBe('done')
+    expect(padState()).toEqual({ keys: 'full', enabled: true, collapsed: false })
+    pressPadKey('2')
+    pressPadKey('5')
+    pressPadKey('submit')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({ studentAnswer: 25 })
   })
 
   it('a cover mid-speech silences it at once; uncovered, it starts from the first number, one replay', async () => {

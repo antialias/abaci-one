@@ -15,8 +15,8 @@ import { TryPreviewProblem } from '@/lib/curriculum/parts/browser-registry'
 import { presentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../styled-system/css'
 import { AbacusDock } from './input/AbacusDock'
-import { NumericKeypad } from './input/NumericKeypad'
-import { useHasPhysicalKeyboard } from './input/useDeviceDetection'
+import { useAnswerPad } from './input/answerPadBinding'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 
 export interface PracticePreviewProps {
   /** The problem slot to practice */
@@ -87,14 +87,25 @@ export function PracticePreview({
     setWasCorrect(null)
   }, [])
 
-  // Physical keyboard support
-  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
   const canAcceptInput = !isSubmitted && correctAnswer !== undefined
 
+  // The session's answer pad (A40): "practice this problem" types on the
+  // same keys in the same place as the session
+  useAnswerPad({
+    keys: 'full',
+    enabled: canAcceptInput,
+    onDigit: handleDigit,
+    onBackspace: handleBackspace,
+    onSubmit: handleSubmit,
+  })
+
+  // Physical keyboard support
   useEffect(() => {
-    if (!hasPhysicalKeyboard || !canAcceptInput) return
+    if (!canAcceptInput) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // A text field keeps its own keys (the shared rule, A40)
+      if (isTypingTarget(e.target)) return
       // Handle digit keys (0-9)
       if (/^[0-9]$/.test(e.key)) {
         e.preventDefault()
@@ -119,7 +130,7 @@ export function PracticePreview({
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [hasPhysicalKeyboard, canAcceptInput, handleDigit, handleBackspace, handleSubmit, userAnswer])
+  }, [canAcceptInput, handleDigit, handleBackspace, handleSubmit, userAnswer])
 
   // If no problem generated yet, show a message
   if (!problem) {
@@ -370,15 +381,6 @@ export function PracticePreview({
           >
             {userAnswer || '_'}
           </div>
-
-          {/* Numpad */}
-          <NumericKeypad
-            onDigit={handleDigit}
-            onBackspace={handleBackspace}
-            onSubmit={handleSubmit}
-            disabled={!userAnswer}
-            showSubmitButton={true}
-          />
         </div>
       )}
 

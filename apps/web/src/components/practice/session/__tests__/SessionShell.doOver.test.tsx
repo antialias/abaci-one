@@ -50,13 +50,8 @@ vi.mock('@/lib/curriculum/parts/arithmetic/browser/AssistanceDebugPanel', () => 
 vi.mock('@/lib/curriculum/parts/arithmetic/browser/ProblemDebugPanel', () => ({
   ProblemDebugPanel: () => null,
 }))
-vi.mock('../../input/NumericKeypad', () => ({ NumericKeypad: () => null }))
 vi.mock('@/lib/curriculum/parts/arithmetic/browser/PracticeHelpOverlay', () => ({
   PracticeHelpOverlay: () => null,
-}))
-vi.mock('../../input/useDeviceDetection', async (importActual) => ({
-  ...(await importActual<typeof import('../../input/useDeviceDetection')>()),
-  useHasPhysicalKeyboard: () => false,
 }))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }

@@ -10,7 +10,8 @@
  * display; the verdict stored is the server's (the shell's submit).
  *
  * The frame is the other kinds': the problem card, the slide to the next
- * item, the retry badge, the feedback line, the note slot, the keypad.
+ * item, the retry badge, the feedback line, the note slot. On the answer
+ * pad (A40) only the digits are drawn: the ⌫ and ✓ cells stay empty, in place.
  */
 
 import { animated, useSpring } from '@react-spring/web'
@@ -18,8 +19,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { flushSync } from 'react-dom'
 import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
-import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
+import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ItemViewProps, TryRecordParts } from '@/components/practice/session/sessionKind'
 import { useTheme } from '@/contexts/ThemeContext'
@@ -117,17 +118,8 @@ function ClockBar({
   )
 }
 
-/** A key sent to something that takes typing: a field, a list or editable text */
-export function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  if (
-    target.isContentEditable ||
-    target.closest('[contenteditable]:not([contenteditable="false"])')
-  )
-    return true
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
-}
+/** Friends has no ⌫ or ✓: the pad's cells for them are empty */
+function noKey(): void {}
 
 export function FriendsItemView({
   plan,
@@ -153,7 +145,6 @@ export function FriendsItemView({
     attempt,
     outgoingAttempt,
     canAcceptInput,
-    showInputArea,
     showFeedback,
     isPaused,
     isSubmitting,
@@ -253,16 +244,22 @@ export function FriendsItemView({
     [phase, setPhase, channel, capMs, recordOf]
   )
 
-  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
-  // Once the keypad was shown it stays (as the other kinds')
-  const keypadWasShownRef = useRef(false)
-  if (hasPhysicalKeyboard === false) keypadWasShownRef.current = true
-  const showOnScreenKeypad = hasPhysicalKeyboard === false || keypadWasShownRef.current
+  // The answer pad (A40): the digits only, in the same grid as every kind
+  useAnswerPad(
+    hidden
+      ? null
+      : {
+          keys: 'digits',
+          enabled: listening,
+          onDigit: answerWith,
+          onBackspace: noKey,
+          onSubmit: noKey,
+        }
+  )
 
-  // A physical keyboard: a digit key, and nothing else. Listened for until
-  // the device is known to have none (as Read the abacus's)
+  // A physical keyboard: a digit key, and nothing else, whenever the item listens
   useEffect(() => {
-    if (hasPhysicalKeyboard === false || !listening) return
+    if (!listening) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
       // A digit typed into a field (a teacher's note, the debug panel) is not an answer
@@ -271,7 +268,7 @@ export function FriendsItemView({
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [hasPhysicalKeyboard, listening, answerWith])
+  }, [listening, answerWith])
 
   // No auto-pause (`autoPause` false): the clock is the item's own
   handle.current = { onResumed: () => {} }
@@ -342,7 +339,9 @@ export function FriendsItemView({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
+          // Content taller than the card (a short screen) scrolls from its top
+          // rather than being cut off; the auto margins centre it when it fits
+          justifyContent: 'flex-start',
           gap: { base: '0.75rem', md: '1rem' },
           flex: '1 1 100%',
           minHeight: 0,
@@ -351,7 +350,10 @@ export function FriendsItemView({
           backgroundColor: isDark ? 'gray.800' : 'white',
           borderRadius: '16px',
           boxShadow: 'md',
-          overflow: 'hidden',
+          overflowX: 'hidden',
+          overflowY: 'auto',
+          '& > :first-child': { marginTop: 'auto' },
+          '& > :last-child': { marginBottom: 'auto' },
         })}
       >
         {/* The shell's do-over banner */}
@@ -384,6 +386,7 @@ export function FriendsItemView({
             justifyContent: 'center',
             width: '100%',
             minHeight: 0,
+            flexShrink: 0,
           })}
         >
           <animated.div
@@ -491,18 +494,6 @@ export function FriendsItemView({
           </div>
         )}
       </div>
-
-      {showInputArea && !isPaused && showOnScreenKeypad && (
-        <div data-section="input-area" className={css({ flexShrink: 0 })}>
-          <NumericKeypad
-            onDigit={answerWith}
-            onBackspace={() => {}}
-            onSubmit={() => {}}
-            disabled={!listening}
-            digitsOnly
-          />
-        </div>
-      )}
 
       {debug && (
         <DebugOverlay

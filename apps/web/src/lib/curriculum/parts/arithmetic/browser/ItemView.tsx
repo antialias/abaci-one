@@ -11,7 +11,7 @@
  * Arithmetic's here: digit entry and help (`useDigitEntry`, called as the
  * shell's child so its effects run before the lifecycle's, A18(2)), the
  * progressive assistance and its auto-pause, the abacus dock and the
- * keypad, the teacher's abacus control, vision training frames, the slide
+ * answer pad's binding (A40), the teacher's abacus control, vision training frames, the slide
  * between problems, and the record and do-over bodies. The problem is drawn
  * by presentation: abacus and visualization vertically, linear as a number
  * sentence.
@@ -24,9 +24,7 @@ import { flushSync } from 'react-dom'
 import { DecompositionProvider } from '@/components/decomposition'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
 import { AbacusDock } from '@/components/practice/input/AbacusDock'
-// Audio disabled for practice sessions (use abacus / visualize)
-import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
-import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
+import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
 import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ItemViewProps } from '@/components/practice/session/sessionKind'
 import type { PauseInfo } from '@/components/practice/session/types'
@@ -56,6 +54,7 @@ import {
 } from './useDigitEntry'
 import { useProgressiveAssistance } from './useProgressiveAssistance'
 import { VerticalProblem } from './VerticalProblem'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 
 /** Arithmetic's item view props: the shell's, over arithmetic's try types. */
 export type ArithmeticItemViewProps = ItemViewProps<
@@ -309,7 +308,6 @@ export function ArithmeticItemView({
     prefixSums,
     prefixMatch,
     matchedPrefixIndex,
-    canSubmit,
     shouldAutoSubmit,
     ambiguousHelpTermIndex,
     handleDigit,
@@ -540,20 +538,6 @@ export function ArithmeticItemView({
     config: { tension: 200, friction: 26 },
   }))
 
-  // Spring for submit button entrance animation
-  // Show submit button when: manual submit is required OR abacus is docked (user needs way to submit)
-  // Force it on for LINEAR parts: with the abacus scaffolding disabled we never reject
-  // digits, so `manualSubmitRequired` never trips — and on touch that would leave a wrong
-  // answer with no submit key (the keypad drops it when this is false). Correct answers
-  // still auto-submit.
-  const showSubmitButton = attempt?.manualSubmitRequired || isDockedByUser || isLinearActive
-  const submitButtonSpring = useSpring({
-    transform: showSubmitButton ? 'translateY(0px)' : 'translateY(60px)',
-    opacity: showSubmitButton ? 1 : 0,
-    scale: showSubmitButton ? 1 : 0.8,
-    config: { tension: 280, friction: 14 },
-  })
-
   // Apply centering offset before paint to prevent jank. The shell sets
   // `slidePending` when it starts a transition to the next problem.
   useLayoutEffect(() => {
@@ -595,16 +579,6 @@ export function ArithmeticItemView({
       }, 150)
     }
   }, [outgoingAttempt, trackApi, completeTransition, slidePending])
-
-  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
-
-  // Track if keypad was ever shown - once shown, keep it visible
-  // This prevents the keypad from disappearing if user uses physical keyboard
-  const keypadWasShownRef = useRef(false)
-  if (hasPhysicalKeyboard === false) {
-    keypadWasShownRef.current = true
-  }
-  const showOnScreenKeypad = hasPhysicalKeyboard === false || keypadWasShownRef.current
 
   // Current part from the plan; the item on it from the shell (original
   // slots and retry rounds alike)
@@ -726,12 +700,14 @@ export function ArithmeticItemView({
     const answerNum = parseInt(attemptData.userAnswer, 10)
     if (Number.isNaN(answerNum)) return
 
-    // When abacus is docked and not already in help mode, check if answer is a prefix sum
-    // If so, trigger help mode instead of submitting (mimic auto-help behavior on submit)
+    // ✓ on a running total (an intermediate prefix sum), not already in
+    // help: help for that term instead of a submit, docked or not (A40; it
+    // was the docked abacus's rule). Linear has no bead help
+    // (`enterHelpMode` is a no-op there), so there ✓ sends it as a try.
     // NOTE: We use findMatchedPrefixIndex which correctly handles the case where an
     // intermediate prefix sum equals the final answer (e.g., 65-34-15+33-18=31 where
     // prefixSums = [65, 31, 16, 49, 31] - indexOf(31) would return 1, not 4)
-    if (isDockedByUser && phase.phase !== 'helpMode') {
+    if (phase.phase !== 'helpMode' && !isLinearActive) {
       const prefixMatch = findMatchedPrefixIndex(attemptData.userAnswer, prefixSums)
       // helpTermIndex >= 0 means this is an intermediate prefix sum, not the final answer
       if (prefixMatch.matchedIndex >= 0 && prefixMatch.helpTermIndex >= 0) {
@@ -781,9 +757,9 @@ export function ArithmeticItemView({
     phase,
     channel,
     plan.parts,
-    isDockedByUser,
     prefixSums,
     enterHelpMode,
+    isLinearActive,
     captureVisionTrainingData,
     assistance.onWrongAnswer,
     assistance.machineState.context.wrongAttemptCount,
@@ -821,11 +797,14 @@ export function ArithmeticItemView({
     [setAnswer]
   )
 
-  // Handle keyboard input
+  // Physical keys: taken whenever the item listens, whether or not the
+  // answer pad is on screen (A40)
   useEffect(() => {
-    if (!hasPhysicalKeyboard || !canAcceptInput) return
+    if (!canAcceptInput) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // A text field keeps its own keys (the shared rule, A40)
+      if (isTypingTarget(e.target)) return
       // Escape or Delete/Backspace exits help mode when in help mode
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -854,7 +833,6 @@ export function ArithmeticItemView({
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [
-    hasPhysicalKeyboard,
     canAcceptInput,
     handleSubmit,
     handleDigitWithTimerReset,
@@ -909,6 +887,20 @@ export function ArithmeticItemView({
     if (isLinearActive) return
     enterHelpMode(0)
   }, [enterHelpMode, isLinearActive])
+
+  // The answer pad (A40): ✓ always there; what a press does is this view's
+  // (auto-submit of a right answer and the refusal of wrong digits stay)
+  useAnswerPad(
+    hidden || !showInputArea || isPaused
+      ? null
+      : {
+          keys: 'full',
+          enabled: canAcceptInput && !isSubmitting,
+          onDigit: handleDigitWithTimerReset,
+          onBackspace: handleBackspace,
+          onSubmit: handleSubmit,
+        }
+  )
 
   // Loading or browsing: the shell draws its own screen; this view's hooks
   // keep running (the help thresholds are computed once, on mount)
@@ -1448,66 +1440,6 @@ export function ArithmeticItemView({
           onDismissWrongAnswerSuggestion={assistance.dismissWrongAnswerSuggestion}
           showHelpAffordance={!isLinearActive}
         />
-      )}
-
-      {/* Input area */}
-      {showInputArea && !isPaused && (
-        <div
-          data-section="input-area"
-          className={css({
-            flexShrink: 0, // Don't shrink the input area
-          })}
-        >
-          {/* Submit button - hidden on small screens when keypad is shown (integrated into keypad instead) */}
-          {!showOnScreenKeypad && (
-            <div
-              className={css({
-                display: 'flex',
-                justifyContent: 'center',
-                marginBottom: '0.75rem',
-                minHeight: '48px',
-                overflow: 'hidden',
-              })}
-            >
-              <animated.button
-                type="button"
-                data-action="submit"
-                data-visible={showSubmitButton}
-                onClick={handleSubmit}
-                disabled={!canSubmit || isSubmitting || !showSubmitButton}
-                style={submitButtonSpring}
-                className={css({
-                  padding: '0.75rem 2rem',
-                  fontSize: '1.125rem',
-                  fontWeight: 'bold',
-                  borderRadius: '8px',
-                  border: 'none',
-                  cursor: !canSubmit || !showSubmitButton ? 'not-allowed' : 'pointer',
-                  backgroundColor: canSubmit ? 'blue.500' : isDark ? 'gray.700' : 'gray.300',
-                  color: !canSubmit ? (isDark ? 'gray.400' : 'gray.500') : 'white',
-                  _hover: {
-                    backgroundColor:
-                      canSubmit && showSubmitButton ? 'blue.600' : isDark ? 'gray.600' : 'gray.300',
-                  },
-                })}
-              >
-                Submit
-              </animated.button>
-            </div>
-          )}
-
-          {/* On-screen keypad for mobile - includes submit button */}
-          {showOnScreenKeypad && (
-            <NumericKeypad
-              onDigit={handleDigitWithTimerReset}
-              onBackspace={handleBackspace}
-              onSubmit={handleSubmit}
-              disabled={isSubmitting}
-              currentValue={attempt.userAnswer}
-              showSubmitButton={showSubmitButton}
-            />
-          )}
-        </div>
       )}
 
       {/* Debug overlay - submit buttons for automated testing */}

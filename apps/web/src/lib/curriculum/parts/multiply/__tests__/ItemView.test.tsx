@@ -12,6 +12,11 @@ import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
+import {
+  padState,
+  pressPadKey,
+  renderWithAnswerPad,
+} from '@/components/practice/input/__tests__/testPad'
 import { lastSlipLineOf } from '../browser/ItemView'
 import type { MultiplyPart } from '../content'
 import { idlePauseMsOf } from '../levels'
@@ -48,15 +53,12 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     visionConfig: { enabled: false, remoteCameraSessionId: null },
     captureTrainingColumns: vi.fn(),
     setVisionRemoteSession: vi.fn(),
+    setBottomOffset: vi.fn(),
+    setRightOffset: vi.fn(),
   }),
 }))
 vi.mock('@/hooks/useSessionPlan', () => ({
   useSetRemoteCameraSession: () => ({ mutate: vi.fn() }),
-}))
-vi.mock('@/components/practice/input/NumericKeypad', () => ({ NumericKeypad: () => null }))
-vi.mock('@/components/practice/input/useDeviceDetection', async (importActual) => ({
-  ...(await importActual<typeof import('@/components/practice/input/useDeviceDetection')>()),
-  useHasPhysicalKeyboard: () => true,
 }))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
@@ -107,12 +109,12 @@ function multiplyPlan(level: number, over: object = {}): SessionPlan {
 
 function renderView(
   level: number,
-  opts: { plan?: object; redo?: { itemId: string; linearIndex: number } } = {}
+  opts: { plan?: object; redo?: { itemId: string; linearIndex: number }; pad?: boolean } = {}
 ) {
   const onAnswer = vi.fn((_r: unknown) => new Promise<RecordReply | null>(() => {}))
   const onPause = vi.fn()
   const client = new QueryClient()
-  render(
+  ;(opts.pad ? renderWithAnswerPad : render)(
     <QueryClientProvider client={client}>
       <SessionShell
         plan={multiplyPlan(level, opts.plan)}
@@ -216,6 +218,24 @@ describe('Show me (MU4): only on an item that came back', () => {
     tick(5_000)
     expect(problem()).toBe('m0')
     expect(showMe()).not.toBeNull()
+  })
+
+  it("the answer pad: bound while the item listens; while Show me is open the pad's region yields to it", () => {
+    const { onAnswer } = renderView(5, { plan: IN_RETRY, pad: true })
+    tick(5_000)
+    expect(padState()).toEqual({ keys: 'full', enabled: true, collapsed: false })
+    act(() => {
+      fireEvent.click(showMe() as Element)
+    })
+    expect(padState()).toEqual({ keys: 'none', enabled: false, collapsed: true })
+    act(() => {
+      fireEvent.click(document.querySelector('[data-action="step-help-close"]') as Element)
+    })
+    expect(padState()).toEqual({ keys: 'full', enabled: true, collapsed: false })
+    pressPadKey('9')
+    pressPadKey('2')
+    pressPadKey('submit')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
   })
 
   it('absent on a redo, even of the item that came back', () => {

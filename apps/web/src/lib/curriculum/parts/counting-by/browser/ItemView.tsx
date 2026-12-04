@@ -13,7 +13,7 @@
  * verdict stored is the server's (the shell's submit).
  *
  * The frame is the other kinds': the problem card, the slide to the next
- * item, the note slot, the keypad.
+ * item, the note slot; the answer pad's binding (A40).
  *
  * The held stretch (D3) needs no change to the shell: the shell moves on to
  * the next item after its usual pause, and this view opens that item on
@@ -26,8 +26,8 @@ import { animated, useSpring } from '@react-spring/web'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
-import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
+import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import type { ItemViewProps } from '@/components/practice/session/sessionKind'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { GeneratedProblem, SessionPlan } from '@/db/schema/session-plans'
@@ -54,7 +54,7 @@ import {
 } from './stretch'
 import { Trail, type TrailState } from './Trail'
 import type { CountingAttempt, CountingOutgoing, CountingTryItem, StretchStage } from './types'
-import { grownLineWords, heldLineWords, SUBMIT } from './words'
+import { grownLineWords, heldLineWords } from './words'
 
 /** The widest value any level reaches (5,050), with room */
 const MAX_DIGITS = 5
@@ -77,18 +77,6 @@ export interface SentTry {
   answer: number
   /** The chain index the stretch started at on screen, when not its planned start */
   from?: number
-}
-
-/** A key sent to something that takes typing: a field, a list or editable text */
-export function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  if (
-    target.isContentEditable ||
-    target.closest('[contenteditable]:not([contenteditable="false"])')
-  )
-    return true
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
 }
 
 /**
@@ -198,43 +186,6 @@ function drawnOf(content: CountingContent, item: CountingItem) {
   }
 }
 
-/** The round ✓ that sends the box's number, with no keypad on screen */
-function SubmitTick({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
-  return (
-    <button
-      type="button"
-      data-action="submit"
-      aria-label={SUBMIT}
-      onClick={onClick}
-      disabled={disabled}
-      className={css({
-        width: '54px',
-        height: '54px',
-        borderRadius: '50%',
-        border: 'none',
-        display: 'grid',
-        placeItems: 'center',
-        cursor: 'pointer',
-        backgroundColor: 'blue.600',
-        color: 'white',
-        _hover: { backgroundColor: 'blue.700' },
-        _disabled: { cursor: 'not-allowed', opacity: 0.4 },
-      })}
-    >
-      <svg viewBox="0 0 54 54" width="54" height="54" aria-hidden="true">
-        <path
-          d="M 16 28 l 8 8 l 15 -17"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </button>
-  )
-}
-
 /** The grown-up's one line at the top of the card (D8) */
 function GrownLine({ text, isDark }: { text: string; isDark: boolean }) {
   return (
@@ -270,15 +221,8 @@ export function CountingItemView({
   const [phase, setPhase] = state
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
-  const {
-    attempt,
-    outgoingAttempt,
-    canAcceptInput,
-    showInputArea,
-    isPaused,
-    isSubmitting,
-    completeTransition,
-  } = lifecycle
+  const { attempt, outgoingAttempt, canAcceptInput, isPaused, isSubmitting, completeTransition } =
+    lifecycle
 
   // The part on screen: a do-over's own part, else the plan's
   const partIndex = attempt?.partIndex ?? plan.currentPartIndex
@@ -497,16 +441,23 @@ export function CountingItemView({
     [inputting, setPhase, submitTry]
   )
 
-  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
-  // Once the keypad was shown it stays (as the other kinds')
-  const keypadWasShownRef = useRef(false)
-  if (hasPhysicalKeyboard === false) keypadWasShownRef.current = true
-  const showOnScreenKeypad = hasPhysicalKeyboard === false || keypadWasShownRef.current
+  // The answer pad (A40): the trail types on its digits and ✓; in the fix
+  // stage only ✓ is live, and it is the tick
+  useAnswerPad(
+    hidden
+      ? null
+      : {
+          keys: fixing ? 'tick' : 'full',
+          enabled: typing || fixing,
+          onDigit: handleDigit,
+          onBackspace: handleBackspace,
+          onSubmit: handleSubmit,
+        }
+  )
 
-  // A physical keyboard: digits, Backspace, Enter on the trail; Enter for the
-  // tick. Listened for until the device is known to have none (K7's rule)
+  // A physical keyboard: digits, Backspace, Enter on the trail; Enter for the tick
   useEffect(() => {
-    if (hasPhysicalKeyboard === false || !(typing || fixing)) return
+    if (!(typing || fixing)) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
       // A key typed into a field (a teacher's note, the debug panel) is not an answer
@@ -525,21 +476,20 @@ export function CountingItemView({
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [hasPhysicalKeyboard, typing, fixing, handleBackspace, handleSubmit, handleDigit])
+  }, [typing, fixing, handleBackspace, handleSubmit, handleDigit])
 
   // The stage's control takes the focus as it opens, so a keyboard user is
-  // never left on the page body: the tick, or the answer box when the keys
-  // are a physical keyboard's
+  // never left on the page body: the tick, or the answer box (an SVG group:
+  // its focus opens no on-screen keyboard)
   const tick = useRef<HTMLButtonElement>(null)
   const answerBox = useRef<SVGGElement>(null)
   const tryId = attempt?.tryId
   const focusStage = phase.phase === 'inputting' ? stage : null
   useEffect(() => {
     if (!focusStage || !listening) return
-    const target =
-      focusStage === 'fix' ? tick.current : hasPhysicalKeyboard === false ? null : answerBox.current
+    const target = focusStage === 'fix' ? tick.current : answerBox.current
     target?.focus({ preventScroll: true })
-  }, [focusStage, tryId, listening, hasPhysicalKeyboard])
+  }, [focusStage, tryId, listening])
 
   // The slide to the next item, as the other kinds': the shell sets
   // `slidePending` when it starts a transition. After a wrong try the next
@@ -639,8 +589,6 @@ export function CountingItemView({
       />
     )
   }
-
-  const keypadShown = showInputArea && !isPaused && showOnScreenKeypad
 
   return (
     <div
@@ -791,41 +739,6 @@ export function CountingItemView({
       >
         {holding || settled === 'incorrect' ? grown : ''}
       </div>
-
-      {/* No keypad on screen: a round ✓ sends the box's number (the tick does in `fix`) */}
-      {showInputArea && !isPaused && !showOnScreenKeypad && (
-        <div
-          data-section="input-area"
-          className={css({
-            display: 'flex',
-            justifyContent: 'center',
-            flexShrink: 0,
-            marginBottom: '0.75rem',
-            minHeight: '54px',
-          })}
-        >
-          {stage === 'trail' && !settled && (
-            <SubmitTick
-              onClick={handleSubmit}
-              disabled={!typing || attempt.userAnswer.length === 0}
-            />
-          )}
-        </div>
-      )}
-
-      {keypadShown && (
-        <div data-section="input-area" className={css({ flexShrink: 0 })}>
-          <NumericKeypad
-            onDigit={handleDigit}
-            onBackspace={handleBackspace}
-            onSubmit={handleSubmit}
-            disabled={!(typing || fixing)}
-            submitOnly={fixing}
-            currentValue={attempt.userAnswer}
-            showSubmitButton
-          />
-        </div>
-      )}
 
       {debug && (
         <DebugOverlay

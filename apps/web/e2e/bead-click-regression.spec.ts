@@ -44,8 +44,13 @@ async function triggerHelpMode(page: Page, digit: string) {
   const activeSession = page.locator('[data-component="active-session"]')
   await expect(activeSession).toHaveAttribute('data-phase', 'inputting', { timeout: 15000 })
 
-  // Wait for keyboard detection to resolve
-  await expect(page.locator('[data-action="submit"]')).toBeVisible({ timeout: 5000 })
+  // The item takes input: the answer pad is live (whether or not a key has
+  // hidden it)
+  await expect(page.locator('[data-component="answer-pad"]')).toHaveAttribute(
+    'data-enabled',
+    'true',
+    { timeout: 5000 }
+  )
   await page.waitForTimeout(200)
 
   // Type digit to trigger help mode (unambiguous prefix sum)

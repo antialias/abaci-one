@@ -3,14 +3,14 @@
 /**
  * The item view of a paced presentation (Flash K8, Listening K10):
  * arithmetic's card, on which the presentation runs its own sequence (the
- * flash, the spoken numbers), then the answer box and, on a touch device,
- * the keypad; the feedback as arithmetic's. Digits wait for the sequence
+ * flash, the spoken numbers), then the answer box, typed on the answer
+ * pad (A40, dimmed while the sequence runs); the feedback as arithmetic's. Digits wait for the sequence
  * to end, and the answer's clock starts where it ended. The screen checks
  * at once for display; the verdict stored is the server's (the shell's
  * submit). No help, no auto-pause (`autoPause` false).
  *
  * The frame is arithmetic's: the problem card, the slide to the next item,
- * the retry badge, the feedback line, the note slot, the keypad. The
+ * the retry badge, the feedback line, the note slot. The
  * presentation hands it what runs on the card (`run`, `card`) and, for a
  * card that must come first (Listening's tap), `cover`.
  */
@@ -20,14 +20,14 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from 
 import { flushSync } from 'react-dom'
 import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { NumericKeypad } from '@/components/practice/input/NumericKeypad'
-import { useHasPhysicalKeyboard } from '@/components/practice/input/useDeviceDetection'
+import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
 import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import { useTheme } from '@/contexts/ThemeContext'
 import { css } from '../../../../../../../../styled-system/css'
 import { type ArithmeticItemViewProps, answeredProblemIdentity } from '../../../browser/ItemView'
 import type { AttemptInput, FlashShown } from '../../../browser/useDigitEntry'
 import { PacedAnswerBox } from './AnswerBox'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 
 /** The widest total any level makes (7 two-digit terms) */
 const MAX_DIGITS = 4
@@ -208,17 +208,26 @@ export function PacedItemView({
     [phase, setPhase, submitAttempt]
   )
 
-  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
-  // Once the keypad was shown it stays (as arithmetic's)
-  const keypadWasShownRef = useRef(false)
-  if (hasPhysicalKeyboard === false) keypadWasShownRef.current = true
-  const showOnScreenKeypad = hasPhysicalKeyboard === false || keypadWasShownRef.current
+  // The answer pad (A40): bound from the start of the item, its keys dimmed
+  // while the terms flash or are spoken and live once the sequence is done
+  useAnswerPad(
+    hidden
+      ? null
+      : {
+          keys: 'full',
+          enabled: answering && showInputArea && !isPaused && canAcceptInput && !isSubmitting,
+          onDigit: handleDigit,
+          onBackspace: handleBackspace,
+          onSubmit: handleSubmit,
+        }
+  )
 
-  // A physical keyboard: digits, Backspace, Enter, once the sequence is done.
-  // Listened for until the device is known to have none (as Read the abacus's)
+  // A physical keyboard: digits, Backspace, Enter, once the sequence is done
   useEffect(() => {
-    if (hasPhysicalKeyboard === false || !canAcceptInput || !answering) return
+    if (!canAcceptInput || !answering) return
     const onKeyDown = (e: KeyboardEvent) => {
+      // A text field keeps its own keys (the shared rule, A40)
+      if (isTypingTarget(e.target)) return
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault()
         handleBackspace()
@@ -231,7 +240,7 @@ export function PacedItemView({
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [hasPhysicalKeyboard, canAcceptInput, answering, handleBackspace, handleSubmit, handleDigit])
+  }, [canAcceptInput, answering, handleBackspace, handleSubmit, handleDigit])
 
   // No auto-pause: the sequence is paced, and a pause would replay it
   handle.current = { onResumed: () => {} }
@@ -305,7 +314,9 @@ export function PacedItemView({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
+          // Content taller than the card (a short screen) scrolls from its top
+          // rather than being cut off; the auto margins centre it when it fits
+          justifyContent: 'flex-start',
           gap: { base: '0.75rem', md: '1rem' },
           flex: '1 1 100%',
           minHeight: 0,
@@ -314,7 +325,10 @@ export function PacedItemView({
           backgroundColor: isDark ? 'gray.800' : 'white',
           borderRadius: '16px',
           boxShadow: 'md',
-          overflow: 'hidden',
+          overflowX: 'hidden',
+          overflowY: 'auto',
+          '& > :first-child': { marginTop: 'auto' },
+          '& > :last-child': { marginBottom: 'auto' },
         })}
       >
         {/* The shell's do-over banner */}
@@ -347,6 +361,7 @@ export function PacedItemView({
             justifyContent: 'center',
             width: '100%',
             minHeight: 0,
+            flexShrink: 0,
           })}
         >
           <animated.div
@@ -441,56 +456,6 @@ export function PacedItemView({
           </div>
         )}
       </div>
-
-      {answering && showInputArea && !isPaused && (
-        <div data-section="input-area" className={css({ flexShrink: 0 })}>
-          {!showOnScreenKeypad && (
-            <div
-              className={css({
-                display: 'flex',
-                justifyContent: 'center',
-                marginBottom: '0.75rem',
-                minHeight: '48px',
-              })}
-            >
-              <button
-                type="button"
-                data-action="submit"
-                onClick={handleSubmit}
-                disabled={!canAcceptInput || isSubmitting || attempt.userAnswer.length === 0}
-                className={css({
-                  padding: '0.75rem 2rem',
-                  fontSize: '1.125rem',
-                  fontWeight: 'bold',
-                  borderRadius: '8px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  backgroundColor: 'blue.500',
-                  color: 'white',
-                  _hover: { backgroundColor: 'blue.600' },
-                  _disabled: {
-                    cursor: 'not-allowed',
-                    backgroundColor: isDark ? 'gray.700' : 'gray.300',
-                    color: isDark ? 'gray.400' : 'gray.500',
-                  },
-                })}
-              >
-                Submit
-              </button>
-            </div>
-          )}
-          {showOnScreenKeypad && (
-            <NumericKeypad
-              onDigit={handleDigit}
-              onBackspace={handleBackspace}
-              onSubmit={handleSubmit}
-              disabled={isSubmitting}
-              currentValue={attempt.userAnswer}
-              showSubmitButton
-            />
-          )}
-        </div>
-      )}
 
       {debug && answering && (
         <DebugOverlay

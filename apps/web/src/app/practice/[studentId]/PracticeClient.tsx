@@ -37,7 +37,8 @@ import {
   triesOf,
   useSessionOutbox,
 } from '@/components/practice/session/useOutboxState'
-import { LANDSCAPE_KEYPAD_WIDTH } from '@/components/practice/input/numericKeypadConfig'
+import { AnswerPad, AnswerPadCornerButton } from '@/components/practice/input/AnswerPad'
+import { AnswerPadProvider } from '@/components/practice/input/answerPadBinding'
 import { useMyAbacus } from '@/contexts/MyAbacusContext'
 import type { Player } from '@/db/schema/players'
 import { gameFollowsPart } from '@/db/schema/session-plan-helpers'
@@ -119,7 +120,6 @@ import {
   type TeacherPauseRequest,
   useSessionBroadcast,
 } from '@/hooks/useSessionBroadcast'
-import { useHasPhysicalKeyboard } from '@/hooks/useDeviceCapabilities'
 import { useSessionMode } from '@/hooks/useSessionMode'
 import {
   isQuietFlowEventFailure,
@@ -148,23 +148,13 @@ interface PracticeClientProps {
  * A phone held sideways (Gitea #54), while a session is on screen: the
  * session has the whole screen. The site's top bar steps aside (the page's
  * `PageWithNav stepAsideOnShortLandscape`) and the shell starts at the top
- * (the session bar keeps "Back to dashboard"). On a device that types on the
- * on-screen keypad the shell (bar and box) ends at the keypad's column for
- * the whole practice part, whether or not the keypad is mounted at the
- * moment (between items, paused, help open), so nothing moves sideways from
- * item to item; it takes the full width on a device with a keyboard and in
- * the game break (`data-keypad-column`). The bar's rows lose some vertical
- * padding (its tap targets keep their size). Nothing measured, no `:has()`:
- * every other page and every other screen size are untouched.
+ * (the session bar keeps "Back to dashboard"). The answer pad's room is the
+ * session body's own layout (A40), not a rule here. The bar's rows lose some
+ * vertical padding (its tap targets keep their size). Nothing measured, no
+ * `:has()`: every other page and every other screen size are untouched.
  */
 const SHORT_LANDSCAPE_SESSION_CSS = `
 @media (orientation: landscape) and (max-height: 500px) {
-  [data-component="practice-shell"][data-keypad-column="reserved"] {
-    right: ${LANDSCAPE_KEYPAD_WIDTH}px;
-  }
-  [data-component="practice-page"] {
-    margin-bottom: 0;
-  }
   /* Browse: the problem and its "practice this problem" are taller than the
      short box (which never scrolls), so the browse view scrolls in it */
   [data-component="practice-page"] > [data-component="browse-mode-view"] {
@@ -303,16 +293,6 @@ export function PracticeClient({
   const flowState = currentPlan.flowState ?? 'practicing'
   const showGameBreak = flowState === 'break_pending' || flowState === 'break_active'
   const showGameBreakResults = flowState === 'break_results'
-
-  // The keypad's column on a sideways phone (Gitea #54): kept for the whole
-  // practice part on a device that types on the on-screen keypad (the kinds'
-  // own test, latched as they latch it), so the shell does not move sideways
-  // as the keypad comes and goes between items; the game break has the width
-  const hasPhysicalKeyboard = useHasPhysicalKeyboard()
-  const onScreenKeypadRef = useRef(false)
-  if (hasPhysicalKeyboard === false) onScreenKeypadRef.current = true
-  const keypadColumn =
-    onScreenKeypadRef.current && !showGameBreak && !showGameBreakResults ? 'reserved' : 'none'
 
   // The break the kid is in, from the plan's break list (its start while
   // pending is when the flow entered the break, §10 P6b-3); the legacy break
@@ -1121,191 +1101,217 @@ export function PracticeClient({
 
   return (
     <PageWithNav stepAsideOnShortLandscape>
-      <style dangerouslySetInnerHTML={{ __html: SHORT_LANDSCAPE_SESSION_CSS }} />
-      {/* One fixed column from the app nav's bottom to the viewport's: the
+      <AnswerPadProvider>
+        <style dangerouslySetInnerHTML={{ __html: SHORT_LANDSCAPE_SESSION_CSS }} />
+        {/* One fixed column from the app nav's bottom to the viewport's: the
           session bar at its own height, then the session's box in the rest,
           so the box starts exactly where the bar ends whatever the bar holds
           (its focus banner, a wrapped row; Gitea #51). The bar comes first
           and keeps its z-index, so its popovers and menus open over the box */}
-      <div
-        data-component="practice-shell"
-        data-keypad-column={keypadColumn}
-        className={css({
-          position: 'fixed',
-          top: 'var(--app-nav-height)',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          display: 'flex',
-          flexDirection: 'column',
-        })}
-      >
-        {/* Practice Sub-Navigation with Session HUD or Game Break HUD */}
-        <PracticeSubNav
-          student={player}
-          pageContext="session"
-          sessionHud={sessionHud}
-          gameBreakHud={gameBreakHud}
-          focusSkills={focusSkills}
-          placement="column"
-        />
-
-        <main
-          data-component="practice-page"
-          className={`${css({
-            userSelect: 'none',
-            flex: '1 1 0',
-            minHeight: 0,
-            position: 'relative',
-            // Its own layer, as when it was fixed: what is inside (the keypad, overlays) stays under the bar
-            isolation: 'isolate',
-            // The keypad's room: along the bottom on a phone held upright
-            // (48px), none from md up; on a phone held sideways the keypad
-            // is beside the shell (SHORT_LANDSCAPE_SESSION_CSS)
-            marginBottom: { base: '48px', md: 0 },
-            overflow: 'hidden', // Prevent scrolling during practice
-          })} no-text-select`}
+        <div
+          data-component="practice-shell"
+          className={css({
+            position: 'fixed',
+            top: 'var(--app-nav-height)',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            display: 'flex',
+            flexDirection: 'column',
+          })}
         >
-          <PracticeErrorBoundary studentName={player.name}>
-            {showGameBreakResults && gameBreakResults ? (
-              <GameBreakResultsScreen
-                isVisible={showGameBreakResults}
-                results={gameBreakResults}
-                student={{ name: player.name, emoji: player.emoji }}
-                onComplete={handleGameBreakResultsComplete}
-              />
-            ) : showGameBreak ? (
-              <GameBreakScreen
-                isVisible={showGameBreak}
-                student={{
-                  id: player.id,
-                  name: player.name,
-                  emoji: player.emoji,
-                  color: player.color,
-                }}
-                maxDurationMinutes={gameBreakSettings?.maxDurationMinutes ?? 5}
-                startTime={gameBreakStartTime}
-                onComplete={handleGameBreakEnd}
-                selectionMode={gameBreakSettings?.selectionMode ?? 'kid-chooses'}
-                selectedGame={gameBreakSettings?.selectedGame ?? null}
-                gameConfig={gameBreakGameConfig}
-                enabledGames={gameBreakSettings?.enabledGames}
-                onGameSelected={handleGameBreakStarted}
-                onBreakContextChange={setBreakContext}
-                readyObservers={readyObservers}
-              />
-            ) : (
-              <AbacusNoticeGate
-                plan={currentPlan}
-                student={{ name: player.name, emoji: player.emoji, color: player.color }}
-                enabled={!isBrowseMode}
-                // A pause asked for during the notice waits for SessionShell,
-                // which mounts after it; the countdown holds meanwhile
-                paused={
-                  manualPauseRequest || (teacherPauseRequest !== null && !teacherResumeRequest)
+          {/* Practice Sub-Navigation with Session HUD or Game Break HUD */}
+          <PracticeSubNav
+            student={player}
+            pageContext="session"
+            sessionHud={sessionHud}
+            gameBreakHud={gameBreakHud}
+            focusSkills={focusSkills}
+            placement="column"
+          />
+
+          {/* The session body: the problem's box, then the answer pad (A40),
+            below it upright and to its right sideways. The pad keeps its
+            keys' size; the box takes the rest */}
+          <div
+            data-element="session-body"
+            className={css({
+              flex: '1 1 0',
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              '@media (orientation: landscape)': { flexDirection: 'row' },
+            })}
+          >
+            <main
+              data-component="practice-page"
+              className={`${css({
+                userSelect: 'none',
+                flex: '1 1 0',
+                minHeight: 0,
+                minWidth: 0,
+                position: 'relative',
+                // Its own layer, as when it was fixed: what is inside (overlays) stays under the bar
+                isolation: 'isolate',
+                overflow: 'hidden', // Prevent scrolling during practice
+              })} no-text-select`}
+            >
+              <PracticeErrorBoundary studentName={player.name}>
+                {showGameBreakResults && gameBreakResults ? (
+                  <GameBreakResultsScreen
+                    isVisible={showGameBreakResults}
+                    results={gameBreakResults}
+                    student={{ name: player.name, emoji: player.emoji }}
+                    onComplete={handleGameBreakResultsComplete}
+                  />
+                ) : showGameBreak ? (
+                  <GameBreakScreen
+                    isVisible={showGameBreak}
+                    student={{
+                      id: player.id,
+                      name: player.name,
+                      emoji: player.emoji,
+                      color: player.color,
+                    }}
+                    maxDurationMinutes={gameBreakSettings?.maxDurationMinutes ?? 5}
+                    startTime={gameBreakStartTime}
+                    onComplete={handleGameBreakEnd}
+                    selectionMode={gameBreakSettings?.selectionMode ?? 'kid-chooses'}
+                    selectedGame={gameBreakSettings?.selectedGame ?? null}
+                    gameConfig={gameBreakGameConfig}
+                    enabledGames={gameBreakSettings?.enabledGames}
+                    onGameSelected={handleGameBreakStarted}
+                    onBreakContextChange={setBreakContext}
+                    readyObservers={readyObservers}
+                  />
+                ) : (
+                  <AbacusNoticeGate
+                    plan={currentPlan}
+                    student={{ name: player.name, emoji: player.emoji, color: player.color }}
+                    enabled={!isBrowseMode}
+                    // A pause asked for during the notice waits for SessionShell,
+                    // which mounts after it; the countdown holds meanwhile
+                    paused={
+                      manualPauseRequest || (teacherPauseRequest !== null && !teacherResumeRequest)
+                    }
+                    onShown={handleAbacusNoticeShown}
+                    onEnded={sendPartTransitionComplete}
+                  >
+                    <SessionShell
+                      plan={currentPlan}
+                      covered={
+                        // The part transition is up, or the end-early question:
+                        // either way the item is not to be answered and its clock stops
+                        endEarlyAsked !== null ||
+                        (transitionKey !== null &&
+                          transitionParts !== null &&
+                          transitionShown?.key === transitionKey)
+                      }
+                      historicalResults={historicalResults}
+                      student={{
+                        id: player.id,
+                        name: player.name,
+                        emoji: player.emoji,
+                        color: player.color,
+                      }}
+                      onAnswer={handleAnswer}
+                      onEndEarly={handleEndEarly}
+                      onPause={() => setIsPaused(true)}
+                      onResume={handleResume}
+                      onTimingUpdate={setTimingData}
+                      onBroadcastStateChange={setBroadcastState}
+                      isBrowseMode={isBrowseMode}
+                      browseIndex={browseIndex}
+                      onBrowseIndexChange={setBrowseIndex}
+                      teacherControl={teacherControl}
+                      onTeacherControlHandled={() => setTeacherControl(null)}
+                      teacherPauseRequest={teacherPauseRequest}
+                      onTeacherPauseHandled={() => setTeacherPauseRequest(null)}
+                      teacherResumeRequest={teacherResumeRequest}
+                      onTeacherResumeHandled={() => setTeacherResumeRequest(false)}
+                      manualPauseRequest={manualPauseRequest}
+                      onManualPauseHandled={() => setManualPauseRequest(false)}
+                      redoState={redoState}
+                      resyncRequest={resyncRequest}
+                      pendingTries={pendingTries}
+                      outboxDelayed={outbox.snapshot.delayed}
+                      onGlitch={outbox.sendGlitch}
+                      notice={notice}
+                      onRecordRedo={handleRecordRedo}
+                      onRedoComplete={() => setRedoState(null)}
+                      onCancelRedo={handleCancelRedo}
+                      onResultEdited={() => {
+                        // Invalidate the session plan query to refetch updated results
+                        queryClient.invalidateQueries({
+                          queryKey: sessionPlanKeys.active(studentId),
+                        })
+                      }}
+                    />
+                  </AbacusNoticeGate>
+                )}
+                {transitionKey && transitionParts && transitionShown?.key === transitionKey && (
+                  <PartTransitionScreen
+                    key={transitionShown.key}
+                    isVisible
+                    previous={transitionParts.previous}
+                    next={transitionParts.next}
+                    abacusNotice={transitionParts.abacusNotice}
+                    countdownStartTime={transitionShown.countdownStartTime}
+                    student={{ name: player.name, emoji: player.emoji, color: player.color }}
+                    onComplete={handleTransitionScreenDone}
+                  />
+                )}
+              </PracticeErrorBoundary>
+            </main>
+            <AnswerPad
+              collapsed={showGameBreak || showGameBreakResults}
+              collapseWhenUnbound={isBrowseMode}
+            />
+          </div>
+          {/* Not over a pause, a part change or a game break: those screens
+            cover the box, and the corner button sits over the shell */}
+          <AnswerPadCornerButton
+            collapsed={
+              showGameBreak ||
+              showGameBreakResults ||
+              isPaused ||
+              Boolean(transitionKey && transitionShown?.key === transitionKey)
+            }
+          />
+        </div>
+
+        {endEarlyAsked && (
+          <EndEarlyConfirm
+            count={outbox.snapshot.pendingTries}
+            onWait={() => setEndEarlyAsked(null)}
+            onEndAnyway={() => {
+              const asked = endEarlyAsked
+              setEndEarlyAsked(null)
+              void endSession(asked.reason)
+            }}
+          />
+        )}
+
+        {/* Debug panel for socket broadcast state - only visible when visual debug is enabled */}
+        <BroadcastDebugPanel
+          isConnected={broadcastConnected}
+          isBroadcasting={isBroadcasting}
+          isRecording={isRecording}
+          sessionId={currentPlan.id}
+          playerId={studentId}
+          recordingId={recordingId}
+          broadcastState={
+            practiceBroadcast
+              ? {
+                  phase: practiceBroadcast.phase,
+                  isCorrect: practiceBroadcast.isCorrect,
+                  currentItem: practiceBroadcast.position.currentItem,
+                  broadcast: kindBroadcastFromScreen(currentPlan.parts, practiceBroadcast),
                 }
-                onShown={handleAbacusNoticeShown}
-                onEnded={sendPartTransitionComplete}
-              >
-                <SessionShell
-                  plan={currentPlan}
-                  covered={
-                    // The part transition is up, or the end-early question:
-                    // either way the item is not to be answered and its clock stops
-                    endEarlyAsked !== null ||
-                    (transitionKey !== null &&
-                      transitionParts !== null &&
-                      transitionShown?.key === transitionKey)
-                  }
-                  historicalResults={historicalResults}
-                  student={{
-                    id: player.id,
-                    name: player.name,
-                    emoji: player.emoji,
-                    color: player.color,
-                  }}
-                  onAnswer={handleAnswer}
-                  onEndEarly={handleEndEarly}
-                  onPause={() => setIsPaused(true)}
-                  onResume={handleResume}
-                  onTimingUpdate={setTimingData}
-                  onBroadcastStateChange={setBroadcastState}
-                  isBrowseMode={isBrowseMode}
-                  browseIndex={browseIndex}
-                  onBrowseIndexChange={setBrowseIndex}
-                  teacherControl={teacherControl}
-                  onTeacherControlHandled={() => setTeacherControl(null)}
-                  teacherPauseRequest={teacherPauseRequest}
-                  onTeacherPauseHandled={() => setTeacherPauseRequest(null)}
-                  teacherResumeRequest={teacherResumeRequest}
-                  onTeacherResumeHandled={() => setTeacherResumeRequest(false)}
-                  manualPauseRequest={manualPauseRequest}
-                  onManualPauseHandled={() => setManualPauseRequest(false)}
-                  redoState={redoState}
-                  resyncRequest={resyncRequest}
-                  pendingTries={pendingTries}
-                  outboxDelayed={outbox.snapshot.delayed}
-                  onGlitch={outbox.sendGlitch}
-                  notice={notice}
-                  onRecordRedo={handleRecordRedo}
-                  onRedoComplete={() => setRedoState(null)}
-                  onCancelRedo={handleCancelRedo}
-                  onResultEdited={() => {
-                    // Invalidate the session plan query to refetch updated results
-                    queryClient.invalidateQueries({
-                      queryKey: sessionPlanKeys.active(studentId),
-                    })
-                  }}
-                />
-              </AbacusNoticeGate>
-            )}
-            {transitionKey && transitionParts && transitionShown?.key === transitionKey && (
-              <PartTransitionScreen
-                key={transitionShown.key}
-                isVisible
-                previous={transitionParts.previous}
-                next={transitionParts.next}
-                abacusNotice={transitionParts.abacusNotice}
-                countdownStartTime={transitionShown.countdownStartTime}
-                student={{ name: player.name, emoji: player.emoji, color: player.color }}
-                onComplete={handleTransitionScreenDone}
-              />
-            )}
-          </PracticeErrorBoundary>
-        </main>
-      </div>
-
-      {endEarlyAsked && (
-        <EndEarlyConfirm
-          count={outbox.snapshot.pendingTries}
-          onWait={() => setEndEarlyAsked(null)}
-          onEndAnyway={() => {
-            const asked = endEarlyAsked
-            setEndEarlyAsked(null)
-            void endSession(asked.reason)
-          }}
+              : null
+          }
         />
-      )}
-
-      {/* Debug panel for socket broadcast state - only visible when visual debug is enabled */}
-      <BroadcastDebugPanel
-        isConnected={broadcastConnected}
-        isBroadcasting={isBroadcasting}
-        isRecording={isRecording}
-        sessionId={currentPlan.id}
-        playerId={studentId}
-        recordingId={recordingId}
-        broadcastState={
-          practiceBroadcast
-            ? {
-                phase: practiceBroadcast.phase,
-                isCorrect: practiceBroadcast.isCorrect,
-                currentItem: practiceBroadcast.position.currentItem,
-                broadcast: kindBroadcastFromScreen(currentPlan.parts, practiceBroadcast),
-              }
-            : null
-        }
-      />
+      </AnswerPadProvider>
     </PageWithNav>
   )
 }

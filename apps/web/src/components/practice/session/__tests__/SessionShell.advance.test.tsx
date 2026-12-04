@@ -60,14 +60,8 @@ vi.mock('@/lib/curriculum/parts/arithmetic/browser/AssistanceDebugPanel', () => 
 vi.mock('@/lib/curriculum/parts/arithmetic/browser/ProblemDebugPanel', () => ({
   ProblemDebugPanel: () => null,
 }))
-vi.mock('../../input/NumericKeypad', () => ({ NumericKeypad: () => null }))
 vi.mock('@/lib/curriculum/parts/arithmetic/browser/PracticeHelpOverlay', () => ({
   PracticeHelpOverlay: () => null,
-}))
-const keyboard = vi.hoisted(() => ({ physical: false }))
-vi.mock('../../input/useDeviceDetection', async (importActual) => ({
-  ...(await importActual<typeof import('../../input/useDeviceDetection')>()),
-  useHasPhysicalKeyboard: () => keyboard.physical,
 }))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
@@ -592,13 +586,7 @@ describe('SessionShell — advance after a try comes from the returned plan', ()
   })
 
   describe('A25 (24): a drop never moves the screen by itself', () => {
-    // Digits typed on a keyboard, so the test can see them kept or cleared
-    beforeEach(() => {
-      keyboard.physical = true
-    })
-    afterEach(() => {
-      keyboard.physical = false
-    })
+    // Digits typed on a keyboard (always taken, A40), so the test can see them kept or cleared
     const tryAt = (plan: SessionPlan, slot: number, extra: Partial<ProjectedTry> = {}) =>
       ({
         tryId: `00000000-0000-4000-9000-0000000000${String(slot).padStart(2, '0')}`,

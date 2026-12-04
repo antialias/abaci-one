@@ -16,6 +16,12 @@ import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
+import {
+  padKey,
+  padState,
+  pressPadKey,
+  renderWithAnswerPad,
+} from '@/components/practice/input/__tests__/testPad'
 import { placeTyped } from '../browser/ItemView'
 import type { CountingPart, CountingRun } from '../content'
 
@@ -51,15 +57,12 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     visionConfig: { enabled: false, remoteCameraSessionId: null },
     captureTrainingColumns: vi.fn(),
     setVisionRemoteSession: vi.fn(),
+    setBottomOffset: vi.fn(),
+    setRightOffset: vi.fn(),
   }),
 }))
 vi.mock('@/hooks/useSessionPlan', () => ({
   useSetRemoteCameraSession: () => ({ mutate: vi.fn() }),
-}))
-vi.mock('@/components/practice/input/NumericKeypad', () => ({ NumericKeypad: () => null }))
-vi.mock('@/components/practice/input/useDeviceDetection', async (importActual) => ({
-  ...(await importActual<typeof import('@/components/practice/input/useDeviceDetection')>()),
-  useHasPhysicalKeyboard: () => true,
 }))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
@@ -115,12 +118,12 @@ type Sent = {
   payload?: { kind?: string; timed?: { atMs: number; value: number }[] }
 }
 
-function renderView(chains: typeof ONE_RUN = ONE_RUN) {
+function renderView(chains: typeof ONE_RUN = ONE_RUN, { pad = false } = {}) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const onPause = vi.fn()
   const client = new QueryClient()
   const plan = countingPlan(chains)
-  render(
+  ;(pad ? renderWithAnswerPad : render)(
     <QueryClientProvider client={client}>
       <SessionShell
         plan={plan}
@@ -413,16 +416,47 @@ describe('CountingItemView', () => {
     expect(document.activeElement?.getAttribute('data-element')).toBe('counting-answer')
   })
 
-  it('with no on-screen keypad a round ✓ named Submit sends the try', () => {
-    const { onAnswer } = renderView()
-    const submit = document.querySelector('[data-action="submit"]')
-    expect(submit?.getAttribute('aria-label')).toBe('Submit')
-    expect(submit?.textContent).toBe('')
-    expect(submit).toBeDisabled()
-    type('21')
-    expect(submit).not.toBeDisabled()
-    tap('submit')
+  it("the answer pad: the trail's digits and ✓ (an empty ✓ sends nothing); in the fix stage only ✓, which is the tick", () => {
+    const { onAnswer } = renderView(ONE_RUN, { pad: true })
+    expect(padState()).toMatchObject({ keys: 'full', enabled: true })
+    // ✓ is always there and pressable; on an empty box it sends nothing
+    expect(padKey('submit')?.getAttribute('data-action')).toBe('submit')
+    pressPadKey('submit')
+    expect(onAnswer).not.toHaveBeenCalled()
+    pressPadKey('2')
+    pressPadKey('0')
+    pressPadKey('submit')
     expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0].studentAnswer).toBe(20)
+
+    tick(1500)
+    tick(150)
+    expect(stage()).toBe('fix')
+    expect(padState()).toMatchObject({ keys: 'tick', enabled: true })
+    expect(padKey('3')?.getAttribute('aria-disabled')).toBe('true')
+    pressPadKey('3')
+    expect(text('counting-answer-digits')).toBe('21')
+    pressPadKey('submit')
+    expect(stage()).toBe('trail')
+    expect(padState()).toMatchObject({ keys: 'full', enabled: true })
+  })
+
+  it('after the tick, the pad types the next stretch', () => {
+    const { onAnswer } = renderView(ONE_RUN, { pad: true })
+    pressPadKey('2')
+    pressPadKey('0')
+    pressPadKey('submit')
+    tick(1500)
+    tick(150)
+    expect(stage()).toBe('fix')
+    tap('counting-set')
+    expect(stage()).toBe('trail')
+    pressPadKey('3')
+    expect(text('counting-answer-digits')).toBe('3')
+    pressPadKey('0')
+    expect(text('counting-answer-digits')).toBe('30')
+    pressPadKey('submit')
+    expect(onAnswer).toHaveBeenCalledTimes(2)
   })
 })
 

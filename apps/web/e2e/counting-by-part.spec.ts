@@ -11,8 +11,8 @@
  * with the server's placement; the report's part row counts the part; a
  * watcher's screen draws the trail, the held stretch and its digits.
  *
- * Run twice: 390 wide on a touch phone (the on-screen keypad) and 1180 wide
- * with a keyboard. Each saves its screens to COUNTING_SHOTS_DIR when set.
+ * Run twice: 390 wide on a touch phone (the answer pad) and 1180 wide with
+ * a keyboard (its first key hides the pad). Each saves its screens to COUNTING_SHOTS_DIR when set.
  *
  * Turns `practice_kinds.counting_by` on for the run and puts it back after.
  *
@@ -100,9 +100,8 @@ function valueAt(run: Run, index: number) {
 
 async function keypad(page: Page, key: string) {
   await page
-    // The keypad on screen: along the bottom upright, down the side sideways
-    .locator(`[data-component="numeric-keypad"] [data-skbtn="${key}"]:visible`)
-    .first()
+    // The answer pad: below the item upright, to its right sideways
+    .locator(`[data-component="answer-pad"] [data-key="${key}"]`)
     .click()
 }
 
@@ -122,7 +121,7 @@ async function throughBreak(page: Page) {
 
 /**
  * Waits until the floating abacus button has stopped moving (it slides
- * 0.6 s when the keypad comes and goes): its animations that end finished
+ * 0.6 s when the answer pad comes and goes): its animations that end finished
  * and its box the same on two animation frames in a row
  */
 async function abacusAtRest(page: Page) {
@@ -157,13 +156,13 @@ const counting = (page: Page) =>
 
 // One flag, saved before the file's tests and put back after them all; the
 // tests run one after another so neither can see the other's flag state
-/** A held miss on a touch screen: the keypad's digits show dimmed, its tick does not */
+/** A held miss on a touch screen: the pad's digits show dimmed, its ✓ does not */
 async function onlyTheTickIsLive(page: Page) {
-  const key = (k: string) =>
-    page.locator(`[data-component="numeric-keypad"] [data-skbtn="${k}"]:visible`)
-  await expect(key('{enter}')).toHaveCSS('opacity', '1')
+  const key = (k: string) => page.locator(`[data-component="answer-pad"] [data-key="${k}"]`)
+  await expect(page.locator('[data-component="answer-pad"]')).toHaveAttribute('data-keys', 'tick')
+  await expect(key('submit')).toHaveCSS('opacity', '1')
   await expect(key('7')).toHaveCSS('opacity', '0.35')
-  await expect(key('{bksp}')).toHaveCSS('opacity', '0.35')
+  await expect(key('backspace')).toHaveCSS('opacity', '0.35')
 }
 
 test.describe.configure({ mode: 'serial' })
@@ -205,7 +204,7 @@ for (const view of [
         }
       }
       const enter = async () => {
-        if (view.touch) await keypad(page, '{enter}')
+        if (view.touch) await keypad(page, 'submit')
         else await page.keyboard.press('Enter')
       }
 
@@ -255,7 +254,11 @@ for (const view of [
         )
         await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)
         await expect(s.locator('[data-element="counting-grown-line"]')).toContainText('each hop.')
-        if (!view.touch) await expect(page.locator('[data-action="submit"]')).toBeVisible()
+        // The pad's ✓ by touch; with a keyboard, the first key hid the pad
+        // and the corner button brings it back
+        await expect(
+          page.locator(view.touch ? '[data-action="submit"]' : '[data-action="show-answer-pad"]')
+        ).toBeVisible()
         await shot('1-start')
         if (watched) {
           await expect(watched.locator('[data-element="counting-trail-start"]')).toHaveAttribute(
@@ -515,7 +518,7 @@ for (const size of SIZES) {
         }
       }
       const enter = async () => {
-        if (size.touch) await keypad(page, '{enter}')
+        if (size.touch) await keypad(page, 'submit')
         else await page.keyboard.press('Enter')
       }
       const s = counting(page)

@@ -14,7 +14,13 @@ import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
-import { isTypingTarget } from '../browser/ItemView'
+import {
+  padKey,
+  padState,
+  pressPadKey,
+  renderWithAnswerPad,
+} from '@/components/practice/input/__tests__/testPad'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import type { FriendsPart } from '../content'
 
 const spring = vi.hoisted(() => ({ onRest: null as null | (() => void) }))
@@ -49,15 +55,12 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     visionConfig: { enabled: false, remoteCameraSessionId: null },
     captureTrainingColumns: vi.fn(),
     setVisionRemoteSession: vi.fn(),
+    setBottomOffset: vi.fn(),
+    setRightOffset: vi.fn(),
   }),
 }))
 vi.mock('@/hooks/useSessionPlan', () => ({
   useSetRemoteCameraSession: () => ({ mutate: vi.fn() }),
-}))
-vi.mock('@/components/practice/input/NumericKeypad', () => ({ NumericKeypad: () => null }))
-vi.mock('@/components/practice/input/useDeviceDetection', async (importActual) => ({
-  ...(await importActual<typeof import('@/components/practice/input/useDeviceDetection')>()),
-  useHasPhysicalKeyboard: () => true,
 }))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
@@ -90,7 +93,7 @@ function friendsPlan(): SessionPlan {
 
 type Sent = { outcome?: string; studentAnswer: number; slotId: string }
 
-function renderView({ covered = false } = {}) {
+function renderView({ covered = false, pad = false } = {}) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const ui = (c: boolean) => (
     <QueryClientProvider client={client}>
@@ -105,7 +108,7 @@ function renderView({ covered = false } = {}) {
   )
   const client = new QueryClient()
   const plan = friendsPlan()
-  const page = render(ui(covered))
+  const page = (pad ? renderWithAnswerPad : render)(ui(covered))
   return { onAnswer, cover: (c: boolean) => page.rerender(ui(c)) }
 }
 
@@ -148,6 +151,18 @@ describe('FriendsItemView — a key is the answer, once', () => {
     expect(onAnswer).toHaveBeenCalledTimes(1)
     expect(onAnswer.mock.calls[0][0]).toMatchObject({ slotId: 'f0', studentAnswer: 4 })
     expect(onAnswer.mock.calls[0][0].outcome).not.toBe('timeout')
+  })
+
+  it('the answer pad: the digits only, the ⌫ and ✓ cells empty in place; a digit is the answer, once', () => {
+    const { onAnswer } = renderView({ pad: true })
+    expect(padState()).toEqual({ keys: 'digits', enabled: true, collapsed: false })
+    expect(padKey('submit')).toBeNull()
+    expect(document.querySelector('[data-cell="submit"]')).not.toBeNull()
+    pressPadKey('4')
+    pressPadKey('3')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({ slotId: 'f0', studentAnswer: 4 })
+    expect(padState().enabled).toBe(false)
   })
 
   it('ignores 0 and letters', () => {

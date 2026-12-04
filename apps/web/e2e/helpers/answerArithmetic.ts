@@ -73,13 +73,13 @@ async function storedTries(
 
 async function onKeypad(page: Page, key: string) {
   await page
-    // The keypad the screen shows: below the item upright, down the right edge turned
-    .locator(`[data-component="numeric-keypad"]:visible [data-skbtn="${key}"]`)
+    // The answer pad: below the item upright, to its right turned
+    .locator(`[data-component="answer-pad"] [data-key="${key}"]`)
     .click()
 }
 
 export interface AnswerArithmeticOptions {
-  /** Tap the on-screen keypad (a touch phone) instead of the keyboard */
+  /** Tap the answer pad (a touch phone) instead of the keyboard (a key hides the pad) */
   touch?: boolean
 }
 
