@@ -54,6 +54,10 @@ describe('counter.json', () => {
 
   it('refuses what it cannot run', () => {
     expect(parseCounterSpec(null)).toBeNull()
+    // a count the relay would not pass on (3..27)
+    expect(
+      parseCounterSpec({ version: 1, classes: [['soroban', 29]], marginXMm: 32, maxWidthMm: 760 })
+    ).toBeNull()
     expect(
       parseCounterSpec({ version: 2, classes: [['studio', 3]], marginXMm: 20, maxWidthMm: 330 })
     ).toBeNull()

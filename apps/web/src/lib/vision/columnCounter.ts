@@ -25,6 +25,7 @@
 
 import type { QuadCorners } from '@/types/vision'
 import { type Pixels, resizeAreaWindow, toByte, toInt, warpLinear } from './cvPort'
+import { isColumnCount } from './frameColumns'
 import { apply3, type Mat3, mul3, perspective, type Quad, type Vec2 } from './frameFinder'
 import { QUAD_DEPTH_MM, quadOf } from './slotCut'
 
@@ -85,7 +86,7 @@ export function parseCounterSpec(value: unknown): CounterSpec | null {
   for (const c of classes) {
     if (!Array.isArray(c) || c.length !== 2) return null
     const [kind, count] = c
-    if (!KINDS.includes(kind) || !Number.isInteger(count) || count < 1) return null
+    if (!KINDS.includes(kind) || !isColumnCount(count)) return null
     parsed.push({ kind, count })
   }
   const positive = (v: unknown): v is number => typeof v === 'number' && v > 0 && v < 10_000

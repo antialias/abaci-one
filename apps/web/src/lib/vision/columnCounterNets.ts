@@ -81,19 +81,11 @@ async function load(): Promise<LoadedColumnCounter | null> {
   const started = performance.now()
   const graph = await tf.loadGraphModel(model.modelUrl)
   const shape = graph.inputs[0]?.shape ?? []
-  const outShape = graph.outputs[0]?.shape ?? []
-  const outLength = outShape[outShape.length - 1]
-  if (
-    shape[1] !== COUNTER_H ||
-    shape[2] !== COUNTER_W ||
-    shape[3] !== 3 ||
-    (outLength !== undefined && outLength > 0 && outLength !== outputs)
-  ) {
+  if (shape[1] !== COUNTER_H || shape[2] !== COUNTER_W || shape[3] !== 3) {
     console.error(
-      '[ColumnCounter] The served counter takes a picture this page does not make, or gives other numbers:',
+      '[ColumnCounter] The served counter takes a picture this page does not make:',
       model.id,
-      shape,
-      outShape
+      shape
     )
     graph.dispose()
     none = true
@@ -112,6 +104,18 @@ async function load(): Promise<LoadedColumnCounter | null> {
       x.dispose()
       y?.dispose()
     }
+  }
+  // One run on a blank picture: a graph model doesn't say its output length, and a counter whose
+  // counter.json names other classes than it gives is no counter
+  const given = (await net(new Float32Array(COUNTER_H * COUNTER_W * 3)).catch(() => null))?.length
+  if (given !== outputs) {
+    console.error(
+      '[ColumnCounter] The served counter does not give what its counter.json says:',
+      model.id
+    )
+    graph.dispose()
+    none = true
+    return null
   }
   return { id: model.id, net, spec, depth }
 }
