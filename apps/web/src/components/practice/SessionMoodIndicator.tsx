@@ -662,23 +662,26 @@ export function SessionMoodIndicator(props: SessionMoodIndicatorProps) {
   const lastFive = recentResults.slice(-5)
   const correctCount = lastFive.filter(Boolean).length
 
-  // Trigger button styles
+  // Trigger button: one row, the face then "N left · ~Nm", as tall as the
+  // slim bar's other controls (plan of record A41)
   const triggerClassName = css({
     display: 'flex',
-    flexDirection: 'column',
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: '0.25rem',
-    padding: '0.5rem 0.75rem',
-    backgroundColor: isDark ? 'gray.800' : 'gray.100',
-    borderRadius: '12px',
-    border: '2px solid',
-    borderColor: isDark ? 'gray.700' : 'gray.200',
+    gap: '4px',
+    height: 'var(--session-bar-control, 34px)',
+    padding: '0 10px',
+    flexShrink: 0,
+    backgroundColor: isDark ? 'gray.800' : '#f8fafc',
+    borderRadius: '10px',
+    border: '1px solid',
+    borderColor: isDark ? 'gray.700' : '#e2e8f0',
     cursor: 'pointer',
     transition: 'all 0.15s ease',
+    '@media (min-width: 768px) and (min-height: 600px)': { gap: '8px', borderRadius: '12px' },
     _hover: {
       backgroundColor: isDark ? 'gray.700' : 'gray.200',
       borderColor: isDark ? 'gray.600' : 'gray.300',
-      transform: 'scale(1.02)',
     },
   })
 
@@ -704,7 +707,7 @@ export function SessionMoodIndicator(props: SessionMoodIndicatorProps) {
       {/* Big emoji */}
       <span
         className={css({
-          fontSize: '2rem',
+          fontSize: 'calc(var(--session-bar-control, 34px) * 0.62)',
           lineHeight: 1,
         })}
         style={{
@@ -720,9 +723,10 @@ export function SessionMoodIndicator(props: SessionMoodIndicatorProps) {
       {/* Problems left + time estimate + streak indicator */}
       <span
         className={css({
-          fontSize: '0.75rem',
-          fontWeight: '600',
-          color: isDark ? 'gray.300' : 'gray.600',
+          fontSize: '12.5px',
+          fontWeight: '700',
+          color: isDark ? 'gray.300' : '#475569',
+          '@media (min-width: 768px) and (min-height: 600px)': { fontSize: '15px' },
           whiteSpace: 'nowrap',
           display: 'flex',
           alignItems: 'center',

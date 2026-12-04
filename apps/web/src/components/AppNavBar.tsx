@@ -62,8 +62,8 @@ function useOptionalHomeHero(): HomeHeroContextValue {
 interface AppNavBarProps {
   variant?: 'full' | 'minimal'
   navSlot?: React.ReactNode
-  /** Hidden on a short landscape screen (`PageWithNav`'s prop; globals.css) */
-  stepAsideOnShortLandscape?: boolean
+  /** Hidden: the page has its own bar (`PageWithNav navStepsAside`; globals.css) */
+  stepAside?: boolean
 }
 
 /**
@@ -1286,7 +1286,7 @@ function MinimalNav({
   router,
   stepAside,
 }: {
-  stepAside?: 'short-landscape'
+  stepAside?: 'page'
   isFullscreen: boolean
   isArcadePage: boolean
   pathname: string | null
@@ -1387,13 +1387,12 @@ function MinimalNav({
 export function AppNavBar({
   variant = 'full',
   navSlot,
-  stepAsideOnShortLandscape = false,
+  stepAside: stepAsideAsked = false,
 }: AppNavBarProps) {
   // Asked by its page, or by a page above it (a game's nav in the practice
   // session's game break)
   const inheritedStepAside = useInheritedNavStepAside()
-  const stepAside =
-    stepAsideOnShortLandscape || inheritedStepAside ? ('short-landscape' as const) : undefined
+  const stepAside = stepAsideAsked || inheritedStepAside ? ('page' as const) : undefined
   const pathname = usePathname()
   const router = useRouter()
   const isArcadePage = pathname?.startsWith('/arcade')

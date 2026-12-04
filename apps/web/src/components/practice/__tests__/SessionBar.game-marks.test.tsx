@@ -1,5 +1,5 @@
 /**
- * The sub-nav hands the progress dots the plan's break setting, not "a game is
+ * The slim bar hands the progress dots the plan's break setting, not "a game is
  * still ahead" (practice-kinds A28.4). With Abacus (game) → Linear with abacus
  * → Linear without, once the kid is past the game no game is left, yet the
  * game already played must still be drawn as a game mark.
@@ -18,26 +18,11 @@ vi.mock('../../../../styled-system/css', () => ({ css: vi.fn(() => 'mocked-css-c
 vi.mock('next/link', () => ({
   default: ({ children }: { children: React.ReactNode }) => children,
 }))
-vi.mock('@/hooks/useSessionPlan', () => ({ useActiveSessionPlan: () => ({ data: null }) }))
+vi.mock('next-intl', () => ({ useTranslations: () => (key: string) => key }))
 vi.mock('@/hooks/useStudentStakeholders', () => ({
   useStudentStakeholders: () => ({ data: undefined }),
 }))
-vi.mock('@/hooks/useStudentActions', () => ({
-  useStudentActions: () => ({
-    actions: {},
-    handlers: {},
-    modals: {
-      shareAccess: { isOpen: false, close: vi.fn() },
-      enroll: { isOpen: false, close: vi.fn() },
-    },
-    classrooms: {},
-  }),
-}))
-vi.mock('@/components/classroom/EnrollChildModal', () => ({ EnrollChildModal: () => null }))
-vi.mock('@/components/family', () => ({ FamilyCodeDisplay: () => null }))
 vi.mock('@/components/my-stuff/PlayerStuffModal', () => ({ PlayerStuffModal: () => null }))
-vi.mock('../BannerSlots', () => ({ NavBannerSlot: () => null }))
-vi.mock('../RelationshipBadge', () => ({ RelationshipSummary: () => null }))
 vi.mock('../RelationshipCard', () => ({ RelationshipCard: () => null }))
 vi.mock('../SessionMoodIndicator', () => ({ SessionMoodIndicator: () => null }))
 vi.mock('../SessionProgressIndicator', () => ({
@@ -47,7 +32,7 @@ vi.mock('../SessionProgressIndicator', () => ({
   },
 }))
 
-const { PracticeSubNav } = await import('../PracticeSubNav')
+const { SessionBar } = await import('../SessionBar')
 
 function part(partNumber: number, type: SessionPart['type'], extra: Partial<SessionPart> = {}) {
   return {
@@ -74,9 +59,8 @@ function renderAt(currentPartIndex: number, breaksOn: boolean) {
   } as unknown as SessionPlan
   dotsProps.length = 0
   render(
-    <PracticeSubNav
+    <SessionBar
       student={{ id: 's1', name: 'Kid', emoji: '🦊', color: '#fff' }}
-      pageContext="session"
       sessionHud={{
         isPaused: false,
         parts,
@@ -96,7 +80,7 @@ function renderAt(currentPartIndex: number, breaksOn: boolean) {
   return dotsProps.at(-1)!
 }
 
-describe('PracticeSubNav — the dots keep the game already played', () => {
+describe('SessionBar — the dots keep the game already played', () => {
   it('past the only game (no game left), the dots still draw it', () => {
     expect(renderAt(1, true).gameBreakEnabled).toBe(true)
     expect(renderAt(2, true).gameBreakEnabled).toBe(true)

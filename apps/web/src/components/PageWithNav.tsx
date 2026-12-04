@@ -44,11 +44,12 @@ interface PageWithNavProps {
   // Custom nav slot content (for non-game pages like vision-training)
   navSlot?: React.ReactNode
   /**
-   * On a short landscape screen (a phone held sideways) the site's top bar
-   * steps aside and the page starts at the top: the page has its own way
-   * back (the practice session's bar; Gitea #54). Other screens: no change
+   * The site's top bar steps aside and the page starts at the top, on every
+   * screen: the page has a bar of its own with the site's menu in it (a live
+   * practice session's slim bar, plan of record A41; Gitea #54 began it on a
+   * phone held sideways)
    */
-  stepAsideOnShortLandscape?: boolean
+  navStepsAside?: boolean
   // Game state for turn indicator
   currentPlayerId?: string
   playerScores?: Record<string, number>
@@ -103,11 +104,11 @@ export function PageWithNav({
   customModeEmoji,
   customModeColor,
   navSlot,
-  stepAsideOnShortLandscape = false,
+  navStepsAside = false,
 }: PageWithNavProps) {
   // A page above this one (the practice session, for a game in its break)
   // may ask its navs to step aside: this page's does too
-  const stepAside = useInheritedNavStepAside() || stepAsideOnShortLandscape
+  const stepAside = useInheritedNavStepAside() || navStepsAside
   // In preview mode, render just the children without navigation
   const previewMode = useContext(PreviewModeContext)
   if (previewMode?.isPreview) {
@@ -156,11 +157,11 @@ export function PageWithNav({
   // `with-fixed-nav` CSS class to handle the offset themselves.
   return (
     <>
-      <AppNavBar navSlot={navSlot ?? null} stepAsideOnShortLandscape={stepAside} />
+      <AppNavBar navSlot={navSlot ?? null} stepAside={stepAside} />
       {/* `data-nav-step-aside`: globals.css zeroes the nav height for this
-          page on a short landscape screen; a nav beneath it steps aside too */}
+          page; a nav beneath it steps aside too */}
       <div
-        data-nav-step-aside={stepAside ? 'short-landscape' : undefined}
+        data-nav-step-aside={stepAside ? 'page' : undefined}
         style={{ paddingTop: 'var(--app-nav-height)' }}
       >
         <NavStepAsideContext.Provider value={stepAside}>{children}</NavStepAsideContext.Provider>

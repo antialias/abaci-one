@@ -14,7 +14,7 @@ import type { Player as DBPlayer } from '@/db/schema/players'
 import { identityKeys } from '@/hooks/useUserId'
 import { roomKeys, type RoomData } from '@/hooks/useRoomData'
 import { AppNavBar } from '@/components/AppNavBar'
-import { PracticeSubNav, type GameBreakHudData } from '@/components/practice'
+import { type GameBreakHudData, SessionBar } from '@/components/practice'
 import { matchingGame } from './index'
 
 const MatchingProvider = matchingGame.Provider
@@ -29,7 +29,7 @@ import { css } from '../../../styled-system/css'
  * These stories use the REAL game components (not mocks) to debug full-screen layout issues.
  * INCLUDES the full page context with:
  * - AppNavBar (main navigation)
- * - PracticeSubNav with game break HUD (timer, progress bar, skip button)
+ * - SessionBar with game break HUD (timer, progress bar, skip button)
  * - The matching game in the main content area
  *
  * Architecture:
@@ -236,7 +236,7 @@ interface MatchingGameStoryWrapperProps {
 /**
  * Wrapper component that sets up the FULL practice page context including:
  * - AppNavBar (main navigation)
- * - PracticeSubNav with game break HUD
+ * - SessionBar with game break HUD
  * - The matching game in the main content area
  */
 function MatchingGameStoryWrapper({
@@ -324,12 +324,8 @@ function MatchingGameStoryWrapper({
               {/* Main Navigation Bar */}
               <AppNavBar navSlot={null} />
 
-              {/* Practice Sub-Navigation with Game Break HUD */}
-              <PracticeSubNav
-                student={mockStudent}
-                pageContext="session"
-                gameBreakHud={gameBreakHud}
-              />
+              {/* The session's slim bar with the Game Break HUD */}
+              <SessionBar student={mockStudent} gameBreakHud={gameBreakHud} />
 
               {/* Main content area - positioned exactly like PracticeClient */}
               <main
@@ -722,8 +718,8 @@ export const Documentation: Story = {
           <strong>AppNavBar</strong>: The main navigation bar (80px height)
         </li>
         <li>
-          <strong>PracticeSubNav</strong>: With game break HUD showing timer, game name, and
-          &quot;Back to Practice&quot; button
+          <strong>SessionBar</strong>: With game break HUD showing timer, game name, and &quot;Back
+          to Practice&quot; button
         </li>
         <li>
           <strong>Main content area</strong>: Positioned exactly like the real practice page (fixed,
