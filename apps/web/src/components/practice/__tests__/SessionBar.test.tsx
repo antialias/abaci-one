@@ -128,10 +128,10 @@ describe('SessionBar: the session controls’ menu', () => {
     await user.click(screen.getByRole('button', { name: 'Session controls' }))
     const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent?.trim())
     expect(items).toEqual([
-      '⏸Pause',
+      '⏸\uFE0EPause',
       '🔍Browse the problems',
       '↩︎Back to the dashboard',
-      '⏹End the session',
+      '⏹\uFE0EEnd the session',
     ])
     expect(screen.getByRole('menuitem', { name: /Back to the dashboard/ })).toHaveAttribute(
       'href',

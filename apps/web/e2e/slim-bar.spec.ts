@@ -38,9 +38,9 @@ function barLayout(page: Page) {
       variant: bar.dataset.variant,
       rowHeight: Math.round(row.getBoundingClientRect().height),
       shellTop: Math.round(shell.getBoundingClientRect().top),
-      order: Array.from(row.children).map(
-        (el) => el.getAttribute('data-element') ?? el.tagName.toLowerCase()
-      ),
+      order: Array.from(row.children)
+        .filter((el) => el.tagName !== 'STYLE')
+        .map((el) => el.getAttribute('data-element') ?? el.tagName.toLowerCase()),
       unlabelled: Array.from(row.querySelectorAll('button'))
         .filter(
           (b) =>
@@ -74,11 +74,15 @@ test.describe('The slim bar (A41)', () => {
       await expect(session).toBeVisible({ timeout: 20_000 })
       // Two answered: the kid's mark is the third, two done before it
       for (let i = 0; i < 2; i++) {
-        await answerArithmetic(page, request, String(playerId), String(sessionId))
+        // by touch, so the answer pad stays shown (a physical key hides it, A40 §4)
+        await answerArithmetic(page, request, String(playerId), String(sessionId), {
+          touch: true,
+        })
       }
       await expect(page.locator('[data-linear-index="2"][data-status="current"]')).toBeVisible({
         timeout: 20_000,
       })
+      await expect(session).toHaveAttribute('data-phase', 'inputting', { timeout: 20_000 })
       await expect(page.locator('[data-element="session-mood-indicator"]')).toBeVisible({
         timeout: 20_000,
       })
@@ -115,6 +119,8 @@ test.describe('The slim bar (A41)', () => {
           /Pause/,
           /Browse the problems/,
           /Back to the dashboard/,
+          // the admin is a grown-up of the kid's: Observe too
+          /Observe the session/,
           /End the session/,
         ])
         await page.screenshot({ path: `${SHOTS}/${label}-session-controls.png` })

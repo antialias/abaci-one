@@ -191,7 +191,7 @@ export function SessionControlsMenu({
             className={itemClass}
             onSelect={isPaused ? onResume : onPause}
           >
-            <ItemIcon>{isPaused ? '▶' : '⏸'}</ItemIcon>
+            <ItemIcon>{isPaused ? '▶\uFE0E' : '⏸\uFE0E'}</ItemIcon>
             <span>{isPaused ? 'Resume' : 'Pause'}</span>
           </DropdownMenu.Item>
           <DropdownMenu.Item
@@ -231,7 +231,7 @@ export function SessionControlsMenu({
               if (!isEndingSession) onEndEarly()
             }}
           >
-            <ItemIcon>{isEndingSession ? '⏳' : '⏹'}</ItemIcon>
+            <ItemIcon>{isEndingSession ? '⏳' : '⏹\uFE0E'}</ItemIcon>
             <span>{isEndingSession ? 'Ending…' : 'End the session'}</span>
           </DropdownMenu.Item>
         </DropdownMenu.Content>
