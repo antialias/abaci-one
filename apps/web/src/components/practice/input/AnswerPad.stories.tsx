@@ -10,7 +10,9 @@ import { createAnswerPadVisibility } from './answerPadVisibility'
  * The answer pad (plan of record A40) in its three key modes, on the three
  * device classes its sizes are chosen for, light and dark. The key sizes come
  * from the viewport alone (`AnswerPad.css`), so pick the story's viewport:
- * a phone upright, a phone sideways, an iPad.
+ * a phone upright, a phone sideways, an iPad (classed by its shorter side,
+ * at least 600, so it keeps its keys when turned). The short sideways phone
+ * shows the rows shrinking so the whole pad fits its region.
  */
 
 const VIEWPORTS = {
@@ -22,6 +24,11 @@ const VIEWPORTS = {
   phoneSideways: {
     name: 'Phone sideways (844 × 390)',
     styles: { width: '844px', height: '390px' },
+    type: 'mobile',
+  },
+  phoneSidewaysShort: {
+    name: 'Phone sideways, Safari bars in (844 × 300)',
+    styles: { width: '844px', height: '300px' },
     type: 'mobile',
   },
   ipad: {
@@ -123,6 +130,7 @@ export const PhoneUprightTick = story('phoneUpright', 'tick')
 export const PhoneSidewaysFull = story('phoneSideways', 'full')
 export const PhoneSidewaysDigits = story('phoneSideways', 'digits')
 export const PhoneSidewaysTick = story('phoneSideways', 'tick')
+export const PhoneSidewaysShortFull = story('phoneSidewaysShort', 'full')
 export const IPadFull = story('ipad', 'full')
 export const IPadDigits = story('ipad', 'digits')
 export const IPadTick = story('ipad', 'tick')

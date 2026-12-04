@@ -7,8 +7,11 @@
  *   0 0 0 ✓      0 spans columns 1–3
  *
  * Key sizes are fixed per device class, chosen by the viewport alone; keys
- * never shrink (the problem gives way). Below the problem upright, to its
- * right sideways, lifted clear of the home-indicator strip.
+ * never shrink to make room for the problem (the problem gives way, and
+ * scrolls). Only when the pad's own region is shorter than the pad (a phone
+ * sideways, its region under the session bar) do the rows shrink so the
+ * whole pad fits. Below the problem upright, to its right sideways, lifted
+ * clear of the home-indicator strip.
  */
 
 [data-component="answer-pad"] {
@@ -42,8 +45,10 @@
   }
 }
 
-/* iPad, either way (an iPad mini is 744 wide) */
-@media (min-width: 744px) and (min-height: 744px) {
+/* iPad, either way: classed by its shorter side, so a turn keeps the keys'
+   size (an iPad mini sideways in Safari is about 680 tall; the largest
+   iPhone sideways is 430) */
+@media (min-width: 600px) and (min-height: 600px) {
   [data-component="answer-pad"] {
     --pad-kw: 84px;
     --pad-kh: 72px;
@@ -65,9 +70,10 @@
   padding-bottom: calc(var(--pad-pad) + var(--pad-lift) + env(safe-area-inset-bottom, 0px));
 }
 
-/* To the right of the problem: the height of the box, keys anchored to the bottom */
+/* To the right of the problem: the height of its region, keys anchored to the bottom */
 [data-component="answer-pad"][data-placement="right"] {
-  height: 100%;
+  align-self: stretch;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -80,9 +86,12 @@
 [data-element="answer-pad-grid"] {
   display: grid;
   grid-template-columns: repeat(4, var(--pad-kw));
-  grid-template-rows: repeat(4, var(--pad-kh));
+  /* The keys' height, or less only when the region cannot hold the pad */
+  grid-template-rows: repeat(4, minmax(0, var(--pad-kh)));
   gap: var(--pad-gap);
   justify-content: center;
+  flex: 0 1 auto;
+  min-height: 0;
 }
 
 /* A phone upright: the keys fill the width */
@@ -90,7 +99,7 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-@media (min-width: 744px) and (min-height: 744px) {
+@media (min-width: 600px) and (min-height: 600px) {
   [data-component="answer-pad"][data-placement="below"] [data-element="answer-pad-grid"] {
     grid-template-columns: repeat(4, var(--pad-kw));
   }
@@ -110,6 +119,7 @@
   color: var(--pad-btn-color);
   border: 1px solid var(--pad-btn-border);
   box-shadow: var(--pad-btn-shadow);
+  container-type: size;
   font-size: calc(var(--pad-kh) * 0.45);
   font-weight: 600;
   line-height: 1;
@@ -149,19 +159,30 @@
 }
 
 [data-element="answer-pad-key"][data-key="backspace"]:active {
-  background: #dc2626;
-  color: white;
+  background: var(--pad-bksp-active);
 }
 
 [data-element="answer-pad-key"][data-key="submit"] {
   background: var(--pad-enter-bg);
   color: var(--pad-enter-color);
   border-color: var(--pad-enter-border);
+  box-shadow: 0 2px 0 var(--pad-enter-border);
   font-size: calc(var(--pad-kh) * 0.6);
 }
 
+/* The glyph follows the key's own height (a key shrunk to fit too) */
+@supports (font-size: 1cqh) {
+  [data-element="answer-pad-key"] {
+    font-size: 45cqh;
+  }
+
+  [data-element="answer-pad-key"][data-key="submit"] {
+    font-size: 20cqh;
+  }
+}
+
 [data-element="answer-pad-key"][data-key="submit"]:active {
-  background: #16a34a;
+  background: var(--pad-enter-border);
   color: white;
 }
 
