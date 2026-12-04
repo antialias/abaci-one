@@ -7,6 +7,7 @@ import {
   expireHold,
   HOLD_FOR_MS,
   type HoldState,
+  KEEP_UNCONFIRMED_MS,
   NO_HOLD,
   quadWidth,
   stepHold,
@@ -25,6 +26,20 @@ function shift(q: QuadCorners, dx: number, dy: number, only?: (keyof QuadCorners
   const out = { ...q }
   for (const k of only ?? (Object.keys(q) as (keyof QuadCorners)[])) {
     out[k] = { x: q[k].x + dx, y: q[k].y + dy }
+  }
+  return out
+}
+
+/** The quad turned by `rad` about `c` */
+function turn(q: QuadCorners, c: { x: number; y: number }, rad: number): QuadCorners {
+  const out = { ...q }
+  for (const k of Object.keys(q) as (keyof QuadCorners)[]) {
+    const dx = q[k].x - c.x
+    const dy = q[k].y - c.y
+    out[k] = {
+      x: c.x + dx * Math.cos(rad) - dy * Math.sin(rad),
+      y: c.y + dx * Math.sin(rad) + dy * Math.cos(rad),
+    }
   }
   return out
 }
@@ -131,6 +146,67 @@ describe('stepHold', () => {
       expect(state.held).toEqual(A)
       expect(state.supportedAt).toBe(1000)
     }
+  })
+
+  it('follows an abacus turned about one short end, which leaves two corners in place (#71 review)', () => {
+    // A long soroban, 600 x 200, turned 6 degrees about the middle of its left end: the left-hand
+    // corners stay within 2 % and the right-hand ones move over a column
+    const S: QuadCorners = {
+      topLeft: { x: 100, y: 100 },
+      topRight: { x: 700, y: 100 },
+      bottomRight: { x: 700, y: 300 },
+      bottomLeft: { x: 100, y: 300 },
+    }
+    const turned = turn(S, { x: 100, y: 200 }, (6 * Math.PI) / 180)
+    expect(cornersOff(S, turned)).toBe(2)
+    const takeS = run([
+      { corners: S, t: 0 },
+      { corners: S, t: 100 },
+    ]).state
+    const { state, decisions } = run(
+      [
+        { corners: turned, t: 1000 },
+        { corners: turned, t: 1100 },
+      ],
+      takeS
+    )
+    expect(decisions).toEqual(['moving', 'move'])
+    for (const k of Object.keys(S) as (keyof QuadCorners)[]) {
+      expect(state.held?.[k].x).toBeCloseTo(turned[k].x, 6)
+      expect(state.held?.[k].y).toBeCloseTo(turned[k].y, 6)
+    }
+  })
+
+  it('a hand over one side keeps the hold for KEEP_UNCONFIRMED_MS, then lets it expire', () => {
+    const times = Array.from({ length: 16 }, (_, i) => 1000 * (i + 1))
+    const { decisions } = run(
+      times.map((t, i) => ({
+        corners: shift(A, 30 + 7 * (i % 5), -20 + 9 * (i % 4), ['topLeft', 'bottomLeft']),
+        t,
+      })),
+      held
+    )
+    // held was confirmed at t = 100: kept to 10100, unsupported after, dropped 3 s after the last support
+    const lastKept = times.filter((t) => t - 100 <= KEEP_UNCONFIRMED_MS).length
+    expect(decisions.slice(0, lastKept).every((d) => d === 'keep')).toBe(true)
+    expect(decisions[lastKept]).toBe('doubt')
+    const lastSupport = times[lastKept - 1]
+    const dropAt = times.findIndex((t) => t - lastSupport > HOLD_FOR_MS)
+    expect(decisions[dropAt]).toBe('drop+wait')
+  })
+
+  it('a frame taken with two wrong corners gives way to the right one in the end', () => {
+    const wrong = shift(A, 40, 25, ['topLeft', 'bottomLeft'])
+    const takenWrong = run([
+      { corners: wrong, t: 0 },
+      { corners: wrong, t: 100 },
+    ]).state
+    const readings = Array.from({ length: 16 }, (_, i) => ({ corners: A, t: 1000 * (i + 1) }))
+    const { state, decisions } = run(readings, takenWrong)
+    expect(decisions[0]).toBe('keep')
+    expect(decisions).toContain('drop+wait')
+    expect(decisions[decisions.length - 1]).toBe('refresh')
+    expect(state.held).toEqual(A)
   })
 
   it('moves only when three or more corners moved the same way twice in a row', () => {
