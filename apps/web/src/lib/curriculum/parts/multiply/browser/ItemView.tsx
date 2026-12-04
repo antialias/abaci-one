@@ -19,7 +19,15 @@
  */
 
 import { animated, useSpring } from '@react-spring/web'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { flushSync } from 'react-dom'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
 import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
@@ -138,6 +146,12 @@ export function MultiplyProblem({
   return (
     <div
       data-element="multiply-problem"
+      // The line's width in its own em, for an item's fit (input step 3)
+      style={
+        size === 'item'
+          ? ({ '--line-em': multiplyLine(fact).length * 0.62 } as CSSProperties)
+          : undefined
+      }
       className={css({
         fontWeight: 'bold',
         fontVariantNumeric: 'tabular-nums',
@@ -148,7 +162,10 @@ export function MultiplyProblem({
             ? '0.875rem'
             : size === 'watch'
               ? { base: '2rem', md: '2.5rem' }
-              : { base: '2.75rem', md: '3.5rem' },
+              : // An item's line as large as the area allows (input step 3:
+                // cqw/cqh are the soroban area's), by its height and by this
+                // line's width
+                'clamp(2rem, min(18cqh, calc(100cqw / var(--line-em, 5))), 4.5rem)',
         lineHeight: 1.1,
       })}
     >
@@ -448,8 +465,7 @@ export function MultiplyItemView({
         flexDirection: 'column',
         gap: { base: '0.75rem', md: '1rem' },
         padding: { base: '0.5rem', md: '1rem' },
-        maxWidth: '600px',
-        margin: '0 auto',
+        // The whole box the answer pad leaves (input step 3)
         height: '100%',
         overflow: 'hidden',
       })}
@@ -476,9 +492,13 @@ export function MultiplyItemView({
                 data-element="retry-indicator"
                 data-round={attempt.round}
                 className={css({
-                  padding: '0.25rem 0.75rem',
+                  // In the area's top-left corner (input step 3), beside the item
+                  position: 'absolute',
+                  top: '0.375rem',
+                  left: '0.375rem',
+                  padding: '0.125rem 0.5rem',
                   borderRadius: '20px',
-                  fontSize: '0.75rem',
+                  fontSize: { base: '0.625rem', md: '0.75rem' },
                   fontWeight: 'bold',
                   textTransform: 'uppercase',
                   backgroundColor: isDark ? 'red.900' : 'red.100',

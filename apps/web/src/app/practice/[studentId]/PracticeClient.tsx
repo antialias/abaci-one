@@ -1141,6 +1141,11 @@ export function PracticeClient({
                 // Its own layer, as when it was fixed: what is inside (overlays) stays under the bar
                 isolation: 'isolate',
                 overflow: 'hidden', // Prevent scrolling during practice
+                // The floating abacus button's corner, for the items to keep
+                // clear of (input step 3): the button (60px, 100px from md),
+                // its 16px (24px) margin from this box's edge, and a gap
+                '--fab-clear': '92px',
+                '@media screen and (min-width: 48rem)': { '--fab-clear': '140px' },
               })} no-text-select`}
             >
               <PracticeErrorBoundary studentName={player.name}>

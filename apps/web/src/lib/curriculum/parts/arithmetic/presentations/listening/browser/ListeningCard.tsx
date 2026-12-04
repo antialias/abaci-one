@@ -33,15 +33,16 @@ export function ListeningEar({
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        gap: '1rem',
-        minHeight: { base: '7rem', md: '9rem' },
+        gap: 'min(1rem, 4cqh)',
+        // Its room from the card's (input step 3: cqh is the card's)
+        minHeight: 'clamp(4.5rem, 36cqh, 9rem)',
         justifyContent: 'center',
       })}
     >
       <div
         aria-hidden
         className={css({
-          fontSize: { base: '4rem', md: '5rem' },
+          fontSize: 'clamp(2.5rem, 24cqh, 5rem)',
           lineHeight: 1,
           transition: 'transform 150ms',
         })}

@@ -34,9 +34,11 @@ export function FlashTerm({
         alignItems: 'center',
         justifyContent: 'center',
         minWidth: '5ch',
-        minHeight: { base: '7rem', md: '9rem' },
+        // As large as the card allows (input step 3: cqw/cqh are the card's
+        // room; the grown-up's view, with no size container, takes the cap)
+        minHeight: '1.3em',
         fontFamily: 'monospace',
-        fontSize: { base: '5rem', md: '7rem' },
+        fontSize: 'clamp(2.5rem, min(34cqh, calc(100cqw / 3.2)), 7rem)',
         fontWeight: 'bold',
         lineHeight: 1,
         color: term !== null && term < 0 ? (isDark ? 'red.400' : 'red.600') : undefined,

@@ -8,6 +8,7 @@
  * focuses it. Watch and card sizes draw the same, smaller.
  */
 
+import type { CSSProperties } from 'react'
 import type { TryResult } from '@/components/practice/session/useTryLifecycle'
 import { css } from '../../../../../../styled-system/css'
 import type { DivideProblem } from '../content'
@@ -80,20 +81,23 @@ function Box({
       onFocus={onTap}
       className={css({
         // Picture 2: the quotient box is the wide one, the remainder's narrower
+        // An item's boxes take the area's room (input step 3: cqw/cqh are
+        // the soroban area's), the quotient's and the remainder's with the r
+        // within its width, between a short phone's size and today's
         minWidth:
           size === 'item'
             ? box === 'quotient'
-              ? { base: '9rem', md: '11rem' }
-              : { base: '5.75rem', md: '7rem' }
+              ? { base: 'min(9rem, 40cqw)', md: 'min(11rem, 40cqw)' }
+              : { base: 'min(5.75rem, 26cqw)', md: 'min(7rem, 26cqw)' }
             : '4rem',
-        height: size === 'item' ? { base: '4rem', md: '4.75rem' } : '3rem',
-        padding: '0 1rem',
+        height: size === 'item' ? 'clamp(2.5rem, 22cqh, 4.75rem)' : '3rem',
+        padding: size === 'item' ? '0 0.5rem' : '0 1rem',
         borderRadius: '12px',
         border: focused || verdict ? '3px solid' : '2px solid',
         borderColor: border,
         backgroundColor: fill,
         color: isDark ? 'gray.100' : 'gray.900',
-        fontSize: size === 'item' ? { base: '2.5rem', md: '3rem' } : '1.75rem',
+        fontSize: size === 'item' ? 'clamp(1.5rem, 14cqh, 3rem)' : '1.75rem',
         fontWeight: 'bold',
         fontVariantNumeric: 'tabular-nums',
         cursor: onTap ? 'pointer' : 'default',
@@ -111,6 +115,12 @@ function Box({
   )
 }
 
+/** The line's width in em ("72 ÷ 3": a tabular digit about 0.62em, the spaced ÷ about 1.4em) */
+function lineEm(problem: DivideProblem): number {
+  const digits = String(problem.dividend).length + String(problem.divisor).length
+  return Math.round((digits * 0.62 + 1.4) * 100) / 100
+}
+
 export function DivideProblemLine({
   problem,
   isDark,
@@ -123,8 +133,15 @@ export function DivideProblemLine({
   return (
     <div
       data-element="divide-problem"
+      // The line's width in its own em, for an item's fit (input step 3)
+      style={size === 'item' ? ({ '--line-em': lineEm(problem) } as CSSProperties) : undefined}
       className={css({
-        fontSize: size === 'item' ? { base: '4rem', md: '5rem' } : '2.5rem',
+        // An item's line as large as the area allows: by its height, and by
+        // its width for this line's length; between 2rem and 5rem
+        fontSize:
+          size === 'item'
+            ? 'clamp(2rem, min(20cqh, calc(100cqw / var(--line-em, 5))), 5rem)'
+            : '2.5rem',
         fontWeight: 'extrabold',
         lineHeight: 1.1,
         color: isDark ? 'gray.100' : 'gray.900',
@@ -160,7 +177,11 @@ export function DivideAnswerBoxes({
   return (
     <div
       data-element="divide-answer"
-      className={css({ display: 'flex', alignItems: 'center', gap: '0.75rem' })}
+      className={css({
+        display: 'flex',
+        alignItems: 'center',
+        gap: size === 'item' ? 'min(0.75rem, 3cqw)' : '0.75rem',
+      })}
     >
       <Box
         box="quotient"
@@ -176,7 +197,7 @@ export function DivideAnswerBoxes({
           <span
             data-element="divide-r"
             className={css({
-              fontSize: size === 'item' ? { base: '2.5rem', md: '3rem' } : '1.5rem',
+              fontSize: size === 'item' ? 'clamp(1.5rem, 14cqh, 3rem)' : '1.5rem',
               fontWeight: 'bold',
               color: isDark ? 'gray.400' : 'gray.500',
             })}

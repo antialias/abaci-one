@@ -373,8 +373,7 @@ export function TimesTablesItemView({
         flexDirection: 'column',
         gap: { base: '0.75rem', md: '1rem' },
         padding: { base: '0.5rem', md: '1rem' },
-        maxWidth: '600px',
-        margin: '0 auto',
+        // The whole box the answer pad leaves (input step 3)
         height: '100%',
         overflow: 'hidden',
       })}
@@ -382,6 +381,10 @@ export function TimesTablesItemView({
       <div
         data-section="problem-area"
         className={css({
+          // The corner badge's box, and the size container the item's type
+          // is sized from (input step 3: cqw/cqh are this card's room)
+          position: 'relative',
+          containerType: 'size',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -400,6 +403,10 @@ export function TimesTablesItemView({
           overflowY: 'auto',
           '& > :first-child': { marginTop: 'auto' },
           '& > :last-child': { marginBottom: 'auto' },
+          // Clear of the floating abacus button (--fab-clear, the practice
+          // page's): the line keeps above it, centred in the room left
+          // (both conditions, over the md padding shorthand)
+          paddingBottom: { base: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))', md: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))' },
         })}
       >
         {/* The shell's do-over banner */}
@@ -410,9 +417,13 @@ export function TimesTablesItemView({
             data-element="retry-indicator"
             data-round={attempt.round}
             className={css({
-              padding: '0.25rem 0.75rem',
+              // In the card's top-left corner (input step 3), beside the item
+              position: 'absolute',
+              top: '0.375rem',
+              left: '0.375rem',
+              padding: '0.125rem 0.5rem',
               borderRadius: '20px',
-              fontSize: '0.75rem',
+              fontSize: { base: '0.625rem', md: '0.75rem' },
               fontWeight: 'bold',
               textTransform: 'uppercase',
               backgroundColor: isDark ? 'red.900' : 'red.100',
@@ -505,6 +516,26 @@ export function TimesTablesItemView({
                 isDark={isDark}
                 size="item"
               />
+              {/* What a screen reader hears when a try settles: the verdict, or the time-up
+                (in the item, so the card's last child is in its flow and the card centres it) */}
+              <output
+                data-element="times-tables-announce"
+                aria-live="polite"
+                className={css({
+                  position: 'absolute',
+                  width: '1px',
+                  height: '1px',
+                  overflow: 'hidden',
+                  clip: 'rect(0 0 0 0)',
+                  whiteSpace: 'nowrap',
+                })}
+              >
+                {settled === 'correct'
+                  ? 'Right.'
+                  : settled === 'incorrect'
+                    ? `${attempt.timedOut ? TIME_UP : 'Not quite.'}${showAnswer ? ` The answer was ${answer}.` : ''}`
+                    : ''}
+              </output>
               {limitMs !== undefined && (
                 <ClockBar
                   limitMs={limitMs}
@@ -517,25 +548,6 @@ export function TimesTablesItemView({
           </animated.div>
         </div>
 
-        {/* What a screen reader hears when a try settles: the verdict, or the time-up */}
-        <output
-          data-element="times-tables-announce"
-          aria-live="polite"
-          className={css({
-            position: 'absolute',
-            width: '1px',
-            height: '1px',
-            overflow: 'hidden',
-            clip: 'rect(0 0 0 0)',
-            whiteSpace: 'nowrap',
-          })}
-        >
-          {settled === 'correct'
-            ? 'Right.'
-            : settled === 'incorrect'
-              ? `${attempt.timedOut ? TIME_UP : 'Not quite.'}${showAnswer ? ` The answer was ${answer}.` : ''}`
-              : ''}
-        </output>
         {/* The feedback, as the other kinds': only for a wrong answer or time up */}
         {showFeedback && settled === 'incorrect' && (
           <PracticeFeedback

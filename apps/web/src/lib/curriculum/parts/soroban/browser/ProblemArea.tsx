@@ -33,6 +33,10 @@ export function SorobanProblemArea({
       data-help={helpOpen ? 'open' : 'closed'}
       className={cx(
         css({
+          // The corner badge's box, and the size container the item's type
+          // is sized from (input step 3: cqw/cqh are this area's room)
+          position: 'relative',
+          containerType: 'size',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -66,6 +70,12 @@ export function SorobanProblemArea({
           // note and Show me fit the short box more often
           '&[data-help="closed"]': {
             '@media (orientation: landscape) and (max-height: 500px)': { padding: '0.5rem' },
+            '@media (max-height: 600px)': { paddingTop: '0.5rem', paddingBottom: '0.5rem' },
+            // Clear of the floating abacus button (--fab-clear, the practice
+            // page's): the item keeps out of the button's side, both sides so
+            // it stays centred, and may then run the area's whole height
+            paddingLeft: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
+            paddingRight: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
           },
         }),
         className

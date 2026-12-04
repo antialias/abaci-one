@@ -53,7 +53,7 @@ import {
   useDigitEntry,
 } from './useDigitEntry'
 import { useProgressiveAssistance } from './useProgressiveAssistance'
-import { VerticalProblem } from './VerticalProblem'
+import { VerticalProblem, verticalFitMinBoxPx, verticalProblemRows } from './VerticalProblem'
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 
 /** Arithmetic's item view props: the shell's, over arithmetic's try types. */
@@ -928,6 +928,15 @@ export function ArithmeticItemView({
       attempt.problem.answer.toString().length
     )
   )
+  // The column fills its box (input step 3): its digits sized from the room
+  // the card leaves, between 16px and 32px; with the coach's help open, the
+  // help's own layout as before
+  const isVertical = presentationDisplayOf(currentPart) === 'vertical'
+  const fitColumn = isVertical && !showHelpOverlay
+  // The floating abacus button's corner kept clear (--fab-clear, the
+  // practice page's): beside the dock, the dock's column holds it; a column
+  // without the dock keeps out of its side; a sentence keeps above it
+  const fabClear = showAbacusDock ? 'none' : isVertical ? 'x' : 'y'
 
   return (
     <div
@@ -940,15 +949,9 @@ export function ArithmeticItemView({
         flexDirection: 'column',
         gap: { base: '0.75rem', md: '1rem' },
         padding: { base: '0.5rem', md: '1rem' },
-        // Widen container when dock is shown to accommodate side-by-side
-        // layout, and for the coach's panel (its room beside the problem)
-        maxWidth: showAbacusDock || showHelpPanel ? '780px' : '600px',
-        margin: '0 auto',
+        // The whole box the answer pad leaves (input step 3)
         height: '100%',
         overflow: 'hidden',
-        // The dock's widening animates; the panel's does not: the first
-        // frame that shows the panel is its final layout, beside or under
-        transition: showHelpPanel ? 'none' : 'max-width 0.3s ease',
         // A phone held sideways (Gitea #54): the box is short, the gaps small
         '@media (orientation: landscape) and (max-height: 500px)': {
           gap: '0.25rem',
@@ -971,8 +974,11 @@ export function ArithmeticItemView({
         {/* Problem display */}
         <div
           data-section="problem-area"
+          data-fit={fitColumn ? 'column' : undefined}
+          data-fab-clear={fabClear}
           ref={setCardEl}
           className={css({
+            position: 'relative',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -987,15 +993,13 @@ export function ArithmeticItemView({
             backgroundColor: isDark ? 'gray.800' : 'white',
             borderRadius: '16px',
             boxShadow: 'md',
-            // Content taller than the card (five numbers on a sideways phone,
-            // the coach's panel under the problem on a narrow one) scrolls
-            // from its top rather than being centred out of reach at both
-            // ends: the auto margins centre it when it fits
+            // Content taller than the card (a column at its floor, the
+            // coach's panel under the problem on a narrow phone) scrolls from
+            // its top; the problem's box (problem-with-help) takes the room
+            // the rest leaves, and centres the problem in it
             justifyContent: 'flex-start',
             overflowX: 'hidden',
             overflowY: 'auto',
-            '& > :first-child': { marginTop: 'auto' },
-            '& > :last-child': { marginBottom: 'auto' },
             // A phone held sideways (Gitea #54): smaller gaps and padding
             '@media (orientation: landscape) and (max-height: 500px)': {
               gap: '0.25rem',
@@ -1003,6 +1007,22 @@ export function ArithmeticItemView({
               paddingRight: '0.5rem',
               paddingBottom: '0.375rem',
               paddingLeft: '0.5rem',
+            },
+            // A packed column (input step 3): little padding, the room is the digits'
+            '&[data-fit="column"]': {
+              gap: '0.25rem',
+              paddingTop: { base: '0.5rem', md: '1.25rem' },
+              paddingBottom: { base: '0.5rem', md: '1.25rem' },
+            },
+            // Clear of the floating abacus button (--fab-clear): a column
+            // keeps out of the button's side, both sides so it stays centred
+            '&[data-fab-clear="x"]': {
+              paddingLeft: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
+              paddingRight: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
+            },
+            // A sentence keeps above it (the skip row under the card is part of the room)
+            '&[data-fab-clear="y"]': {
+              paddingBottom: 'max(1rem, calc(var(--fab-clear, 0px) - 4rem))',
             },
           })}
         >
@@ -1013,10 +1033,15 @@ export function ArithmeticItemView({
           {currentSlot && !isInRedoMode && (
             <div
               data-element="purpose-retry-container"
+              // In the card's top-left corner (input step 3), out of the column's way
               className={css({
+                position: 'absolute',
+                top: { base: '0.375rem', md: '0.75rem' },
+                left: { base: '0.375rem', md: '0.75rem' },
+                zIndex: 1,
                 display: 'flex',
                 alignItems: 'center',
-                gap: '0.5rem',
+                gap: '0.375rem',
               })}
             >
               {/* Retry indicator badge */}
@@ -1046,13 +1071,34 @@ export function ArithmeticItemView({
           {/* Problem display - centered, with help panel positioned outside */}
           <div
             data-element="problem-with-help"
+            data-fit={fitColumn ? 'column' : undefined}
+            style={
+              fitColumn
+                ? {
+                    minHeight: `${verticalFitMinBoxPx(verticalProblemRows(attempt.problem.terms.length))}px`,
+                  }
+                : undefined
+            }
             className={css({
               display: 'flex',
               justifyContent: 'center',
+              // The room the card leaves, the problem centred in it
+              alignItems: 'center',
+              flex: '1 0 auto',
               width: '100%',
               // Query container for LinearProblem's fit-to-width font size (100cqw).
               containerType: 'inline-size',
+              // With the coach's help, the problem at the top, the help under or beside
+              '&[data-help="open"]': { alignItems: 'flex-start' },
+              // A packed column sizes its digits from this box (VerticalProblem's
+              // fit): its height is the room, never its content's; a card
+              // shorter than the column at its floor scrolls
+              '&[data-fit="column"]': {
+                containerType: 'size',
+                flex: '1 1 0',
+              },
             })}
+            data-help={showHelpOverlay ? 'open' : undefined}
           >
             {/* Animated track for problem transitions */}
             <animated.div
@@ -1093,6 +1139,7 @@ export function ArithmeticItemView({
                       verdict={outgoingAttempt.result}
                       showCorrectAnswerOnIncorrect={showCorrectAnswerOnIncorrect}
                       size="large"
+                      fit={fitColumn}
                       generationTrace={outgoingAttempt.problem.generationTrace}
                     />
                   )}
@@ -1153,6 +1200,7 @@ export function ArithmeticItemView({
                     verdict={settledResult}
                     showCorrectAnswerOnIncorrect={showCorrectAnswerOnIncorrect}
                     size="large"
+                    fit={fitColumn}
                     currentHelpTermIndex={helpContext?.termIndex}
                     needHelpTermIndex={
                       // Only show "need help?" prompt when not already in help mode

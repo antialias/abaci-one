@@ -604,8 +604,7 @@ export function CountingItemView({
         flexDirection: 'column',
         gap: { base: '0.75rem', md: '1rem' },
         padding: { base: '0.5rem', md: '1rem' },
-        maxWidth: '600px',
-        margin: '0 auto',
+        // The whole box the answer pad leaves (input step 3)
         height: '100%',
         overflow: 'hidden',
       })}
@@ -623,7 +622,11 @@ export function CountingItemView({
           padding: { base: '0.625rem 0.5rem', md: '1rem 1.5rem' },
           // Room under the trail for the floating abacus button, so a card
           // that scrolls brings the held picture clear of it (D13)
-          paddingBottom: { base: '80px', md: '96px' },
+          // (--fab-clear, the practice page's: the button, its margin and a gap)
+          paddingBottom: {
+            base: 'calc(var(--fab-clear, 96px) - 1rem)',
+            md: 'calc(var(--fab-clear, 112px) - 1rem)',
+          },
           backgroundColor: isDark ? 'gray.800' : 'white',
           borderRadius: '16px',
           boxShadow: 'md',

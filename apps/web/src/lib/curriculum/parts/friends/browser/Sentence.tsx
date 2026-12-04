@@ -6,6 +6,7 @@
  * watcher and the cards draw it, at their sizes.
  */
 
+import type { CSSProperties } from 'react'
 import type { TryResult } from '@/components/practice/session/useTryLifecycle'
 import { css } from '../../../../../../styled-system/css'
 import type { FriendsFact } from '../content'
@@ -15,10 +16,22 @@ export type SentenceSize = 'item' | 'watch' | 'card' | 'compact'
 // Each size a class of its own, written out so Panda extracts it (a value
 // looked up at run time gets no class)
 const FONT: Record<SentenceSize, string> = {
-  item: css({ fontSize: { base: '2.75rem', md: '3.5rem' } }),
+  // An item's line as large as its card allows (input step 3: cqw/cqh are
+  // the card's room), by the card's height and by this line's width
+  // (`--line-em`, set on the line), between 2rem and 4.5rem
+  item: css({ fontSize: 'clamp(2rem, min(45cqh, calc(100cqw / var(--line-em, 6))), 4.5rem)' }),
   watch: css({ fontSize: { base: '2rem', md: '2.5rem' } }),
   card: css({ fontSize: '1.5rem' }),
   compact: css({ fontSize: '0.875rem' }),
+}
+
+/**
+ * The item's sentence width in its own em: a monospace character 0.6em, + and
+ * = 0.6em each, the four gaps 1.4em, and the gap's box 1.6em
+ */
+export function friendsSentenceEm(fact: FriendsFact): number {
+  const digits = String(fact.shown).length + String(fact.target).length
+  return Math.round((digits * 0.6 + 1.2 + 1.4 + 1.6) * 100) / 100
 }
 
 export function FriendsSentence({
@@ -57,6 +70,7 @@ export function FriendsSentence({
       data-element="friends-sentence"
       data-target={fact.target}
       data-shown={fact.shown}
+      style={size === 'item' ? ({ '--line-em': friendsSentenceEm(fact) } as CSSProperties) : undefined}
       className={`${FONT[size]} ${css({
         display: 'flex',
         alignItems: 'center',
