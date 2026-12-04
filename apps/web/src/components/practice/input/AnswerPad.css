@@ -1,0 +1,195 @@
+/*
+ * The answer pad (plan of record A40): one 4 × 4 grid, the same everywhere.
+ *
+ *   7 8 9 ⌫
+ *   4 5 6 ✓      ✓ spans rows 2–4
+ *   1 2 3 ✓
+ *   0 0 0 ✓      0 spans columns 1–3
+ *
+ * Key sizes are fixed per device class, chosen by the viewport alone; keys
+ * never shrink (the problem gives way). Below the problem upright, to its
+ * right sideways, lifted clear of the home-indicator strip.
+ */
+
+[data-component="answer-pad"] {
+  /* Phone upright (default): keys fill the width, 58 px tall */
+  --pad-kw: 62px;
+  --pad-kh: 58px;
+  --pad-gap: 10px;
+  --pad-pad: 12px;
+  --pad-lift: 8px;
+  --pad-margin: 0px;
+
+  flex: none;
+  box-sizing: border-box;
+  background: var(--pad-bg);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Phone sideways */
+@media (orientation: landscape) {
+  [data-component="answer-pad"] {
+    --pad-kw: 62px;
+    --pad-kh: 50px;
+    --pad-gap: 6px;
+    --pad-pad: 8px;
+    --pad-lift: 6px;
+    --pad-margin: 0px;
+  }
+}
+
+/* iPad, either way (an iPad mini is 744 wide) */
+@media (min-width: 744px) and (min-height: 744px) {
+  [data-component="answer-pad"] {
+    --pad-kw: 84px;
+    --pad-kh: 72px;
+    --pad-gap: 12px;
+    --pad-pad: 16px;
+    --pad-lift: 20px;
+  }
+}
+
+[data-component="answer-pad"][data-collapsed="true"] {
+  display: none;
+}
+
+/* Below the problem: the width of the screen, keys lifted clear of the home indicator */
+[data-component="answer-pad"][data-placement="below"] {
+  width: 100%;
+  border-top: 1px solid var(--pad-edge);
+  padding: var(--pad-pad);
+  padding-bottom: calc(var(--pad-pad) + var(--pad-lift) + env(safe-area-inset-bottom, 0px));
+}
+
+/* To the right of the problem: the height of the box, keys anchored to the bottom */
+[data-component="answer-pad"][data-placement="right"] {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  border-left: 1px solid var(--pad-edge);
+  padding: var(--pad-pad);
+  padding-right: calc(var(--pad-pad) + var(--pad-margin) + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(var(--pad-pad) + var(--pad-lift) + env(safe-area-inset-bottom, 0px));
+}
+
+[data-element="answer-pad-grid"] {
+  display: grid;
+  grid-template-columns: repeat(4, var(--pad-kw));
+  grid-template-rows: repeat(4, var(--pad-kh));
+  gap: var(--pad-gap);
+  justify-content: center;
+}
+
+/* A phone upright: the keys fill the width */
+[data-component="answer-pad"][data-placement="below"] [data-element="answer-pad-grid"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (min-width: 744px) and (min-height: 744px) {
+  [data-component="answer-pad"][data-placement="below"] [data-element="answer-pad-grid"] {
+    grid-template-columns: repeat(4, var(--pad-kw));
+  }
+}
+
+[data-component="answer-pad"][data-enabled="false"] [data-element="answer-pad-grid"] {
+  pointer-events: none;
+}
+
+[data-element="answer-pad-key"] {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border-radius: 10px;
+  background: var(--pad-btn-bg);
+  color: var(--pad-btn-color);
+  border: 1px solid var(--pad-btn-border);
+  box-shadow: var(--pad-btn-shadow);
+  font-size: calc(var(--pad-kh) * 0.45);
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: opacity 0.15s ease;
+}
+
+[data-element="answer-pad-key"]:active {
+  background: #3b82f6;
+  color: white;
+  box-shadow: none;
+  transform: translateY(2px);
+}
+
+[data-element="answer-pad-key"][data-key="0"] {
+  grid-column: 1 / span 3;
+  grid-row: 4;
+}
+
+[data-element="answer-pad-key"][data-key="backspace"],
+[data-element="answer-pad-cell"][data-cell="backspace"] {
+  grid-column: 4;
+  grid-row: 1;
+}
+
+[data-element="answer-pad-key"][data-key="submit"],
+[data-element="answer-pad-cell"][data-cell="submit"] {
+  grid-column: 4;
+  grid-row: 2 / span 3;
+}
+
+[data-element="answer-pad-key"][data-key="backspace"] {
+  background: var(--pad-bksp-bg);
+  color: var(--pad-bksp-color);
+  border-color: var(--pad-bksp-border);
+}
+
+[data-element="answer-pad-key"][data-key="backspace"]:active {
+  background: #dc2626;
+  color: white;
+}
+
+[data-element="answer-pad-key"][data-key="submit"] {
+  background: var(--pad-enter-bg);
+  color: var(--pad-enter-color);
+  border-color: var(--pad-enter-border);
+  font-size: calc(var(--pad-kh) * 0.6);
+}
+
+[data-element="answer-pad-key"][data-key="submit"]:active {
+  background: #16a34a;
+  color: white;
+}
+
+/* A key that takes no press now: dimmed, in place */
+[data-element="answer-pad-key"][aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
+}
+
+/* The corner button: brings the pad back after a physical key hid it */
+[data-action="show-answer-pad"] {
+  position: absolute;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 5;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: var(--pad-btn-bg);
+  color: var(--pad-btn-color);
+  border: 1px solid var(--pad-btn-border);
+  box-shadow: var(--pad-btn-shadow);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
