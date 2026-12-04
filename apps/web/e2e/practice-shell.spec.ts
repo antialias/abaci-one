@@ -166,6 +166,48 @@ test.describe('The practice shell (Gitea #51)', () => {
     })
   }
 
+  for (const part of PARTS) {
+    test(`${part.name}: the floating abacus button is clear of every pad key at every size`, async ({
+      page,
+    }) => {
+      test.setTimeout(60_000)
+      await page.setViewportSize(SIZES[0])
+      made.push(await openSession(page, part))
+      const fab = page.locator('[data-component="my-abacus"][data-mode="button"]')
+      const keys = page.locator('[data-component="answer-pad"] [data-element="answer-pad-key"]')
+      // Its offsets apply at once: no glide over the keys as the pad comes back
+      expect(
+        await fab.evaluate((el) => getComputedStyle(el).transitionProperty),
+        'the button does not transition bottom or right'
+      ).not.toMatch(/\ball\b|bottom|right/)
+      for (const size of [...SIZES, { width: 390, height: 664 }, { width: 820, height: 1180 }]) {
+        await page.setViewportSize(size)
+        await expect(fab).toBeVisible()
+        // The button moves with a transition: read it once it has settled
+        await expect
+          .poll(
+            async () => {
+              const f = (await fab.boundingBox())!
+              const hits: string[] = []
+              for (const k of await keys.all()) {
+                const b = await k.boundingBox()
+                if (!b) continue
+                const apart =
+                  f.x + f.width <= b.x ||
+                  b.x + b.width <= f.x ||
+                  f.y + f.height <= b.y ||
+                  b.y + b.height <= f.y
+                if (!apart) hits.push(`${await k.getAttribute('data-key')} ${JSON.stringify(b)}`)
+              }
+              return hits.length ? `${JSON.stringify(f)} over ${hits.join(', ')}` : 'clear'
+            },
+            { message: `${part.name} ${size.width}x${size.height}`, timeout: 5_000 }
+          )
+          .toBe('clear')
+      }
+    })
+  }
+
   test('with the focus banner in the bar, the box starts below it', async ({ page }) => {
     test.setTimeout(60_000)
     // The session mode answered as a progression whose next skill has a math sentence

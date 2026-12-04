@@ -682,7 +682,10 @@ export function MyAbacus() {
             position: isHeroMode ? 'absolute' : 'fixed',
             zIndex: 102,
             cursor: isOpen || isHeroMode ? 'default' : 'pointer',
-            transition: 'all 0.6s cubic-bezier(0.4, 0, 0.2, 1)',
+            // Not bottom or right: the answer pad's offsets apply at once, so
+            // the button never glides over the pad's keys as the pad comes back
+            transition:
+              'top 0.6s cubic-bezier(0.4, 0, 0.2, 1), left 0.6s cubic-bezier(0.4, 0, 0.2, 1), transform 0.6s cubic-bezier(0.4, 0, 0.2, 1)',
             // Hide when printing
             _print: { display: 'none' },
             // Three modes: hero (absolute - scrolls with document), button (fixed), open (fixed)
