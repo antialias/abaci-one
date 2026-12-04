@@ -117,8 +117,14 @@ vi.mock('@/components/practice/PartTransitionScreen', async (importActual) => {
 })
 vi.mock('@/components/debug/BroadcastDebugPanel', () => ({ BroadcastDebugPanel: () => null }))
 vi.mock('@/contexts/MyAbacusContext', () => ({
-  useMyAbacus: () => ({ setVisionFrameCallback: vi.fn() }),
+  useMyAbacus: () => ({
+    setVisionFrameCallback: vi.fn(),
+    // The answer pad keeps the floating abacus button clear of itself
+    setBottomOffset: vi.fn(),
+    setRightOffset: vi.fn(),
+  }),
 }))
+vi.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
 vi.mock('@/hooks/useGameResults', () => ({ useSaveGameResult: () => ({ mutate: vi.fn() }) }))
 vi.mock('@/hooks/useSessionBroadcast', () => ({
   useSessionBroadcast: () => ({
