@@ -54,6 +54,7 @@ import {
 } from './useDigitEntry'
 import { useProgressiveAssistance } from './useProgressiveAssistance'
 import { VerticalProblem } from './VerticalProblem'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 
 /** Arithmetic's item view props: the shell's, over arithmetic's try types. */
 export type ArithmeticItemViewProps = ItemViewProps<
@@ -802,6 +803,8 @@ export function ArithmeticItemView({
     if (!canAcceptInput) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // A text field keeps its own keys (the shared rule, A40)
+      if (isTypingTarget(e.target)) return
       // Escape or Delete/Backspace exits help mode when in help mode
       if (e.key === 'Escape') {
         e.preventDefault()

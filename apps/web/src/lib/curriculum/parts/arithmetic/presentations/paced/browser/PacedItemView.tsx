@@ -27,6 +27,7 @@ import { css } from '../../../../../../../../styled-system/css'
 import { type ArithmeticItemViewProps, answeredProblemIdentity } from '../../../browser/ItemView'
 import type { AttemptInput, FlashShown } from '../../../browser/useDigitEntry'
 import { PacedAnswerBox } from './AnswerBox'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 
 /** The widest total any level makes (7 two-digit terms) */
 const MAX_DIGITS = 4
@@ -225,6 +226,8 @@ export function PacedItemView({
   useEffect(() => {
     if (!canAcceptInput || !answering) return
     const onKeyDown = (e: KeyboardEvent) => {
+      // A text field keeps its own keys (the shared rule, A40)
+      if (isTypingTarget(e.target)) return
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault()
         handleBackspace()
@@ -311,7 +314,9 @@ export function PacedItemView({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
+          // Content taller than the card (a short screen) scrolls from its top
+          // rather than being cut off; the auto margins centre it when it fits
+          justifyContent: 'flex-start',
           gap: { base: '0.75rem', md: '1rem' },
           flex: '1 1 100%',
           minHeight: 0,
@@ -320,7 +325,10 @@ export function PacedItemView({
           backgroundColor: isDark ? 'gray.800' : 'white',
           borderRadius: '16px',
           boxShadow: 'md',
-          overflow: 'hidden',
+          overflowX: 'hidden',
+          overflowY: 'auto',
+          '& > :first-child': { marginTop: 'auto' },
+          '& > :last-child': { marginBottom: 'auto' },
         })}
       >
         {/* The shell's do-over banner */}
@@ -353,6 +361,7 @@ export function PacedItemView({
             justifyContent: 'center',
             width: '100%',
             minHeight: 0,
+            flexShrink: 0,
           })}
         >
           <animated.div

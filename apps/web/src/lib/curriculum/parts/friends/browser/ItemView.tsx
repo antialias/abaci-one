@@ -339,7 +339,9 @@ export function FriendsItemView({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
+          // Content taller than the card (a short screen) scrolls from its top
+          // rather than being cut off; the auto margins centre it when it fits
+          justifyContent: 'flex-start',
           gap: { base: '0.75rem', md: '1rem' },
           flex: '1 1 100%',
           minHeight: 0,
@@ -348,7 +350,10 @@ export function FriendsItemView({
           backgroundColor: isDark ? 'gray.800' : 'white',
           borderRadius: '16px',
           boxShadow: 'md',
-          overflow: 'hidden',
+          overflowX: 'hidden',
+          overflowY: 'auto',
+          '& > :first-child': { marginTop: 'auto' },
+          '& > :last-child': { marginBottom: 'auto' },
         })}
       >
         {/* The shell's do-over banner */}
@@ -381,6 +386,7 @@ export function FriendsItemView({
             justifyContent: 'center',
             width: '100%',
             minHeight: 0,
+            flexShrink: 0,
           })}
         >
           <animated.div

@@ -16,6 +16,7 @@ import { presentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../styled-system/css'
 import { AbacusDock } from './input/AbacusDock'
 import { useAnswerPad } from './input/answerPadBinding'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 
 export interface PracticePreviewProps {
   /** The problem slot to practice */
@@ -103,6 +104,8 @@ export function PracticePreview({
     if (!canAcceptInput) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // A text field keeps its own keys (the shared rule, A40)
+      if (isTypingTarget(e.target)) return
       // Handle digit keys (0-9)
       if (/^[0-9]$/.test(e.key)) {
         e.preventDefault()

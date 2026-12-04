@@ -7,7 +7,7 @@
  * - on an empty answer it does nothing.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act } from '@testing-library/react'
+import { act, fireEvent } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -137,5 +137,23 @@ describe('arithmetic ✓ on the answer pad', () => {
     await tick(100)
     expect(onAnswer).toHaveBeenCalledTimes(1)
     expect(onAnswer.mock.calls[0][0]).toMatchObject({ studentAnswer: 1 })
+  })
+
+  it('a key typed into a text field is not an answer', async () => {
+    const { onAnswer } = renderItem()
+    await tick(0)
+    const field = document.createElement('input')
+    document.body.appendChild(field)
+    act(() => {
+      fireEvent.keyDown(field, { key: '1' })
+      fireEvent.keyDown(field, { key: 'Enter' })
+    })
+    await tick(100)
+    expect(onAnswer).not.toHaveBeenCalled()
+    pressPadKey('submit')
+    await tick(100)
+    // Nothing was typed into the item: ✓ on its empty answer sends nothing
+    expect(onAnswer).not.toHaveBeenCalled()
+    field.remove()
   })
 })

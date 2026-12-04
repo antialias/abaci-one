@@ -47,6 +47,7 @@ import {
 import { idlePauseMsOf } from '../levels'
 import { MultiplyFeedback } from './Feedback'
 import type { MultiplyAttempt, MultiplyOutgoing, MultiplyTryItem } from './types'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 
 /** The widest product any level asks for (two digits times two: four digits), and a slip's one more */
 const MAX_DIGITS = 5
@@ -349,6 +350,8 @@ export function MultiplyItemView({
   useEffect(() => {
     if (!canAcceptInput || helpOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
+      // A text field keeps its own keys (the shared rule, A40)
+      if (isTypingTarget(e.target)) return
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault()
         handleBackspace()
