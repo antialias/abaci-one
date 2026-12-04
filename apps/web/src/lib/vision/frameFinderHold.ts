@@ -3,9 +3,13 @@
  * is in clear view and holds that frame until the abacus moves, so a hand coming in later doesn't
  * lose it.
  *
- * The finder's weak spot is a hidden corner, and in our analysis that is usually the only corner
- * that is off. So one corner disagreeing is read as a hand, not a move; the hold moves only when
- * three or more corners have moved the same way in two results in a row.
+ * The finder's weak spot is a hidden corner: it still places the corners it can see, but guesses
+ * the hidden ones. So one or two corners disagreeing is read as a hand, not a move. Two corners
+ * that still agree are enough to show that an abacus lying on a table hasn't moved. A hand over
+ * one side hides two corners, and the hold has to survive that (Gitea #71: with both left-hand
+ * corners hidden, the drawings show the two visible corners right in 11 of 12 pictures and the
+ * hidden ones off). The hold moves only when three or more corners have moved the same way in
+ * two results in a row.
  *
  * Pure: every step takes the state and returns the next one. Times are the caller's clock (ms).
  * The constants are judgement, not tuned on any picture.
@@ -44,10 +48,8 @@ export type HoldDecision =
   | 'take'
   /** Every corner agrees with the hold: it follows the new corners */
   | 'refresh'
-  /** One corner disagrees (most likely a hand): the hold stays as it was */
+  /** One or two corners disagree (most likely a hand): the hold stays as it was */
   | 'keep'
-  /** Two corners disagree: the hold stays, but this doesn't count as support */
-  | 'doubt'
   /** Three or more disagree, once: the abacus may have moved */
   | 'moving'
   /** Three or more disagreed in two results in a row, the same way: held where it is now */
@@ -108,10 +110,9 @@ export function stepHold(state: HoldState, reading: FinderReading, threshold: nu
   if (off === 0) {
     return step({ held: q, supportedAt: reading.t, pending: null }, 'refresh')
   }
-  if (off === 1) {
+  if (off <= 2) {
     return step({ ...s, supportedAt: reading.t, pending: null }, 'keep')
   }
-  if (off === 2) return step({ ...s, pending: null }, 'doubt')
   // Three or four corners moved: twice in a row, and the same way, before the hold follows
   if (s.pending && cornersOff(s.pending, q) <= 1) {
     return step({ held: q, supportedAt: reading.t, pending: null }, 'move')

@@ -108,14 +108,29 @@ describe('stepHold', () => {
     expect(state.supportedAt).toBe(4000)
   })
 
-  it('two corners off keep the hold but do not support it', () => {
-    const { state, decisions } = run(
-      [{ corners: shift(A, 50, 0, ['bottomLeft', 'bottomRight']), t: 1000 }],
-      held
-    )
-    expect(decisions).toEqual(['doubt'])
+  it('a hand over one side (both left-hand corners off) keeps the hold past HOLD_FOR_MS (#71)', () => {
+    // The hidden corners are guessed, and guessed differently each time
+    const readings = [1000, 2000, 3000, 4000, 5000, 6000].map((t, i) => ({
+      corners: shift(A, 30 + 7 * i, -20 + 9 * i, ['topLeft', 'bottomLeft']),
+      t,
+    }))
+    const { state, decisions } = run(readings, held)
+    expect(decisions).toEqual(['keep', 'keep', 'keep', 'keep', 'keep', 'keep'])
     expect(state.held).toEqual(A)
-    expect(state.supportedAt).toBe(100)
+    expect(state.supportedAt).toBe(6000)
+  })
+
+  it('two corners off anywhere keep the hold as it was and count as support', () => {
+    for (const pair of [
+      ['bottomLeft', 'bottomRight'],
+      ['topRight', 'bottomRight'],
+      ['topLeft', 'bottomRight'],
+    ] as (keyof QuadCorners)[][]) {
+      const { state, decisions } = run([{ corners: shift(A, 50, 0, pair), t: 1000 }], held)
+      expect(decisions).toEqual(['keep'])
+      expect(state.held).toEqual(A)
+      expect(state.supportedAt).toBe(1000)
+    }
   })
 
   it('moves only when three or more corners moved the same way twice in a row', () => {
