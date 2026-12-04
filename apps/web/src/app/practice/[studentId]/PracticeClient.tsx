@@ -1263,9 +1263,21 @@ export function PracticeClient({
                 )}
               </PracticeErrorBoundary>
             </main>
-            <AnswerPad collapsed={showGameBreak || showGameBreakResults} />
+            <AnswerPad
+              collapsed={showGameBreak || showGameBreakResults}
+              collapseWhenUnbound={isBrowseMode}
+            />
           </div>
-          <AnswerPadCornerButton collapsed={showGameBreak || showGameBreakResults} />
+          {/* Not over a pause, a part change or a game break: those screens
+            cover the box, and the corner button sits over the shell */}
+          <AnswerPadCornerButton
+            collapsed={
+              showGameBreak ||
+              showGameBreakResults ||
+              isPaused ||
+              Boolean(transitionKey && transitionShown?.key === transitionKey)
+            }
+          />
         </div>
 
         {endEarlyAsked && (

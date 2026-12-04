@@ -44,7 +44,7 @@ export function useAnswerPadPlacement(): AnswerPadPlacement {
   return useSyncExternalStore(subscribeOrientation, placementNow, () => 'below')
 }
 
-/** The pad's theme, as custom properties (the old keypad's colours) */
+/** The pad's theme, as custom properties: ✓ solid green with a white check, ⌫ neutral grey */
 function padThemeVars(isDark: boolean): CSSProperties {
   return {
     '--pad-bg': isDark ? '#1a1a1a' : '#f5f5f5',
@@ -53,12 +53,13 @@ function padThemeVars(isDark: boolean): CSSProperties {
     '--pad-btn-color': isDark ? '#f3f4f6' : '#1f2937',
     '--pad-btn-border': isDark ? '#4b5563' : '#d1d5db',
     '--pad-btn-shadow': isDark ? '0 2px 0 #1f2937' : '0 2px 0 #9ca3af',
-    '--pad-bksp-bg': isDark ? '#7f1d1d' : '#fee2e2',
-    '--pad-bksp-color': isDark ? '#fca5a5' : '#dc2626',
-    '--pad-bksp-border': isDark ? '#991b1b' : '#fecaca',
-    '--pad-enter-bg': isDark ? '#14532d' : '#dcfce7',
-    '--pad-enter-color': isDark ? '#86efac' : '#16a34a',
-    '--pad-enter-border': isDark ? '#166534' : '#bbf7d0',
+    '--pad-bksp-bg': isDark ? '#475569' : '#e2e8f0',
+    '--pad-bksp-color': isDark ? '#f1f5f9' : '#1e293b',
+    '--pad-bksp-border': isDark ? '#334155' : '#cbd5e1',
+    '--pad-bksp-active': isDark ? '#334155' : '#cbd5e1',
+    '--pad-enter-bg': isDark ? '#16a34a' : '#22c55e',
+    '--pad-enter-color': '#ffffff',
+    '--pad-enter-border': isDark ? '#15803d' : '#16a34a',
   } as CSSProperties
 }
 
@@ -83,9 +84,18 @@ interface AnswerPadProps {
   collapsed?: boolean
   /** Where the pad sits; follows the screen's orientation when not given */
   placement?: AnswerPadPlacement
+  /**
+   * With nothing bound, yield the region instead of drawing the pad dimmed
+   * (browse mode until "practice this problem" binds it)
+   */
+  collapseWhenUnbound?: boolean
 }
 
-export function AnswerPad({ collapsed = false, placement: placementProp }: AnswerPadProps) {
+export function AnswerPad({
+  collapsed = false,
+  placement: placementProp,
+  collapseWhenUnbound = false,
+}: AnswerPadProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
   const themeVars = useMemo(() => padThemeVars(isDark), [isDark])
@@ -94,7 +104,7 @@ export function AnswerPad({ collapsed = false, placement: placementProp }: Answe
   const { bound, keys, enabled, press, visibility } = useAnswerPadBinding()
   const hiddenByKeyboard = useAnswerPadHidden(visibility)
   const live = bound && enabled
-  const yields = collapsed || hiddenByKeyboard || keys === 'none'
+  const yields = collapsed || hiddenByKeyboard || keys === 'none' || (collapseWhenUnbound && !bound)
 
   // The floating abacus button keeps clear of the pad: its offsets follow
   // the pad's box (a ResizeObserver, an event), zero when the pad is not drawn

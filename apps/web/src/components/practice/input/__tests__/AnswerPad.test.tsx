@@ -35,12 +35,16 @@ function binding(over: Partial<AnswerPadBinding> = {}): AnswerPadBinding {
 
 function renderPad(
   b: AnswerPadBinding | null,
-  { placement = 'below' as 'below' | 'right', visibility = memoryVisibility() } = {}
+  {
+    placement = 'below' as 'below' | 'right',
+    visibility = memoryVisibility(),
+    collapseWhenUnbound = false,
+  } = {}
 ) {
   const ui = (next: AnswerPadBinding | null) => (
     <AnswerPadProvider visibility={visibility}>
       <Binder binding={next} />
-      <AnswerPad placement={placement} />
+      <AnswerPad placement={placement} collapseWhenUnbound={collapseWhenUnbound} />
       <AnswerPadCornerButton />
     </AnswerPadProvider>
   )
@@ -105,6 +109,14 @@ describe('AnswerPad', () => {
     expect(b.onDigit).not.toHaveBeenCalled()
     expect(b.onSubmit).not.toHaveBeenCalled()
     expect(isDim('submit')).toBe(true)
+  })
+
+  it('browse mode (collapseWhenUnbound): yields with nothing bound, drawn once bound', () => {
+    const { rerender } = renderPad(null, { collapseWhenUnbound: true })
+    expect(answerPad()?.getAttribute('data-collapsed')).toBe('true')
+    rerender(binding())
+    expect(answerPad()?.getAttribute('data-collapsed')).toBeNull()
+    expect(answerPad()?.getAttribute('data-enabled')).toBe('true')
   })
 
   it("'none': the region yields", () => {
