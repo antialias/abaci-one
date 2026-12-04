@@ -440,6 +440,24 @@ describe('CountingItemView', () => {
     expect(stage()).toBe('trail')
     expect(padState()).toMatchObject({ keys: 'full', enabled: true })
   })
+
+  it('after the tick, the pad types the next stretch', () => {
+    const { onAnswer } = renderView(ONE_RUN, { pad: true })
+    pressPadKey('2')
+    pressPadKey('0')
+    pressPadKey('submit')
+    tick(1500)
+    tick(150)
+    expect(stage()).toBe('fix')
+    tap('counting-set')
+    expect(stage()).toBe('trail')
+    pressPadKey('3')
+    expect(text('counting-answer-digits')).toBe('3')
+    pressPadKey('0')
+    expect(text('counting-answer-digits')).toBe('30')
+    pressPadKey('submit')
+    expect(onAnswer).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('placeTyped (A39 D2)', () => {

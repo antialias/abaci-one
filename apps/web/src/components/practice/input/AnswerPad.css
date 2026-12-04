@@ -58,10 +58,6 @@
   }
 }
 
-[data-component="answer-pad"][data-collapsed="true"] {
-  display: none;
-}
-
 /* Below the problem: the width of the screen, keys lifted clear of the home indicator */
 [data-component="answer-pad"][data-placement="below"] {
   width: 100%;
@@ -81,6 +77,13 @@
   padding: var(--pad-pad);
   padding-right: calc(var(--pad-pad) + var(--pad-margin) + env(safe-area-inset-right, 0px));
   padding-bottom: calc(var(--pad-pad) + var(--pad-lift) + env(safe-area-inset-bottom, 0px));
+}
+
+/* The region yields (a game break, Show me, a key typed, browse with nothing
+   bound). After the placement rules: the right placement's display: flex has
+   the same specificity and would otherwise win */
+[data-component="answer-pad"][data-collapsed="true"] {
+  display: none;
 }
 
 [data-element="answer-pad-grid"] {
@@ -170,13 +173,15 @@
   font-size: calc(var(--pad-kh) * 0.6);
 }
 
-/* The glyph follows the key's own height (a key shrunk to fit too) */
+/* The glyph follows the key's own height (a key shrunk to fit too). On the
+   glyph, not the key: a container's own cqh reads its ancestor's box (none
+   here, so the viewport's), never its own */
 @supports (font-size: 1cqh) {
-  [data-element="answer-pad-key"] {
+  [data-element="answer-pad-glyph"] {
     font-size: 45cqh;
   }
 
-  [data-element="answer-pad-key"][data-key="submit"] {
+  [data-element="answer-pad-key"][data-key="submit"] [data-element="answer-pad-glyph"] {
     font-size: 20cqh;
   }
 }

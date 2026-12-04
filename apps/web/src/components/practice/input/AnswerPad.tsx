@@ -161,7 +161,7 @@ export function AnswerPad({
             style={DIGIT_CELL[digit]}
             onPointerDown={onKey(digit)}
           >
-            {digit}
+            <span data-element="answer-pad-glyph">{digit}</span>
           </button>
         ))}
         {keys === 'digits' ? (
@@ -180,7 +180,7 @@ export function AnswerPad({
               aria-disabled={backspaceLive ? undefined : 'true'}
               onPointerDown={onKey('backspace')}
             >
-              ⌫
+              <span data-element="answer-pad-glyph">⌫</span>
             </button>
             <button
               type="button"
@@ -192,7 +192,7 @@ export function AnswerPad({
               aria-disabled={submitLive ? undefined : 'true'}
               onPointerDown={onKey('submit')}
             >
-              ✓
+              <span data-element="answer-pad-glyph">✓</span>
             </button>
           </>
         )}
