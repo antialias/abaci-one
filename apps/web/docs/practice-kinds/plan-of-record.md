@@ -1626,3 +1626,21 @@ From the input survey of 2026-12-03: the keypad was a strip of 40 px keys fixed 
 **7. Old tabs.** A client change only: no wire, payload or schema change. An old bundle keeps its old keypad until the tab navigates.
 
 **Tests.** `components/practice/input/__tests__/AnswerPad.test.tsx` (the grid in each `keys` mode, dimmed keys fire nothing, the latest binding is called, placement, the corner button), `answerPadVisibility.test.ts` (the latch and its storage), `answerPadBinding.test.tsx` (register, clear, `null`, a shape change re-renders and a callback change does not); each kind's `ItemView.test.tsx` and `ListeningItemView.test.tsx` gain a case for its binding in each stage; `arithmetic/browser/__tests__/ItemView.submit.test.tsx` (✓ on a running total, on a partial, on empty). The Playwright files that pressed the old keypad press `[data-component="answer-pad"] [data-key]`; `e2e/practice-shell.spec.ts` checks the pad at the box's right on a turned phone.
+
+### A41: The slim bar (2026-12-03)
+
+Step 2 of the input survey's build plan (§6, §7), after A40. Supersedes Gitea #54's short-landscape rule (the site's bar stepped aside only on a turned phone) and the session half of `PracticeSubNav`.
+
+**1. One bar during a live session, on every screen.** `PracticeClient` renders `SessionBar` (`components/practice/SessionBar.tsx`) and `PageWithNav navStepsAside`: the site's `AppNavBar` steps aside and `--app-nav-height` is 0 at every size, so the shell starts at the top. Outside a live session the site's header is unchanged; `PracticeSubNav` keeps the dashboard, summary and configure pages. The bar keeps `data-component="practice-sub-nav"` (with `data-variant="slim"`) so the shell's and the specs' boxes still find it.
+
+**2. One row, icons only, in this order:** the kid's picture (opens their context popover: dashboard, skills, notes, settings, My Stuff; `StudentContextPopover.tsx`, shared with the sub-nav); ⏸ ▾ (`session-controls`: ▶ while paused, 🔍 while browsing); the progress dots, windowed so the mark before the kid's starts the strip (`SessionProgressIndicator windowed`); the mood face with "N left · ~Nm"; ≡ (`site-menu-trigger`). Every icon button has an aria-label. Heights: 52 px on an upright phone, 46 sideways (`max-height: 500px`), 64 on a tablet (`min-width: 768px and min-height: 600px`), with 34 / 44 px controls (`--session-bar-control`).
+
+**3. The menus use words.** Session controls (`SessionBarMenus.tsx`): Pause (Resume), Browse the problems (Back to the problem), Back to the dashboard, Observe the session (a parent or teacher), End the session (reads "Ending…" while in flight). Browse and End live only here. The site's menu is the nav config's new `session` surface (Home, Create, Practice, Games) then Settings.
+
+**4. What keeps its place.** The save pill (A25 (22)) sits after the dots when the row has room, else on its own row under the bar (on a phone, always). The game break's HUD (the game, its time, 🧮▶ back to practice) takes the controls', dots' and face's place. The focus banner stays a thin row under the bar. The "N until 🎮" badge is gone: the dots carry the game mark.
+
+**5. The step-aside is one rule.** `PageWithNav`'s `stepAsideOnShortLandscape` becomes `navStepsAside`, `data-step-aside` / `data-nav-step-aside` read `page`, and globals.css drops the media query; the inherited step-aside still hides a game's own nav inside the break, now on every screen.
+
+**6. Old tabs.** A client change only: no wire, payload or schema change.
+
+**Tests.** `components/practice/__tests__/SessionBar.test.tsx` (the order, the aria-labels, both menus and their callbacks, the pill, the game break, the focus banner, the popover), `SessionBar.game-marks.test.tsx`, `config/__tests__/navItems.test.ts` (the `session` surface), `PageWithNav.stepAside.test.tsx`. `e2e/slim-bar.spec.ts` checks the bar at 390×844, 390×664, 375×548, 667×375, 1180×820 and 820×1180 and opens both menus; `practice-shell.spec.ts` expects no site bar at any size; the browse flows go through the menu (`e2e/helpers/sessionBar.ts`); the 375×548 checks deferred by A40 are back in `divide-part.spec.ts` and `practice-help-panel.spec.ts`.
