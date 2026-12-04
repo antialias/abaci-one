@@ -702,11 +702,11 @@ export function ArithmeticItemView({
     // ✓ on a running total (an intermediate prefix sum), not already in
     // help: help for that term instead of a submit, docked or not (A40; it
     // was the docked abacus's rule). Linear has no bead help
-    // (`enterHelpMode` is a no-op there), so ✓ submits as before.
+    // (`enterHelpMode` is a no-op there), so there ✓ sends it as a try.
     // NOTE: We use findMatchedPrefixIndex which correctly handles the case where an
     // intermediate prefix sum equals the final answer (e.g., 65-34-15+33-18=31 where
     // prefixSums = [65, 31, 16, 49, 31] - indexOf(31) would return 1, not 4)
-    if (phase.phase !== 'helpMode') {
+    if (phase.phase !== 'helpMode' && !isLinearActive) {
       const prefixMatch = findMatchedPrefixIndex(attemptData.userAnswer, prefixSums)
       // helpTermIndex >= 0 means this is an intermediate prefix sum, not the final answer
       if (prefixMatch.matchedIndex >= 0 && prefixMatch.helpTermIndex >= 0) {
@@ -758,6 +758,7 @@ export function ArithmeticItemView({
     plan.parts,
     prefixSums,
     enterHelpMode,
+    isLinearActive,
     captureVisionTrainingData,
     assistance.onWrongAnswer,
     assistance.machineState.context.wrongAttemptCount,

@@ -54,8 +54,16 @@ vi.mock('../PracticeHelpOverlay', () => ({ PracticeHelpOverlay: () => null }))
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
 
 /** Part 1, slot 3 of the fixture: 13 + 6 (running totals 13, 19), or the terms given */
-function renderItem(terms?: number[]) {
+function renderItem(terms?: number[], { linear = false } = {}) {
   const plan: SessionPlan = liveMidPartOneSession().plan
+  if (linear) {
+    plan.parts[0] = {
+      ...plan.parts[0],
+      type: 'linear',
+      format: 'linear',
+      presentation: 'linear',
+    } as SessionPlan['parts'][number]
+  }
   const slot = plan.parts[0].slots[3]
   expect(slot.problem?.terms).toEqual([13, 6])
   if (terms) {
@@ -107,6 +115,18 @@ describe('arithmetic ✓ on the answer pad', () => {
     await tick(100)
     expect(phase()).toBe('helpMode')
     expect(onAnswer).not.toHaveBeenCalled()
+  })
+
+  it('in Linear (no bead help), a running total is sent as a try, not swallowed', async () => {
+    // 7 + 5: the kid types the running total 7 and presses ✓
+    const { onAnswer, phase } = renderItem([7, 5], { linear: true })
+    await tick(0)
+    pressPadKey('7')
+    pressPadKey('submit')
+    await tick(100)
+    expect(phase()).not.toBe('helpMode')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({ studentAnswer: 7 })
   })
 
   it('on any other typed answer sends it as typed', async () => {
