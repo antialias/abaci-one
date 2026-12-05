@@ -37,6 +37,23 @@ export interface FlashPayload extends TryPayload {
   termsRevealedAtMs?: number[]
   /** How many times the flash started again from its first term (a pause mid-flash) */
   replays?: number
+  /** How many times the kid tapped Watch again (A43): an integer 1 to 99, absent for none */
+  again?: number
+}
+
+/** The most taps on Watch again a stored try says; more are held to it (A43, as A38's) */
+export const MAX_FLASH_AGAIN = 99
+
+/**
+ * A payload's count of taps on Watch again (A43): an integer of at least 1,
+ * held to `MAX_FLASH_AGAIN` (never dropped for being large: a dropped count
+ * is full credit); anything else (absent, 0, a fraction, a string) is none
+ */
+export function flashAgainOf(payload: unknown): number | undefined {
+  const again = (payload as { again?: unknown } | null | undefined)?.again
+  return Number.isInteger(again) && (again as number) >= 1
+    ? Math.min(again as number, MAX_FLASH_AGAIN)
+    : undefined
 }
 
 export type FlashSettings = PacedSettings

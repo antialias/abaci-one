@@ -4,9 +4,10 @@
  * Flash's item view (K8): the paced presentations' frame
  * (`PacedItemView`) with one term at a time on the card
  * (`useFlashSequence`), then the answer box. Digits wait for the flash to
- * end, and the answer's clock starts when the last term went blank. The
- * screen's own observations (`termsRevealedAtMs`, `replays`) ride on the
- * try; the server keeps the part's level and pacing.
+ * end, and the answer's clock starts when the last term went blank. Once
+ * the flash is done, Watch again (A43) plays it once more. The screen's own
+ * observations (`termsRevealedAtMs`, `replays`, `again`) ride on the try;
+ * the server keeps the part's level and pacing.
  */
 
 import { useMemo } from 'react'
@@ -17,6 +18,17 @@ import { useDocumentVisible } from '../../paced/browser/useDocumentVisible'
 import { FLASH_ANZAN, flashPartOf } from '../presentation'
 import { FlashTerm } from './FlashCard'
 import { useFlashSequence } from './useFlashSequence'
+
+/**
+ * The screen's observations sent with the answer: the reveal times, and the
+ * taps on Watch again only when there were any (A43; the server keeps the rest)
+ */
+export function flashObservedOf(
+  termsRevealedAtMs: number[],
+  again: number
+): { termsRevealedAtMs: number[]; again?: number } {
+  return again > 0 ? { termsRevealedAtMs, again } : { termsRevealedAtMs }
+}
 
 export function FlashItemView(props: ArithmeticItemViewProps) {
   const { plan, lifecycle, showing } = props
@@ -38,8 +50,11 @@ export function FlashItemView(props: ArithmeticItemViewProps) {
     showing: showing && visible,
   })
 
-  const { termsRevealedAtMs } = flash
-  const observed = useMemo(() => ({ termsRevealedAtMs }), [termsRevealedAtMs])
+  const { termsRevealedAtMs, again } = flash
+  const observed = useMemo(
+    () => flashObservedOf(termsRevealedAtMs, again),
+    [termsRevealedAtMs, again]
+  )
   const term = flash.step === 'term' ? (terms[flash.index] ?? null) : null
 
   return (
@@ -66,7 +81,8 @@ export function FlashItemView(props: ArithmeticItemViewProps) {
         />
       }
       answerElement="flash-answer"
-      dataAttributes={{ flash: flash.step }}
+      again={{ count: again, onAgain: flash.watchAgain }}
+      dataAttributes={{ flash: flash.step, again }}
     />
   )
 }
