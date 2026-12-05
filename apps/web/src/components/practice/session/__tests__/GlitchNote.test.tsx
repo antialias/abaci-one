@@ -105,7 +105,7 @@ describe('panelPlacement (image 3)', () => {
     expect(p.top).toBeGreaterThanOrEqual(210)
   })
 
-  it('keeps clear of the floating abacus button', () => {
+  it('keeps clear of floating chrome (the abacus)', () => {
     const phone = { top: 202, bottom: 844, left: 0, right: 390 }
     const abacus = { top: 768, bottom: 828, left: 314, right: 374 }
     const free = panelPlacement(line(586, 24, 178), { width: 318, height: 174 }, phone)

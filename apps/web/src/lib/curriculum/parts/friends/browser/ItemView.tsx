@@ -12,6 +12,8 @@
  * The frame is the other kinds': the problem card, the slide to the next
  * item, the retry badge, the feedback line, the note slot. On the answer
  * pad (A40) only the digits are drawn: the ⌫ and ✓ cells stay empty, in place.
+ * Its abacus face (A44) has them: the beads stand in the gap, ⌫ clears them
+ * and ✓ answers with them.
  */
 
 import { animated, useSpring } from '@react-spring/web'
@@ -19,7 +21,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { flushSync } from 'react-dom'
 import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
+import { typedAbacus, useAnswerPad } from '@/components/practice/input/answerPadBinding'
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ItemViewProps, TryRecordParts } from '@/components/practice/session/sessionKind'
@@ -118,7 +120,7 @@ function ClockBar({
   )
 }
 
-/** Friends has no ⌫ or ✓: the pad's cells for them are empty */
+/** Friends' keys face has no ⌫ or ✓: the pad's cells for them are empty */
 function noKey(): void {}
 
 export function FriendsItemView({
@@ -244,7 +246,24 @@ export function FriendsItemView({
     [phase, setPhase, channel, capMs, recordOf]
   )
 
-  // The answer pad (A40): the digits only, in the same grid as every kind
+  // The abacus face (A44): the beads stand in the gap until ✓ answers with
+  // them (one rod: a friend is 1 to 9). Offered for every attempt on screen,
+  // so the face holds through the feedback and the slide to the next item
+  const pending = phase.phase === 'inputting' ? phase.attempt : null
+  const setPending = useCallback(
+    (typed: string) => {
+      if (!listeningRef.current) return
+      setPhase((prev) =>
+        prev.phase === 'inputting' && answeredTry.current !== prev.attempt.tryId
+          ? { phase: 'inputting', attempt: { ...prev.attempt, userAnswer: typed } }
+          : prev
+      )
+    },
+    [setPhase]
+  )
+
+  // The answer pad (A40): the digits only, in the same grid as every kind;
+  // a digit is the answer. On its abacus face (A44) ✓ answers with the beads
   useAnswerPad(
     hidden
       ? null
@@ -253,7 +272,10 @@ export function FriendsItemView({
           enabled: listening,
           onDigit: answerWith,
           onBackspace: noKey,
-          onSubmit: noKey,
+          onSubmit: () => {
+            if (pending) answerWith(pending.userAnswer)
+          },
+          ...(attempt ? { abacus: typedAbacus(attempt.userAnswer, setPending, 1) } : {}),
         }
   )
 
@@ -356,13 +378,6 @@ export function FriendsItemView({
           boxShadow: 'md',
           overflowX: 'hidden',
           overflowY: 'auto',
-          // Clear of the floating abacus button (--fab-clear, the practice
-          // page's): the line keeps above it, centred in the room left
-          // (both conditions, over the md padding shorthand)
-          paddingBottom: {
-            base: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-            md: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-          },
         })}
       >
         {/* The shell's do-over banner */}

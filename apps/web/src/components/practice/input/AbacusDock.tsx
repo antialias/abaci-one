@@ -24,6 +24,11 @@ export interface AbacusDockProps extends Omit<HTMLAttributes<HTMLDivElement>, 'c
   onValueChange?: (newValue: number) => void
   /** Hide the undock button (default: false) */
   hideUndock?: boolean
+  /**
+   * The abacus renders here whenever this dock is mounted, docked or not by
+   * the user (the answer pad's abacus face, A44)
+   */
+  autoDock?: boolean
 }
 
 /**
@@ -58,6 +63,7 @@ export function AbacusDock({
   defaultValue,
   onValueChange,
   hideUndock = false,
+  autoDock = false,
   style,
   ...divProps
 }: AbacusDockProps) {
@@ -81,6 +87,7 @@ export function AbacusDock({
       defaultValue,
       onValueChange,
       hideUndock,
+      autoDock,
       isVisible: false, // Will be updated by IntersectionObserver
     }
 
@@ -109,6 +116,7 @@ export function AbacusDock({
       defaultValue,
       onValueChange,
       hideUndock,
+      autoDock,
     })
   }, [
     id,
@@ -121,6 +129,7 @@ export function AbacusDock({
     defaultValue,
     onValueChange,
     hideUndock,
+    autoDock,
     updateDockConfig,
   ])
 

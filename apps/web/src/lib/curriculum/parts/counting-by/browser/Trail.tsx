@@ -545,7 +545,7 @@ export const Trail = forwardRef<SVGGElement, TrailProps>(function Trail(
         maxWidth: '30rem',
         // A phone held sideways: the trail as wide as its height allows,
         // so the whole of it, answer box and all, is on screen beside the
-        // keypad and clear of the floating abacus button (D13)
+        // keypad (D13)
         '@media (max-height: 500px)': {
           maxWidth: 'min(30rem, calc((100dvh - 150px) * var(--trail-aspect)))',
         },

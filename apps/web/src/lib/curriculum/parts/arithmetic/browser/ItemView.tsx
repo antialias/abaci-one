@@ -10,8 +10,8 @@
  *
  * Arithmetic's here: digit entry and help (`useDigitEntry`, called as the
  * shell's child so its effects run before the lifecycle's, A18(2)), the
- * progressive assistance and its auto-pause, the abacus dock and the
- * answer pad's binding (A40), the teacher's abacus control, vision training frames, the slide
+ * progressive assistance and its auto-pause, the answer pad's binding (A40)
+ * and its abacus face (A44), the teacher's abacus control, vision training frames, the slide
  * between problems, and the record and do-over bodies. The problem is drawn
  * by presentation: abacus and visualization vertically, linear as a number
  * sentence.
@@ -22,8 +22,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from 'react-dom'
 import { DecompositionProvider } from '@/components/decomposition'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { AbacusDock } from '@/components/practice/input/AbacusDock'
-import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
+import {
+  typedAbacus,
+  useAnswerPad,
+  useAnswerPadFace,
+} from '@/components/practice/input/answerPadBinding'
 import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ItemViewProps } from '@/components/practice/session/sessionKind'
 import type { PauseInfo } from '@/components/practice/session/types'
@@ -157,16 +160,10 @@ export function ArithmeticItemView({
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
 
-  // Check if abacus is docked (to force show submit button)
-  const {
-    isDockedByUser,
-    requestDock,
-    undock,
-    dock,
-    setDockedValue,
-    visionConfig,
-    setVisionRemoteSession,
-  } = useMyAbacus()
+  const { visionConfig, setVisionRemoteSession } = useMyAbacus()
+  // The pad's abacus face (A44): the kid answers on its beads now, or the
+  // teacher shows or hides it
+  const { abacusShown, choose: choosePadFace } = useAnswerPadFace()
 
   // Mutation for saving remote camera session ID to the session plan
   const setRemoteCameraSessionMutation = useSetRemoteCameraSession()
@@ -355,39 +352,21 @@ export function ArithmeticItemView({
 
     switch (teacherControl.type) {
       case 'set-value':
-        // Teacher sets the abacus to a specific value
-        // Update both the docked abacus value AND the answer input
-        setDockedValue(teacherControl.value)
+        // Teacher sets the answer; the pad's abacus face shows it on its beads
         setAnswer(String(teacherControl.value))
         break
       case 'show-abacus':
-        // Request dock with animation (triggers MyAbacus to animate into dock)
-        if (!isDockedByUser && dock) {
-          requestDock()
-        }
+        // The pad's abacus face, in the keys' place (A44)
+        choosePadFace('abacus')
         break
       case 'hide-abacus':
-        // Undock the MyAbacus
-        if (isDockedByUser) {
-          undock()
-        }
+        choosePadFace('keys')
         break
     }
 
     // Clear the control after handling
     onTeacherControlHandled?.()
-  }, [
-    teacherControl,
-    phase.phase,
-    attempt,
-    setAnswer,
-    setDockedValue,
-    isDockedByUser,
-    dock,
-    requestDock,
-    undock,
-    onTeacherControlHandled,
-  ])
+  }, [teacherControl, phase.phase, attempt, setAnswer, choosePadFace, onTeacherControlHandled])
 
   // Track which help elements have been individually dismissed
   // These reset when entering a new help session (helpContext changes)
@@ -540,14 +519,15 @@ export function ArithmeticItemView({
   // Auto-trigger help when an unambiguous prefix sum is detected
   // The awaitingDisambiguation phase handles the timer and auto-transitions to helpMode when it expires
   // This effect only handles the inputting phase case for unambiguous matches
-  // DISABLED when abacus is docked - user controls when to submit, help triggers on submit if needed
+  // DISABLED while the kid answers on the pad's abacus: the beads pass
+  // through the running totals; ✓ on one still opens its help (A40 §5)
   useEffect(() => {
     // LINEAR parts never auto-trigger bead help (a ramp part keeps the physical
     // abacus, but its help stays bead-free). The hook's enterHelpMode is already
     // a no-op for linear; this avoids the wasted work.
     if (isLinearActive) return
-    // Skip auto-help when abacus is docked - user has manual control
-    if (isDockedByUser) return
+    // Skip auto-help on the pad's abacus face - the kid has manual control
+    if (abacusShown) return
 
     // Only handle unambiguous prefix matches in inputting phase
     // Ambiguous cases are handled by awaitingDisambiguation phase, which auto-transitions to helpMode
@@ -569,7 +549,7 @@ export function ArithmeticItemView({
     matchedPrefixIndex,
     prefixSums.length,
     enterHelpMode,
-    isDockedByUser,
+    abacusShown,
     isLinearActive,
   ])
 
@@ -610,15 +590,6 @@ export function ArithmeticItemView({
     exitHelpMode,
     assistance.onHelpTermCompleted,
   ])
-
-  // Handle value change from the docked abacus
-  const handleAbacusDockValueChange = useCallback(
-    (newValue: number) => {
-      // When the abacus shows the correct answer, set it and auto-submit will trigger
-      setAnswer(String(newValue))
-    },
-    [setAnswer]
-  )
 
   // Handle submit: arithmetic's checks, then the shell's submit path (the
   // verdict, the write, the feedback and where the screen goes next)
@@ -816,7 +787,12 @@ export function ArithmeticItemView({
   }, [enterHelpMode, isLinearActive])
 
   // The answer pad (A40): ✓ always there; what a press does is this view's
-  // (auto-submit of a right answer and the refusal of wrong digits stay)
+  // (auto-submit of a right answer and the refusal of wrong digits stay).
+  // Its abacus face (A44) for a part worked on the abacus (abacus, and
+  // linear's ramp: the planner's `useAbacus`), not Visualize, and not while
+  // the coach's help draws its own abacus over the problem: the beads are
+  // the answer, and a right one auto-submits as a typed one does
+  const offersAbacus = (activePart?.useAbacus ?? false) && !showHelpOverlay
   useAnswerPad(
     hidden || !showInputArea || isPaused
       ? null
@@ -826,6 +802,15 @@ export function ArithmeticItemView({
           onDigit: handleDigitWithTimerReset,
           onBackspace: handleBackspace,
           onSubmit: handleSubmit,
+          ...(offersAbacus && attempt
+            ? {
+                abacus: typedAbacus(
+                  attempt.userAnswer,
+                  setAnswer,
+                  calculateAbacusColumns(attempt.problem.terms)
+                ),
+              }
+            : {}),
         }
   )
 
@@ -833,11 +818,6 @@ export function ArithmeticItemView({
   // keep running (the help thresholds are computed once, on mount)
   if (hidden || !currentPart || !attempt) return null
 
-  // Check if we should show the abacus dock. The working abacus shows for abacus mode
-  // AND the linear-with-abacus ramp phase — the planner sets useAbacus on ramp-linear
-  // parts and clears it for mental (post-gate) linear, so keying off useAbacus covers
-  // all three cases (abacus / ramp-linear = on, visualization / mental-linear = off).
-  const showAbacusDock = currentPart.useAbacus && !showHelpOverlay
   // The coach's panel (never beside a LINEAR problem: help mode can't be
   // entered for linear, so showHelpOverlay is already false; this
   // hard-guarantees it)
@@ -858,12 +838,6 @@ export function ArithmeticItemView({
   // help's own layout as before
   const isVertical = presentationDisplayOf(currentPart) === 'vertical'
   const fitColumn = isVertical && !showHelpOverlay
-  // The floating abacus button's corner kept clear (--fab-clear, the
-  // practice page's): beside the dock, the dock's column holds it; a column
-  // without the dock keeps out of its side; a sentence keeps above it. With
-  // the coach's help open, the help's own layout as before (its panel needs
-  // the card's width)
-  const fabClear = showAbacusDock || showHelpOverlay ? 'none' : isVertical ? 'x' : 'y'
 
   return (
     <div
@@ -889,545 +863,472 @@ export function ArithmeticItemView({
         },
       })}
     >
-      {/* Problem + Dock row container */}
+      {/* Problem display: the card, the room the pad leaves (A44: the
+            abacus is the pad's, so no dock beside it) */}
       <div
-        data-section="problem-dock-row"
+        data-section="problem-area"
+        data-fit={fitColumn ? 'column' : undefined}
+        ref={setCardEl}
         className={css({
+          position: 'relative',
           display: 'flex',
-          flexDirection: 'row',
-          gap: '1.5rem',
-          flex: 1,
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: { base: '0.75rem', md: '1rem' },
+          flex: '1 1 0',
           minHeight: 0,
-          alignItems: 'stretch',
+          minWidth: 0,
+          paddingTop: { base: '1rem', md: '2rem' },
+          paddingRight: { base: '1rem', md: '2rem' },
+          paddingBottom: { base: '1rem', md: '1.5rem' },
+          paddingLeft: { base: '1rem', md: '2rem' },
+          backgroundColor: isDark ? 'gray.800' : 'white',
+          borderRadius: '16px',
+          boxShadow: 'md',
+          // Content taller than the card (a column at its floor, the
+          // coach's panel under the problem on a narrow phone) scrolls from
+          // its top; the problem's box (problem-with-help) takes the room
+          // the rest leaves, and centres the problem in it
+          justifyContent: 'flex-start',
+          overflowX: 'hidden',
+          overflowY: 'auto',
+          // A phone held sideways (Gitea #54): smaller gaps and padding
+          '@media (orientation: landscape) and (max-height: 500px)': {
+            gap: '0.25rem',
+            paddingTop: '0.375rem',
+            paddingRight: '0.5rem',
+            paddingBottom: '0.375rem',
+            paddingLeft: '0.5rem',
+          },
+          // A packed column (input step 3): little padding, the room is the digits'
+          '&[data-fit="column"]': {
+            gap: '0.25rem',
+            paddingTop: { base: '0.375rem', md: '1.25rem' },
+            paddingBottom: { base: '0.25rem', md: '1.25rem' },
+          },
         })}
       >
-        {/* Problem display */}
+        {/* The shell's do-over banner */}
+        {banner}
+
+        {/* Purpose badge with tooltip - shows retry indicator when in retry epoch */}
+        {currentSlot && !isInRedoMode && (
+          <div
+            data-element="purpose-retry-container"
+            data-place="corner"
+            // In the card's top-left corner (input step 3), out of the
+            // problem's way: a column centred in the card passes beside it
+            className={css({
+              position: 'absolute',
+              top: { base: '0.375rem', md: '0.75rem' },
+              left: { base: '0.375rem', md: '0.75rem' },
+              zIndex: 1,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.375rem',
+            })}
+          >
+            {/* Retry indicator badge */}
+            {inRetryEpoch && (
+              <div
+                data-element="retry-indicator"
+                data-epoch={retryEpochNumber}
+                className={css({
+                  padding: '0.25rem 0.75rem',
+                  borderRadius: '20px',
+                  fontSize: '0.75rem',
+                  fontWeight: 'bold',
+                  textTransform: 'uppercase',
+                  backgroundColor: isDark ? 'red.900' : 'red.100',
+                  color: isDark ? 'red.200' : 'red.700',
+                  border: '1px solid',
+                  borderColor: isDark ? 'red.700' : 'red.300',
+                })}
+              >
+                Retry {retryEpochNumber}/2
+              </div>
+            )}
+            <PurposeBadge purpose={currentSlot.purpose} slot={currentSlot} />
+          </div>
+        )}
+
+        {/* Problem display - centered, with help panel positioned outside */}
         <div
-          data-section="problem-area"
+          data-element="problem-with-help"
           data-fit={fitColumn ? 'column' : undefined}
-          data-fab-clear={fabClear}
-          ref={setCardEl}
+          style={
+            fitColumn
+              ? {
+                  minHeight: `${verticalFitMinBoxPx(
+                    verticalProblemRows(
+                      attempt.problem.terms.length,
+                      settledResult === 'incorrect' && showCorrectAnswerOnIncorrect
+                    )
+                  )}px`,
+                }
+              : undefined
+          }
           className={css({
-            position: 'relative',
             display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: { base: '0.75rem', md: '1rem' },
-            flex: showAbacusDock ? '1 1 60%' : '1 1 100%',
-            minHeight: 0,
-            minWidth: 0,
-            paddingTop: { base: '1rem', md: '2rem' },
-            paddingRight: { base: '1rem', md: '2rem' },
-            paddingBottom: { base: '1rem', md: '1.5rem' },
-            paddingLeft: { base: '1rem', md: '2rem' },
-            backgroundColor: isDark ? 'gray.800' : 'white',
-            borderRadius: '16px',
-            boxShadow: 'md',
-            // Content taller than the card (a column at its floor, the
-            // coach's panel under the problem on a narrow phone) scrolls from
-            // its top; the problem's box (problem-with-help) takes the room
-            // the rest leaves, and centres the problem in it
-            justifyContent: 'flex-start',
-            overflowX: 'hidden',
-            overflowY: 'auto',
-            // A phone held sideways (Gitea #54): smaller gaps and padding
-            '@media (orientation: landscape) and (max-height: 500px)': {
-              gap: '0.25rem',
-              paddingTop: '0.375rem',
-              paddingRight: '0.5rem',
-              paddingBottom: '0.375rem',
-              paddingLeft: '0.5rem',
-            },
-            // A packed column (input step 3): little padding, the room is the digits'
+            justifyContent: 'center',
+            // The room the card leaves, the problem centred in it; a column
+            // taller than it keeps its top in reach (safe)
+            alignItems: 'safe center',
+            flex: '1 0 auto',
+            width: '100%',
+            // Query container for LinearProblem's fit-to-width font size (100cqw).
+            containerType: 'inline-size',
+            // With the coach's help, the problem at the top, the help under or beside
+            '&[data-help="open"]': { alignItems: 'flex-start' },
+            // A packed column sizes its digits from this box (VerticalProblem's
+            // fit): its height is the room, never its content's; a card
+            // shorter than the column at its floor scrolls
             '&[data-fit="column"]': {
-              gap: '0.25rem',
-              paddingTop: { base: '0.375rem', md: '1.25rem' },
-              paddingBottom: { base: '0.25rem', md: '1.25rem' },
-            },
-            // Clear of the floating abacus button (--fab-clear): a column
-            // keeps out of the button's side, both sides so it stays centred
-            '&[data-fab-clear="x"]': {
-              paddingLeft: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-              paddingRight: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-            },
-            // A sentence keeps above it (the skip row under the card is part of the room)
-            '&[data-fab-clear="y"]': {
-              paddingBottom: 'max(1rem, calc(var(--fab-clear, 0px) - 4rem))',
+              containerType: 'size',
+              flex: '1 1 0',
             },
           })}
+          data-help={showHelpOverlay ? 'open' : undefined}
         >
-          {/* The shell's do-over banner */}
-          {banner}
-
-          {/* Purpose badge with tooltip - shows retry indicator when in retry epoch */}
-          {currentSlot && !isInRedoMode && (
-            <div
-              data-element="purpose-retry-container"
-              data-place={fitColumn && showAbacusDock ? 'row' : 'corner'}
-              // In the card's top-left corner (input step 3), out of the
-              // problem's way: a column centred in a wide card passes beside
-              // it; beside the dock the card is narrow and the column fills its
-              // width, so the tag keeps its own row at the card's top left
-              className={css({
-                position: 'absolute',
-                top: { base: '0.375rem', md: '0.75rem' },
-                left: { base: '0.375rem', md: '0.75rem' },
-                zIndex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.375rem',
-                '&[data-place="row"]': {
-                  position: 'static',
-                  alignSelf: 'flex-start',
-                  flexShrink: 0,
-                  marginTop: { base: '-0.125rem', md: '-0.5rem' },
-                  marginLeft: { base: '-0.625rem', md: '-1.25rem' },
-                },
-              })}
-            >
-              {/* Retry indicator badge */}
-              {inRetryEpoch && (
-                <div
-                  data-element="retry-indicator"
-                  data-epoch={retryEpochNumber}
-                  className={css({
-                    padding: '0.25rem 0.75rem',
-                    borderRadius: '20px',
-                    fontSize: '0.75rem',
-                    fontWeight: 'bold',
-                    textTransform: 'uppercase',
-                    backgroundColor: isDark ? 'red.900' : 'red.100',
-                    color: isDark ? 'red.200' : 'red.700',
-                    border: '1px solid',
-                    borderColor: isDark ? 'red.700' : 'red.300',
-                  })}
-                >
-                  Retry {retryEpochNumber}/2
-                </div>
-              )}
-              <PurposeBadge purpose={currentSlot.purpose} slot={currentSlot} />
-            </div>
-          )}
-
-          {/* Problem display - centered, with help panel positioned outside */}
-          <div
-            data-element="problem-with-help"
-            data-fit={fitColumn ? 'column' : undefined}
-            style={
-              fitColumn
-                ? {
-                    minHeight: `${verticalFitMinBoxPx(
-                      verticalProblemRows(
-                        attempt.problem.terms.length,
-                        settledResult === 'incorrect' && showCorrectAnswerOnIncorrect
-                      )
-                    )}px`,
-                  }
-                : undefined
-            }
-            className={css({
+          {/* Animated track for problem transitions */}
+          <animated.div
+            data-element="problem-track"
+            style={{
               display: 'flex',
-              justifyContent: 'center',
-              // The room the card leaves, the problem centred in it; a column
-              // taller than it keeps its top in reach (safe)
-              alignItems: 'safe center',
-              flex: '1 0 auto',
-              width: '100%',
-              // Query container for LinearProblem's fit-to-width font size (100cqw).
-              containerType: 'inline-size',
-              // With the coach's help, the problem at the top, the help under or beside
-              '&[data-help="open"]': { alignItems: 'flex-start' },
-              // A packed column sizes its digits from this box (VerticalProblem's
-              // fit): its height is the room, never its content's; a card
-              // shorter than the column at its floor scrolls
-              '&[data-fit="column"]': {
-                containerType: 'size',
-                flex: '1 1 0',
-              },
-            })}
-            data-help={showHelpOverlay ? 'open' : undefined}
+              alignItems: 'flex-start',
+              transform: trackSpring.x.to((x) => `translateX(${x}px)`),
+            }}
           >
-            {/* Animated track for problem transitions */}
-            <animated.div
-              data-element="problem-track"
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                transform: trackSpring.x.to((x) => `translateX(${x}px)`),
-              }}
-            >
-              {/* Outgoing problem (slides left during transition) */}
-              {outgoingAttempt && (
-                <animated.div
-                  ref={outgoingRef}
-                  data-element="outgoing-problem"
-                  style={{
-                    opacity: trackSpring.outgoingOpacity,
-                    marginRight: '2rem',
-                    position: 'relative' as const,
-                  }}
-                >
-                  {outgoingFormat === 'linear' ? (
-                    <LinearProblem
-                      terms={outgoingAttempt.problem.terms}
-                      userAnswer={outgoingAttempt.userAnswer}
-                      isCompleted
-                      correctAnswer={outgoingAttempt.problem.answer}
-                      verdict={outgoingAttempt.result}
-                      showCorrectAnswerOnIncorrect={false}
-                      isDark={isDark}
-                    />
-                  ) : (
-                    <VerticalProblem
-                      terms={outgoingAttempt.problem.terms}
-                      userAnswer={outgoingAttempt.userAnswer}
-                      isCompleted={true}
-                      correctAnswer={outgoingAttempt.problem.answer}
-                      verdict={outgoingAttempt.result}
-                      showCorrectAnswerOnIncorrect={showCorrectAnswerOnIncorrect}
-                      size="large"
-                      fit={fitColumn}
-                      generationTrace={outgoingAttempt.problem.generationTrace}
-                    />
-                  )}
-                  {/* Feedback stays with outgoing problem: its settled verdict (G12) */}
-                  <SlideOffFeedback
-                    result={outgoingAttempt.result}
-                    correctAnswer={outgoingAttempt.problem.answer}
-                    showAnswer={showCorrectAnswerOnIncorrect}
-                    className={css({
-                      position: 'absolute',
-                      top: '100%',
-                      left: '50%',
-                      transform: 'translateX(-50%)',
-                      marginTop: '0.5rem',
-                      whiteSpace: 'nowrap',
-                    })}
-                  />
-                </animated.div>
-              )}
-
-              {/* Current problem */}
+            {/* Outgoing problem (slides left during transition) */}
+            {outgoingAttempt && (
               <animated.div
-                ref={activeRef}
-                data-element="problem-container"
+                ref={outgoingRef}
+                data-element="outgoing-problem"
                 style={{
-                  opacity: trackSpring.activeOpacity,
+                  opacity: trackSpring.outgoingOpacity,
+                  marginRight: '2rem',
                   position: 'relative' as const,
                 }}
-                // With the coach's panel, the row is the card's content width
-                // (100cqw of problem-with-help) in three columns, the problem
-                // in the middle one: the problem is centred in the card, as
-                // it is with help open and no panel, and the bead tooltip
-                // keeps its room on the left. The panel goes in the right
-                // column or under
-                className={
-                  showHelpPanel
-                    ? css({
-                        display: 'grid',
-                        gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
-                        alignItems: 'start',
-                        gap: '1rem',
-                        width: '100cqw',
-                        '& > [data-component="vertical-problem"]': {
-                          gridColumn: 2,
-                          gridRow: 1,
-                        },
-                      })
-                    : undefined
-                }
               >
-                {presentationDisplayOf(currentPart) === 'vertical' ? (
+                {outgoingFormat === 'linear' ? (
+                  <LinearProblem
+                    terms={outgoingAttempt.problem.terms}
+                    userAnswer={outgoingAttempt.userAnswer}
+                    isCompleted
+                    correctAnswer={outgoingAttempt.problem.answer}
+                    verdict={outgoingAttempt.result}
+                    showCorrectAnswerOnIncorrect={false}
+                    isDark={isDark}
+                  />
+                ) : (
                   <VerticalProblem
-                    terms={attempt.problem.terms}
-                    userAnswer={attempt.userAnswer}
-                    isFocused={inputIsFocused}
-                    isCompleted={showAsCompleted}
-                    correctAnswer={attempt.problem.answer}
-                    verdict={settledResult}
+                    terms={outgoingAttempt.problem.terms}
+                    userAnswer={outgoingAttempt.userAnswer}
+                    isCompleted={true}
+                    correctAnswer={outgoingAttempt.problem.answer}
+                    verdict={outgoingAttempt.result}
                     showCorrectAnswerOnIncorrect={showCorrectAnswerOnIncorrect}
                     size="large"
                     fit={fitColumn}
-                    currentHelpTermIndex={helpContext?.termIndex}
-                    needHelpTermIndex={
-                      // Only show "need help?" prompt when not already in help mode
-                      !showHelpOverlay && ambiguousHelpTermIndex >= 0
-                        ? ambiguousHelpTermIndex
-                        : undefined
-                    }
-                    rejectedDigit={attempt.rejectedDigit}
-                    detectedPrefixIndex={
-                      // Show vision feedback for prefix sums (not final answer)
-                      matchedPrefixIndex >= 0 && matchedPrefixIndex < prefixSums.length - 1
-                        ? matchedPrefixIndex
-                        : undefined
-                    }
-                    helpOverlay={
-                      // Always render overlay when in help mode (for exit transition)
-                      showHelpOverlay && helpContext ? (
-                        <PracticeHelpOverlay
-                          currentValue={helpContext.currentValue}
-                          targetValue={helpContext.targetValue}
-                          columns={Math.max(
-                            1,
-                            Math.max(helpContext.currentValue, helpContext.targetValue).toString()
-                              .length
-                          )}
-                          onTargetReached={handleTargetReached}
-                          onDismiss={() => {
-                            setHelpAbacusDismissed(true)
-                            clearAnswer()
-                          }}
-                          visible={!helpAbacusDismissed}
-                          tooltipBoundary={cardEl}
-                          tooltipAvoid={helpPanelEl}
-                        />
-                      ) : undefined
-                    }
-                    helpOverlayVisible={showHelpOverlay && !helpAbacusDismissed}
-                    helpOverlayTransitionMs={helpAbacusDismissed ? 300 : 1000}
-                    onHelpOverlayTransitionEnd={clearAnswer}
-                    answerFadingOut={answerFadingOut}
-                    generationTrace={attempt.problem.generationTrace}
-                    complexityBudget={currentSlot?.constraints?.maxComplexityBudgetPerTerm}
-                  />
-                ) : (
-                  <LinearProblem
-                    terms={attempt.problem.terms}
-                    userAnswer={attempt.userAnswer}
-                    isFocused={inputIsFocused}
-                    isCompleted={showAsCompleted}
-                    correctAnswer={attempt.problem.answer}
-                    verdict={settledResult}
-                    isDark={isDark}
-                    // Preserve the live player's current behavior: no correct-answer
-                    // reveal on an incorrect submit (read-only surfaces opt in via default).
-                    showCorrectAnswerOnIncorrect={false}
-                    detectedPrefixIndex={
-                      SHOW_LINEAR_PREFIX_HINT &&
-                      matchedPrefixIndex >= 0 &&
-                      matchedPrefixIndex < prefixSums.length - 1
-                        ? matchedPrefixIndex
-                        : undefined
-                    }
+                    generationTrace={outgoingAttempt.problem.generationTrace}
                   />
                 )}
+                {/* Feedback stays with outgoing problem: its settled verdict (G12) */}
+                <SlideOffFeedback
+                  result={outgoingAttempt.result}
+                  correctAnswer={outgoingAttempt.problem.answer}
+                  showAnswer={showCorrectAnswerOnIncorrect}
+                  className={css({
+                    position: 'absolute',
+                    top: '100%',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    marginTop: '0.5rem',
+                    whiteSpace: 'nowrap',
+                  })}
+                />
+              </animated.div>
+            )}
 
-                {/* Help panel - beside the problem, or under it */}
-                {showHelpPanel && helpContext && (
-                  <div
-                    ref={setHelpPanelEl}
-                    data-element="help-panel"
-                    data-problem-digits={problemDigits}
+            {/* Current problem */}
+            <animated.div
+              ref={activeRef}
+              data-element="problem-container"
+              style={{
+                opacity: trackSpring.activeOpacity,
+                position: 'relative' as const,
+              }}
+              // With the coach's panel, the row is the card's content width
+              // (100cqw of problem-with-help) in three columns, the problem
+              // in the middle one: the problem is centred in the card, as
+              // it is with help open and no panel, and the bead tooltip
+              // keeps its room on the left. The panel goes in the right
+              // column or under
+              className={
+                showHelpPanel
+                  ? css({
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+                      alignItems: 'start',
+                      gap: '1rem',
+                      width: '100cqw',
+                      '& > [data-component="vertical-problem"]': {
+                        gridColumn: 2,
+                        gridRow: 1,
+                      },
+                    })
+                  : undefined
+              }
+            >
+              {presentationDisplayOf(currentPart) === 'vertical' ? (
+                <VerticalProblem
+                  terms={attempt.problem.terms}
+                  userAnswer={attempt.userAnswer}
+                  isFocused={inputIsFocused}
+                  isCompleted={showAsCompleted}
+                  correctAnswer={attempt.problem.answer}
+                  verdict={settledResult}
+                  showCorrectAnswerOnIncorrect={showCorrectAnswerOnIncorrect}
+                  size="large"
+                  fit={fitColumn}
+                  currentHelpTermIndex={helpContext?.termIndex}
+                  needHelpTermIndex={
+                    // Only show "need help?" prompt when not already in help mode
+                    !showHelpOverlay && ambiguousHelpTermIndex >= 0
+                      ? ambiguousHelpTermIndex
+                      : undefined
+                  }
+                  rejectedDigit={attempt.rejectedDigit}
+                  detectedPrefixIndex={
+                    // Show vision feedback for prefix sums (not final answer)
+                    matchedPrefixIndex >= 0 && matchedPrefixIndex < prefixSums.length - 1
+                      ? matchedPrefixIndex
+                      : undefined
+                  }
+                  helpOverlay={
+                    // Always render overlay when in help mode (for exit transition)
+                    showHelpOverlay && helpContext ? (
+                      <PracticeHelpOverlay
+                        currentValue={helpContext.currentValue}
+                        targetValue={helpContext.targetValue}
+                        columns={Math.max(
+                          1,
+                          Math.max(helpContext.currentValue, helpContext.targetValue).toString()
+                            .length
+                        )}
+                        onTargetReached={handleTargetReached}
+                        onDismiss={() => {
+                          setHelpAbacusDismissed(true)
+                          clearAnswer()
+                        }}
+                        visible={!helpAbacusDismissed}
+                        tooltipBoundary={cardEl}
+                        tooltipAvoid={helpPanelEl}
+                      />
+                    ) : undefined
+                  }
+                  helpOverlayVisible={showHelpOverlay && !helpAbacusDismissed}
+                  helpOverlayTransitionMs={helpAbacusDismissed ? 300 : 1000}
+                  onHelpOverlayTransitionEnd={clearAnswer}
+                  answerFadingOut={answerFadingOut}
+                  generationTrace={attempt.problem.generationTrace}
+                  complexityBudget={currentSlot?.constraints?.maxComplexityBudgetPerTerm}
+                />
+              ) : (
+                <LinearProblem
+                  terms={attempt.problem.terms}
+                  userAnswer={attempt.userAnswer}
+                  isFocused={inputIsFocused}
+                  isCompleted={showAsCompleted}
+                  correctAnswer={attempt.problem.answer}
+                  verdict={settledResult}
+                  isDark={isDark}
+                  // Preserve the live player's current behavior: no correct-answer
+                  // reveal on an incorrect submit (read-only surfaces opt in via default).
+                  showCorrectAnswerOnIncorrect={false}
+                  detectedPrefixIndex={
+                    SHOW_LINEAR_PREFIX_HINT &&
+                    matchedPrefixIndex >= 0 &&
+                    matchedPrefixIndex < prefixSums.length - 1
+                      ? matchedPrefixIndex
+                      : undefined
+                  }
+                />
+              )}
+
+              {/* Help panel - beside the problem, or under it */}
+              {showHelpPanel && helpContext && (
+                <div
+                  ref={setHelpPanelEl}
+                  data-element="help-panel"
+                  data-problem-digits={problemDigits}
+                  className={css({
+                    position: 'relative',
+                    // Under the problem, across the card at a readable
+                    // measure
+                    gridColumn: '1 / -1',
+                    gridRow: 2,
+                    justifySelf: 'center',
+                    width: '100%',
+                    maxWidth: '28rem',
+                    // Beside, in the right column, when both sides of the
+                    // centred problem are 14rem wide past the 1rem gaps:
+                    // the card's content is then at least the problem's
+                    // width + 30rem. The problem measures 56px + 30px per
+                    // digit (1.8rem cells, 2px gaps, its padding and
+                    // border), so the thresholds are exact. 5 digits and
+                    // up always go under: there is no rule for them, though
+                    // the card is no longer capped at 780px
+                    '&[data-problem-digits="1"]': {
+                      '@container (min-width: 35.375rem)': PANEL_BESIDE,
+                    },
+                    '&[data-problem-digits="2"]': {
+                      '@container (min-width: 37.25rem)': PANEL_BESIDE,
+                    },
+                    '&[data-problem-digits="3"]': {
+                      '@container (min-width: 39.125rem)': PANEL_BESIDE,
+                    },
+                    '&[data-problem-digits="4"]': {
+                      '@container (min-width: 41rem)': PANEL_BESIDE,
+                    },
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.75rem',
+                    padding: '1rem',
+                    backgroundColor: isDark ? 'blue.900' : 'blue.50',
+                    borderRadius: '12px',
+                    border: '2px solid',
+                    borderColor: isDark ? 'blue.700' : 'blue.200',
+                  })}
+                >
+                  {/* Close button for help panel */}
+                  <button
+                    type="button"
+                    data-action="close-help-panel"
+                    onClick={() => setHelpPanelDismissed(true)}
                     className={css({
-                      position: 'relative',
-                      // Under the problem, across the card at a readable
-                      // measure
-                      gridColumn: '1 / -1',
-                      gridRow: 2,
-                      justifySelf: 'center',
-                      width: '100%',
-                      maxWidth: '28rem',
-                      // An upright or turned phone: the floating abacus
-                      // button sits over the card's bottom right. The card
-                      // scrolls the panel's end clear of it. From md up the
-                      // card spans the width the pad leaves (input step 3,
-                      // no 780px cap), so the button sits over its bottom
-                      // right corner there too; the panel, at most 28rem and
-                      // centred (or in the right column, beside), ends short
-                      // of that corner on the tablets the specs cover
-                      marginBottom: { base: '2.5rem', md: 0 },
-                      '@media (orientation: landscape) and (max-height: 500px)': {
-                        marginBottom: '4rem',
-                      },
-                      // Beside, in the right column, when both sides of the
-                      // centred problem are 14rem wide past the 1rem gaps:
-                      // the card's content is then at least the problem's
-                      // width + 30rem. The problem measures 56px + 30px per
-                      // digit (1.8rem cells, 2px gaps, its padding and
-                      // border), so the thresholds are exact. 5 digits and
-                      // up always go under: there is no rule for them, though
-                      // the card is no longer capped at 780px
-                      '&[data-problem-digits="1"]': {
-                        '@container (min-width: 35.375rem)': PANEL_BESIDE,
-                      },
-                      '&[data-problem-digits="2"]': {
-                        '@container (min-width: 37.25rem)': PANEL_BESIDE,
-                      },
-                      '&[data-problem-digits="3"]': {
-                        '@container (min-width: 39.125rem)': PANEL_BESIDE,
-                      },
-                      '&[data-problem-digits="4"]': {
-                        '@container (min-width: 41rem)': PANEL_BESIDE,
-                      },
+                      position: 'absolute',
+                      top: '-8px',
+                      right: '-8px',
+                      width: '24px',
+                      height: '24px',
                       display: 'flex',
-                      flexDirection: 'column',
-                      gap: '0.75rem',
-                      padding: '1rem',
-                      backgroundColor: isDark ? 'blue.900' : 'blue.50',
-                      borderRadius: '12px',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '0.875rem',
+                      fontWeight: 'bold',
+                      color: isDark ? 'gray.400' : 'gray.500',
+                      backgroundColor: isDark ? 'gray.700' : 'gray.200',
                       border: '2px solid',
-                      borderColor: isDark ? 'blue.700' : 'blue.200',
+                      borderColor: isDark ? 'gray.600' : 'gray.300',
+                      borderRadius: '50%',
+                      cursor: 'pointer',
+                      zIndex: 10,
+                      _hover: {
+                        backgroundColor: isDark ? 'gray.600' : 'gray.300',
+                        color: isDark ? 'gray.200' : 'gray.700',
+                      },
                     })}
+                    aria-label="Close help panel"
                   >
-                    {/* Close button for help panel */}
-                    <button
-                      type="button"
-                      data-action="close-help-panel"
-                      onClick={() => setHelpPanelDismissed(true)}
-                      className={css({
-                        position: 'absolute',
-                        top: '-8px',
-                        right: '-8px',
-                        width: '24px',
-                        height: '24px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '0.875rem',
-                        fontWeight: 'bold',
-                        color: isDark ? 'gray.400' : 'gray.500',
-                        backgroundColor: isDark ? 'gray.700' : 'gray.200',
-                        border: '2px solid',
-                        borderColor: isDark ? 'gray.600' : 'gray.300',
-                        borderRadius: '50%',
-                        cursor: 'pointer',
-                        zIndex: 10,
-                        _hover: {
-                          backgroundColor: isDark ? 'gray.600' : 'gray.300',
-                          color: isDark ? 'gray.200' : 'gray.700',
-                        },
-                      })}
-                      aria-label="Close help panel"
-                    >
-                      ×
-                    </button>
+                    ×
+                  </button>
 
-                    {/* Coach hint */}
-                    {(() => {
-                      const hint = generateCoachHint(
-                        helpContext.currentValue,
-                        helpContext.targetValue
-                      )
-                      if (!hint) return null
-                      return (
-                        <div
-                          data-element="coach-hint"
-                          className={css({
-                            padding: '0.5rem 0.75rem',
-                            backgroundColor: isDark ? 'gray.800' : 'white',
-                            borderRadius: '8px',
-                            border: '1px solid',
-                            borderColor: isDark ? 'blue.800' : 'blue.100',
-                          })}
-                        >
-                          <p
-                            className={css({
-                              fontSize: '0.875rem',
-                              color: isDark ? 'gray.300' : 'gray.700',
-                              lineHeight: '1.4',
-                              margin: 0,
-                            })}
-                          >
-                            {hint}
-                          </p>
-                        </div>
-                      )
-                    })()}
-
-                    {/* Decomposition display */}
-                    <DecompositionProvider
-                      startValue={helpContext.currentValue}
-                      targetValue={helpContext.targetValue}
-                      currentStepIndex={0}
-                      abacusColumns={Math.max(
-                        1,
-                        Math.max(helpContext.currentValue, helpContext.targetValue).toString()
-                          .length
-                      )}
-                    >
-                      <DecompositionSection
-                        // A step's line wraps between its terms rather than
-                        // running past the panel (decomposition.css)
-                        className={`decomposition-wrap-lines ${css({
+                  {/* Coach hint */}
+                  {(() => {
+                    const hint = generateCoachHint(
+                      helpContext.currentValue,
+                      helpContext.targetValue
+                    )
+                    if (!hint) return null
+                    return (
+                      <div
+                        data-element="coach-hint"
+                        className={css({
                           padding: '0.5rem 0.75rem',
                           backgroundColor: isDark ? 'gray.800' : 'white',
                           borderRadius: '8px',
                           border: '1px solid',
                           borderColor: isDark ? 'blue.800' : 'blue.100',
-                        })}`}
-                        labelClassName={css({
-                          fontSize: '0.625rem',
-                          fontWeight: 'bold',
-                          color: isDark ? 'blue.300' : 'blue.600',
-                          marginBottom: '0.25rem',
-                          textTransform: 'uppercase',
                         })}
-                        contentClassName={css({
-                          fontFamily: 'monospace',
-                          fontSize: '0.875rem',
-                          color: isDark ? 'gray.100' : 'gray.800',
-                        })}
-                      />
-                    </DecompositionProvider>
-                  </div>
-                )}
-              </animated.div>
-            </animated.div>
-          </div>
+                      >
+                        <p
+                          className={css({
+                            fontSize: '0.875rem',
+                            color: isDark ? 'gray.300' : 'gray.700',
+                            lineHeight: '1.4',
+                            margin: 0,
+                          })}
+                        >
+                          {hint}
+                        </p>
+                      </div>
+                    )
+                  })()}
 
-          {/* The feedback message, only for incorrect */}
-          {showFeedback && (
-            <PracticeFeedback
-              isCorrect={false}
-              correctAnswer={attempt.problem.answer}
-              showCorrectAnswer={showCorrectAnswerOnIncorrect}
-            />
-          )}
-          {/* The shell's note (a glitch note, the hold line), in its own slot
-              under the feedback: a note never replaces the feedback of the
-              item on screen (A25 (2)) */}
-          {note && (
-            <div
-              data-element="session-note-slot"
-              className={css({
-                display: 'flex',
-                justifyContent: 'center',
-                maxWidth: '100%',
-                marginTop: '8px',
-              })}
-            >
-              {note}
-            </div>
-          )}
+                  {/* Decomposition display */}
+                  <DecompositionProvider
+                    startValue={helpContext.currentValue}
+                    targetValue={helpContext.targetValue}
+                    currentStepIndex={0}
+                    abacusColumns={Math.max(
+                      1,
+                      Math.max(helpContext.currentValue, helpContext.targetValue).toString().length
+                    )}
+                  >
+                    <DecompositionSection
+                      // A step's line wraps between its terms rather than
+                      // running past the panel (decomposition.css)
+                      className={`decomposition-wrap-lines ${css({
+                        padding: '0.5rem 0.75rem',
+                        backgroundColor: isDark ? 'gray.800' : 'white',
+                        borderRadius: '8px',
+                        border: '1px solid',
+                        borderColor: isDark ? 'blue.800' : 'blue.100',
+                      })}`}
+                      labelClassName={css({
+                        fontSize: '0.625rem',
+                        fontWeight: 'bold',
+                        color: isDark ? 'blue.300' : 'blue.600',
+                        marginBottom: '0.25rem',
+                        textTransform: 'uppercase',
+                      })}
+                      contentClassName={css({
+                        fontFamily: 'monospace',
+                        fontSize: '0.875rem',
+                        color: isDark ? 'gray.100' : 'gray.800',
+                      })}
+                    />
+                  </DecompositionProvider>
+                </div>
+              )}
+            </animated.div>
+          </animated.div>
         </div>
 
-        {/* Abacus dock - flex sibling of problem-area for proper layout */}
-        {showAbacusDock && (
-          <AbacusDock
-            id="practice-abacus"
-            columns={calculateAbacusColumns(attempt.problem.terms)}
-            interactive={true}
-            showNumbers={false}
-            animated={true}
-            onValueChange={handleAbacusDockValueChange}
-            className={css({
-              flex: '0 0 auto',
-              // Responsive sizing - constrain both width and height
-              // Mobile: smaller (140px-180px), Desktop: larger (up to 240px)
-              width: {
-                base: 'clamp(140px, 20vw, 180px)',
-                md: 'clamp(180px, 18vw, 240px)',
-              },
-              // Mobile: shorter, Desktop: taller
-              height: {
-                base: 'clamp(180px, 28vh, 240px)',
-                md: 'clamp(220px, 26vh, 300px)',
-              },
-              alignSelf: 'center',
-              // Remove background/shadow - the docked content has its own styling
-            })}
+        {/* The feedback message, only for incorrect */}
+        {showFeedback && (
+          <PracticeFeedback
+            isCorrect={false}
+            correctAnswer={attempt.problem.answer}
+            showCorrectAnswer={showCorrectAnswerOnIncorrect}
           />
+        )}
+        {/* The shell's note (a glitch note, the hold line), in its own slot
+              under the feedback: a note never replaces the feedback of the
+              item on screen (A25 (2)) */}
+        {note && (
+          <div
+            data-element="session-note-slot"
+            className={css({
+              display: 'flex',
+              justifyContent: 'center',
+              maxWidth: '100%',
+              marginTop: '8px',
+            })}
+          >
+            {note}
+          </div>
         )}
       </div>
 

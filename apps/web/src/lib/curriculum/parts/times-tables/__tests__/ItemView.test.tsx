@@ -16,7 +16,11 @@ import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
+import { moveBeads, padAbacus } from '@/components/practice/input/__tests__/abacusDockStub'
 import {
+  memoryFace,
+  memoryVisibility,
+  padFace,
   padState,
   pressPadKey,
   renderWithAnswerPad,
@@ -24,6 +28,10 @@ import {
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import type { TimesTablesPart } from '../content'
 
+vi.mock('@/components/practice/input/AbacusDock', async () => ({
+  AbacusDock: (await import('@/components/practice/input/__tests__/abacusDockStub'))
+    .AbacusDockStub,
+}))
 const spring = vi.hoisted(() => ({ onRest: null as null | (() => void) }))
 vi.mock('@react-spring/web', async () => {
   const { createElement, forwardRef } = await import('react')
@@ -55,8 +63,6 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     setDockedValue: vi.fn(),
     visionConfig: { enabled: false, remoteCameraSessionId: null },
     setVisionRemoteSession: vi.fn(),
-    setBottomOffset: vi.fn(),
-    setRightOffset: vi.fn(),
   }),
 }))
 vi.mock('@/hooks/useSessionPlan', () => ({
@@ -88,7 +94,12 @@ function timesTablesPlan(level: number): SessionPlan {
 
 type Sent = { outcome?: string; studentAnswer: number; slotId: string }
 
-function renderView({ covered = false, level = 6, pad = false } = {}) {
+function renderView({
+  covered = false,
+  level = 6,
+  pad = false,
+  face = 'keys' as 'keys' | 'abacus',
+} = {}) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const ui = (c: boolean) => (
     <QueryClientProvider client={client}>
@@ -103,7 +114,9 @@ function renderView({ covered = false, level = 6, pad = false } = {}) {
   )
   const client = new QueryClient()
   const plan = timesTablesPlan(level)
-  const page = (pad ? renderWithAnswerPad : render)(ui(covered))
+  const page = pad
+    ? renderWithAnswerPad(ui(covered), memoryVisibility(), memoryFace(face))
+    : render(ui(covered))
   return { onAnswer, cover: (c: boolean) => page.rerender(ui(c)) }
 }
 
@@ -180,6 +193,20 @@ describe('TimesTablesItemView — the box, then Enter, once', () => {
     pressPadKey('submit')
     expect(onAnswer).toHaveBeenCalledTimes(1)
     expect(padState().enabled).toBe(false)
+  })
+
+  it('the pad’s abacus face (A44): the beads fill the box, ⌫ clears it, ✓ sends the beads', () => {
+    const { onAnswer } = renderView({ pad: true, face: 'abacus' })
+    expect(padFace()).toBe('abacus')
+    expect(padAbacus()?.getAttribute('data-columns')).toBe('1')
+    moveBeads(9)
+    expect(box()).toBe('9')
+    pressPadKey('backspace')
+    expect(box()).toBe('')
+    moveBeads(7)
+    pressPadKey('submit')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({ slotId: 't0', studentAnswer: 7 })
   })
 
   it('an empty box sends nothing; letters are not taken', () => {

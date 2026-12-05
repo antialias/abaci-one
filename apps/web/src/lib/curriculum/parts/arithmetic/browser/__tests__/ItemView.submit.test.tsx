@@ -5,12 +5,23 @@
  *   whether or not an abacus is docked;
  * - on any other typed answer it sends the try as typed (the server judges);
  * - on an empty answer it does nothing.
+ *
+ * The pad's abacus face (A44): offered where the part is worked on the
+ * abacus, not in Visualize; the beads are the answer (a right one is sent
+ * at once, as a typed one is), a running total on them waits for ✓.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  moveBeads,
+  swapButton,
+} from '@/components/practice/input/__tests__/abacusDockStub'
+import {
+  memoryFace,
+  memoryVisibility,
+  padFace,
   padState,
   pressPadKey,
   renderWithAnswerPad,
@@ -29,8 +40,6 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     setDockedValue: vi.fn(),
     visionConfig: { enabled: false, remoteCameraSessionId: null },
     setVisionRemoteSession: vi.fn(),
-    setBottomOffset: vi.fn(),
-    setRightOffset: vi.fn(),
   }),
 }))
 vi.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
@@ -41,7 +50,10 @@ vi.mock('@soroban/abacus-react', async (importActual) => ({
 vi.mock('@/hooks/useSessionPlan', () => ({
   useSetRemoteCameraSession: () => ({ mutate: vi.fn() }),
 }))
-vi.mock('@/components/practice/input/AbacusDock', () => ({ AbacusDock: () => null }))
+vi.mock('@/components/practice/input/AbacusDock', async () => ({
+  AbacusDock: (await import('@/components/practice/input/__tests__/abacusDockStub'))
+    .AbacusDockStub,
+}))
 vi.mock('@/components/decomposition', () => ({
   DecompositionProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
 }))
@@ -53,8 +65,18 @@ vi.mock('../PracticeHelpOverlay', () => ({ PracticeHelpOverlay: () => null }))
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
 
 /** Part 1, slot 3 of the fixture: 13 + 6 (running totals 13, 19), or the terms given */
-function renderItem(terms?: number[], { linear = false } = {}) {
+function renderItem(
+  terms?: number[],
+  { linear = false, visualize = false, face = 'keys' as 'keys' | 'abacus' } = {}
+) {
   const plan: SessionPlan = liveMidPartOneSession().plan
+  if (visualize) {
+    plan.parts[0] = {
+      ...plan.parts[0],
+      type: 'visualization',
+      useAbacus: false,
+    } as SessionPlan['parts'][number]
+  }
   if (linear) {
     plan.parts[0] = {
       ...plan.parts[0],
@@ -72,7 +94,9 @@ function renderItem(terms?: number[], { linear = false } = {}) {
   renderWithAnswerPad(
     <QueryClientProvider client={new QueryClient()}>
       <SessionShell plan={plan} student={student} onAnswer={onAnswer} onEndEarly={vi.fn()} />
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    memoryVisibility(),
+    memoryFace(face)
   )
   const phase = () =>
     document.querySelector('[data-component="active-session"]')?.getAttribute('data-phase')
@@ -154,5 +178,56 @@ describe('arithmetic ✓ on the answer pad', () => {
     // Nothing was typed into the item: ✓ on its empty answer sends nothing
     expect(onAnswer).not.toHaveBeenCalled()
     field.remove()
+  })
+})
+
+describe('arithmetic on the pad’s abacus face (A44)', () => {
+  it('an abacus part offers the face; beads at the right answer send it at once', async () => {
+    const { onAnswer } = renderItem(undefined, { face: 'abacus' })
+    await tick(0)
+    expect(padFace()).toBe('abacus')
+    moveBeads(19)
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({ studentAnswer: 19 })
+  })
+
+  it('a running total on the beads waits (no help by itself); ✓ on it opens the help', async () => {
+    const { onAnswer, phase } = renderItem(undefined, { face: 'abacus' })
+    await tick(0)
+    moveBeads(13)
+    await tick(2000)
+    expect(phase()).toBe('inputting')
+    pressPadKey('submit')
+    await tick(100)
+    expect(phase()).toBe('helpMode')
+    expect(onAnswer).not.toHaveBeenCalled()
+  })
+
+  it('(on the keys the same running total opens the help by itself)', async () => {
+    const { phase } = renderItem()
+    await tick(0)
+    pressPadKey('1')
+    pressPadKey('3')
+    await tick(2000)
+    expect(phase()).toBe('helpMode')
+  })
+
+  it('✓ answers with a wrong count on the beads as typed', async () => {
+    const { onAnswer } = renderItem(undefined, { face: 'abacus' })
+    await tick(0)
+    moveBeads(21)
+    pressPadKey('submit')
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({ studentAnswer: 21 })
+  })
+
+  it('Visualize: no abacus face, whatever the kid chose', async () => {
+    renderItem(undefined, { visualize: true, face: 'abacus' })
+    await tick(0)
+    expect(padState()).toMatchObject({ keys: 'full', enabled: true })
+    expect(padFace()).toBe('keys')
+    expect(swapButton()).toBeNull()
   })
 })

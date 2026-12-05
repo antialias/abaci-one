@@ -12,6 +12,12 @@
  * sideways, its region under the session bar) do the rows shrink so the
  * whole pad fits. Below the problem upright, to its right sideways, lifted
  * clear of the home-indicator strip.
+ *
+ * The abacus face (A44) puts the abacus in the digit block (rows 1–4,
+ * columns 1–3); ⌫ and ✓ keep their cells. The face's swap button sits in
+ * the pad's top-left corner: in the room beside the keys on an iPad held
+ * upright and above them sideways, and in a strip of its own over the keys
+ * on an upright phone, whose keys fill the width (the problem gives way).
  */
 
 [data-component="answer-pad"] {
@@ -22,7 +28,10 @@
   --pad-pad: 12px;
   --pad-lift: 8px;
   --pad-margin: 0px;
+  --pad-swap: 36px;
+  --pad-swap-gap: 6px;
 
+  position: relative;
   flex: none;
   box-sizing: border-box;
   background: var(--pad-bg);
@@ -55,6 +64,7 @@
     --pad-gap: 12px;
     --pad-pad: 16px;
     --pad-lift: 20px;
+    --pad-swap: 44px;
   }
 }
 
@@ -77,6 +87,24 @@
   padding: var(--pad-pad);
   padding-right: calc(var(--pad-pad) + var(--pad-margin) + env(safe-area-inset-right, 0px));
   padding-bottom: calc(var(--pad-pad) + var(--pad-lift) + env(safe-area-inset-bottom, 0px));
+}
+
+/* An upright phone's keys fill the width: the swap button takes a strip over them */
+[data-component="answer-pad"][data-placement="below"][data-swap="true"] {
+  padding-top: calc(var(--pad-swap) + 2 * var(--pad-swap-gap));
+}
+
+/* Sideways the keys sit at the column's foot: the button above them, in room
+   the column has (only a short phone's rows give a little) */
+[data-component="answer-pad"][data-placement="right"][data-swap="true"] {
+  padding-top: calc(var(--pad-pad) + var(--pad-swap) + var(--pad-swap-gap));
+}
+
+/* An iPad held upright: the button beside the centred keys, no strip */
+@media (min-width: 600px) and (min-height: 600px) {
+  [data-component="answer-pad"][data-placement="below"][data-swap="true"] {
+    padding-top: var(--pad-pad);
+  }
 }
 
 /* The region yields (a game break, Show me, a key typed, browse with nothing
@@ -196,6 +224,61 @@
   opacity: 0.35;
   cursor: default;
   pointer-events: none;
+}
+
+/* The abacus face: the abacus in the digit block, the size of the keys it replaces */
+[data-element="answer-pad-abacus"] {
+  grid-column: 1 / span 3;
+  grid-row: 1 / span 4;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 10px;
+  transition: opacity 0.15s ease;
+}
+
+[data-element="answer-pad-abacus"][aria-disabled="true"] {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+/* The swap button: the pad's top-left corner, a picture (an abacus, or digits) */
+[data-action="swap-answer-pad-face"] {
+  position: absolute;
+  top: var(--pad-swap-gap);
+  left: calc(var(--pad-pad) + env(safe-area-inset-left, 0px));
+  z-index: 1;
+  width: 48px;
+  height: var(--pad-swap);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 10px;
+  background: var(--pad-btn-bg);
+  color: var(--pad-btn-color);
+  border: 1px solid var(--pad-btn-border);
+  box-shadow: var(--pad-btn-shadow);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[data-component="answer-pad"][data-placement="right"] [data-action="swap-answer-pad-face"] {
+  top: var(--pad-pad);
+}
+
+@media (min-width: 600px) and (min-height: 600px) {
+  [data-action="swap-answer-pad-face"] {
+    top: var(--pad-pad);
+    width: 56px;
+  }
+}
+
+[data-action="swap-answer-pad-face"]:active {
+  background: #3b82f6;
+  color: white;
+  box-shadow: none;
+  transform: translateY(2px);
 }
 
 /* The corner button: brings the pad back after a physical key hid it */

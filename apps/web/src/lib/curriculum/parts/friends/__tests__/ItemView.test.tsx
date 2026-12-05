@@ -14,7 +14,11 @@ import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
+import { moveBeads, padAbacus } from '@/components/practice/input/__tests__/abacusDockStub'
 import {
+  memoryFace,
+  memoryVisibility,
+  padFace,
   padKey,
   padState,
   pressPadKey,
@@ -23,6 +27,10 @@ import {
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import type { FriendsPart } from '../content'
 
+vi.mock('@/components/practice/input/AbacusDock', async () => ({
+  AbacusDock: (await import('@/components/practice/input/__tests__/abacusDockStub'))
+    .AbacusDockStub,
+}))
 const spring = vi.hoisted(() => ({ onRest: null as null | (() => void) }))
 vi.mock('@react-spring/web', async () => {
   const { createElement, forwardRef } = await import('react')
@@ -92,7 +100,11 @@ function friendsPlan(): SessionPlan {
 
 type Sent = { outcome?: string; studentAnswer: number; slotId: string }
 
-function renderView({ covered = false, pad = false } = {}) {
+function renderView({
+  covered = false,
+  pad = false,
+  face = 'keys' as 'keys' | 'abacus',
+} = {}) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const ui = (c: boolean) => (
     <QueryClientProvider client={client}>
@@ -107,7 +119,9 @@ function renderView({ covered = false, pad = false } = {}) {
   )
   const client = new QueryClient()
   const plan = friendsPlan()
-  const page = (pad ? renderWithAnswerPad : render)(ui(covered))
+  const page = pad
+    ? renderWithAnswerPad(ui(covered), memoryVisibility(), memoryFace(face))
+    : render(ui(covered))
   return { onAnswer, cover: (c: boolean) => page.rerender(ui(c)) }
 }
 
@@ -162,6 +176,22 @@ describe('FriendsItemView — a key is the answer, once', () => {
     expect(onAnswer).toHaveBeenCalledTimes(1)
     expect(onAnswer.mock.calls[0][0]).toMatchObject({ slotId: 'f0', studentAnswer: 4 })
     expect(padState().enabled).toBe(false)
+  })
+
+  it('the pad’s abacus face (A44): the beads wait in the gap; ✓ answers with them, once', () => {
+    const { onAnswer } = renderView({ pad: true, face: 'abacus' })
+    expect(padFace()).toBe('abacus')
+    expect(padAbacus()?.getAttribute('data-columns')).toBe('1')
+    moveBeads(3)
+    expect(onAnswer).not.toHaveBeenCalled()
+    pressPadKey('backspace')
+    pressPadKey('submit')
+    expect(onAnswer).not.toHaveBeenCalled()
+    moveBeads(4)
+    pressPadKey('submit')
+    pressPadKey('submit')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({ slotId: 'f0', studentAnswer: 4 })
   })
 
   it('ignores 0 and letters', () => {

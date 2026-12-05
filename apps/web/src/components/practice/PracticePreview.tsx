@@ -14,8 +14,7 @@ import type { ProblemSlot, SessionPart } from '@/db/schema/session-plans'
 import { TryPreviewProblem } from '@/lib/curriculum/parts/browser-registry'
 import { presentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../styled-system/css'
-import { AbacusDock } from './input/AbacusDock'
-import { useAnswerPad } from './input/answerPadBinding'
+import { abacusColumnsOf, typedAbacus, useAnswerPad } from './input/answerPadBinding'
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 
 export interface PracticePreviewProps {
@@ -90,13 +89,17 @@ export function PracticePreview({
   const canAcceptInput = !isSubmitted && correctAnswer !== undefined
 
   // The session's answer pad (A40): "practice this problem" types on the
-  // same keys in the same place as the session
+  // same keys in the same place as the session, and for a part worked on the
+  // abacus offers its abacus face, as the session does (A44)
   useAnswerPad({
     keys: 'full',
     enabled: canAcceptInput,
     onDigit: handleDigit,
     onBackspace: handleBackspace,
     onSubmit: handleSubmit,
+    ...(part.useAbacus && correctAnswer !== undefined
+      ? { abacus: typedAbacus(userAnswer, setUserAnswer, abacusColumnsOf(correctAnswer)) }
+      : {}),
   })
 
   // Physical keyboard support
@@ -441,9 +444,6 @@ export function PracticePreview({
           )}
         </div>
       )}
-
-      {/* Abacus dock - hidden in inline mode */}
-      {!inline && <AbacusDock />}
     </div>
   )
 }

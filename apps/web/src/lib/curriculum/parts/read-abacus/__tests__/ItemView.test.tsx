@@ -15,7 +15,11 @@ import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
+import { swapButton } from '@/components/practice/input/__tests__/abacusDockStub'
 import {
+  memoryFace,
+  memoryVisibility,
+  padFace,
   padState,
   pressPadKey,
   renderWithAnswerPad,
@@ -55,8 +59,6 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     setDockedValue: vi.fn(),
     visionConfig: { enabled: false, remoteCameraSessionId: null },
     setVisionRemoteSession: vi.fn(),
-    setBottomOffset: vi.fn(),
-    setRightOffset: vi.fn(),
   }),
 }))
 vi.mock('@/hooks/useSessionPlan', () => ({
@@ -99,7 +101,7 @@ function readPlan(level: number): SessionPlan {
 
 type Sent = { studentAnswer: number; slotId: string; payload?: { kind: string; again?: number } }
 
-function renderView(level = 5, { pad = false } = {}) {
+function renderView(level = 5, { pad = false, face = 'keys' as 'keys' | 'abacus' } = {}) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const client = new QueryClient()
   const plan = readPlan(level)
@@ -115,7 +117,9 @@ function renderView(level = 5, { pad = false } = {}) {
       />
     </QueryClientProvider>
   )
-  const page = (pad ? renderWithAnswerPad : render)(ui(false))
+  const page = pad
+    ? renderWithAnswerPad(ui(false), memoryVisibility(), memoryFace(face))
+    : render(ui(false))
   return { onAnswer, pause: () => page.rerender(ui(true)) }
 }
 
@@ -265,6 +269,12 @@ describe('ReadAbacusItemView at level 5 — Again (A38)', () => {
     expect(answerShown()).toBe('12')
     pause()
     expect(padState()).toEqual({ keys: 'full', enabled: false, collapsed: false })
+  })
+
+  it('the pad has no abacus face here (A44): the keys, no swap, whatever the kid chose', () => {
+    renderView(5, { pad: true, face: 'abacus' })
+    expect(padFace()).toBe('keys')
+    expect(swapButton()).toBeNull()
   })
 
   it('keeps the digits typed and takes typing while the picture is up again', () => {

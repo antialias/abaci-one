@@ -25,7 +25,11 @@ import { animated, useSpring } from '@react-spring/web'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
+import {
+  abacusColumnsOf,
+  typedAbacus,
+  useAnswerPad,
+} from '@/components/practice/input/answerPadBinding'
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import type { ItemViewProps, TryRecordParts } from '@/components/practice/session/sessionKind'
 import { StepHelp } from '@/components/practice/session/StepHelp'
@@ -299,6 +303,20 @@ export function DivideItemView({
     setHelpFor(tryId)
   }, [tryId, worked, touch, edit])
 
+  // The abacus face (A44): the beads are the waiting box's digits; ✓ moves
+  // on from the quotient as it does from typed digits. One set of rods for
+  // both boxes, so the abacus keeps its size as the box changes
+  const box: DivideBox = showRemainder && attempt ? attempt.focus : 'quotient'
+  const setBox = useCallback(
+    (typed: string) => {
+      if (!listening || helpOpen) return
+      touch()
+      edit((at) => ({ ...at, focus: box, [box]: typed }))
+    },
+    [listening, helpOpen, touch, edit, box]
+  )
+  const padRight = problem ? divideAnswerOf(problem) : null
+
   // The answer pad (A40): ✓ is Enter (the mock's "✓ puts the number in the
   // waiting box"); while StepHelp is open the pad's region yields to it
   useAnswerPad(
@@ -310,6 +328,15 @@ export function DivideItemView({
           onDigit: handleDigit,
           onBackspace: handleBackspace,
           onSubmit: handleEnter,
+          ...(attempt && padRight
+            ? {
+                abacus: typedAbacus(
+                  attempt[box],
+                  setBox,
+                  abacusColumnsOf(padRight.quotient, padRight.remainder)
+                ),
+              }
+            : {}),
         }
   )
 
