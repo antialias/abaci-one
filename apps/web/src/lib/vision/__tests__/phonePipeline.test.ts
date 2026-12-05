@@ -25,6 +25,11 @@ import {
 import { slotCanvasSize } from '../slotCut'
 import { virtualQuad } from '../sorobanCut'
 
+// These tests draw real cuts, look after look. Here each takes well under a second; CI's
+// coverage run instruments the cut's pixel loops and has taken over 5 s for one of them (the
+// default limit), failing main's deploy for a test that was only slow. Its own limit here.
+vi.setConfig({ testTimeout: 15_000 })
+
 /** The holds' tests' abacus: 400 px wide (2 % is 8 px, 10 % is 40 px) */
 const A: QuadCorners = {
   topLeft: { x: 100, y: 100 },
@@ -616,7 +621,9 @@ describe('a model that fails to load', () => {
     await p.look(0)
     // Looks a second apart keep the hold alive (it lasts HOLD_FOR_MS), past the counter's
     // retry; 100 ms apart in the second either side of the retry, to see when it is asked.
-    // Few looks keep the test well inside its time limit on a slow CI runner.
+    // Few looks, and no pictures sent ('none': the hold and the counter still run, the cut is
+    // not drawn), keep the test well inside its time limit on CI's coverage run, where drawing
+    // a cut is many times slower than here.
     // Until 2 s past the retry (or 20 s with no first ask, which fails below)
     const end = () =>
       p.counterAskedAt.length > 0 ? p.counterAskedAt[0] + RETRY_AFTER_FAILURE_MS + 2000 : 20_000
@@ -624,7 +631,7 @@ describe('a model that fails to load', () => {
       const first = p.counterAskedAt[0]
       const nearRetry =
         first !== undefined && Math.abs(p.clock() - (first + RETRY_AFTER_FAILURE_MS)) <= 1000
-      const r = await p.look(nearRetry ? 100 : 1000)
+      const r = await p.look(nearRetry ? 100 : 1000, 'none')
       if (p.asks.counter === 1) p.serve.counter = true
       if (p.counterAskedAt.length > 0) expect(r.held).toEqual(A)
     }
