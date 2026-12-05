@@ -4,12 +4,13 @@
  * decisions the camera page made before it was moved out (the holds' own steps, replayed beside
  * it, are the reference), and cuts, encodes and paces the frames as the page and hook did.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { QuadCorners } from '@/types/vision'
 import type { CountedReading } from '../columnCounter'
 import { COUNT_GAP_MS, RECOUNT_MS } from '../columnCountHold'
 import type { LoadedColumnCounter } from '../columnCounterNets'
 import type { FoundFrame } from '../frameFinder'
+import { RETRY_AFTER_FAILURE_MS } from '../activeModel'
 import { HOLD_FOR_MS, type HoldState, NO_HOLD, stepHold } from '../frameFinderHold'
 import type { LoadedFrameFinder } from '../frameFinderNets'
 import { cutQuad } from '../phoneCut'
@@ -360,16 +361,18 @@ describe('the phone pipeline', () => {
  * (69d565056) stamped a run's result with the clock when it arrived, kept looking at every frame
  * while a run was out (expiring the hold and sending frames on each), and started no run then.
  */
-function slowFinder() {
+function slowFinder(counter: LoadedColumnCounter | null = null) {
   let clock = 10_000
   const runs: { at: number; finish: (seen: Seen) => void }[] = []
+  const wakes: number[] = []
   const pipeline = createPhonePipeline({
+    wake: () => wakes.push(clock),
     loadFrameFinder: async () => FINDER,
     runFrameFinder: () =>
       new Promise((resolve) => {
         runs.push({ at: clock, finish: (seen) => resolve({ finder: FINDER, found: found(seen) }) })
       }),
-    loadColumnCounter: async () => null,
+    loadColumnCounter: async () => counter,
     runColumnCounter: async () => reading(null),
     encodeJpeg: () => 'jpeg',
     now: () => clock,
@@ -379,6 +382,7 @@ function slowFinder() {
   return {
     runs,
     log,
+    wakes,
     clock: () => clock,
     advance(ms: number) {
       clock += ms
@@ -483,5 +487,172 @@ describe('the phone pipeline while a finder run is out', () => {
     expect(last?.step).toEqual(
       stepHold(NO_HOLD, { corners: A, here: 0.99, t: arrivedAt }, FINDER.threshold)
     )
+  })
+})
+
+describe('when the next look needs a frame', () => {
+  it('not while the finder is out and nothing is due; at the frame, the hold, or a wake', async () => {
+    const p = slowFinder()
+    // The finder is loading: only its wake will do
+    expect((await p.look('cut')).nextInMs).toBeNull()
+    // Loaded: a wake, and the free finder wants the next frame
+    expect(p.wakes).toHaveLength(1)
+    const first = await p.look('cut')
+    expect(first.finderStarted).toBe(true)
+    // The run is out, nothing held, the hook sends the desk: only a wake will do
+    expect(first.nextInMs).toBeNull()
+    p.advance(40)
+    expect((await p.look('cut')).nextInMs).toBeNull()
+    const wakes = p.wakes.length
+    await p.finish(A)
+    expect(p.wakes).toHaveLength(wakes + 1)
+    expect((await p.look('any')).finderStarted).toBe(true)
+    p.advance(100)
+    await p.finish(A)
+    const taking = await p.look('any')
+    expect(taking.held).toEqual(A)
+    const supportedAt = p.clock()
+    // Held, its run out, a frame just sent: the next frame is due in 100 ms
+    expect(taking.frame).not.toBeNull()
+    expect(taking.nextInMs).toBe(FRAME_EVERY_MS)
+    p.advance(30)
+    expect((await p.look('any')).nextInMs).toBe(FRAME_EVERY_MS - 30)
+    // Not sending: the hold's end (the counter is missing, asked again in 30 s)
+    p.advance(10)
+    expect((await p.look('none')).nextInMs).toBe(supportedAt + HOLD_FOR_MS + 1 - p.clock())
+    // And that look drops it, as the hold says
+    p.advance(supportedAt + HOLD_FOR_MS + 1 - p.clock())
+    const dropped = await p.look('none')
+    expect(dropped.held).toBeNull()
+    expect(dropped.log).toContainEqual({ kind: 'line', line: { ev: 'finder-drop' } })
+  })
+
+  it('when a count is due, at the count gap', async () => {
+    const p = slowFinder(STUDIO)
+    await p.look('none')
+    for (let i = 0; i < 2; i++) {
+      await p.look('none')
+      p.advance(100)
+      await p.finish(A)
+    }
+    // Held: this look asks for the counter, and starts a finder run that stays out
+    expect((await p.look('none')).held).toEqual(A)
+    p.advance(10)
+    // Loaded: this look runs it; while it runs, only the hold's end is due
+    const counting = await p.look('none')
+    expect(counting.nextInMs).toBe(HOLD_FOR_MS + 1 - 10)
+    // It was not sure (no count): the next run is COUNT_GAP_MS after this one started
+    const ranAt = p.clock()
+    p.advance(50)
+    expect((await p.look('none')).nextInMs).toBe(ranAt + COUNT_GAP_MS - p.clock())
+  })
+})
+
+/** Loaders that give nothing until told, counting their asks */
+function failingLoads() {
+  let clock = 10_000
+  const asks = { finder: 0, counter: 0 }
+  const counterAskedAt: number[] = []
+  const serve = { finder: false, counter: false }
+  const wakes: number[] = []
+  const pipeline = createPhonePipeline({
+    loadFrameFinder: async () => {
+      asks.finder += 1
+      return serve.finder ? FINDER : null
+    },
+    runFrameFinder: async () => ({ finder: FINDER, found: found(A) }),
+    loadColumnCounter: async () => {
+      asks.counter += 1
+      counterAskedAt.push(clock)
+      return serve.counter ? STUDIO : null
+    },
+    runColumnCounter: async () => reading(5),
+    encodeJpeg: () => 'jpeg',
+    now: () => clock,
+    wake: () => wakes.push(clock),
+  })
+  return {
+    asks,
+    counterAskedAt,
+    serve,
+    wakes,
+    clock: () => clock,
+    async look(ms: number, send: SendWanted = 'cut') {
+      clock += ms
+      const r = await pipeline.look(FRAME, send)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      return r
+    },
+  }
+}
+
+describe('a model that fails to load', () => {
+  it('wakes, says when it is asked again, and is asked again then (not before)', async () => {
+    const p = failingLoads()
+    const first = await p.look(0)
+    expect(p.asks.finder).toBe(1)
+    // The load ended with nothing: still a wake, so the next look learns its retry time
+    expect(p.wakes).toHaveLength(1)
+    const failedAt = p.clock()
+    const next = await p.look(16)
+    expect(first.nextInMs).toBeNull()
+    expect(next.nextInMs).toBe(failedAt + RETRY_AFTER_FAILURE_MS - p.clock())
+    // Looks before the retry is due do not ask
+    await p.look(1000)
+    expect(p.asks.finder).toBe(1)
+    p.serve.finder = true
+    const due = failedAt + RETRY_AFTER_FAILURE_MS - p.clock()
+    const asked = await p.look(due)
+    expect(p.asks.finder).toBe(2)
+    expect(p.wakes).toHaveLength(2)
+    expect(asked.finderOn).toBe(false)
+    // Loaded: the next look runs it
+    expect((await p.look(16)).finderStarted).toBe(true)
+  })
+
+  it('the counter the same, while held', async () => {
+    const p = failingLoads()
+    p.serve.finder = true
+    await p.look(0)
+    // Looks 100 ms apart keep the hold alive, past the counter's retry
+    while (p.clock() < 10_000 + RETRY_AFTER_FAILURE_MS + 2000) {
+      const r = await p.look(100)
+      if (p.asks.counter === 1) p.serve.counter = true
+      if (p.counterAskedAt.length > 0) expect(r.held).toEqual(A)
+    }
+    // Asked once when first held, then once its retry was due: not on the frames between
+    expect(p.counterAskedAt).toHaveLength(2)
+    const [first, second] = p.counterAskedAt
+    expect(second - first).toBeGreaterThanOrEqual(RETRY_AFTER_FAILURE_MS)
+    expect(second - first).toBeLessThan(RETRY_AFTER_FAILURE_MS + 100)
+    // Each load ended in a wake
+    expect(p.wakes.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('a load that throws waits for its retry too, and wakes', async () => {
+    let asks = 0
+    const wakes: number[] = []
+    let clock = 0
+    const pipeline = createPhonePipeline({
+      loadFrameFinder: async () => {
+        asks += 1
+        throw new Error('blip')
+      },
+      runFrameFinder: async () => null,
+      loadColumnCounter: async () => null,
+      runColumnCounter: async () => reading(null),
+      encodeJpeg: () => 'jpeg',
+      now: () => clock,
+      wake: () => wakes.push(clock),
+    })
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await pipeline.look(FRAME, 'cut')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(wakes).toHaveLength(1)
+    clock += 16
+    const r = await pipeline.look(FRAME, 'cut')
+    expect(asks).toBe(1)
+    expect(r.nextInMs).toBe(RETRY_AFTER_FAILURE_MS - 16)
+    error.mockRestore()
   })
 })

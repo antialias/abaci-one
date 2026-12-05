@@ -7,16 +7,12 @@ import { usePhoneCamera } from '@/hooks/usePhoneCamera'
 import { type FrameMode, useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
 import { useScreenWakeLock } from '@/hooks/useScreenWakeLock'
 import { PHONE_TOKEN_HEADER, phoneTokenFromHash } from '@/lib/remote-camera/phone-token'
-import { loadColumnCounter, runColumnCounter } from '@/lib/vision/columnCounterNets'
-import { loadFrameFinder, runFrameFinder } from '@/lib/vision/frameFinderNets'
 import { buildPhoneGrid } from '@/lib/vision/phoneGrid'
-import { createCanvasJpegEncoder } from '@/lib/vision/phoneJpeg'
+import type { LookResult, SendWanted } from '@/lib/vision/phonePipeline'
 import {
-  createPhonePipeline,
-  type LookResult,
-  type PhonePipeline,
-  type SendWanted,
-} from '@/lib/vision/phonePipeline'
+  createPhonePipelineClient,
+  type PhonePipelineClient,
+} from '@/lib/vision/phonePipelineClient'
 import {
   cameraSettings,
   createPhoneTrialRecorder,
@@ -94,11 +90,14 @@ export default function RemoteCameraPage() {
   const [isVideoReady, setIsVideoReady] = useState(false)
 
   // The look at each frame (phonePipeline.ts): the frame finder (Gitea #62) and its hold, the
-  // column counter (Gitea #68, #70) and its count hold, the cut and the JPEG. One per page, so
-  // the holds outlive the loop's restarts. One look at a time: the next frame is grabbed when the
-  // last look has answered.
-  const pipelineRef = useRef<PhonePipeline | null>(null)
+  // column counter (Gitea #68, #70) and its count hold, the cut and the JPEG, in a worker when the
+  // browser can (phonePipelineClient.ts). One per page, so the holds outlive the loop's restarts.
+  // One look at a time: the next frame is grabbed when the last look has answered.
+  const pipelineRef = useRef<PhonePipelineClient | null>(null)
   const lookingRef = useRef<Promise<void> | null>(null)
+  // When the next frame is worth grabbing (phonePipeline.ts's nextInMs and wake): woken by a run
+  // or a load ending, or at `dueAt` (this page's clock). Checked on the loop's animation frames.
+  const nextLookRef = useRef({ woken: true, dueAt: 0 })
   // Each finder run's picture in the trial log (its `det` line), by the look it started on
   const finderSrcRef = useRef(new Map<number, { t: number; frame?: string }>())
   // The hook's frame mode, for the look loop: the whole desk goes from the look only once the
@@ -222,24 +221,61 @@ export default function RemoteCameraPage() {
   // Camera trial log (local servers only): one log per camera stream
   const trialLogRef = useRef<TrialLog | null>(null)
   const trialRecorderRef = useRef<ReturnType<typeof createPhoneTrialRecorder> | null>(null)
+
+  /** The page's pipeline, made when first wanted; a worker that fails later is logged */
+  const pipelineClient = useCallback((): PhonePipelineClient => {
+    pipelineRef.current ??= createPhonePipelineClient({
+      onFallback: ({ pipeline, reason }) => {
+        // The page's pipeline numbers its looks from 1 again
+        finderSrcRef.current.clear()
+        // The worker's wakes are gone with it: the page's pipeline looks on the next frame
+        nextLookRef.current.woken = true
+        trialLogRef.current?.line({ ev: 'pipeline', pipeline, reason })
+      },
+      onWake: () => {
+        nextLookRef.current.woken = true
+      },
+    })
+    return pipelineRef.current
+  }, [])
+
+  // The worker (and its models) go with the page
+  useEffect(
+    () => () => {
+      pipelineRef.current?.close()
+      pipelineRef.current = null
+    },
+    []
+  )
+
   useEffect(() => {
     if (!TRIAL_LOG_ENABLED || !videoStream) return
     const log = openTrialLog(sessionId, 'phone')
-    log.line({
-      ev: 'start',
-      camera: cameraSettings(videoStream),
-      screen: { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio },
-      ua: navigator.userAgent,
+    let started = false
+    let open = true
+    // The log starts once the pipeline knows where it runs; no look answers before that
+    pipelineClient().chosen.then(({ pipeline, reason }) => {
+      if (!open) return
+      started = true
+      log.line({
+        ev: 'start',
+        camera: cameraSettings(videoStream),
+        screen: { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio },
+        ua: navigator.userAgent,
+        pipeline,
+        pipelineReason: reason,
+      })
+      trialLogRef.current = log
+      trialRecorderRef.current = createPhoneTrialRecorder(log)
     })
-    trialLogRef.current = log
-    trialRecorderRef.current = createPhoneTrialRecorder(log)
     return () => {
+      open = false
       trialLogRef.current = null
       trialRecorderRef.current = null
-      log.line({ ev: 'stop' })
+      if (started) log.line({ ev: 'stop' })
       log.close()
     }
-  }, [videoStream, sessionId])
+  }, [videoStream, sessionId, pipelineClient])
 
   // Whether the phone cuts at the finder's hold: the status line and the trial log
   const cutBy = useCallback((by: 'finder' | null) => {
@@ -262,15 +298,7 @@ export default function RemoteCameraPage() {
     const video = videoRef.current
     frameCanvasRef.current ??= document.createElement('canvas')
     const frame = frameCanvasRef.current
-    pipelineRef.current ??= createPhonePipeline({
-      loadFrameFinder,
-      runFrameFinder,
-      loadColumnCounter,
-      runColumnCounter,
-      encodeJpeg: createCanvasJpegEncoder(),
-      now: () => performance.now(),
-    })
-    const pipeline = pipelineRef.current
+    const pipeline = pipelineClient()
     let stopped = false
     let animationId = 0
 
@@ -337,6 +365,13 @@ export default function RemoteCameraPage() {
         animationId = requestAnimationFrame(lookLoop)
         return
       }
+      // Grab only a frame a look will use: the finder is free, or a frame, a count or the hold's
+      // end is due
+      const next = nextLookRef.current
+      if (!next.woken && performance.now() < next.dueAt) {
+        animationId = requestAnimationFrame(lookLoop)
+        return
+      }
       const grabStart = performance.now()
       const pixels = video.readyState >= 2 ? grab() : null
       if (!pixels) {
@@ -344,18 +379,33 @@ export default function RemoteCameraPage() {
         return
       }
       const grabMs = performance.now() - grabStart
+      // A wake from here on is for the next look
+      next.woken = false
       const send: SendWanted = !isSending
         ? 'none'
         : frameModeRef.current === 'cropped'
           ? 'any'
           : 'cut'
-      // The next frame is grabbed once this look has answered. A look that fails, or a result
-      // that fails to apply, is logged and the loop goes on: `looking` always settles, so a
-      // restarted loop that waits on it starts too
+      // The next frame is grabbed once this look has answered. In a worker the pixels are moved
+      // there; the frame canvas keeps the picture for the trial log. A look that fails, or a
+      // result that fails to apply, is logged and the loop goes on: `looking` always settles, so
+      // a restarted loop that waits on it starts too
       const looking: Promise<void> = pipeline
         .look(pixels, send)
-        .then((result) => apply(result, grabMs))
-        .catch((err) => console.error('[PHONE] Look failed:', err))
+        .then((result) => {
+          next.dueAt =
+            result.nextInMs === null
+              ? Number.POSITIVE_INFINITY
+              : performance.now() + result.nextInMs
+          apply(result, grabMs)
+        })
+        .catch((err) => {
+          // Look again on the next frame: a failed look may leave no due time and no wake coming
+          // (a stopped loop asks for no next frame, so a closed pipeline still ends it)
+          next.woken = true
+          // A look the page's own leaving cut short (the pipeline closed) is no failure
+          if (!stopped) console.error('[PHONE] Look failed:', err)
+        })
       lookingRef.current = looking
       looking.then(() => {
         if (lookingRef.current === looking) lookingRef.current = null
@@ -363,6 +413,8 @@ export default function RemoteCameraPage() {
       })
     }
 
+    // A new loop looks at once
+    nextLookRef.current.woken = true
     // A look still running from before this effect ran again: the loop starts when it answers
     if (lookingRef.current) lookingRef.current.then(lookLoop)
     else lookLoop()
@@ -371,7 +423,7 @@ export default function RemoteCameraPage() {
       stopped = true
       if (animationId) cancelAnimationFrame(animationId)
     }
-  }, [videoStream, rawRequested, isSending, setFrameMode, sendEncodedFrame, cutBy])
+  }, [videoStream, rawRequested, isSending, setFrameMode, sendEncodedFrame, cutBy, pipelineClient])
 
   // Cleanup on unmount only (use refs to avoid stale closures)
   useEffect(() => {
