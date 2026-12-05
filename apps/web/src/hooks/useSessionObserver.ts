@@ -365,15 +365,24 @@ export function useSessionObserver(
     })
 
     // Listen for scrub frame responses (DVR playback)
-    socket.on('vision-scrub-frame', (data: { imageData: string; timestamp: number }) => {
-      console.log('[SessionObserver] Received scrub frame')
-      setVisionFrame({
-        imageData: data.imageData,
-        detectedValue: null,
-        confidence: 0,
-        receivedAt: Date.now(),
-      })
-    })
+    socket.on(
+      'vision-scrub-frame',
+      (data: {
+        imageData: string
+        timestamp: number
+        detectedValue?: number | null
+        confidence?: number
+      }) => {
+        console.log('[SessionObserver] Received scrub frame')
+        setVisionFrame({
+          imageData: data.imageData,
+          // The reading recorded with the frame (absent from an older server)
+          detectedValue: data.detectedValue ?? null,
+          confidence: data.confidence ?? 0,
+          receivedAt: Date.now(),
+        })
+      }
+    )
 
     // Listen for DVR buffer info updates
     socket.on(

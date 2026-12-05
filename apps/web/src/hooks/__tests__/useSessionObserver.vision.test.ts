@@ -160,6 +160,45 @@ describe('useSessionObserver - vision frame receiving', () => {
         expect(result.current.visionFrame?.confidence).toBe(0)
       })
     })
+
+    it('keeps the recorded reading on a DVR scrub frame', async () => {
+      const { result } = renderHook(() =>
+        useSessionObserver('session-123', 'observer-456', 'player-789', true)
+      )
+
+      act(() => {
+        eventHandlers.get('vision-scrub-frame')?.({
+          sessionId: 'session-123',
+          imageData: 'scrubbed',
+          detectedValue: 37,
+          confidence: 0.8,
+          timestamp: 1000,
+          offsetMs: 500,
+        })
+      })
+
+      await waitFor(() => {
+        expect(result.current.visionFrame?.imageData).toBe('scrubbed')
+        expect(result.current.visionFrame?.detectedValue).toBe(37)
+        expect(result.current.visionFrame?.confidence).toBe(0.8)
+      })
+    })
+
+    it('shows no reading for a scrub frame without one', async () => {
+      const { result } = renderHook(() =>
+        useSessionObserver('session-123', 'observer-456', 'player-789', true)
+      )
+
+      act(() => {
+        eventHandlers.get('vision-scrub-frame')?.({ imageData: 'scrubbed', timestamp: 1000 })
+      })
+
+      await waitFor(() => {
+        expect(result.current.visionFrame?.imageData).toBe('scrubbed')
+        expect(result.current.visionFrame?.detectedValue).toBeNull()
+        expect(result.current.visionFrame?.confidence).toBe(0)
+      })
+    })
   })
 
   describe('cleanup', () => {

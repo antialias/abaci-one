@@ -326,6 +326,30 @@ describe('PR 2: the rooms and relays that had no check', () => {
       expect(await info).toMatchObject({ sessionId, available: false })
     })
 
+    it('a DVR scrub frame carries the reading recorded with it', async () => {
+      const parentPhone = await observer(await cookieFor('parent-a'), {
+        sessionId,
+        playerId: 'kid-a',
+      })
+      vi.spyOn(VisionRecorder.getInstance(), 'getDvrFrame').mockReturnValue({
+        sessionId,
+        imageData: 'data:image/jpeg;base64,DVR',
+        detectedValue: 42,
+        confidence: 0.9,
+        timestamp: 1234,
+      })
+      const scrubbed = next(parentPhone, 'vision-scrub-frame', 5000)
+      parentPhone.emit('vision-scrub', { sessionId, offsetMs: 500 })
+      expect(await scrubbed).toEqual({
+        sessionId,
+        imageData: 'data:image/jpeg;base64,DVR',
+        detectedValue: 42,
+        confidence: 0.9,
+        timestamp: 1234,
+        offsetMs: 500,
+      })
+    })
+
     it('PR 3: an admitted observer’s broadcasts are dropped (a parent or teacher on a second device)', async () => {
       const kid = await kidScreen(await cookieFor('parent-a'), sessionId)
       const kidHeard = {
