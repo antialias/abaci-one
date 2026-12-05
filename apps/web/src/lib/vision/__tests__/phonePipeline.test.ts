@@ -614,9 +614,17 @@ describe('a model that fails to load', () => {
     const p = failingLoads()
     p.serve.finder = true
     await p.look(0)
-    // Looks 100 ms apart keep the hold alive, past the counter's retry
-    while (p.clock() < 10_000 + RETRY_AFTER_FAILURE_MS + 2000) {
-      const r = await p.look(100)
+    // Looks a second apart keep the hold alive (it lasts HOLD_FOR_MS), past the counter's
+    // retry; 100 ms apart in the second either side of the retry, to see when it is asked.
+    // Few looks keep the test well inside its time limit on a slow CI runner.
+    // Until 2 s past the retry (or 20 s with no first ask, which fails below)
+    const end = () =>
+      p.counterAskedAt.length > 0 ? p.counterAskedAt[0] + RETRY_AFTER_FAILURE_MS + 2000 : 20_000
+    while (p.clock() < end()) {
+      const first = p.counterAskedAt[0]
+      const nearRetry =
+        first !== undefined && Math.abs(p.clock() - (first + RETRY_AFTER_FAILURE_MS)) <= 1000
+      const r = await p.look(nearRetry ? 100 : 1000)
       if (p.asks.counter === 1) p.serve.counter = true
       if (p.counterAskedAt.length > 0) expect(r.held).toEqual(A)
     }
