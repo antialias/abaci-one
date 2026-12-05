@@ -55,6 +55,7 @@ import { divideIdleMs } from '../levels'
 import { DivideFeedback, divideFeedbackOf } from './Feedback'
 import { DivideAnswerBoxes, DivideProblemLine } from './Problem'
 import type { DivideAttempt, DivideBox, DivideOutgoing, DivideTryItem } from './types'
+import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
 
 export type DivideItemViewProps = ItemViewProps<
   DivideTryItem,
@@ -618,6 +619,7 @@ export function DivideItemView({
                     '@media (max-height: 600px)': { gap: '0.25rem' },
                   })}
                 >
+                  <FocusLightLayers />
                   <DivideProblemLine problem={attempt.item} isDark={isDark} size="item" />
                   <DivideAnswerBoxes
                     quotient={attempt.quotient}

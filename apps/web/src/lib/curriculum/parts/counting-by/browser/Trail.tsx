@@ -532,6 +532,9 @@ export const Trail = forwardRef<SVGGElement, TrailProps>(function Trail(
   return (
     <div
       data-component="counting-trail"
+      // The box the kid sees, for the reward's place (A45): the item's
+      // container keeps the track's height when a right trail closes up
+      data-focus-box=""
       data-hops={n}
       data-rows={layout.rows}
       data-zoomed={layout.zoomed}

@@ -32,6 +32,7 @@ import { ReadAbacusPicture } from './Picture'
 import type { ReadAttempt, ReadOutgoing, ReadTryItem } from './types'
 import { usePictureClock } from './usePictureClock'
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
+import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
 
 /** The widest number any level shows */
 const MAX_DIGITS = 4
@@ -478,6 +479,7 @@ export function ReadAbacusItemView({
                 gap: '0.75rem',
               })}
             >
+              <FocusLightLayers />
               {/* The abacus is always there (A38.1): waiting or hidden, only its
                   beads are unseen, so the kid knows where the number will be */}
               <div

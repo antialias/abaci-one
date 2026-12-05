@@ -1,6 +1,6 @@
 /**
  * The live session's slim bar (plan of record A41): one row of icons in the
- * sheet's order (the kid's picture, ⏸ ▾, the dots, the mood face, ≡), each
+ * sheet's order (the kid's picture, ⏸ ▾, the dots, the finish time (A45), ≡), each
  * icon button with an aria-label; the session controls' menu (Pause, Browse
  * the problems, Back to the dashboard, End the session) and the site's menu
  * (the nav config's session surface, then Settings); the save pill and the
@@ -70,13 +70,6 @@ vi.mock('../SessionProgressIndicator', () => ({
     <div data-testid="dots" data-windowed={props.windowed || undefined} />
   ),
 }))
-vi.mock('../SessionMoodIndicator', () => ({
-  SessionMoodIndicator: (props: { problemsRemaining: number }) => (
-    <button type="button" data-element="session-mood-indicator">
-      😊 {props.problemsRemaining} left · ~1m
-    </button>
-  ),
-}))
 
 // Radix's popper measures its anchor
 globalThis.ResizeObserver ??= class {
@@ -98,10 +91,10 @@ function hud(over: Partial<SessionHudData> = {}): SessionHudData {
     parts,
     currentPartIndex: 0,
     currentPart: { type: 'abacus', partNumber: 1 },
-    results: [],
     progress: { done: 3, total: 7 },
     dots: { parts, results: [], currentPartIndex: 0, currentSlotIndex: 3 },
-    timing: { startTime: Date.now(), accumulatedPauseMs: 0, results: [], parts },
+    // 4:35 in the afternoon, local time
+    finishAt: new Date(2026, 11, 5, 16, 35).getTime(),
     isBrowseMode: false,
     onPause: vi.fn(),
     onResume: vi.fn(),
@@ -115,7 +108,7 @@ const bar = () => document.querySelector<HTMLElement>('[data-component="practice
 const row = () => bar().querySelector<HTMLElement>('[data-element="sub-nav-main-row"]')!
 
 describe('SessionBar: one slim row in the sheet’s order', () => {
-  it('the picture, ⏸ ▾, the dots (windowed), the mood face, then ≡', () => {
+  it('the picture, ⏸ ▾, the dots (windowed), the finish time, then ≡', () => {
     render(<SessionBar student={student} sessionHud={hud()} />)
     expect(bar()).toHaveAttribute('data-variant', 'slim')
     const order = Array.from(row().children)
@@ -130,17 +123,32 @@ describe('SessionBar: one slim row in the sheet’s order', () => {
       'student-avatar',
       'session-controls',
       'progress-indicator',
-      'session-mood-indicator',
+      'session-eta',
       'site-menu-trigger',
     ])
     expect(screen.getByTestId('dots')).toHaveAttribute('data-windowed', 'true')
-    expect(screen.getByText(/4 left/)).toBeInTheDocument()
+  })
+
+  it('the finish time is a still time of day: a flag, hour and minutes, no AM/PM, nothing to tap', () => {
+    render(<SessionBar student={student} sessionHud={hud()} />)
+    const eta = row().querySelector<HTMLElement>('[data-element="session-eta"]')!
+    expect(eta.tagName).not.toBe('BUTTON')
+    expect(eta).not.toHaveAttribute('tabindex')
+    expect(eta.querySelector('svg')).not.toBeNull()
+    expect(eta.textContent).toMatch(/^(4|16):35$/)
+    expect(eta).toHaveAttribute('aria-label', `Finishes around ${eta.textContent}`)
+    expect(row().querySelector('[data-element="session-mood-indicator"]')).toBeNull()
+  })
+
+  it('no finish time before the report’s progress has loaded', () => {
+    render(<SessionBar student={student} sessionHud={hud({ progress: undefined })} />)
+    expect(row().querySelector('[data-element="session-eta"]')).toBeNull()
+    expect(row().querySelector('[data-element="session-mood-indicator"]')).toBeNull()
   })
 
   it('every icon button has an aria-label and no words of its own', () => {
     render(<SessionBar student={student} sessionHud={hud()} />)
     for (const button of within(row()).getAllByRole('button')) {
-      if (button.getAttribute('data-element') === 'session-mood-indicator') continue
       expect(button.getAttribute('aria-label'), button.outerHTML).toBeTruthy()
       expect(button.textContent ?? '').not.toMatch(/[A-Za-z]{2,}/)
     }

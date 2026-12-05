@@ -1,0 +1,277 @@
+/*
+ * The focus light (practice-kinds plan of record A45): a still light around
+ * the problem that carries the session's signal, so the kid's eyes stay on
+ * the problem. Drawn by `FocusLightLayers`, the first child of each kind's
+ * `[data-element="problem-container"]` inside its card
+ * (`[data-section="problem-area"]`, which clips it), from the practice
+ * shell's attributes:
+ *
+ *   data-light="0|1|2|3"   calm (a tight, cool pale-blue daylight halo) …
+ *                          building (wider, pale warm gold) … on a roll
+ *                          (honey gold with soft blurred rays)
+ *   data-light-step        up: a step up fades in about 400 ms;
+ *                          down: cooling fades over about 2 s
+ *   data-stalled           the stall cue: the bar and the pad quiet to 45%
+ *                          (taps still work), the card greys around the
+ *                          problem, a soft white halo, one pulse of the problem
+ *   data-light-help        help is open: no light is drawn (the level is kept)
+ *
+ * Each look is its own layer, drawn once; a change of look cross-fades the
+ * layers' opacity. Only opacity and transform are ever transitioned or
+ * animated. The layers sit behind the problem (the container is its own
+ * stacking context; the layers' host is at z-index −1) and never cover a
+ * digit; the rays are plain SVG overflowing their SVG as ink, so no level
+ * adds to the card's scroll range. Nothing loops; under
+ * prefers-reduced-motion the pulse does not scale (the reward's sparkle is
+ * here too: it fades without scaling). Light and dark themes
+ * (`html[data-theme]`).
+ */
+
+[data-component="practice-shell"] [data-section="problem-area"] [data-element="problem-container"] {
+  /* The light's box: most kinds' containers are static, which hung the light
+     on the nearest positioned ancestor (Counting by's sliding track) */
+  position: relative;
+  isolation: isolate;
+  --fl-radius: 14px;
+  /* Reaches grow on a tablet, whose problem is bigger */
+  --fl-s: 1;
+}
+
+@media (min-width: 768px) and (min-height: 600px) {
+  [data-component="practice-shell"] [data-section="problem-area"] [data-element="problem-container"] {
+    --fl-s: 1.5;
+  }
+}
+
+/* The layers' host: the problem's own box, behind it */
+[data-focus-light] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: var(--fl-radius);
+  transition: opacity 400ms ease-out;
+}
+
+/* Each look: a layer the size of the problem's box, hidden until its level */
+[data-focus-light] > [data-fl-look] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--fl-radius);
+  opacity: 0;
+  overflow: visible;
+  transition: opacity 400ms ease-out;
+}
+/* No corner radius on the rays' <svg>: Safari's engine clips a rounded <svg>
+   to its box, overflow or not (the mask carries the box's corners) */
+[data-focus-light] > [data-fl-look="rays"] {
+  border-radius: 0;
+}
+
+/* Cooling: slow */
+[data-component="practice-shell"][data-light-step="down"] [data-focus-light] > [data-fl-look] {
+  transition-duration: 2s;
+}
+
+/* Which look shows: the level's (with the rays on a roll), or the stall's halo */
+[data-component="practice-shell"]:not([data-stalled])[data-light="0"] [data-fl-look="0"],
+[data-component="practice-shell"]:not([data-stalled])[data-light="1"] [data-fl-look="1"],
+[data-component="practice-shell"]:not([data-stalled])[data-light="2"] [data-fl-look="2"],
+[data-component="practice-shell"]:not([data-stalled])[data-light="3"] [data-fl-look="3"],
+[data-component="practice-shell"]:not([data-stalled])[data-light="3"] [data-fl-look="rays"],
+[data-component="practice-shell"][data-stalled] [data-fl-look="halo"] {
+  opacity: 1;
+}
+
+/* Help open: nothing drawn */
+[data-component="practice-shell"][data-light-help] [data-focus-light] {
+  opacity: 0;
+}
+
+/* The looks (three shadows of the problem's own box each) */
+[data-fl-look="0"] {
+  box-shadow:
+    0 0 calc(22px * var(--fl-s)) calc(5px * var(--fl-s)) rgb(147 197 253 / 0.8),
+    0 0 calc(46px * var(--fl-s)) calc(10px * var(--fl-s)) rgb(191 219 254 / 0.45);
+}
+[data-fl-look="1"] {
+  box-shadow:
+    0 0 calc(18px * var(--fl-s)) calc(4px * var(--fl-s)) rgb(254 240 190 / 0.7),
+    0 0 calc(60px * var(--fl-s)) calc(24px * var(--fl-s)) rgb(253 230 150 / 0.55),
+    0 0 calc(110px * var(--fl-s)) calc(45px * var(--fl-s)) rgb(254 243 199 / 0.5);
+}
+[data-fl-look="2"] {
+  box-shadow:
+    0 0 calc(18px * var(--fl-s)) calc(6px * var(--fl-s)) rgb(253 224 130 / 0.75),
+    0 0 calc(70px * var(--fl-s)) calc(36px * var(--fl-s)) rgb(252 214 100 / 0.6),
+    0 0 calc(120px * var(--fl-s)) calc(62px * var(--fl-s)) rgb(254 236 170 / 0.55);
+}
+/* On a roll: honey gold, pulled in to reach about 15% less far than drawn */
+[data-fl-look="3"] {
+  box-shadow:
+    0 0 calc(18px * var(--fl-s)) calc(8px * var(--fl-s)) rgb(251 200 60 / 0.85),
+    0 0 calc(70px * var(--fl-s)) calc(42px * var(--fl-s)) rgb(250 196 60 / 0.7),
+    0 0 calc(120px * var(--fl-s)) calc(70px * var(--fl-s)) rgb(253 224 130 / 0.6);
+}
+/* The stall: a soft white halo, and the problem's own box stays light on the
+   grey card (a kind whose box has no background of its own would show the
+   grey through it) */
+[data-fl-look="halo"] {
+  background-color: rgb(255 255 255);
+  box-shadow:
+    0 0 calc(16px * var(--fl-s)) calc(6px * var(--fl-s)) rgb(255 255 255 / 0.95),
+    0 0 calc(40px * var(--fl-s)) calc(14px * var(--fl-s)) rgb(255 255 255 / 0.55);
+}
+
+/* The rays: soft, blurred, only on a roll (plain SVG, `FocusLightLayers`).
+   The mask's white stroke round the box sets the reach and its fade (half
+   the stroke falls outside the box; its blur fades it out), and the box
+   itself is black in the mask, so no ray falls on the problem */
+[data-fl-reach] {
+  stroke-width: 100px;
+  filter: var(--fl-reach-filter-s);
+}
+@media (min-width: 768px) and (min-height: 600px) {
+  [data-fl-reach] {
+    stroke-width: 150px;
+    filter: var(--fl-reach-filter-l);
+  }
+}
+[data-fl-ray] {
+  fill: rgb(245 180 40);
+  fill-opacity: 0.55;
+  opacity: 0.6;
+}
+
+/* Dark theme: the same light, quieter on the dark card */
+html[data-theme="dark"] [data-fl-look="0"] {
+  box-shadow:
+    0 0 calc(22px * var(--fl-s)) calc(5px * var(--fl-s)) rgb(96 165 250 / 0.55),
+    0 0 calc(46px * var(--fl-s)) calc(10px * var(--fl-s)) rgb(59 130 246 / 0.25);
+}
+html[data-theme="dark"] [data-fl-look="1"] {
+  box-shadow:
+    0 0 calc(18px * var(--fl-s)) calc(4px * var(--fl-s)) rgb(253 230 138 / 0.4),
+    0 0 calc(60px * var(--fl-s)) calc(24px * var(--fl-s)) rgb(251 191 36 / 0.22),
+    0 0 calc(110px * var(--fl-s)) calc(45px * var(--fl-s)) rgb(251 191 36 / 0.14);
+}
+html[data-theme="dark"] [data-fl-look="2"] {
+  box-shadow:
+    0 0 calc(18px * var(--fl-s)) calc(6px * var(--fl-s)) rgb(252 211 77 / 0.5),
+    0 0 calc(70px * var(--fl-s)) calc(36px * var(--fl-s)) rgb(251 191 36 / 0.3),
+    0 0 calc(120px * var(--fl-s)) calc(62px * var(--fl-s)) rgb(251 191 36 / 0.18);
+}
+html[data-theme="dark"] [data-fl-look="3"] {
+  box-shadow:
+    0 0 calc(18px * var(--fl-s)) calc(8px * var(--fl-s)) rgb(251 191 36 / 0.6),
+    0 0 calc(70px * var(--fl-s)) calc(42px * var(--fl-s)) rgb(245 158 11 / 0.38),
+    0 0 calc(120px * var(--fl-s)) calc(70px * var(--fl-s)) rgb(251 191 36 / 0.22);
+}
+html[data-theme="dark"] [data-fl-look="halo"] {
+  background-color: rgb(31 41 55);
+  box-shadow:
+    0 0 calc(16px * var(--fl-s)) calc(6px * var(--fl-s)) rgb(255 255 255 / 0.4),
+    0 0 calc(40px * var(--fl-s)) calc(14px * var(--fl-s)) rgb(255 255 255 / 0.18);
+}
+html[data-theme="dark"] [data-fl-ray] {
+  opacity: 0.35;
+}
+
+/* ---- The stall cue ---- */
+
+[data-component="practice-shell"] [data-component="practice-sub-nav"],
+[data-component="practice-shell"] [data-component="answer-pad"] {
+  transition: opacity 300ms ease;
+}
+
+[data-component="practice-shell"][data-stalled] [data-component="practice-sub-nav"],
+[data-component="practice-shell"][data-stalled] [data-component="answer-pad"] {
+  opacity: 0.45;
+}
+
+/* The card greys around the problem, at once (only opacity and transform
+   fade; a grey layer that faded would need the card to be a stacking
+   context, which would trap what it holds); what else is on it quiets */
+[data-component="practice-shell"][data-stalled] [data-section="problem-area"] {
+  background-color: rgb(156 163 175);
+}
+html[data-theme="dark"] [data-component="practice-shell"][data-stalled] [data-section="problem-area"] {
+  background-color: rgb(17 24 39);
+}
+[data-component="practice-shell"][data-stalled]
+  [data-section="problem-area"]
+  > :not(:has([data-element="problem-container"])) {
+  opacity: 0.45;
+}
+
+/* One pulse of the problem */
+[data-component="practice-shell"][data-stalled] [data-section="problem-area"] [data-element="problem-container"] {
+  animation: focus-light-call 600ms ease-in-out 1;
+}
+
+@keyframes focus-light-call {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+/* ---- The reward: one sparkle just under the answer ---- */
+
+[data-component="reward-sparkle"] {
+  position: fixed;
+  z-index: 95;
+  width: 32px;
+  height: 32px;
+  margin-left: -16px;
+  margin-top: 2px;
+  pointer-events: none;
+  filter: drop-shadow(0 0 4px rgb(253 224 130 / 0.9));
+  animation: reward-sparkle 450ms ease-out 1 forwards;
+}
+
+@keyframes reward-sparkle {
+  0% {
+    opacity: 0;
+    transform: scale(0.4) rotate(-20deg);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.1) rotate(0deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.9) rotate(0deg);
+  }
+}
+
+@keyframes reward-sparkle-fade {
+  0% {
+    opacity: 0;
+  }
+  30%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-component="practice-shell"][data-stalled] [data-section="problem-area"] [data-element="problem-container"] {
+    animation: none;
+  }
+  [data-component="reward-sparkle"] {
+    animation-name: reward-sparkle-fade;
+  }
+}

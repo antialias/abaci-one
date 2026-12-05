@@ -5,12 +5,13 @@ import { ThemeProvider } from '@/contexts/ThemeContext'
 import type { ProblemSlot, SessionPart, SlotResult } from '@/db/schema/session-plans'
 import { css } from '../../../styled-system/css'
 import { PracticeSubNav } from './PracticeSubNav'
-import {
-  type GameBreakHudData,
-  SessionBar,
-  type SessionHudData,
-  type TimingData,
-} from './SessionBar'
+import { type GameBreakHudData, SessionBar, type SessionHudData } from './SessionBar'
+
+/** The problem on screen's clock and the session's tries, from which the bar's finish time comes */
+interface TimingData {
+  startTime: number
+  results: SlotResult[]
+}
 
 const meta: Meta<typeof PracticeSubNav> = {
   title: 'Practice/PracticeSubNav',
@@ -117,9 +118,7 @@ function createTimingData(
 ): TimingData {
   return {
     startTime: Date.now() - 5000, // Started 5 seconds ago
-    accumulatedPauseMs: 0,
     results: createMockResults(resultCount, partType),
-    parts: createMockParts(),
   }
 }
 
@@ -129,7 +128,6 @@ function createSessionHud(config: {
   completedProblems: number
   totalProblems: number
   timing?: TimingData
-  health?: { overall: 'good' | 'warning' | 'struggling'; accuracy: number }
   isBrowseMode?: boolean
   /** Include a mock plan with game break settings */
   gameBreakEnabled?: boolean
@@ -236,7 +234,6 @@ function createSessionHud(config: {
       type: config.partType,
       partNumber,
     },
-    results,
     // The report's counts (Phase 5b)
     progress: { done: config.completedProblems, total: config.totalProblems },
     laterPartItems: parts
@@ -248,8 +245,13 @@ function createSessionHud(config: {
       currentPartIndex,
       currentSlotIndex: config.completedProblems % 5,
     },
-    sessionHealth: config.health,
-    timing: config.timing,
+    // The finish time (A45): the problems left at this story's mean pace
+    finishAt: config.timing
+      ? config.timing.startTime +
+        (config.totalProblems - config.completedProblems) *
+          (config.timing.results.reduce((sum, r) => sum + r.responseTimeMs, 0) /
+            Math.max(1, config.timing.results.length) || 10_000)
+      : null,
     isBrowseMode: config.isBrowseMode ?? false,
     onPause: () => console.log('Pause clicked'),
     onResume: () => console.log('Resume clicked'),
@@ -463,7 +465,6 @@ export const SessionMidway: Story = {
           completedProblems: 8,
           totalProblems: 15,
           timing: createTimingData(8, 'visualization'),
-          health: { overall: 'good', accuracy: 0.88 },
         })}
       />
     </NavWrapper>
@@ -480,7 +481,6 @@ export const SessionNearEnd: Story = {
           completedProblems: 14,
           totalProblems: 15,
           timing: createTimingData(14, 'linear'),
-          health: { overall: 'good', accuracy: 0.93 },
         })}
       />
     </NavWrapper>
@@ -553,7 +553,6 @@ export const TimingManyDataPoints: Story = {
           completedProblems: 10,
           totalProblems: 15,
           timing: createTimingData(10, 'visualization'),
-          health: { overall: 'good', accuracy: 0.9 },
         })}
       />
     </NavWrapper>
@@ -574,7 +573,6 @@ export const HealthGood: Story = {
           completedProblems: 6,
           totalProblems: 15,
           timing: createTimingData(6, 'abacus'),
-          health: { overall: 'good', accuracy: 0.92 },
         })}
       />
     </NavWrapper>
@@ -591,7 +589,6 @@ export const HealthWarning: Story = {
           completedProblems: 8,
           totalProblems: 15,
           timing: createTimingData(8, 'visualization'),
-          health: { overall: 'warning', accuracy: 0.75 },
         })}
       />
     </NavWrapper>
@@ -608,7 +605,6 @@ export const HealthStruggling: Story = {
           completedProblems: 5,
           totalProblems: 15,
           timing: createTimingData(5, 'linear'),
-          health: { overall: 'struggling', accuracy: 0.55 },
         })}
       />
     </NavWrapper>
@@ -630,7 +626,6 @@ export const SessionPaused: Story = {
           completedProblems: 4,
           totalProblems: 15,
           timing: createTimingData(4, 'abacus'),
-          health: { overall: 'good', accuracy: 0.85 },
         })}
       />
     </NavWrapper>
@@ -659,7 +654,6 @@ export const DarkModeSession: Story = {
           completedProblems: 7,
           totalProblems: 15,
           timing: createTimingData(7, 'visualization'),
-          health: { overall: 'good', accuracy: 0.88 },
         })}
       />
     </NavWrapper>
@@ -676,7 +670,6 @@ export const DarkModeWithWarning: Story = {
           completedProblems: 10,
           totalProblems: 15,
           timing: createTimingData(10, 'linear'),
-          health: { overall: 'warning', accuracy: 0.72 },
         })}
       />
     </NavWrapper>
@@ -702,7 +695,6 @@ export const MobileSession: Story = {
           completedProblems: 5,
           totalProblems: 15,
           timing: createTimingData(5, 'abacus'),
-          health: { overall: 'good', accuracy: 0.9 },
         })}
       />
     </NavWrapper>
@@ -724,7 +716,6 @@ export const MobileSessionLongName: Story = {
           completedProblems: 8,
           totalProblems: 15,
           timing: createTimingData(8, 'visualization'),
-          health: { overall: 'warning', accuracy: 0.78 },
         })}
       />
     </NavWrapper>
@@ -759,7 +750,6 @@ export const MobileDarkMode: Story = {
           completedProblems: 12,
           totalProblems: 15,
           timing: createTimingData(12, 'linear'),
-          health: { overall: 'good', accuracy: 0.92 },
         })}
       />
     </NavWrapper>
@@ -785,7 +775,6 @@ export const TabletSession: Story = {
           completedProblems: 6,
           totalProblems: 15,
           timing: createTimingData(6, 'abacus'),
-          health: { overall: 'good', accuracy: 0.88 },
         })}
       />
     </NavWrapper>
@@ -819,10 +808,6 @@ export const DifferentStudents: Story = {
                   3 + i * 3,
                   i === 0 ? 'abacus' : i === 1 ? 'visualization' : 'linear'
                 ),
-                health: {
-                  overall: i < 2 ? 'good' : i === 2 ? 'warning' : 'good',
-                  accuracy: 0.85 - i * 0.05,
-                },
               })}
             />
           </NavWrapper>
@@ -882,7 +867,6 @@ export const LargeSessionCount: Story = {
           completedProblems: 47,
           totalProblems: 100,
           timing: createTimingData(20, 'visualization'),
-          health: { overall: 'good', accuracy: 0.94 },
         })}
       />
     </NavWrapper>

@@ -57,6 +57,7 @@ import {
 import { useProgressiveAssistance } from './useProgressiveAssistance'
 import { VerticalProblem, verticalFitMinBoxPx, verticalProblemRows } from './VerticalProblem'
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
+import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
 
 /** Arithmetic's item view props: the shell's, over arithmetic's try types. */
 export type ArithmeticItemViewProps = ItemViewProps<
@@ -382,6 +383,11 @@ export function ArithmeticItemView({
   // settled to the server's when the reply is in (A23.5); one value for the
   // ✓/✕, the answer box and the slide-off
   const settledResult = phase.phase === 'showingFeedback' ? phase.result : undefined
+  // The assistance row keeps its room while the verdict shows and the item
+  // slides off, concealed (the problem must not hop at the verdict)
+  const assistanceKeepsRoom =
+    phase.phase === 'showingFeedback' || phase.phase === 'transitioning'
+  const assistanceConcealed = !showInputArea
 
   const handleDigitWithTimerReset = useCallback(
     (digit: string) => {
@@ -1083,6 +1089,7 @@ export function ArithmeticItemView({
                   : undefined
               }
             >
+              <FocusLightLayers />
               {presentationDisplayOf(currentPart) === 'vertical' ? (
                 <VerticalProblem
                   terms={attempt.problem.terms}
@@ -1335,18 +1342,31 @@ export function ArithmeticItemView({
         )}
       </div>
 
-      {/* Progressive assistance UI (encouragement, help button, skip) */}
-      {showInputArea && !isPaused && (
-        <ProgressiveAssistanceUI
-          machineState={assistance.machineState}
-          showWrongAnswerSuggestion={assistance.showWrongAnswerSuggestion}
-          isDark={isDark}
-          onHelpRequested={handleHelpFromAssistance}
-          onSkip={handleSkip}
-          onDismissWrongAnswerSuggestion={assistance.dismissWrongAnswerSuggestion}
-          showHelpAffordance={!isLinearActive}
-          compact={fitColumn}
-        />
+      {/* Progressive assistance UI (encouragement, help button, skip). While
+            a verdict shows (and the item slides off) its row keeps its room,
+            concealed: not seen, not focusable, not tappable, hidden from
+            assistive tech, so the problem does not hop at the verdict (A45) */}
+      {(showInputArea || assistanceKeepsRoom) && !isPaused && (
+        <div
+          data-element="assistance-row"
+          data-concealed={assistanceConcealed || undefined}
+          aria-hidden={assistanceConcealed || undefined}
+          ref={(el) => {
+            el?.toggleAttribute('inert', assistanceConcealed)
+          }}
+          style={{ display: 'contents', visibility: assistanceConcealed ? 'hidden' : undefined }}
+        >
+          <ProgressiveAssistanceUI
+            machineState={assistance.machineState}
+            showWrongAnswerSuggestion={assistance.showWrongAnswerSuggestion}
+            isDark={isDark}
+            onHelpRequested={handleHelpFromAssistance}
+            onSkip={handleSkip}
+            onDismissWrongAnswerSuggestion={assistance.dismissWrongAnswerSuggestion}
+            showHelpAffordance={!isLinearActive}
+            compact={fitColumn}
+          />
+        </div>
       )}
 
       {/* Debug overlay - submit buttons for automated testing */}

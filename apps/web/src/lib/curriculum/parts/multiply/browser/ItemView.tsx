@@ -60,6 +60,7 @@ import { idlePauseMsOf } from '../levels'
 import { MultiplyFeedback } from './Feedback'
 import type { MultiplyAttempt, MultiplyOutgoing, MultiplyTryItem } from './types'
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
+import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
 
 /** The widest product any level asks for (two digits times two: four digits), and a slip's one more */
 const MAX_DIGITS = 5
@@ -611,6 +612,7 @@ export function MultiplyItemView({
                     gap: '0.75rem',
                   })}
                 >
+                  <FocusLightLayers />
                   <MultiplyProblem fact={attempt.item} isDark={isDark} />
                   <AnswerBox
                     text={attempt.userAnswer}

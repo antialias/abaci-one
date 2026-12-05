@@ -4,13 +4,14 @@
  * The live session's one slim bar (plan of record A41): the site's header and
  * the session's sub-nav give way to it on every screen. In order: the kid's
  * picture (their context popover), the session controls (⏸ ▾), the progress
- * dots windowed around the kid's item, the mood face with "N left · ~Nm",
- * and ≡, the site's menu. Icons, not words: kids can't be expected to read;
+ * dots windowed around the kid's item, the finish time (a small flag and the
+ * time of day the session should end, A45; still, nothing to tap), and ≡, the
+ * site's menu. Icons, not words: kids can't be expected to read;
  * the menus are the grown-up's and use words.
  *
  * The save pill (A23.1 G3) sits after the dots when the row has room, else
  * on its own row just under the bar (A25 (22)). In a game break the dots and
- * the face give way to the break's HUD: the game, its time left and the way
+ * the finish time give way to the break's HUD: the game, its time left and the way
  * back to practice. The focus banner (the math rule being worked on), when
  * there is one, is a row under the bar.
  *
@@ -18,16 +19,15 @@
  */
 
 import * as Popover from '@radix-ui/react-popover'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PlayerStuffModal } from '@/components/my-stuff/PlayerStuffModal'
 import { useTheme } from '@/contexts/ThemeContext'
-import { breaksEnabled, countedTries } from '@/db/schema/session-plan-helpers'
-import type { SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
+import { breaksEnabled } from '@/db/schema/session-plan-helpers'
+import type { SessionPart, SessionPlan } from '@/db/schema/session-plans'
 import { useStudentStakeholders } from '@/hooks/useStudentStakeholders'
-import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../styled-system/css'
+import { SessionFinishTime } from './focus-light/SessionFinishTime'
 import { barButtonClass, SessionControlsMenu, SiteMenu } from './SessionBarMenus'
-import { SessionMoodIndicator } from './SessionMoodIndicator'
 import {
   type RedoTarget,
   SessionProgressIndicator,
@@ -36,20 +36,6 @@ import {
 import { StudentContextPopoverContent } from './StudentContextPopover'
 import { OutboxPill } from './session/OutboxPill'
 import { usePillInRow } from './session/usePillInRow'
-
-/**
- * Timing data for the current problem attempt
- */
-export interface TimingData {
-  /** When the current attempt started */
-  startTime: number
-  /** Accumulated pause time in ms */
-  accumulatedPauseMs: number
-  /** Session results so far (for calculating averages) */
-  results: SlotResult[]
-  /** Session parts (to map result partNumber to part type) */
-  parts: SessionPart[]
-}
 
 /**
  * Session HUD data for active practice sessions
@@ -67,8 +53,6 @@ export interface SessionHudData {
     type: string
     partNumber: number
   }
-  /** All results so far */
-  results: SlotResult[]
   /**
    * The report's progress (`position.progress`): items done and planned
    * across the session. Undefined until the report has loaded; the counts
@@ -85,13 +69,11 @@ export interface SessionHudData {
     SessionProgressIndicatorProps,
     'parts' | 'results' | 'currentPartIndex' | 'currentSlotIndex'
   >
-  /** Session health info */
-  sessionHealth?: {
-    overall: 'good' | 'warning' | 'struggling'
-    accuracy: number
-  }
-  /** Timing data for current problem (optional) */
-  timing?: TimingData
+  /**
+   * When the session should finish (epoch ms, to the minute; A45): shown
+   * once the report's progress has loaded
+   */
+  finishAt?: number | null
   /** Whether browse mode is active */
   isBrowseMode: boolean
   /** Callbacks for transport controls */
@@ -140,45 +122,10 @@ export interface SessionBarProps {
   student: { id: string; name: string; emoji: string; color: string }
   /** The session's HUD (absent before the plan has a current part) */
   sessionHud?: SessionHudData
-  /** In a game break: the break's HUD takes the dots' and the face's place */
+  /** In a game break: the break's HUD takes the dots' and the finish time's place */
   gameBreakHud?: GameBreakHudData
   /** Math-sentence skills shown in the focus banner under the bar */
   focusSkills?: string[]
-}
-
-// Minimum samples needed for statistical display
-const MIN_SAMPLES_FOR_STATS = 3
-
-function calculateStats(times: number[]): { mean: number; stdDev: number; count: number } {
-  if (times.length === 0) return { mean: 0, stdDev: 0, count: 0 }
-  const count = times.length
-  const mean = times.reduce((sum, t) => sum + t, 0) / count
-  if (count < 2) return { mean, stdDev: 0, count }
-  const variance = times.reduce((sum, t) => sum + (t - mean) ** 2, 0) / (count - 1)
-  return { mean, stdDev: Math.sqrt(variance), count }
-}
-
-/** The current part's answer times: mean, spread and the "too slow" line */
-function timingStatsOf(hud: SessionHudData) {
-  if (!hud.timing) return null
-  const { results, parts } = hud.timing
-  // The current part's presentation, through its kind (the HUD's own `type`
-  // when the part is not in the timing parts)
-  const presentationOfPart = (partNumber: number): string | undefined => {
-    const part = parts.find((p) => p.partNumber === partNumber)
-    return part ? partPresentationLabelOf(part).id : undefined
-  }
-  const currentPartType = presentationOfPart(hud.currentPart.partNumber) ?? hud.currentPart.type
-  const stats = calculateStats(
-    results
-      .filter((r) => presentationOfPart(r.partNumber) === currentPartType)
-      .map((r) => r.responseTimeMs)
-  )
-  const hasEnoughData = stats.count >= MIN_SAMPLES_FOR_STATS
-  const threshold = hasEnoughData
-    ? Math.max(30_000, Math.min(stats.mean + 2 * stats.stdDev, 5 * 60 * 1000))
-    : 60_000
-  return { ...stats, hasEnoughData, threshold }
 }
 
 /** Milliseconds since `since` (less `less`), ticking while `running`, held while not */
@@ -226,11 +173,6 @@ export function SessionBar({ student, sessionHud, gameBreakHud, focusSkills }: S
     </div>
   )
 
-  const currentElapsedMs = useElapsedMs(
-    sessionHud?.timing?.startTime,
-    sessionHud?.timing?.accumulatedPauseMs ?? 0,
-    !!sessionHud && !sessionHud.isPaused
-  )
   const gameBreakElapsedMs = useElapsedMs(gameBreakHud?.startTime, 0, isOnGameBreak)
   const gameBreakRemainingMs = gameBreakHud
     ? Math.max(0, gameBreakHud.maxDurationMs - gameBreakElapsedMs)
@@ -240,16 +182,6 @@ export function SessionBar({ student, sessionHud, gameBreakHud, focusSkills }: S
     : 0
   const gameBreakMinutes = Math.floor(gameBreakRemainingMs / 60000)
   const gameBreakSeconds = Math.floor((gameBreakRemainingMs % 60000) / 1000)
-
-  const timingStats = sessionHud ? timingStatsOf(sessionHud) : null
-
-  // Recent correctness for the mood face (last N)
-  const recentResults = useMemo(() => {
-    if (!sessionHud?.results) return []
-    return countedTries(sessionHud.results)
-      .slice(-10)
-      .map((r) => r.isCorrect)
-  }, [sessionHud?.results])
 
   return (
     <nav
@@ -477,23 +409,10 @@ export function SessionBar({ student, sessionHud, gameBreakHud, focusSkills }: S
             {/* The save pill, after the dots when it fits (image 4) */}
             {pillInRow && pill}
 
-            {/* 4. The mood face with "N left · ~Nm" (the report's progress,
-                so it waits for the report) */}
-            {timingStats && sessionHud.progress && (
-              <SessionMoodIndicator
-                currentElapsedMs={currentElapsedMs}
-                meanMs={timingStats.mean}
-                stdDevMs={timingStats.stdDev}
-                thresholdMs={timingStats.threshold}
-                hasEnoughData={timingStats.hasEnoughData}
-                problemsRemaining={sessionHud.progress.total - sessionHud.progress.done}
-                totalProblems={sessionHud.progress.total}
-                recentResults={recentResults}
-                accuracy={sessionHud.sessionHealth?.accuracy ?? 1}
-                healthStatus={sessionHud.sessionHealth?.overall ?? 'good'}
-                isPaused={sessionHud.isPaused}
-                isDark={isDark}
-              />
+            {/* 4. When the session should finish, as a time of day (the
+                report's progress, so it waits for the report) */}
+            {sessionHud.progress && sessionHud.finishAt != null && (
+              <SessionFinishTime at={sessionHud.finishAt} isDark={isDark} />
             )}
           </>
         )}

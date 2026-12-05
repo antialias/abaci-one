@@ -32,6 +32,7 @@ import { type ArithmeticItemViewProps, answeredProblemIdentity } from '../../../
 import type { AttemptInput, FlashShown } from '../../../browser/useDigitEntry'
 import { PacedAnswerBox } from './AnswerBox'
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
+import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
 
 /** The widest total any level makes (7 two-digit terms) */
 const MAX_DIGITS = 4
@@ -450,6 +451,7 @@ export function PacedItemView({
                 gap: '0.75rem',
               })}
             >
+              <FocusLightLayers />
               {cover ??
                 (done ? (
                   again ? (

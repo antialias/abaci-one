@@ -58,6 +58,22 @@ export interface RetryRoundsState<Q extends QueuedRetry = QueuedRetry> {
   retry: RetryRounds<Q> | undefined
 }
 
+/**
+ * The retries a part already owes, read from its stored state: the wrong
+ * tries queued for the next round, and the running round's items not yet
+ * answered, the one on screen included. Items a do-over redeemed are
+ * skipped, as the cursor skips them. A state without retry rounds (the first
+ * pass before any wrong try, or a kind that keeps none) owes none.
+ */
+export function retriesOwedOf(state: unknown): number {
+  const retry = (state as Partial<RetryRoundsState> | null | undefined)?.retry
+  if (!retry || typeof retry !== 'object') return 0
+  const redeemed = new Set(retry.redeemedSlots ?? [])
+  const open = (queue: QueuedRetry[] | undefined, from: number) =>
+    (queue ?? []).slice(Math.max(0, from)).filter((q) => !redeemed.has(q.originalSlotIndex)).length
+  return open(retry.currentEpochItems, retry.currentRetryIndex ?? 0) + open(retry.pendingRetries, 0)
+}
+
 /** The item the cursor shows next, with where it stands. */
 export type RetryRoundItem<Item, Q extends QueuedRetry = QueuedRetry> = Item & {
   /** Position in `items(content)` */
