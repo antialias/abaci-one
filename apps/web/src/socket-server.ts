@@ -1648,7 +1648,13 @@ export function initializeSocketServer(httpServer: HTTPServer) {
         // Fire-and-forget async cleanup (don't block disconnect handling). Only the phone's
         // current socket marks it gone: a late disconnect of an older socket of the same phone
         // must not show a streaming phone as asleep.
+        // If the mark itself fails, the kid's screen is still told: only a known older socket
+        // holds the event back.
         markPhoneDisconnected(remoteCameraSessionId, socket.id)
+          .catch((error) => {
+            console.error('Error marking the remote camera phone disconnected:', error)
+            return 'error' as const
+          })
           .then((result) => {
             if (result === 'other-socket') return
             io!.to(`remote-camera:${remoteCameraSessionId}`).emit('remote-camera:disconnected', {
@@ -1657,9 +1663,6 @@ export function initializeSocketServer(httpServer: HTTPServer) {
             console.log(
               `📱 Phone disconnected from remote camera session: ${remoteCameraSessionId}`
             )
-          })
-          .catch((error) => {
-            console.error('Error marking the remote camera phone disconnected:', error)
           })
       }
       // Don't delete session on disconnect - it persists across devices

@@ -26,6 +26,7 @@ import { createGuestToken, GUEST_COOKIE_NAME } from '@/lib/guest-token'
 import {
   createRemoteCameraSession,
   getRemoteCameraSession,
+  markPhoneDisconnected,
 } from '@/lib/remote-camera/session-manager'
 import { createSessionShare } from '@/lib/session-share'
 import { VisionRecorder } from '@/lib/vision/recording'
@@ -67,6 +68,11 @@ const { taskManager } = vi.hoisted(() => ({
     cancelTask: vi.fn(async (_id: string) => true),
   },
 }))
+// The real session manager, with its disconnect mark spied so one test can make it throw
+vi.mock('@/lib/remote-camera/session-manager', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/remote-camera/session-manager')>()
+  return { ...real, markPhoneDisconnected: vi.fn(real.markPhoneDisconnected) }
+})
 vi.mock('@/lib/task-manager', () => ({
   cleanupZombieTasks: async () => 0,
   registerTaskHooks: () => {},
@@ -694,6 +700,22 @@ describe('PR 2: the rooms and relays that had no check', () => {
       newPhone.emit('remote-camera:leave', { sessionId: camera.id })
       expect(await left).toMatchObject({ phoneConnected: false })
       expect(gone).toHaveLength(1)
+    })
+    it("the kid's screen hears the phone go even when marking it gone fails", async () => {
+      const camera = await createRemoteCameraSession()
+      const kid = await client(await cookieFor('parent-a'))
+      kid.emit('remote-camera:subscribe', { sessionId: camera.id })
+      await joined(kid, `remote-camera:${camera.id}`)
+      const phone = await client(await phoneCookie())
+      phone.emit('remote-camera:join', { sessionId: camera.id })
+      await joined(phone, `remote-camera:${camera.id}`)
+
+      vi.mocked(markPhoneDisconnected).mockRejectedValueOnce(new Error('redis down'))
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const gone = next(kid, 'remote-camera:disconnected', 5000)
+      phone.disconnect()
+      expect(await gone).toMatchObject({ phoneConnected: false })
+      errors.mockRestore()
     })
   })
 
