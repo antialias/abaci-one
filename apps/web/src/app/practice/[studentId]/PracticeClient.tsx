@@ -390,6 +390,7 @@ export function PracticeClient({
   const [focusLight, setFocusLight] = useState<FocusLightState & { dir: 'up' | 'down' }>({
     level: 0,
     stalled: false,
+    helpOpen: false,
     dir: 'up',
   })
   const handleFocusLight = useCallback(
@@ -1115,6 +1116,7 @@ export function PracticeClient({
           data-light={focusLight.level}
           data-light-step={focusLight.dir}
           data-stalled={focusLight.stalled || undefined}
+          data-light-help={focusLight.helpOpen || undefined}
           className={css({
             position: 'fixed',
             top: 'var(--app-nav-height)',
