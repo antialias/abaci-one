@@ -78,6 +78,25 @@ export async function resolveModelFile(
   id: unknown,
   file: unknown
 ): Promise<string | null> {
+  try {
+    return await resolveModelFileOrThrow(type, id, file)
+  } catch {
+    return null
+  }
+}
+
+/** A path, or a name inside one, that is not there: the answer is "no such file". */
+const ABSENT = new Set(['ENOENT', 'ENOTDIR'])
+
+/**
+ * resolveModelFile, except that an error other than "not there" (EIO, EACCES,
+ * ESTALE...) is thrown rather than read as a missing file.
+ */
+async function resolveModelFileOrThrow(
+  type: unknown,
+  id: unknown,
+  file: unknown
+): Promise<string | null> {
   if (!isVisionModelType(type) || !isModelId(id) || !isPlainFileName(file)) return null
   if (!SERVABLE_FILE.test(file)) return null
   try {
@@ -88,8 +107,9 @@ export async function resolveModelFile(
     if (path.dirname(realFile) !== realModelDir) return null
     const stat = await fs.stat(realFile)
     return stat.isFile() ? realFile : null
-  } catch {
-    return null
+  } catch (error) {
+    if (ABSENT.has(errorCode(error) ?? '')) return null
+    throw error
   }
 }
 
@@ -149,9 +169,13 @@ export async function missingModelFiles(location: ModelLocation): Promise<string
 }
 
 async function readPointerOnce(type: VisionModelType): Promise<ActivePointer | null> {
-  const parsed: unknown = JSON.parse(
-    await fs.readFile(path.join(typeDir(type), POINTER_FILE), 'utf8')
-  )
+  const text = await fs.readFile(path.join(typeDir(type), POINTER_FILE), 'utf8')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return null // written whole (temp file + rename), so unparseable is malformed, not torn
+  }
   if (typeof parsed !== 'object' || parsed === null) return null
   const { id, activatedAt } = parsed as { id?: unknown; activatedAt?: unknown }
   if (!isModelId(id) || typeof activatedAt !== 'string') return null
@@ -159,27 +183,33 @@ async function readPointerOnce(type: VisionModelType): Promise<ActivePointer | n
 }
 
 /**
- * The model served for this type, or null when the pointer is missing,
- * malformed, or names a folder without its entry file (model.json, finder.json).
+ * The model served for this type, or null ("none") when the pointer is
+ * missing, malformed, or names a folder without its entry file (model.json,
+ * finder.json).
  *
+ * Any other failure to read (EIO, EACCES, ESTALE twice...) is thrown, not
+ * answered as "none": the question could not be answered, and the caller
+ * says so (the /active route answers 503, which devices ask again later).
  * A read that lands on the rename (ESTALE or ENOENT on NFS) is tried once
- * more, at once, before answering "none".
+ * more, at once.
  */
 export async function readActiveModel(type: VisionModelType): Promise<ActivePointer | null> {
   if (!isVisionModelType(type)) return null
   let pointer: ActivePointer | null = null
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; ; attempt++) {
     try {
       pointer = await readPointerOnce(type)
       break
     } catch (error) {
       const code = errorCode(error)
       if (attempt === 0 && (code === 'ESTALE' || code === 'ENOENT')) continue
-      return null
+      if (code === 'ENOENT') return null
+      throw error
     }
   }
-  if (!pointer || !(await hasModel(type, pointer.id))) return null
-  return pointer
+  if (!pointer) return null
+  const entry = await resolveModelFileOrThrow(type, pointer.id, modelEntryFile(type))
+  return entry === null ? null : pointer
 }
 
 async function writePointerAtomically(type: VisionModelType, pointer: ActivePointer | null) {

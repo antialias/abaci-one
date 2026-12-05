@@ -72,7 +72,7 @@ export const GET = withAuth(async (request) => {
     // page can offer Activate wherever that differs from the database flag
     const served = new Map<string, string | null>()
     for (const type of VISION_MODEL_TYPES) {
-      served.set(type, (await readActiveModel(type))?.id ?? null)
+      served.set(type, (await readActiveModel(type).catch(() => null))?.id ?? null)
     }
 
     // Convert to summaries for list view

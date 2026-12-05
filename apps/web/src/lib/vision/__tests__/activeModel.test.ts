@@ -83,12 +83,30 @@ describe('lookupActiveModel', () => {
 })
 
 describe('createActiveModelSource', () => {
-  it('remembers none: asks once', async () => {
-    const fetchMock = respond(404, {})
-    const source = createActiveModelSource('column-classifier', { fetch: fetchMock })
+  it('remembers none for 30 s, then asks again (a model published mid-session is found)', async () => {
+    let now = 2_000_000
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockImplementation(async () => new Response(JSON.stringify({ id: 'm1', activatedAt: 'x' })))
+    const source = createActiveModelSource('column-classifier', {
+      fetch: fetchMock,
+      now: () => now,
+    })
     expect((await source.lookup()).kind).toBe('none')
+    now += RETRY_AFTER_FAILURE_MS - 1
     expect((await source.lookup()).kind).toBe('none')
     expect(fetchMock).toHaveBeenCalledTimes(1)
+    now += 1
+    expect((await source.lookup()).kind).toBe('none')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    now += RETRY_AFTER_FAILURE_MS
+    expect((await source.lookup()).kind).toBe('active')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    // An active answer is not remembered: each lookup asks
+    expect((await source.lookup()).kind).toBe('active')
+    expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
   it('after a failure asks again only once 30 s have passed', async () => {
@@ -149,6 +167,27 @@ describe.each([
     expect(warn).toHaveBeenCalledTimes(1)
     expect(warn.mock.calls[0][0]).toBe(`${tag} Model not found at`)
   })
+
+  it.runIf(tag === '[ColumnClassifier]')(
+    'with no active model: asked again after 30 s, not for the life of the page',
+    async () => {
+      let now = 7_000_000
+      vi.spyOn(Date, 'now').mockImplementation(() => now)
+      const fetchMock = respond(404, { error: 'No active model' })
+      const { mod } = await fresh(fetchMock)
+
+      expect(await mod.preloadModel()).toBe(false)
+      expect(mod.isModelUnavailable()).toBe(true)
+      now += RETRY_AFTER_FAILURE_MS - 1
+      expect(await mod.preloadModel()).toBe(false)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      now += 1
+      expect(mod.isModelUnavailable()).toBe(false)
+      expect(await mod.preloadModel()).toBe(false)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(mod.isModelUnavailable()).toBe(true)
+    }
+  )
 
   it('after a failed lookup: not remembered, asked again after 30 s', async () => {
     let now = 5_000_000

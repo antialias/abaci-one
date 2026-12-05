@@ -201,6 +201,24 @@ export function useRemoteCameraPhone(
     }
   }, [])
 
+  // The page hidden (the phone's screen off, another app in front): tell the laptop the phone is
+  // away, so it shows the phone asleep at once instead of a frozen picture. Shown again: join
+  // again (a dropped socket rejoins on 'connect' as well; a second join is harmless).
+  useEffect(() => {
+    const onVisibility = () => {
+      const socket = socketRef.current
+      const sessionId = sessionIdRef.current
+      if (!socket || !sessionId || !isSocketConnectedRef.current) return
+      if (document.visibilityState === 'hidden') {
+        socket.emit('remote-camera:leave', { sessionId })
+      } else if (document.visibilityState === 'visible') {
+        socket.emit('remote-camera:join', { sessionId })
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
   // Load OpenCV on mount
   useEffect(() => {
     loadOpenCV()

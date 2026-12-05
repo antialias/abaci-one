@@ -40,6 +40,8 @@ import {
   getRemoteCameraSession,
   markPhoneConnected,
   markPhoneDisconnected,
+  renewRemoteCameraSessionOnFrame,
+  touchRemoteCameraSession,
 } from './lib/remote-camera/session-manager'
 import { incrementShareViewCount } from './lib/session-share'
 import { resolveSocketViewer } from './lib/socket-identity'
@@ -1398,8 +1400,9 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           return
         }
 
-        // Mark phone as connected
-        await markPhoneConnected(sessionId)
+        // Mark phone as connected, on this socket: from now on only this socket's leave or
+        // disconnect marks it gone (an older socket of the same phone may close late)
+        await markPhoneConnected(sessionId, socket.id)
 
         // Join the session room
         await socket.join(`remote-camera:${sessionId}`)
@@ -1431,6 +1434,9 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           })
           return
         }
+
+        // The kid's screen joining is activity: the pairing lasts while it is used
+        await touchRemoteCameraSession(sessionId)
 
         await socket.join(`remote-camera:${sessionId}`)
         console.log(`🖥️ Desktop subscribed to remote camera session: ${sessionId}`)
@@ -1475,6 +1481,11 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           bottomRight: { x: number; y: number }
         } | null
       }) => {
+        // Frames are activity: renew the pairing, at most once a minute per session
+        renewRemoteCameraSessionOnFrame(sessionId).catch((error) => {
+          console.error('Error renewing remote camera session on a frame:', error)
+        })
+
         // Forward frame to desktop (all other sockets in the room)
         socket.to(`remote-camera:${sessionId}`).emit('remote-camera:frame', {
           imageData,
@@ -1535,10 +1546,10 @@ export function initializeSocketServer(httpServer: HTTPServer) {
       try {
         await socket.leave(`remote-camera:${sessionId}`)
 
-        // If this was the phone, mark as disconnected
+        // If this was the phone, mark as disconnected (if it is still the phone's current socket)
         if (socket.data.remoteCameraSessionId === sessionId) {
-          await markPhoneDisconnected(sessionId)
           socket.data.remoteCameraSessionId = undefined
+          if ((await markPhoneDisconnected(sessionId, socket.id)) === 'other-socket') return
 
           console.log(`📱 Phone left remote camera session: ${sessionId}`)
 
@@ -1634,12 +1645,25 @@ export function initializeSocketServer(httpServer: HTTPServer) {
       // Handle remote camera cleanup on disconnect
       const remoteCameraSessionId = socket.data.remoteCameraSessionId as string | undefined
       if (remoteCameraSessionId) {
-        // Fire-and-forget async cleanup (don't block disconnect handling)
-        void markPhoneDisconnected(remoteCameraSessionId)
-        io!.to(`remote-camera:${remoteCameraSessionId}`).emit('remote-camera:disconnected', {
-          phoneConnected: false,
-        })
-        console.log(`📱 Phone disconnected from remote camera session: ${remoteCameraSessionId}`)
+        // Fire-and-forget async cleanup (don't block disconnect handling). Only the phone's
+        // current socket marks it gone: a late disconnect of an older socket of the same phone
+        // must not show a streaming phone as asleep.
+        // If the mark itself fails, the kid's screen is still told: only a known older socket
+        // holds the event back.
+        markPhoneDisconnected(remoteCameraSessionId, socket.id)
+          .catch((error) => {
+            console.error('Error marking the remote camera phone disconnected:', error)
+            return 'error' as const
+          })
+          .then((result) => {
+            if (result === 'other-socket') return
+            io!.to(`remote-camera:${remoteCameraSessionId}`).emit('remote-camera:disconnected', {
+              phoneConnected: false,
+            })
+            console.log(
+              `📱 Phone disconnected from remote camera session: ${remoteCameraSessionId}`
+            )
+          })
       }
       // Don't delete session on disconnect - it persists across devices
     })

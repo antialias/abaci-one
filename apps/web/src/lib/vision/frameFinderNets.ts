@@ -15,6 +15,7 @@ import {
   type RgbaImage,
 } from './frameFinder'
 import { type FinderManifest, parseFinderManifest } from './frameFinderManifest'
+import { createRetryingLoader } from './retryingLoader'
 import { loadTensorFlowWebgl } from './tensorflowWebgl'
 
 type GraphModel = import('@tensorflow/tfjs').GraphModel
@@ -29,11 +30,6 @@ export interface LoadedFrameFinder {
 }
 
 const activeModel = createActiveModelSource('frame-finder')
-
-let loaded: LoadedFrameFinder | null = null
-let loading: Promise<LoadedFrameFinder | null> | null = null
-/** No finder is served (remembered for the life of the page, as for the other models) */
-let none = false
 
 function sameShape(a: number[], b: number[]) {
   return a.length === b.length && a.every((n, i) => n === b[i])
@@ -56,11 +52,7 @@ function runner(tf: TensorFlow, model: GraphModel, shapeOf: (count: number) => n
 
 async function load(): Promise<LoadedFrameFinder | null> {
   const lookup = await activeModel.lookup()
-  if (lookup.kind === 'none') {
-    none = true
-    return null
-  }
-  if (lookup.kind === 'unavailable') return null // asked again (at most every 30 s) when next wanted
+  if (lookup.kind !== 'active') return null // none served, or the store can't be reached
   const { model } = lookup
   const response = await fetch(model.fileUrl('finder.json'))
   const manifest: FinderManifest | null = response.ok
@@ -72,7 +64,6 @@ async function load(): Promise<LoadedFrameFinder | null> {
     !sameShape(manifest.refine.input, [PATCH, PATCH, 3])
   ) {
     console.error('[FrameFinder] The served finder.json is not one this page can run:', model.id)
-    none = true
     return null
   }
   const tf = await loadTensorFlowWebgl()
@@ -94,30 +85,24 @@ async function load(): Promise<LoadedFrameFinder | null> {
   }
 }
 
+const loader = createRetryingLoader<LoadedFrameFinder>(load, (error) => {
+  console.error('[FrameFinder] Could not load the finder; asked again later:', error)
+})
+
 /**
  * The served finder, loaded once; null while none is served or it could not be loaded. "None
- * served", an unusable finder.json and a failed load are remembered for the page's life; a
- * store that can't be reached is asked again (at most every 30 s) when next wanted.
+ * served", an unusable model, a store that can't be reached and a failed load (no WebGL, a
+ * network blip) are each remembered for RETRY_AFTER_FAILURE_MS, and the next ask after that
+ * loads again (retryingLoader.ts), so a finder that failed once comes back without a page load.
  */
-export async function loadFrameFinder(): Promise<LoadedFrameFinder | null> {
-  if (loaded) return loaded
-  if (none) return null
-  loading ??= load()
-    .then((finder) => {
-      loaded = finder
-      return finder
-    })
-    .catch((error) => {
-      // Not tried again on this page (no WebGL, a model that won't load): the page goes on
-      // without it, as with markers only, rather than asking again on every frame
-      console.error('[FrameFinder] Could not load the finder; going on without it:', error)
-      none = true
-      return null
-    })
-    .finally(() => {
-      loading = null
-    })
-  return loading
+export function loadFrameFinder(): Promise<LoadedFrameFinder | null> {
+  return loader.get()
+}
+
+/** Forget the loaded finder and any failure (tests) */
+export function resetFrameFinderForTests() {
+  loader.reset()
+  activeModel.reset()
 }
 
 let running = false

@@ -19,26 +19,34 @@ const h = vi.hoisted(() => ({
   },
   stream: {},
   noop: () => {},
+  /** The camera hook's state (each test may change it) */
+  camera: { isLoading: false, error: null as string | null, isPermissionDenied: false },
+  startCamera: vi.fn(),
   video: null as unknown as HTMLVideoElement,
   /** Where the finder places the abacus in the current frame, or null for none in view */
   visible: null as unknown,
   grid: null as unknown,
   findRuns: 0,
   rectify: vi.fn(),
+  /** What each ask of the column counter's loader gives, in turn (null: none, or it failed) */
+  counterLoads: [] as unknown[],
+  counterAsks: 0,
+  runCounter: vi.fn(),
 }))
 
 vi.mock('next/navigation', () => ({ useParams: () => ({ sessionId: 'camera-session' }) }))
 vi.mock('socket.io-client', () => ({ io: () => h.socket }))
 vi.mock('@/hooks/usePhoneCamera', () => ({
   usePhoneCamera: () => ({
-    isLoading: false,
-    error: null,
+    isLoading: h.camera.isLoading,
+    error: h.camera.error,
+    isPermissionDenied: h.camera.isPermissionDenied,
     stream: h.stream,
     facingMode: 'environment',
     isTorchOn: false,
     isTorchAvailable: false,
     availableDevices: [],
-    start: h.noop,
+    start: h.startCamera,
     stop: h.noop,
     flipCamera: h.noop,
     toggleTorch: h.noop,
@@ -49,6 +57,7 @@ vi.mock('@/lib/vision/perspectiveTransform', () => ({
   loadOpenCV: () => Promise.resolve(),
   isOpenCVReady: () => true,
   rectifyQuadrilateralToBase64: h.rectify,
+  warpSlotCanvasCv: () => ({ width: 4, height: 4, data: new Uint8ClampedArray(64) }),
 }))
 vi.mock('@/lib/vision/frameFinderNets', () => {
   const finder = { id: 'finder-test', threshold: 0.5, nets: {} }
@@ -65,8 +74,11 @@ vi.mock('@/lib/vision/frameFinderNets', () => {
   }
 })
 vi.mock('@/lib/vision/columnCounterNets', () => ({
-  loadColumnCounter: async () => null,
-  runColumnCounter: vi.fn(),
+  loadColumnCounter: async () => {
+    h.counterAsks += 1
+    return h.counterLoads.length > 0 ? h.counterLoads.shift() : null
+  },
+  runColumnCounter: h.runCounter,
 }))
 vi.mock('@/components/vision/VisionCameraFeed', () => ({
   VisionCameraFeed: (props: {
@@ -114,6 +126,8 @@ async function step(visible: QuadCorners | null, ms = 120) {
     .map(([, frame]) => frame)
 }
 const croppedOf = (frames: { mode: string }[]) => frames.filter((f) => f.mode === 'cropped')
+const phoneState = () =>
+  document.querySelector('[data-element="phone-state"]')?.getAttribute('data-phone-state')
 const cropBy = () =>
   document.querySelector('[data-element="crop-status"]')?.getAttribute('data-crop-by')
 
@@ -145,8 +159,21 @@ describe('remote camera page', () => {
     clock = 10_000
     let nextId = 1
     h.visible = null
+    h.stream = {}
+    h.camera = { isLoading: false, error: null, isPermissionDenied: false }
     h.grid = null
     h.findRuns = 0
+    h.counterLoads = []
+    h.counterAsks = 0
+    h.runCounter.mockResolvedValue({
+      count: 5,
+      kind: 'studio',
+      row: null,
+      top: 5,
+      topKind: 'studio',
+      p: 0.99,
+      peaks: [],
+    })
     h.rectify.mockReturnValue('cut')
     h.video = document.createElement('video')
     Object.defineProperties(h.video, {
@@ -166,6 +193,7 @@ describe('remote camera page', () => {
     )
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       drawImage: () => {},
+      putImageData: () => {},
       getImageData: (_x: number, _y: number, width: number, height: number) => ({
         width,
         height,
@@ -209,6 +237,25 @@ describe('remote camera page', () => {
     expect(h.rectify.mock.calls[0][1]).toEqual(A)
     expect(h.rectify.mock.calls[0][2]).toMatchObject({ outputWidth: 300, outputHeight: 400 })
     expect(h.grid).toMatchObject({ corners: A, columnDividers: [] })
+    // Held, but no column counter: the laptop does not read these, so the phone does not say ✅
+    expect(screen.getByText('Counting the columns')).toBeTruthy()
+    expect(phoneState()).toBe('looking')
+  })
+
+  it('counts again after the counter failed to load once: counted frames, and ✅', async () => {
+    const counter = { id: 'counter-test', net: async () => [], spec: {}, depth: null }
+    h.counterLoads = [null, counter]
+    await openPage()
+    await findAbacus()
+    // The first ask failed; the page asks again on a later frame (the loader decides when)
+    expect(h.counterAsks).toBeGreaterThanOrEqual(2)
+    let sent: { mode: string; columns?: number; columnsBy?: string }[] = []
+    for (let i = 0; i < 4; i++) sent = await step(A, 400)
+    expect(h.runCounter).toHaveBeenCalled()
+    expect(croppedOf(sent)).toEqual([
+      expect.objectContaining({ columns: 5, columnsBy: 'counted', cutBy: 'finder' }),
+    ])
+    expect(phoneState()).toBe('found')
     expect(screen.getByText('Abacus found')).toBeTruthy()
   })
 
@@ -260,5 +307,118 @@ describe('remote camera page', () => {
     // And it keeps sending the whole picture, rather than falling silent
     for (const frames of later) expect(frames).toEqual([expect.objectContaining({ mode: 'raw' })])
     expect(cropBy()).toBe('none')
+  })
+})
+
+describe('remote camera page: staying awake, and a denied camera', () => {
+  let visibility: DocumentVisibilityState = 'visible'
+  const setVisibility = (state: DocumentVisibilityState) => {
+    visibility = state
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  }
+  const wakeRequest = vi.fn()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    visibility = 'visible'
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+    h.stream = {}
+    h.camera = { isLoading: false, error: null, isPermissionDenied: false }
+    h.video = document.createElement('video')
+    Object.defineProperties(h.video, {
+      readyState: { value: 4 },
+      videoWidth: { value: 1280 },
+      videoHeight: { value: 720 },
+    })
+    wakeRequest.mockReset()
+    wakeRequest.mockImplementation(async () => {
+      const sentinel = new EventTarget() as EventTarget & { release: () => Promise<void> }
+      sentinel.release = async () => {}
+      return sentinel
+    })
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: { request: wakeRequest },
+    })
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }))
+    )
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: () => {},
+      putImageData: () => {},
+      getImageData: (_x: number, _y: number, width: number, height: number) => ({
+        width,
+        height,
+        data: new Uint8ClampedArray(4),
+      }),
+    } as unknown as null)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/jpeg;base64,desk'
+    )
+  })
+
+  afterEach(() => {
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined })
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps the screen on while streaming', async () => {
+    await openPage()
+    await act(async () => {})
+    expect(wakeRequest).toHaveBeenCalledWith('screen')
+  })
+
+  it('tells the laptop the phone is away when hidden, and joins again when shown', async () => {
+    await openPage()
+    h.socket.emit.mockClear()
+    setVisibility('hidden')
+    expect(h.socket.emit).toHaveBeenCalledWith('remote-camera:leave', {
+      sessionId: 'camera-session',
+    })
+    setVisibility('visible')
+    expect(h.socket.emit).toHaveBeenCalledWith('remote-camera:join', {
+      sessionId: 'camera-session',
+    })
+  })
+
+  it('after a denial, does not ask for the camera again by itself; the retry button does', async () => {
+    h.stream = null as unknown as object
+    h.camera = { isLoading: true, error: null, isPermissionDenied: false }
+    const view = render(<RemoteCameraPage />)
+    act(() => h.socket.on.mock.calls.find(([name]) => name === 'connect')?.[1]())
+    await waitFor(() =>
+      expect(h.socket.emit).toHaveBeenCalledWith('remote-camera:join', {
+        sessionId: 'camera-session',
+      })
+    )
+    expect(h.startCamera).not.toHaveBeenCalled() // still loading
+
+    // The request ends in a denial: loading stops, the error stands
+    h.camera = { isLoading: false, error: 'Camera permission denied.', isPermissionDenied: true }
+    view.rerender(<RemoteCameraPage />)
+    view.rerender(<RemoteCameraPage />)
+    expect(h.startCamera).not.toHaveBeenCalled()
+
+    // Shown as a picture, with a retry button
+    const picture = document.querySelector('[data-element="camera-error"] [data-phone-state]')
+    expect(picture?.getAttribute('data-phone-state')).toBe('denied')
+    act(() => {
+      ;(document.querySelector('[data-action="retry-camera"]') as HTMLButtonElement).click()
+    })
+    expect(h.startCamera).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks for the camera once on connecting', async () => {
+    h.stream = null as unknown as object
+    render(<RemoteCameraPage />)
+    act(() => h.socket.on.mock.calls.find(([name]) => name === 'connect')?.[1]())
+    await waitFor(() => expect(h.startCamera).toHaveBeenCalledTimes(1))
   })
 })

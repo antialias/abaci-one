@@ -3,7 +3,13 @@
  *
  * Manages sessions for phone-to-desktop camera streaming.
  * Uses Redis when REDIS_URL is set (production), falls back to in-memory (dev).
- * Sessions have a 60-minute TTL, renewed when the phone joins.
+ * A session expires 24 hours after its last activity: a join from either side
+ * (the phone's join, the kid's screen's subscribe) or frames from the phone.
+ * Frames renew it at most once a minute per session per process.
+ *
+ * On Redis every change is written only if the session is still as it was read
+ * (a compare-and-set script), so two writers can't undo each other: a frame's
+ * renewal can't write "phone connected" back over a disconnect.
  */
 
 import { createId } from '@paralleldrive/cuid2'
@@ -15,6 +21,12 @@ export interface RemoteCameraSession {
   expiresAt: string
   lastActivityAt: string
   phoneConnected: boolean
+  /**
+   * The phone's current socket (set on its join). A leave or disconnect from
+   * another socket (an old one of the same phone, closing late) does not mark
+   * the phone gone. Absent on sessions from before this field.
+   */
+  phoneSocketId?: string
 }
 
 // In-memory session storage (fallback when Redis not available)
@@ -26,8 +38,11 @@ declare global {
   var __remoteCameraCleanupStarted: boolean | undefined
 }
 
-const SESSION_TTL_MS = 60 * 60 * 1000 // 60 minutes
-const SESSION_TTL_SECONDS = 60 * 60 // 60 minutes (for Redis)
+/** A pairing lasts while it is used: 24 h after the last activity. */
+export const SESSION_TTL_MS = 24 * 60 * 60 * 1000
+const SESSION_TTL_SECONDS = SESSION_TTL_MS / 1000 // for Redis
+/** Frames renew the expiry at most this often per session (per process). */
+export const FRAME_RENEW_INTERVAL_MS = 60 * 1000
 const CLEANUP_INTERVAL_MS = 60 * 1000 // 1 minute
 const REDIS_KEY_PREFIX = 'remote-camera:session:'
 
@@ -118,53 +133,176 @@ export async function getRemoteCameraSession(
 }
 
 /**
- * Mark a session as having a connected phone
+ * Write `next` over the session key only if it still holds `expected` (what
+ * was read): 1 when written, 0 when the session changed (or went) meanwhile.
  */
-export async function markPhoneConnected(sessionId: string): Promise<boolean> {
+const COMPARE_AND_SET = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('SETEX', KEYS[1], ARGV[2], ARGV[3])
+return 1
+`
+
+/**
+ * What to do when the session changed between the read and the write: `retry`
+ * reads it again and redoes the change on what is there now (a join, a
+ * disconnect), at most MAX_ATTEMPTS times, at once (no waiting); `skip` gives
+ * up (a frame's renewal: the next minute renews).
+ */
+type OnConflict = 'retry' | 'skip'
+const MAX_ATTEMPTS = 3
+
+/**
+ * Read a session, change it, and write it back with its expiry: renewed to a
+ * full TTL from now when `renew`, otherwise kept as it was. `change` returns
+ * false to write nothing. Returns whether it was written: false when the
+ * session is gone or expired, `change` declined, or (on Redis) the session
+ * kept changing under it.
+ */
+async function updateSession(
+  sessionId: string,
+  change: (session: RemoteCameraSession) => boolean,
+  renew: boolean,
+  onConflict: OnConflict
+): Promise<boolean> {
   const redis = getRedisClient()
 
   if (redis) {
-    const data = await redis.get(REDIS_KEY_PREFIX + sessionId)
-    if (!data) return false
+    const key = REDIS_KEY_PREFIX + sessionId
+    const attempts = onConflict === 'retry' ? MAX_ATTEMPTS : 1
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const now = Date.now()
+      const data = await redis.get(key)
+      if (!data) return false
 
-    const session: RemoteCameraSession = JSON.parse(data)
-    session.phoneConnected = true
-    session.expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString()
+      const session: RemoteCameraSession = JSON.parse(data)
+      if (new Date(session.expiresAt).getTime() <= now) {
+        await redis.del(key)
+        return false
+      }
+      if (!change(session)) return false
+      let ttlSeconds = SESSION_TTL_SECONDS
+      if (renew) {
+        session.expiresAt = new Date(now + SESSION_TTL_MS).toISOString()
+        session.lastActivityAt = new Date(now).toISOString()
+      } else {
+        ttlSeconds = Math.max(1, Math.ceil((new Date(session.expiresAt).getTime() - now) / 1000))
+      }
 
-    await redis.setex(REDIS_KEY_PREFIX + sessionId, SESSION_TTL_SECONDS, JSON.stringify(session))
-    return true
+      const written = await redis.eval(
+        COMPARE_AND_SET,
+        1,
+        key,
+        data,
+        String(ttlSeconds),
+        JSON.stringify(session)
+      )
+      if (written === 1) return true
+    }
+    return false
   }
 
+  // In memory the read, the change and the write happen with no await between
+  // them, so nothing can change the session meanwhile
+  const now = Date.now()
   const sessions = getMemorySessions()
   const session = sessions.get(sessionId)
   if (!session) return false
+  if (new Date(now).toISOString() > session.expiresAt) {
+    sessions.delete(sessionId)
+    return false
+  }
 
-  session.phoneConnected = true
-  session.expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString()
+  if (!change(session)) return false
+  if (renew) {
+    session.expiresAt = new Date(now + SESSION_TTL_MS).toISOString()
+    session.lastActivityAt = new Date(now).toISOString()
+  }
   return true
 }
 
 /**
- * Mark a session as having the phone disconnected
+ * Renew a session's expiry: 24 h from now. Called on a join from either side.
  */
-export async function markPhoneDisconnected(sessionId: string): Promise<boolean> {
-  const redis = getRedisClient()
+export async function touchRemoteCameraSession(sessionId: string): Promise<boolean> {
+  return updateSession(sessionId, () => true, true, 'retry')
+}
 
-  if (redis) {
-    const data = await redis.get(REDIS_KEY_PREFIX + sessionId)
-    if (!data) return false
+// When each session was last renewed by frames, in this process. Entries are
+// pruned (those older than the interval) only once the map holds more than
+// 1000, so it may keep up to about 1000 stale entries: bounded, but not only
+// the sessions streaming now.
+const frameRenewedAt = new Map<string, number>()
 
-    const session: RemoteCameraSession = JSON.parse(data)
-    session.phoneConnected = false
-
-    await redis.setex(REDIS_KEY_PREFIX + sessionId, SESSION_TTL_SECONDS, JSON.stringify(session))
-    return true
+function pruneFrameRenewals(now: number): void {
+  for (const [id, at] of frameRenewedAt) {
+    if (now - at >= FRAME_RENEW_INTERVAL_MS) frameRenewedAt.delete(id)
   }
+}
 
-  const sessions = getMemorySessions()
-  const session = sessions.get(sessionId)
-  if (!session) return false
+/**
+ * Renew a session because the phone sent a frame, at most once a minute per
+ * session. Returns whether this call renewed it (false when throttled or gone).
+ */
+export async function renewRemoteCameraSessionOnFrame(sessionId: string): Promise<boolean> {
+  const now = Date.now()
+  const last = frameRenewedAt.get(sessionId)
+  if (last !== undefined && now - last < FRAME_RENEW_INTERVAL_MS) return false
+  if (frameRenewedAt.size > 1000) pruneFrameRenewals(now)
+  frameRenewedAt.set(sessionId, now)
+  // Skipped if the session changes meanwhile (a disconnect, say): the next minute renews
+  return updateSession(sessionId, () => true, true, 'skip')
+}
 
-  session.phoneConnected = false
-  return true
+/** Forget the frame throttle (tests). */
+export function resetFrameRenewals(): void {
+  frameRenewedAt.clear()
+}
+
+/**
+ * Mark a session as having a connected phone on this socket (the phone's join
+ * renews it). The socket is the phone's current one from now on.
+ */
+export async function markPhoneConnected(sessionId: string, socketId?: string): Promise<boolean> {
+  return updateSession(
+    sessionId,
+    (session) => {
+      session.phoneConnected = true
+      session.phoneSocketId = socketId
+      return true
+    },
+    true,
+    'retry'
+  )
+}
+
+/**
+ * Mark a session as having the phone disconnected, when the leave or
+ * disconnect comes from the phone's current socket (or the session names
+ * none). Answers:
+ * - 'marked': the phone is marked gone
+ * - 'other-socket': nothing changed, another socket is the phone's current one
+ *   (an old socket of the same phone closing late must not mark a streaming
+ *   phone gone)
+ * - 'gone': the session is gone or expired, or kept changing under the write
+ * A disconnect is not activity: the expiry stays where the last activity put it.
+ */
+export async function markPhoneDisconnected(
+  sessionId: string,
+  socketId?: string
+): Promise<'marked' | 'other-socket' | 'gone'> {
+  let otherSocket = false
+  const written = await updateSession(
+    sessionId,
+    (session) => {
+      otherSocket = Boolean(socketId && session.phoneSocketId && session.phoneSocketId !== socketId)
+      if (otherSocket) return false
+      session.phoneConnected = false
+      session.phoneSocketId = undefined
+      return true
+    },
+    false,
+    'retry'
+  )
+  if (written) return 'marked'
+  return otherSocket ? 'other-socket' : 'gone'
 }

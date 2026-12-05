@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { VisionCameraFeed } from '@/components/vision/VisionCameraFeed'
 import { usePhoneCamera } from '@/hooks/usePhoneCamera'
 import { type SlotCut, useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
+import { useScreenWakeLock } from '@/hooks/useScreenWakeLock'
 import {
   type CountHold,
   type Counted,
@@ -39,9 +40,6 @@ import { css } from '../../../../styled-system/css'
 
 type ConnectionStatus = 'connecting' | 'connected' | 'error' | 'expired'
 
-/** After the column counter's loader gave nothing, how long before asking it again (ms) */
-const COUNTER_ASK_AGAIN_MS = 30_000
-
 /**
  * Phone Camera Page
  *
@@ -60,6 +58,7 @@ export default function RemoteCameraPage() {
   const {
     isLoading: isCameraLoading,
     error: cameraError,
+    isPermissionDenied: isCameraDenied,
     stream: videoStream,
     facingMode,
     isTorchOn,
@@ -125,14 +124,14 @@ export default function RemoteCameraPage() {
   // which the phone draws and sends as the corners, so the laptop cuts it as a Studio abacus.
   const counterRef = useRef<LoadedColumnCounter | null>(null)
   const counterLoadingRef = useRef(false)
-  // When the loader last gave nothing (none served, or the store unreachable): it is asked again
-  // only after COUNTER_ASK_AGAIN_MS, not on every frame
-  const counterGaveNothingAtRef = useRef<number | null>(null)
   const counterBusyRef = useRef(false)
   const countHoldRef = useRef<CountHold>(NO_COUNT)
   // Bumped when the count is dropped, so a run started before that is ignored
   const countEpochRef = useRef(0)
   const [countedColumns, setCountedColumns] = useState<number | null>(null)
+  // Whether the frames going out now are counted (cut on the counter's slots): the laptop reads
+  // only those, so the phone shows "found" only then, and "looking" before
+  const [framesCounted, setFramesCounted] = useState(false)
 
   // Video element ref
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -184,12 +183,17 @@ export default function RemoteCameraPage() {
     }
   }, [sessionStatus, isConnected, sessionId, connect])
 
-  // Request camera when connected
+  // Request camera when connected. Once only: after a failure (a permission denial above all) it
+  // is not asked again by itself, which would loop on getUserMedia; the retry button asks again.
+  // A camera that dies later (the phone slept) is restarted by usePhoneCamera on visibility.
   useEffect(() => {
-    if (isConnected && !videoStream && !isCameraLoading) {
+    if (isConnected && !videoStream && !isCameraLoading && !cameraError) {
       startCamera()
     }
-  }, [isConnected, videoStream, isCameraLoading, startCamera])
+  }, [isConnected, videoStream, isCameraLoading, cameraError, startCamera])
+
+  // Keep the screen on while streaming (taken again whenever the page is shown)
+  useScreenWakeLock(isSending && videoStream !== null)
 
   // Emit torch state to desktop when it changes or when connected
   useEffect(() => {
@@ -247,6 +251,7 @@ export default function RemoteCameraPage() {
   // Find the abacus and cut it out (always runs unless the laptop asked for raw frames)
   useEffect(() => {
     if (rawRequested) {
+      setFramesCounted(false)
       setCalibration(null)
       cutBy(null)
       return
@@ -285,18 +290,13 @@ export default function RemoteCameraPage() {
       quad: QuadCorners,
       pixels: ImageData
     ): { slots: SlotCut; corners: QuadCorners } | undefined => {
-      // Loaded the first time it is wanted (its loader remembers a missing or failed counter)
-      const gaveNothingAt = counterGaveNothingAtRef.current
-      if (
-        !counterRef.current &&
-        !counterLoadingRef.current &&
-        (gaveNothingAt === null || performance.now() - gaveNothingAt >= COUNTER_ASK_AGAIN_MS)
-      ) {
+      // Loaded the first time it is wanted; its loader remembers a missing or failed counter for a
+      // while and loads again when asked after that (retryingLoader.ts)
+      if (!counterRef.current && !counterLoadingRef.current) {
         counterLoadingRef.current = true
         loadColumnCounter()
           .then((counter) => {
             counterRef.current = counter
-            counterGaveNothingAtRef.current = counter ? null : performance.now()
           })
           .finally(() => {
             counterLoadingRef.current = false
@@ -358,7 +358,8 @@ export default function RemoteCameraPage() {
       const grabStart = performance.now()
       const pixels = video.readyState >= 2 ? grab() : null
       if (pixels) {
-        // Loaded the first time it is wanted (its loader remembers a missing or failed finder)
+        // Loaded the first time it is wanted; its loader remembers a missing or failed finder for
+        // a while and loads again when asked after that (retryingLoader.ts)
         if (!finderRef.current && !finderLoadingRef.current) {
           finderLoadingRef.current = true
           loadFrameFinder()
@@ -419,6 +420,7 @@ export default function RemoteCameraPage() {
         const held = holdRef.current.held
         if (held) {
           const cut = countAt(held, pixels)
+          setFramesCounted(cut !== undefined)
           setCalibration(
             buildPhoneGrid(cut?.corners ?? held, cut?.slots.columns ?? null, cut !== undefined)
           )
@@ -429,6 +431,7 @@ export default function RemoteCameraPage() {
           cutBy('finder')
         } else {
           dropCount()
+          setFramesCounted(false)
           setCalibration(null)
           if (isSending) sendAutoFrame(frame, null)
           cutBy(null)
@@ -453,6 +456,16 @@ export default function RemoteCameraPage() {
       stopCameraRef.current()
     }
   }, [])
+
+  // Found (✅) only once the frames are counted, as the laptop reads only those; before that the
+  // abacus is held but the columns are still being counted (the laptop shows "looking" too)
+  const phoneState: PhonePictureState = rawRequested
+    ? 'raw'
+    : !calibration
+      ? 'point'
+      : framesCounted
+        ? 'found'
+        : 'looking'
 
   // Render based on session status
   if (sessionStatus === 'connecting') {
@@ -693,24 +706,43 @@ export default function RemoteCameraPage() {
               p: 4,
             })}
           >
-            <div className={css({ textAlign: 'center' })}>
-              <p className={css({ color: 'red.400', mb: 4 })}>{cameraError}</p>
+            <div
+              className={css({
+                textAlign: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 3,
+              })}
+              data-element="camera-error"
+              data-camera-denied={isCameraDenied ? 'true' : undefined}
+            >
+              <PhonePicture state={isCameraDenied ? 'denied' : 'camera-error'} />
               <button
                 type="button"
+                data-action="retry-camera"
+                aria-label="Try the camera again"
                 onClick={() => startCamera()}
                 className={css({
-                  px: 4,
-                  py: 2,
+                  px: 5,
+                  py: 3,
                   bg: 'blue.600',
                   color: 'white',
-                  borderRadius: 'lg',
-                  fontWeight: 'medium',
+                  borderRadius: 'full',
+                  fontSize: '2xl',
+                  lineHeight: 1,
                   border: 'none',
                   cursor: 'pointer',
                 })}
               >
-                Retry Camera
+                <span aria-hidden="true">🔄</span>
               </button>
+              {/* For grown-ups */}
+              <p className={css({ color: 'gray.400', fontSize: 'xs', maxWidth: '280px' })}>
+                {isCameraDenied
+                  ? 'The camera is blocked. Allow it for this site (on an iPhone: Settings › Safari › Camera), then tap 🔄.'
+                  : cameraError}
+              </p>
             </div>
           </div>
         )}
@@ -736,15 +768,9 @@ export default function RemoteCameraPage() {
             borderRadius: 'lg',
           })}
         >
-          <span className={css({ fontSize: 'lg' })}>{calibration ? '✅' : '🔍'}</span>
+          <PhonePicture state={phoneState} />
           <div>
-            <p className={css({ fontWeight: 'medium' })}>
-              {rawRequested
-                ? 'Sending the whole picture'
-                : calibration
-                  ? 'Abacus found'
-                  : 'Looking for the abacus'}
-            </p>
+            <p className={css({ fontWeight: 'medium' })}>{PHONE_PICTURES[phoneState].label}</p>
             <p
               className={css({ fontSize: 'sm', color: 'gray.400' })}
               data-element="crop-status"
@@ -774,5 +800,40 @@ export default function RemoteCameraPage() {
         )}
       </div>
     </div>
+  )
+}
+
+type PhonePictureState = 'point' | 'looking' | 'found' | 'denied' | 'camera-error' | 'raw'
+
+/**
+ * What the phone is doing, as a picture: the kids can't read. The words beside it are for
+ * grown-ups.
+ */
+const PHONE_PICTURES: Record<PhonePictureState, { icon: string; label: string }> = {
+  point: { icon: '👉🧮', label: 'Looking for the abacus' },
+  looking: { icon: '🔍🧮', label: 'Counting the columns' },
+  found: { icon: '✅🧮', label: 'Abacus found' },
+  denied: { icon: '📷🚫', label: 'Camera blocked' },
+  'camera-error': { icon: '📷⚠️', label: 'Camera problem' },
+  raw: { icon: '🖼️', label: 'Sending the whole picture' },
+}
+
+function PhonePicture({ state }: { state: PhonePictureState }) {
+  const picture = PHONE_PICTURES[state]
+  return (
+    <span
+      data-element="phone-state"
+      data-phone-state={state}
+      role="img"
+      aria-label={picture.label}
+      className={css({
+        fontSize: '3xl',
+        lineHeight: 1,
+        flexShrink: 0,
+        animation: state === 'point' ? 'pulse' : undefined,
+      })}
+    >
+      {picture.icon}
+    </span>
   )
 }

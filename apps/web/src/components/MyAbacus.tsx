@@ -11,6 +11,7 @@ import { HomeHeroContext } from '@/contexts/HomeHeroContext'
 import { type DockAnimationState, useMyAbacus } from '@/contexts/MyAbacusContext'
 import { useTheme } from '@/contexts/ThemeContext'
 import { css } from '../../styled-system/css'
+import { DEFAULT_ABACUS_COLUMNS } from '@/lib/vision/frameColumns'
 
 // Lazy load vision components - only loaded when vision features are actually used
 const DockedVisionFeed = dynamic(
@@ -540,7 +541,7 @@ export function MyAbacus() {
               {/* Show vision feed when enabled, otherwise show digital abacus */}
               {visionConfig.enabled && isVisionSetupComplete ? (
                 <DockedVisionFeed
-                  columnCount={appConfig.physicalAbacusColumns ?? 4}
+                  columnCount={appConfig.physicalAbacusColumns ?? DEFAULT_ABACUS_COLUMNS}
                   onValueDetected={(value) => {
                     // Update the appropriate state based on dock mode
                     if (dock.value === undefined) {

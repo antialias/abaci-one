@@ -37,6 +37,7 @@ const h = vi.hoisted(() => ({
   },
   classifier: {
     isModelLoaded: true,
+    isModelUnavailable: false,
     preload: () => {},
     classifyColumns: () => Promise.resolve(null),
   },
@@ -106,7 +107,16 @@ const corners = {
   bottomLeft: { x: 0, y: 10 },
   bottomRight: { x: 10, y: 10 },
 }
+/** A cropped frame whose columns the phone counted (only those are read) */
 const cropped = (name: string, timestamp: number): Frame => ({
+  imageData: name,
+  timestamp,
+  mode: 'cropped',
+  columns: 5,
+  columnsBy: 'counted',
+})
+/** A cropped frame before the phone's counter has a settled count: it carries none */
+const uncounted = (name: string, timestamp: number): Frame => ({
   imageData: name,
   timestamp,
   mode: 'cropped',
@@ -150,6 +160,8 @@ function mount(first: Frame) {
   return next
 }
 
+const kidState = () =>
+  document.querySelector('[data-component="docked-vision-feed"]')?.getAttribute('data-kid-state')
 const shownImg = () => screen.getByAltText('Phone camera view') as HTMLImageElement
 const shownSrc = () => shownImg().src
 const readSrcs = () => h.processPhoneFrame.mock.calls.map(([img]) => (img as HTMLImageElement).src)
@@ -278,18 +290,32 @@ describe('DockedVisionFeed: frames cut on the slots (Gitea #68)', () => {
     const [img, frame, setting] = h.processPhoneFrame.mock.calls[0]
     expect((img as HTMLImageElement).src).toBe(src('abacus-1'))
     expect(frame).toMatchObject({ columns: 7, columnsBy: 'counted' })
-    expect(setting).toBe(5)
+    expect(setting).toBe(4) // DEFAULT_ABACUS_COLUMNS, unused for a counted frame
     expect(chip()?.textContent).toBe('7 cols · counted')
     expect(chip()?.getAttribute('data-columns-by')).toBe('counted')
   })
 
-  it('reads a frame without a count (an older phone page) at the setting, as before, and shows no count', () => {
-    const next = mount(cropped('abacus-0', 800))
-    next(cropped('abacus-1', 1000))
+  it('reads nothing before the phone has counted the columns, and shows it is looking', () => {
+    const next = mount(uncounted('abacus-0', 800))
+    next(uncounted('abacus-1', 1000), uncounted('abacus-2', 1100))
 
-    expect(readSrcs()).toEqual([src('abacus-1')])
-    expect(h.processPhoneFrame.mock.calls[0][1].columns).toBeUndefined()
+    // No even split at the setting: not cut, not classified
+    expect(h.processPhoneFrame).not.toHaveBeenCalled()
     expect(chip()).toBeNull()
+    expect(kidState()).toBe('looking')
+
+    // The first counted frame is read, at the phone's count
+    next({ ...uncounted('abacus-3', 1200), columns: 6, columnsBy: 'counted' })
+    expect(readSrcs()).toEqual([src('abacus-3')])
+    expect(chip()?.textContent).toBe('6 cols · counted')
+    expect(kidState()).toBe('reading')
+  })
+
+  it("a frame whose count is only the setting's is not read either", () => {
+    const next = mount(uncounted('abacus-0', 800))
+    next({ ...uncounted('abacus-1', 1000), columns: 5, columnsBy: 'setting' })
+    expect(h.processPhoneFrame).not.toHaveBeenCalled()
+    expect(kidState()).toBe('looking')
   })
 
   it("a counted frame cut at the finder's corners shows its count", () => {
@@ -303,7 +329,63 @@ describe('DockedVisionFeed: frames cut on the slots (Gitea #68)', () => {
     const next = mount(cropped('abacus-0', 800))
     next({ ...cropped('abacus-1', 1000), columns: 7, columnsBy: 'counted' })
     expect(chip()?.textContent).toBe('7 cols · counted')
-    next(cropped('abacus-2', 1200))
+    next(uncounted('abacus-2', 1200))
     expect(chip()).toBeNull()
+    expect(kidState()).toBe('looking')
+  })
+})
+
+describe('DockedVisionFeed: what the kid sees, without words', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    latestCropped = null
+    phoneFrameCuts()
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(100)
+    vi.stubGlobal('requestAnimationFrame', vi.fn())
+  })
+
+  afterEach(() => {
+    h.classifier.isModelLoaded = true
+    h.classifier.isModelUnavailable = false
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  const picture = () =>
+    document.querySelector('[data-element="kid-state-overlay"] [data-kid-state]')
+
+  it('reading: no picture over the feed', () => {
+    const next = mount(cropped('abacus-0', 800))
+    next(cropped('abacus-1', 1000))
+    expect(kidState()).toBe('reading')
+    expect(picture()).toBeNull()
+  })
+
+  it('the phone gone after it was there: asleep, over the old picture', () => {
+    const next = mount(cropped('abacus-0', 800))
+    next(cropped('abacus-1', 1000))
+    h.remote = { ...h.remote, isPhoneConnected: false }
+    next()
+    expect(kidState()).toBe('asleep')
+    expect(picture()?.getAttribute('data-kid-state')).toBe('asleep')
+    expect(h.processPhoneFrame).toHaveBeenCalledTimes(1) // the old picture is not read again
+  })
+
+  it('no reader: the no-model picture', () => {
+    h.classifier.isModelLoaded = false
+    h.classifier.isModelUnavailable = true
+    const next = mount(cropped('abacus-0', 800))
+    next(cropped('abacus-1', 1000))
+    expect(kidState()).toBe('no-model')
+    expect(h.processPhoneFrame).not.toHaveBeenCalled()
+  })
+
+  it('the reader still loading: a neutral wait, not the no-reader picture', () => {
+    h.classifier.isModelLoaded = false
+    const next = mount(cropped('abacus-0', 800))
+    next(cropped('abacus-1', 1000))
+    expect(kidState()).toBe('loading')
+    expect(document.querySelector('[data-kid-state="no-model"]')).toBeNull()
   })
 })
