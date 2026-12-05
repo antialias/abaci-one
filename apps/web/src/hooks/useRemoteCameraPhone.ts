@@ -3,25 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Socket } from 'socket.io-client'
 import { createSocket } from '@/lib/socket'
-import {
-  isOpenCVReady,
-  loadOpenCV,
-  rectifyQuadrilateralToBase64,
-  warpSlotCanvasCv,
-} from '@/lib/vision/perspectiveTransform'
-import type { FrameColumnsBy } from '@/lib/vision/frameColumns'
-import type { QuadCorners } from '@/types/vision'
-import type { FrameCutBy } from './useRemoteCameraDesktop'
-
-/**
- * Cut on the slots (Gitea #68): the frame's pixels (RGBA, the frame the corners were found in or
- * held for) and the column count to straighten the abacus at.
- */
-export interface SlotCut {
-  pixels: ImageData
-  columns: number
-  columnsBy: FrameColumnsBy
-}
+import type { PhoneFrame } from '@/lib/vision/phonePipeline'
 
 /** Frame mode: raw sends uncropped frames, cropped sends the abacus cut out */
 export type FrameMode = 'raw' | 'cropped'
@@ -29,10 +11,8 @@ export type FrameMode = 'raw' | 'cropped'
 interface UseRemoteCameraPhoneOptions {
   /** Target frame rate (default 10) */
   targetFps?: number
-  /** JPEG quality (0-1, default 0.8) */
+  /** JPEG quality of raw frames (0-1, default 0.8) */
   jpegQuality?: number
-  /** Target width for cropped image (default 300) */
-  targetWidth?: number
   /** Target width for raw frames (default 640) */
   rawWidth?: number
   /** Callback when desktop requests torch change */
@@ -40,12 +20,6 @@ interface UseRemoteCameraPhoneOptions {
   /** Callback when the laptop asks for a frame mode (called BEFORE state updates) */
   onDesktopSetMode?: (mode: FrameMode) => void
 }
-
-/**
- * Fixed aspect ratio for cropped abacus images.
- * Abacus is 4 units high by 3 units wide, giving a 4:3 height:width ratio.
- */
-const ABACUS_ASPECT_RATIO = 4 / 3
 
 /**
  * A join's payload: the pairing, and its phone token when it has one (a pairing from before
@@ -79,25 +53,17 @@ interface UseRemoteCameraPhoneReturn {
   /** Emit torch state to desktop */
   emitTorchState: (isTorchOn: boolean, isTorchAvailable: boolean) => void
   /**
-   * Auto mode: send the still frame the page just looked at, cut at the
-   * frame finder's held corners, or uncut when there are none (null).
-   * With `slots`, straightened at the abacus's true shape for that column
-   * count and sent with the count (the slot canvas, slotCut.ts); without, the
-   * 300 × 400 cut as before
+   * Auto mode: send a frame the page's look already cut and encoded (phonePipeline.ts). Does
+   * nothing in raw mode (the send loop sends those).
    */
-  sendAutoFrame: (
-    frame: HTMLCanvasElement,
-    corners: QuadCorners | null,
-    cutBy?: FrameCutBy,
-    slots?: SlotCut
-  ) => void
+  sendEncodedFrame: (frame: PhoneFrame) => void
 }
 
 /**
  * Hook for sending remote camera frames from phone
  *
  * Handles connecting to a session, capturing video frames,
- * applying perspective crop, and sending to the desktop.
+ * and sending them (raw, or cut by the page's look) to the desktop.
  */
 export function useRemoteCameraPhone(
   options: UseRemoteCameraPhoneOptions = {}
@@ -105,7 +71,6 @@ export function useRemoteCameraPhone(
   const {
     targetFps = 10,
     jpegQuality = 0.8,
-    targetWidth = 300,
     rawWidth = 640,
     onTorchRequest,
     onDesktopSetMode,
@@ -122,23 +87,18 @@ export function useRemoteCameraPhone(
     onDesktopSetModeRef.current = onDesktopSetMode
   }, [onDesktopSetMode])
 
-  // Calculate fixed output height based on aspect ratio (4 units tall by 3 units wide)
-  const targetHeight = Math.round(targetWidth * ABACUS_ASPECT_RATIO)
-
   const [isSocketConnected, setIsSocketConnected] = useState(false)
   const isSocketConnectedRef = useRef(false)
   const [isConnected, setIsConnected] = useState(false)
   const [isSending, setIsSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [isRefused, setIsRefused] = useState(false)
-  const [opencvReady, setOpencvReady] = useState(false)
   const [frameMode, setFrameModeState] = useState<FrameMode>('raw')
 
   // Use refs for values that need to be accessed in animation loop
   // to avoid stale closure issues
   const socketRef = useRef<Socket | null>(null)
   const isConnectedRef = useRef(false)
-  const opencvReadyRef = useRef(false)
   const sessionIdRef = useRef<string | null>(null)
   // The pairing's phone token: sent on every join (the first, a socket's rejoin, a visibility
   // rejoin)
@@ -156,10 +116,6 @@ export function useRemoteCameraPhone(
   useEffect(() => {
     isSocketConnectedRef.current = isSocketConnected
   }, [isSocketConnected])
-
-  useEffect(() => {
-    opencvReadyRef.current = opencvReady
-  }, [opencvReady])
 
   useEffect(() => {
     frameModeRef.current = frameMode
@@ -233,18 +189,6 @@ export function useRemoteCameraPhone(
     return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [])
 
-  // Load OpenCV on mount
-  useEffect(() => {
-    loadOpenCV()
-      .then(() => {
-        setOpencvReady(true)
-      })
-      .catch((err) => {
-        console.error('[RemoteCameraPhone] Failed to load OpenCV:', err)
-        setError('Failed to load image processing library')
-      })
-  }, [])
-
   // Set up Socket.IO event listeners
   useEffect(() => {
     const socket = socketRef.current
@@ -288,29 +232,6 @@ export function useRemoteCameraPhone(
   }, [isSocketConnected]) // Re-run when socket connects
 
   /**
-   * Apply perspective transform and extract the quadrilateral region
-   * Uses OpenCV for proper perspective correction
-   *
-   * Output is fixed at 4:3 height:width aspect ratio (abacus is 4 units tall by 3 units wide)
-   */
-  const cropToQuad = useCallback(
-    (video: HTMLVideoElement | HTMLCanvasElement, quad: QuadCorners): string | null => {
-      if (!isOpenCVReady()) {
-        console.warn('[RemoteCameraPhone] OpenCV not ready for perspective transform')
-        return null
-      }
-
-      return rectifyQuadrilateralToBase64(video, quad, {
-        outputWidth: targetWidth,
-        outputHeight: targetHeight, // Fixed 4:3 aspect ratio
-        jpegQuality,
-        rotate180: false, // Phone camera: no rotation needed, direct mapping
-      })
-    },
-    [targetWidth, targetHeight, jpegQuality]
-  )
-
-  /**
    * Capture raw (uncropped) frame as base64 JPEG
    */
   const captureRawFrame = useCallback(
@@ -341,7 +262,7 @@ export function useRemoteCameraPhone(
 
   /**
    * Raw mode's sender: the whole desk at the target frame rate. In cropped (Auto) mode
-   * sendAutoFrame sends instead. Uses refs to avoid stale closure issues.
+   * sendEncodedFrame sends instead. Uses refs to avoid stale closure issues.
    */
   const captureFrame = useCallback(() => {
     const video = videoRef.current
@@ -479,76 +400,26 @@ export function useRemoteCameraPhone(
   }, [])
 
   /**
-   * Auto mode's only sender, called once per look at the video with the still
-   * frame the page looked at, so the picture and the corners can't come from
-   * different frames. Shares the send loop's rate limit; does nothing in raw
-   * mode (the send loop sends those).
+   * Auto mode's only sender, called with what the page's look at one still frame made: the
+   * abacus cut at the frame finder's held corners, or the whole desk when there are none. The
+   * look keeps to the frame rate and encodes; this sends it. Does nothing in raw mode (the send
+   * loop sends those).
    *
-   * Without corners it sends the whole desk, as before the frame is first
-   * found. It's sent because the laptop only drops its last cut-out once newer
-   * raw frames arrive (pickAbacusFrame).
+   * The whole desk is sent without corners because the laptop only drops its last cut-out once
+   * newer raw frames arrive (pickAbacusFrame).
    */
-  const sendAutoFrame = useCallback(
-    (
-      frame: HTMLCanvasElement,
-      corners: QuadCorners | null,
-      cutBy: FrameCutBy = 'finder',
-      slots?: SlotCut
-    ) => {
-      const socket = socketRef.current
-      const sessionId = sessionIdRef.current
-      if (!socket || !sessionId || !isConnectedRef.current) return
-      if (frameModeRef.current !== 'cropped') return
-      if (corners && !opencvReadyRef.current) return
-
-      const now = performance.now()
-      if (now - lastFrameTimeRef.current < 1000 / targetFps) return
-      lastFrameTimeRef.current = now
-
-      if (corners && slots) {
-        const imageData = slotCanvasJpeg(slots, corners, jpegQuality)
-        if (!imageData) return
-        socket.emit('remote-camera:frame', {
-          sessionId,
-          imageData,
-          timestamp: Date.now(),
-          mode: 'cropped' as const,
-          cutBy,
-          columns: slots.columns,
-          columnsBy: slots.columnsBy,
-        })
-        return
-      }
-
-      if (corners) {
-        const imageData = cropToQuad(frame, corners)
-        if (!imageData) return
-        socket.emit('remote-camera:frame', {
-          sessionId,
-          imageData,
-          timestamp: Date.now(),
-          mode: 'cropped' as const,
-          cutBy,
-        })
-        return
-      }
-
-      const imageData = captureRawFrame(frame)
-      if (!imageData) return
-      socket.emit('remote-camera:frame', {
-        sessionId,
-        imageData,
-        timestamp: Date.now(),
-        mode: 'raw' as const,
-        videoDimensions: {
-          width: rawWidth,
-          height: Math.round(frame.height * (rawWidth / frame.width)),
-        },
-        detectedCorners: null,
-      })
-    },
-    [targetFps, cropToQuad, captureRawFrame, rawWidth, jpegQuality]
-  )
+  const sendEncodedFrame = useCallback((frame: PhoneFrame) => {
+    const socket = socketRef.current
+    const sessionId = sessionIdRef.current
+    if (!socket || !sessionId || !isConnectedRef.current) return
+    if (frameModeRef.current !== 'cropped') return
+    socket.emit('remote-camera:frame', {
+      sessionId,
+      timestamp: Date.now(),
+      ...frame,
+      ...(frame.mode === 'raw' ? { detectedCorners: null } : {}),
+    })
+  }, [])
 
   // Cleanup on unmount
   useEffect(() => {
@@ -575,19 +446,6 @@ export function useRemoteCameraPhone(
     stopSending,
     setFrameMode,
     emitTorchState,
-    sendAutoFrame,
+    sendEncodedFrame,
   }
-}
-
-/** The slot canvas for the frame's pixels at these corners and count, as base64 JPEG (no prefix) */
-function slotCanvasJpeg(slots: SlotCut, corners: QuadCorners, quality: number): string | null {
-  const picture = warpSlotCanvasCv(slots.pixels, corners, slots.columns)
-  if (!picture) return null
-  const canvas = document.createElement('canvas')
-  canvas.width = picture.width
-  canvas.height = picture.height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-  ctx.putImageData(picture, 0, 0)
-  return canvas.toDataURL('image/jpeg', quality).split(',')[1] ?? null
 }

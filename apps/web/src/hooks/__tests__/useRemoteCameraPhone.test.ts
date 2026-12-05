@@ -28,13 +28,6 @@ vi.mock('socket.io-client', () => ({
   io: mockIo,
 }))
 
-// Mock OpenCV loading
-vi.mock('@/lib/vision/perspectiveTransform', () => ({
-  loadOpenCV: vi.fn(() => Promise.resolve()),
-  isOpenCVReady: vi.fn(() => true),
-  rectifyQuadrilateralToBase64: vi.fn(() => 'mock-base64-image'),
-}))
-
 describe('useRemoteCameraPhone', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -343,6 +336,71 @@ describe('useRemoteCameraPhone', () => {
       })
 
       expect(result.current.frameMode).toBe('cropped')
+    })
+  })
+
+  describe('encoded frames', () => {
+    function connected() {
+      const hook = renderHook(() => useRemoteCameraPhone())
+      const connectHandler = mockSocket.on.mock.calls.find((call) => call[0] === 'connect')?.[1]
+      act(() => {
+        connectHandler()
+      })
+      act(() => {
+        hook.result.current.connect('frame-session')
+      })
+      mockSocket.emit.mockClear()
+      return hook
+    }
+    const frames = () =>
+      mockSocket.emit.mock.calls.filter(([event]) => event === 'remote-camera:frame')
+
+    it('sends nothing while the frame mode is raw (the send loop sends those)', () => {
+      const { result } = connected()
+      act(() => {
+        result.current.sendEncodedFrame({ mode: 'cropped', imageData: 'cut', cutBy: 'finder' })
+      })
+      expect(frames()).toEqual([])
+    })
+
+    it('sends a cut as it is, and the whole desk without corners, once cropped', () => {
+      const { result } = connected()
+      act(() => {
+        result.current.setFrameMode('cropped')
+      })
+      act(() => {
+        result.current.sendEncodedFrame({
+          mode: 'cropped',
+          imageData: 'cut',
+          cutBy: 'finder',
+          columns: 5,
+          columnsBy: 'counted',
+        })
+        result.current.sendEncodedFrame({
+          mode: 'raw',
+          imageData: 'desk',
+          videoDimensions: { width: 640, height: 360 },
+        })
+      })
+      expect(frames().map(([, frame]) => frame)).toEqual([
+        {
+          sessionId: 'frame-session',
+          timestamp: expect.any(Number),
+          mode: 'cropped',
+          imageData: 'cut',
+          cutBy: 'finder',
+          columns: 5,
+          columnsBy: 'counted',
+        },
+        {
+          sessionId: 'frame-session',
+          timestamp: expect.any(Number),
+          mode: 'raw',
+          imageData: 'desk',
+          videoDimensions: { width: 640, height: 360 },
+          detectedCorners: null,
+        },
+      ])
     })
   })
 

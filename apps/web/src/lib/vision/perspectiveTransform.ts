@@ -6,7 +6,6 @@
  */
 
 import type { QuadCorners } from '@/types/vision'
-import { slotCanvasMap, slotCanvasSize } from './slotCut'
 
 // OpenCV.js types (minimal subset we need)
 declare global {
@@ -18,7 +17,6 @@ declare global {
       CV_8UC4: number
       CV_32FC1: number
       CV_32FC2: number
-      CV_64FC1: number
       getPerspectiveTransform: (src: CvMat, dst: CvMat) => CvMat
       warpPerspective: (
         src: CvMat,
@@ -33,9 +31,7 @@ declare global {
       COLOR_RGBA2RGB: number
       COLOR_RGB2RGBA: number
       INTER_LINEAR: number
-      WARP_INVERSE_MAP: number
       BORDER_CONSTANT: number
-      BORDER_REPLICATE: number
       onRuntimeInitialized?: () => void
     }
   }
@@ -316,75 +312,6 @@ function warpImageData(
     src?.delete()
     dst?.delete()
   }
-}
-
-/**
- * The slot canvas for n columns (Gitea #68, slotCut.ts) from one frame's pixels, as Python's
- * slotcut.py makes it: canvas px -> picture px through M = H · A, bilinear, the edge pixel
- * repeated outside the frame. RGBA, opaque. Null when OpenCV isn't ready or the warp fails.
- */
-export function warpSlotCanvasCv(
-  pixels: ImageData,
-  corners: QuadCorners,
-  n: number
-): ImageData | null {
-  if (!isOpenCVReady()) return null
-  const cv = window.cv
-  const { width, height } = slotCanvasSize(n)
-  let M: CvMat | null = null
-  try {
-    M = cv.matFromArray(3, 3, cv.CV_64FC1, Array.from(slotCanvasMap(corners, n)))
-    return warpImageData(
-      pixels,
-      M,
-      width,
-      height,
-      cv.INTER_LINEAR | cv.WARP_INVERSE_MAP,
-      cv.BORDER_REPLICATE
-    )
-  } catch (err) {
-    console.error('[perspectiveTransform] Slot canvas failed:', err)
-    return null
-  } finally {
-    M?.delete()
-  }
-}
-
-export interface RectifyToBase64Options extends RectifyOptions {
-  /** JPEG quality (0-1, default 0.8) */
-  jpegQuality?: number
-}
-
-/**
- * Rectify a quadrilateral region from video to a base64-encoded JPEG
- *
- * This is the function to use for remote camera streaming - it returns
- * a base64 string ready to send over the network.
- *
- * @param video - Source video element, or a canvas holding one captured frame
- * @param corners - Quadrilateral corners in the source's coordinates
- * @param options - Output size and quality options
- * @returns Base64-encoded JPEG (without data URL prefix), or null on failure
- */
-export function rectifyQuadrilateralToBase64(
-  video: HTMLVideoElement | HTMLCanvasElement,
-  corners: QuadCorners,
-  options: RectifyToBase64Options = {}
-): string | null {
-  const { jpegQuality = 0.8, ...rectifyOptions } = options
-
-  // Create a temporary canvas
-  const canvas = document.createElement('canvas')
-
-  // Use the existing rectifyQuadrilateral function
-  const success = rectifyQuadrilateral(video, corners, canvas, rectifyOptions)
-  if (!success) {
-    return null
-  }
-
-  // Convert to JPEG and return base64 (without data URL prefix)
-  const dataUrl = canvas.toDataURL('image/jpeg', jpegQuality)
-  return dataUrl.split(',')[1]
 }
 
 /**
