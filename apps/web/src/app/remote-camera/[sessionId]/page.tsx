@@ -349,11 +349,13 @@ export default function RemoteCameraPage() {
         : frameModeRef.current === 'cropped'
           ? 'any'
           : 'cut'
-      // The next frame is grabbed once this look has answered
-      const looking: Promise<void> = pipeline.look(pixels, send).then(
-        (result) => apply(result, grabMs),
-        (err) => console.error('[PHONE] Look failed:', err)
-      )
+      // The next frame is grabbed once this look has answered. A look that fails, or a result
+      // that fails to apply, is logged and the loop goes on: `looking` always settles, so a
+      // restarted loop that waits on it starts too
+      const looking: Promise<void> = pipeline
+        .look(pixels, send)
+        .then((result) => apply(result, grabMs))
+        .catch((err) => console.error('[PHONE] Look failed:', err))
       lookingRef.current = looking
       looking.then(() => {
         if (lookingRef.current === looking) lookingRef.current = null

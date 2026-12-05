@@ -354,3 +354,134 @@ describe('the phone pipeline', () => {
     expect(pictures.at(-1)).toEqual(cutQuad({ ...FRAME, channels: 4 }, A))
   })
 })
+
+/**
+ * A finder whose runs finish when the test says, on a clock the test moves: the old page loop
+ * (69d565056) stamped a run's result with the clock when it arrived, kept looking at every frame
+ * while a run was out (expiring the hold and sending frames on each), and started no run then.
+ */
+function slowFinder() {
+  let clock = 10_000
+  const runs: { at: number; finish: (seen: Seen) => void }[] = []
+  const pipeline = createPhonePipeline({
+    loadFrameFinder: async () => FINDER,
+    runFrameFinder: () =>
+      new Promise((resolve) => {
+        runs.push({ at: clock, finish: (seen) => resolve({ finder: FINDER, found: found(seen) }) })
+      }),
+    loadColumnCounter: async () => null,
+    runColumnCounter: async () => reading(null),
+    encodeJpeg: () => 'jpeg',
+    now: () => clock,
+  })
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+  const log: PipelineLogEntry[] = []
+  return {
+    runs,
+    log,
+    clock: () => clock,
+    advance(ms: number) {
+      clock += ms
+    },
+    async look(send: SendWanted = 'any') {
+      const r = await pipeline.look(FRAME, send)
+      log.push(...r.log)
+      await tick()
+      return r
+    },
+    /** The run out now finishes, seeing `seen` */
+    async finish(seen: Seen) {
+      const run = runs.at(-1)
+      if (!run) throw new Error('no run out')
+      run.finish(seen)
+      await tick()
+    },
+    finderRuns: () => log.flatMap((e) => (e.kind === 'finder' ? [e.run] : [])),
+  }
+}
+
+describe('the phone pipeline while a finder run is out', () => {
+  it("stamps a run's result when it arrives, not when its frame was taken", async () => {
+    const p = slowFinder()
+    await p.look() // loads the finder
+    let reference: HoldState = NO_HOLD
+    const arrive = (seen: Seen) => {
+      reference = stepHold(
+        reference,
+        { corners: found(seen).corners, here: found(seen).here, t: p.clock() },
+        FINDER.threshold
+      ).state
+    }
+    for (let i = 0; i < 2; i++) {
+      expect((await p.look()).finderStarted).toBe(true)
+      p.advance(500)
+      await p.finish(A)
+      arrive(A)
+    }
+    const taken = p.runs.length
+    // A run out for 2.9 s, on a frame taken at its start
+    const third = await p.look()
+    expect(third.held).toEqual(A)
+    expect(third.finderStarted).toBe(true)
+    const startedAt = p.clock()
+    p.advance(2900)
+    await p.finish(A)
+    arrive(A)
+    expect(p.runs).toHaveLength(taken + 1)
+    // 4.9 s after the frame was taken, 2 s after its result arrived: still held
+    p.advance(2000)
+    const r = await p.look()
+    // The run's line comes with this look
+    const run = p.finderRuns().at(-1)
+    expect(run?.look).toBe(third.look)
+    expect(run?.step.state).toEqual(reference)
+    expect(run?.ms).toBe(2900)
+    expect(p.clock() - startedAt).toBeGreaterThan(HOLD_FOR_MS)
+    expect(r.held).toEqual(A)
+    expect(p.log.some((e) => e.kind === 'line' && e.line.ev === 'finder-drop')).toBe(false)
+  })
+
+  it('looks on while a run is out: no new run, frames still go, the hold expires on time', async () => {
+    const p = slowFinder()
+    await p.look()
+    for (let i = 0; i < 2; i++) {
+      await p.look()
+      p.advance(100)
+      await p.finish(A)
+    }
+    const supportedAt = p.clock()
+    // This run never comes back while the test looks
+    expect((await p.look()).finderStarted).toBe(true)
+    const runs = p.runs.length
+    const looks: LookResult[] = []
+    while (p.clock() - supportedAt <= HOLD_FOR_MS + 200) {
+      p.advance(120)
+      looks.push(await p.look())
+    }
+    expect(p.runs).toHaveLength(runs)
+    expect(looks.every((l) => !l.finderStarted && l.finderOn)).toBe(true)
+    // Every look 120 ms apart sends a frame: cut while held, the whole desk once dropped
+    expect(looks.every((l) => l.frame !== null)).toBe(true)
+    const dropAt = looks.findIndex((l) => l.held === null)
+    expect(dropAt).toBeGreaterThan(0)
+    // Dropped at the first look more than HOLD_FOR_MS after the last support, run or no run
+    const t0 = supportedAt + 120 * (dropAt + 1)
+    expect(t0 - supportedAt).toBeGreaterThan(HOLD_FOR_MS)
+    expect(t0 - 120 - supportedAt).toBeLessThanOrEqual(HOLD_FOR_MS)
+    expect(looks[dropAt - 1].frame?.mode).toBe('cropped')
+    expect(looks[dropAt].frame?.mode).toBe('raw')
+    expect(looks[dropAt].log).toContainEqual({ kind: 'line', line: { ev: 'finder-drop' } })
+    // The late result steps from the dropped hold, at the time it arrives
+    p.advance(50)
+    await p.finish(A)
+    const arrivedAt = p.clock()
+    // The next look carries its line, and starts the next run
+    p.advance(30)
+    expect((await p.look()).finderStarted).toBe(true)
+    const last = p.finderRuns().at(-1)
+    expect(last?.look).toBe(looks[0].look - 1)
+    expect(last?.step).toEqual(
+      stepHold(NO_HOLD, { corners: A, here: 0.99, t: arrivedAt }, FINDER.threshold)
+    )
+  })
+})

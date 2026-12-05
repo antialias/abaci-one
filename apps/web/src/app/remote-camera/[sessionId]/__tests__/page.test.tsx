@@ -278,6 +278,21 @@ describe('remote camera page', () => {
     expect(croppedOf(await step(A, 80))).toHaveLength(1)
   })
 
+  it('goes on looking after a look fails to apply', async () => {
+    await openPage()
+    await findAbacus()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.socket.emit.mockImplementationOnce(() => {
+      throw new Error('socket gone')
+    })
+    await step(A)
+    expect(error).toHaveBeenCalledWith(
+      '[PHONE] Look failed:',
+      expect.objectContaining({ message: 'socket gone' })
+    )
+    for (let i = 0; i < 3; i++) expect(croppedOf(await step(A))).toHaveLength(1)
+  })
+
   it('stops cutting and finding when the laptop asks for raw frames', async () => {
     await openPage()
     await findAbacus()
