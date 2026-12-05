@@ -59,49 +59,81 @@ describe('ObserverVisionFeed', () => {
     })
   })
 
-  describe('detected value display (auto-detection disabled)', () => {
-    // The observer shows no reading: these tests verify it is NOT rendered.
+  describe('the reading', () => {
+    const reading = (container: HTMLElement) =>
+      container.querySelector('[data-element="vision-reading"]')
 
-    it('does not display detected value when auto-detection is disabled', () => {
+    it('shows the detected value as a number beside the badge', () => {
       const frame = createMockFrame({ detectedValue: 456, confidence: 0.87 })
-      render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
+      const { container } = render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
 
-      expect(screen.queryByText('456')).not.toBeInTheDocument()
+      expect(reading(container)).toHaveTextContent(/^456$/)
+      // Beside the badge: the same row holds both
+      const row = container.querySelector('[data-element="vision-overlay-row"]')
+      expect(row?.querySelector('[data-element="vision-badge"]')).not.toBeNull()
+      expect(row?.contains(reading(container))).toBe(true)
     })
 
-    it('does not display confidence when auto-detection is disabled', () => {
+    it('shows zero as a number', () => {
+      const frame = createMockFrame({ detectedValue: 0, confidence: 0.99 })
+      const { container } = render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
+
+      expect(reading(container)).toHaveTextContent(/^0$/)
+    })
+
+    it('is blank while the value is null', () => {
+      const frame = createMockFrame({ detectedValue: null, confidence: 0 })
+      const { container } = render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
+
+      expect(reading(container)).toBeNull()
+      expect(screen.queryByText('---')).not.toBeInTheDocument()
+    })
+
+    it('does not show the confidence', () => {
       const frame = createMockFrame({ detectedValue: 123, confidence: 0.87 })
       render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
 
       expect(screen.queryByText('87%')).not.toBeInTheDocument()
     })
 
-    it('does not display dashes when auto-detection is disabled', () => {
-      const frame = createMockFrame({ detectedValue: null, confidence: 0 })
-      render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
+    it('is dim when the frame is stale', () => {
+      const now = Date.now()
+      vi.setSystemTime(now)
 
-      expect(screen.queryByText('---')).not.toBeInTheDocument()
+      const frame = createMockFrame({ detectedValue: 42, receivedAt: now - 2000 })
+      const { container } = render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
+
+      expect(reading(container)).toHaveTextContent('42')
+      expect(reading(container)).toHaveAttribute('data-stale', 'true')
     })
 
-    it('does not display confidence when auto-detection is disabled (null value)', () => {
-      const frame = createMockFrame({ detectedValue: null, confidence: 0.95 })
-      render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
+    it('is not dim when the frame is fresh', () => {
+      const now = Date.now()
+      vi.setSystemTime(now)
 
-      expect(screen.queryByText('95%')).not.toBeInTheDocument()
+      const frame = createMockFrame({ detectedValue: 42, receivedAt: now - 100 })
+      const { container } = render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
+
+      expect(reading(container)).toHaveAttribute('data-stale', 'false')
     })
 
-    it('does not display zero value when auto-detection is disabled', () => {
-      const frame = createMockFrame({ detectedValue: 0, confidence: 0.99 })
-      render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
+    it('is not dim on an old frame while scrubbing (not live)', () => {
+      const now = Date.now()
+      vi.setSystemTime(now)
 
-      expect(screen.queryByText('99%')).not.toBeInTheDocument()
+      const frame = createMockFrame({ detectedValue: 42, receivedAt: now - 5000 })
+      const { container } = render(
+        <ObserverVisionFeed frame={frame} {...defaultProps} isLive={false} />
+      )
+
+      expect(reading(container)).toHaveAttribute('data-stale', 'false')
     })
   })
 
   describe('live/stale indicator', () => {
     // The observer shows no Live/Stale text; the data attribute still says it.
 
-    it('does not show Live/Stale text when auto-detection is disabled', () => {
+    it('does not show Live/Stale text', () => {
       const now = Date.now()
       vi.setSystemTime(now)
 
@@ -157,42 +189,15 @@ describe('ObserverVisionFeed', () => {
     })
   })
 
-  describe('edge cases (auto-detection disabled)', () => {
-    // The observer shows no reading.
-    // These tests verify the component renders without errors for edge case data.
-
-    it('renders without errors for very large detected values', () => {
+  describe('edge cases', () => {
+    it('shows very large detected values whole', () => {
       const frame = createMockFrame({ detectedValue: 99999, confidence: 1.0 })
-      render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
+      const { container } = render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
 
-      // Values are not displayed when auto-detection is disabled
-      expect(screen.queryByText('99999')).not.toBeInTheDocument()
+      expect(container.querySelector('[data-element="vision-reading"]')).toHaveTextContent(
+        /^99999$/
+      )
       expect(screen.queryByText('100%')).not.toBeInTheDocument()
-      // But image still renders
-      expect(screen.getByRole('img')).toBeInTheDocument()
-    })
-
-    it('renders without errors for various confidence values', () => {
-      const frame = createMockFrame({ detectedValue: 123, confidence: 0.876 })
-      render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
-
-      expect(screen.queryByText('88%')).not.toBeInTheDocument()
-      expect(screen.getByRole('img')).toBeInTheDocument()
-    })
-
-    it('renders without errors for confidence of exactly 1', () => {
-      const frame = createMockFrame({ detectedValue: 123, confidence: 1.0 })
-      render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
-
-      expect(screen.queryByText('100%')).not.toBeInTheDocument()
-      expect(screen.getByRole('img')).toBeInTheDocument()
-    })
-
-    it('renders without errors for confidence of exactly 0', () => {
-      const frame = createMockFrame({ detectedValue: 123, confidence: 0 })
-      render(<ObserverVisionFeed frame={frame} {...defaultProps} />)
-
-      expect(screen.queryByText('0%')).not.toBeInTheDocument()
       expect(screen.getByRole('img')).toBeInTheDocument()
     })
   })

@@ -1369,6 +1369,9 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           socket.emit('vision-scrub-frame', {
             sessionId,
             imageData: frame.imageData,
+            // The reading recorded with the frame, so scrubbing shows it too
+            detectedValue: frame.detectedValue,
+            confidence: frame.confidence,
             timestamp: frame.timestamp,
             offsetMs,
           })

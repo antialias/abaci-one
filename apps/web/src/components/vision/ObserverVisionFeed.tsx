@@ -23,7 +23,10 @@ export interface ObserverVisionFeedProps {
  * Displays the vision feed received from an observed student's session.
  *
  * Used in the SessionObserver modal when the student has abacus vision enabled.
- * Shows the processed camera feed; the reading is not shown here.
+ * Shows the processed camera feed and, beside the badge, the number the kid's
+ * screen read (`detectedValue`: its stable reading, the one that lands in the
+ * answer box). Blank until the first stable read; dimmed with the frame when
+ * the frame is stale. The server stays the only judge of an answer.
  */
 export function ObserverVisionFeed({
   frame,
@@ -36,6 +39,8 @@ export function ObserverVisionFeed({
   // Calculate age of frame for staleness indicator
   const frameAge = Date.now() - frame.receivedAt
   const isStale = isLive && frameAge > 1000 // Only show stale in live mode
+  // The kid's screen's stable reading; null until its first stable read
+  const hasReading = frame.detectedValue !== null && frame.detectedValue !== undefined
 
   // Determine if DVR is available
   const isDvrAvailable =
@@ -73,26 +78,56 @@ export function ObserverVisionFeed({
           })}
         />
 
-        {/* Vision mode badge */}
+        {/* Vision mode badge, and beside it the kid's screen's reading */}
         <div
-          data-element="vision-badge"
+          data-element="vision-overlay-row"
           className={css({
             position: 'absolute',
             top: '4px',
             left: '4px',
             display: 'flex',
             alignItems: 'center',
-            gap: 1,
-            px: 2,
-            py: 1,
-            bg: 'rgba(0, 0, 0, 0.6)',
-            borderRadius: 'md',
-            fontSize: 'xs',
-            color: 'cyan.400',
+            gap: 2,
           })}
         >
-          <span>📷</span>
-          <span>Vision</span>
+          <div
+            data-element="vision-badge"
+            className={css({
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1,
+              px: 2,
+              py: 1,
+              bg: 'rgba(0, 0, 0, 0.6)',
+              borderRadius: 'md',
+              fontSize: 'xs',
+              color: 'cyan.400',
+            })}
+          >
+            <span>📷</span>
+            <span>Vision</span>
+          </div>
+          {hasReading && (
+            <div
+              data-element="vision-reading"
+              data-stale={isStale}
+              title="What the abacus reads"
+              className={css({
+                px: 2,
+                bg: 'rgba(0, 0, 0, 0.6)',
+                borderRadius: 'md',
+                fontSize: '2xl',
+                fontWeight: 'bold',
+                fontFamily: 'mono',
+                lineHeight: '1.2',
+                color: 'white',
+                opacity: isStale ? 0.5 : 1,
+                transition: 'opacity 0.3s',
+              })}
+            >
+              {frame.detectedValue}
+            </div>
+          )}
         </div>
       </div>
 
