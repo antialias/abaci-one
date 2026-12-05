@@ -43,7 +43,8 @@ export interface RemoteCameraSession {
    * The phone's capability: the phone joins only with it. Kept here, not as a
    * hash, because the kid's screen that made the pairing asks for it again to
    * show the QR after a reload. Never logged. Absent on pairings from before
-   * this field: their phone joins without one.
+   * this field, and on those made by a kid's screen from before it: their
+   * phone joins without one.
    */
   phoneToken?: string
 }
@@ -95,13 +96,17 @@ function newPhoneToken(): string {
 
 /**
  * Create a new remote camera session, made by `createdBy` (the creating
- * viewer's user id; absent when the request had no viewer, and then the first
- * subscriber adopts it). It always carries a new phone token.
+ * viewer's user id; absent only for callers outside the route, and then the
+ * first subscriber adopts it). It carries a new phone token when `phoneToken`
+ * is asked for: a kid's screen from before the token builds its QR without
+ * one, so its pairing has none and its phone joins as before.
  */
 export async function createRemoteCameraSession({
   createdBy,
+  phoneToken = false,
 }: {
   createdBy?: string
+  phoneToken?: boolean
 } = {}): Promise<RemoteCameraSession> {
   const now = new Date()
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS)
@@ -113,7 +118,7 @@ export async function createRemoteCameraSession({
     lastActivityAt: now.toISOString(),
     phoneConnected: false,
     ...(createdBy ? { createdBy } : {}),
-    phoneToken: newPhoneToken(),
+    ...(phoneToken ? { phoneToken: newPhoneToken() } : {}),
   }
 
   const redis = getRedisClient()

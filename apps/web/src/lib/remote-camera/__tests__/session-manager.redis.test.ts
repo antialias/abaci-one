@@ -132,7 +132,8 @@ describe('remote camera sessions on Redis', () => {
   })
 
   it('stores the maker and the phone token, and an adoption is a compare-and-set', async () => {
-    const made = await createRemoteCameraSession({ createdBy: 'parent-a' })
+    const made = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+    expect(made.phoneToken).toBeTruthy()
     expect(JSON.parse(store.get(key(made.id))!.value)).toMatchObject({
       createdBy: 'parent-a',
       phoneToken: made.phoneToken,

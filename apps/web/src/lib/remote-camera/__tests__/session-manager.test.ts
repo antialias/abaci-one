@@ -69,9 +69,9 @@ describe('Remote Camera Session Manager', () => {
   })
 
   describe('who made it, and the phone token', () => {
-    it('records its maker and a new random phone token', async () => {
-      const a = await createRemoteCameraSession({ createdBy: 'parent-a' })
-      const b = await createRemoteCameraSession({ createdBy: 'parent-a' })
+    it('records its maker and, when asked, a new random phone token', async () => {
+      const a = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+      const b = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
 
       expect(a.createdBy).toBe('parent-a')
       expect(a.phoneToken).toMatch(/^[A-Za-z0-9_-]{43}$/)
@@ -82,15 +82,23 @@ describe('Remote Camera Session Manager', () => {
       })
     })
 
+    it("not asked (a kid's screen from before the token), it has no token, but keeps its maker", async () => {
+      const session = await createRemoteCameraSession({ createdBy: 'parent-a' })
+      expect(session.createdBy).toBe('parent-a')
+      expect(session).not.toHaveProperty('phoneToken')
+      expect(await getRemoteCameraSession(session.id)).not.toHaveProperty('phoneToken')
+    })
+
     it('a pairing made with no viewer names no maker (its first subscriber adopts it)', async () => {
-      const session = await createRemoteCameraSession()
+      const session = await createRemoteCameraSession({ phoneToken: true })
       expect(session.createdBy).toBeUndefined()
       expect(session.phoneToken).toBeTruthy()
     })
 
     it('never logs the token', async () => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-      const session = await createRemoteCameraSession({ createdBy: 'parent-a' })
+      const session = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+      expect(session.phoneToken).toBeTruthy()
       expect(JSON.stringify(log.mock.calls)).not.toContain(session.phoneToken)
     })
   })

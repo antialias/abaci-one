@@ -40,8 +40,12 @@ describe('useRemoteCameraSession', () => {
         expect(session?.sessionId).toBe('new-session-123')
       })
 
+      // It asks for a phone token: a POST without the flag (a kid's screen
+      // from before the token) makes a pairing with none.
       expect(mockFetch).toHaveBeenCalledWith('/api/remote-camera', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneToken: true }),
       })
     })
 

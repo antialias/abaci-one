@@ -46,6 +46,8 @@ export function useRemoteCameraSession(): UseRemoteCameraSessionReturn {
     try {
       const response = await fetch('/api/remote-camera', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneToken: true }),
       })
 
       if (!response.ok) {

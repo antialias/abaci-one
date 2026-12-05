@@ -17,15 +17,38 @@ async function viewerIdOrNull(): Promise<string | null> {
   }
 }
 
+/** Whether the POST's body asks for a phone token (`{ phoneToken: true }`). */
+async function asksForPhoneToken(request: Request): Promise<boolean> {
+  try {
+    const body: unknown = await request.json()
+    return (
+      typeof body === 'object' &&
+      body !== null &&
+      (body as { phoneToken?: unknown }).phoneToken === true
+    )
+  } catch {
+    return false
+  }
+}
+
 /**
  * POST /api/remote-camera
- * Create a new remote camera session, made by this viewer. The answer carries
- * the phone token (for the QR's fragment).
+ * Create a new remote camera session, made by this viewer (401 with none).
+ * With `{ phoneToken: true }` in the body the pairing has a phone token and
+ * the answer carries it (for the QR's fragment). Without it, as from a kid's
+ * screen opened before the token, the pairing has none and its phone joins
+ * as before.
  */
-export const POST = withAuth(async () => {
+export const POST = withAuth(async (request) => {
   try {
     const createdBy = await viewerIdOrNull()
-    const session = await createRemoteCameraSession({ createdBy: createdBy ?? undefined })
+    if (!createdBy) {
+      return NextResponse.json({ error: 'Not signed in' }, { status: 401 })
+    }
+    const session = await createRemoteCameraSession({
+      createdBy,
+      phoneToken: await asksForPhoneToken(request),
+    })
 
     return NextResponse.json({
       sessionId: session.id,
@@ -41,9 +64,10 @@ export const POST = withAuth(async () => {
 /**
  * GET /api/remote-camera?sessionId=xxx
  * Check if a session is valid and get its status.
- * - Its maker gets its phone token too (to show the QR again after a reload).
+ * - Its maker, or an admin, gets its phone token too (to show the QR again
+ *   after a reload; an admin's QR then works for any pairing).
  * - Anyone else needs the phone token, in the `x-remote-camera-token` header
- *   (the phone page), or is an admin; otherwise 403, as for a wrong token.
+ *   (the phone page); otherwise 403, as for a wrong token.
  * - A session from before the token answers anyone, as before.
  */
 export const GET = withAuth(async (request, { userRole }) => {
@@ -74,10 +98,12 @@ export const GET = withAuth(async (request, { userRole }) => {
         ? NextResponse.json(status)
         : NextResponse.json({ error: 'Invalid or expired session' }, { status: 403 })
     }
-    if (session.createdBy && session.createdBy === (await viewerIdOrNull())) {
+    if (
+      (session.createdBy && session.createdBy === (await viewerIdOrNull())) ||
+      userRole === 'admin'
+    ) {
       return NextResponse.json({ ...status, phoneToken: session.phoneToken })
     }
-    if (userRole === 'admin') return NextResponse.json(status)
     return NextResponse.json({ error: 'Invalid or expired session' }, { status: 403 })
   } catch (error) {
     console.error('Failed to get remote camera session:', error)

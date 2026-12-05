@@ -1,9 +1,10 @@
 /**
  * @vitest-environment node
  *
- * The pairing routes: creation records its maker and hands the phone token
- * out once; the status check gives the token back to the maker only, answers
- * the phone (token in a header) and refuses anyone else. The real in-memory
+ * The pairing routes: creation needs a viewer, records it as the maker and,
+ * when asked, hands the phone token out; the status check gives the token
+ * back to the maker or an admin, answers the phone (token in a header) and
+ * refuses anyone else. The real in-memory
  * session manager; the viewer and role are stubbed.
  */
 
@@ -29,7 +30,18 @@ vi.mock('@/lib/auth/withAuth', () => ({
 import { getRemoteCameraSession } from '@/lib/remote-camera/session-manager'
 import { GET, POST } from '../route'
 
-const create = () => POST(new NextRequest('http://localhost/api/remote-camera', { method: 'POST' }))
+/** The POST a kid's screen makes now: it asks for a phone token. */
+const create = () =>
+  POST(
+    new NextRequest('http://localhost/api/remote-camera', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phoneToken: true }),
+    })
+  )
+/** The POST a kid's screen opened before the token makes: no body. */
+const createOldStyle = () =>
+  POST(new NextRequest('http://localhost/api/remote-camera', { method: 'POST' }))
 const status = (sessionId: string, token?: string) =>
   GET(
     new NextRequest(`http://localhost/api/remote-camera?sessionId=${sessionId}`, {
@@ -55,11 +67,38 @@ describe('/api/remote-camera', () => {
     expect(stored).toMatchObject({ createdBy: 'kid-screen-user', phoneToken: body.phoneToken })
   })
 
-  it('POST with no viewer makes a pairing with no maker (its first subscriber adopts it)', async () => {
+  it('POST with no viewer is refused (401) and makes no pairing', async () => {
     getUserId.mockRejectedValue(new Error('No valid viewer session found'))
-    const body = await (await create()).json()
-    expect((await getRemoteCameraSession(body.sessionId))?.createdBy).toBeUndefined()
-    expect(body.phoneToken).toBeTruthy()
+    const res = await create()
+    expect(res.status).toBe(401)
+    expect(await res.json()).not.toHaveProperty('sessionId')
+    expect(globalThis.__remoteCameraSessions?.size ?? 0).toBe(0)
+    expect((await createOldStyle()).status).toBe(401)
+  })
+
+  it("an old-style POST (a kid's screen from before the token) makes a pairing with no token, maker recorded", async () => {
+    getUserId.mockResolvedValue('kid-screen-user')
+    const res = await createOldStyle()
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.phoneToken).toBeUndefined()
+    const stored = await getRemoteCameraSession(body.sessionId)
+    expect(stored?.createdBy).toBe('kid-screen-user')
+    expect(stored).not.toHaveProperty('phoneToken')
+    // Its phone, with no token in the URL, checks the pairing as before.
+    getUserId.mockResolvedValue('phone-guest')
+    expect((await status(body.sessionId)).status).toBe(200)
+  })
+
+  it('a body that is not JSON, or does not ask, gets no token', async () => {
+    getUserId.mockResolvedValue('kid-screen-user')
+    for (const body of ['not json', JSON.stringify({ phoneToken: 'yes' }), JSON.stringify(null)]) {
+      const res = await POST(
+        new NextRequest('http://localhost/api/remote-camera', { method: 'POST', body })
+      )
+      expect(res.status).toBe(200)
+      expect((await res.json()).phoneToken).toBeUndefined()
+    }
   })
 
   describe('GET', () => {
@@ -96,12 +135,18 @@ describe('/api/remote-camera', () => {
       expect((await status(sessionId, 'wrong')).status).toBe(403)
     })
 
-    it('answers an admin, without the token', async () => {
+    it("gives an admin the token too (an admin's QR works for any pairing)", async () => {
       getUserId.mockResolvedValue('an-admin')
       role.current = 'admin'
       const res = await status(sessionId)
       expect(res.status).toBe(200)
-      expect(await res.json()).not.toHaveProperty('phoneToken')
+      expect(await res.json()).toMatchObject({ sessionId, phoneToken })
+    })
+
+    it('a signed-in non-admin who is not the maker is refused', async () => {
+      getUserId.mockResolvedValue('another-parent')
+      role.current = 'user'
+      expect((await status(sessionId)).status).toBe(403)
     })
 
     it('an old pairing (no token) answers anyone, as before', async () => {

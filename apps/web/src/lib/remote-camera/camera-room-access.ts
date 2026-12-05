@@ -19,6 +19,12 @@
  *
  * The viewer is the socket's verified one (`socket.data.viewer`); the token
  * is compared in constant time and never logged.
+ *
+ * What this buys: a pairing id alone no longer lets anyone join, watch or
+ * steer; a forged creator cookie still can, until rotation. The token is no
+ * stronger than the maker's cookie, because GET /api/remote-camera gives it
+ * to whoever presents the maker's identity, and that cookie is signed with
+ * AUTH_SECRET.
  */
 
 import { createHash, timingSafeEqual } from 'node:crypto'
