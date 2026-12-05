@@ -22,6 +22,9 @@
  */
 
 [data-component="practice-shell"] [data-section="problem-area"] [data-element="problem-container"] {
+  /* The light's box: most kinds' containers are static, which hung the light
+     on the nearest positioned ancestor (Counting by's sliding track) */
+  position: relative;
   isolation: isolate;
   --fl-radius: 14px;
   /* Reaches grow on a tablet, whose problem is bigger */
