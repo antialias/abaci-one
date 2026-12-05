@@ -128,4 +128,58 @@ describe('the worker start', () => {
     expect(b.posted).toEqual([{ type: 'unsupported', reason: 'no OffscreenCanvas in a worker' }])
     expect(load).not.toHaveBeenCalled()
   })
+
+  it('answers unsupported when making an OffscreenCanvas throws', async () => {
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        constructor() {
+          throw new Error('not in this worker')
+        }
+      }
+    )
+    const { scope: s, posted } = scope()
+    const load = vi.fn()
+    const started = await startPhonePipelineWorker(s, {
+      loadTensorFlow: load,
+      createPipeline: vi.fn(),
+    })
+    expect(started).toBeNull()
+    expect(posted).toEqual([
+      { type: 'unsupported', reason: 'OffscreenCanvas failed in a worker: not in this worker' },
+    ])
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('answers unsupported when making the probe tensor throws', async () => {
+    const { scope: s, posted } = scope()
+    const { tf } = fakeTf()
+    const throwing = {
+      ...tf,
+      tensor1d: () => {
+        throw new Error('no texture')
+      },
+    } as unknown as TensorFlowProbe
+    const started = await startPhonePipelineWorker(s, {
+      loadTensorFlow: async () => throwing,
+      createPipeline: vi.fn(),
+    })
+    expect(started).toBeNull()
+    expect(posted).toEqual([{ type: 'unsupported', reason: 'WebGL check failed: no texture' }])
+  })
+
+  it('answers unsupported when making the pipeline throws', async () => {
+    const { scope: s, posted } = scope()
+    const { tf } = fakeTf()
+    const started = await startPhonePipelineWorker(s, {
+      loadTensorFlow: async () => tf,
+      createPipeline: () => {
+        throw new Error('no encoder')
+      },
+    })
+    expect(started).toBeNull()
+    expect(posted).toEqual([
+      { type: 'unsupported', reason: 'the worker did not start: no encoder' },
+    ])
+  })
 })

@@ -228,6 +228,8 @@ export default function RemoteCameraPage() {
       onFallback: ({ pipeline, reason }) => {
         // The page's pipeline numbers its looks from 1 again
         finderSrcRef.current.clear()
+        // The worker's wakes are gone with it: the page's pipeline looks on the next frame
+        nextLookRef.current.woken = true
         trialLogRef.current?.line({ ev: 'pipeline', pipeline, reason })
       },
       onWake: () => {
@@ -398,6 +400,9 @@ export default function RemoteCameraPage() {
           apply(result, grabMs)
         })
         .catch((err) => {
+          // Look again on the next frame: a failed look may leave no due time and no wake coming
+          // (a stopped loop asks for no next frame, so a closed pipeline still ends it)
+          next.woken = true
           // A look the page's own leaving cut short (the pipeline closed) is no failure
           if (!stopped) console.error('[PHONE] Look failed:', err)
         })

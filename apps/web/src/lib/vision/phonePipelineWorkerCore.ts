@@ -35,15 +35,16 @@ const why = (err: unknown) => (err instanceof Error ? err.message : String(err))
 const PROBE_IN = [1, 2, 3]
 const PROBE_OUT = [3, 5, 7]
 
-/** Null when TensorFlow.js computes on WebGL here; else why not */
+/** Null when TensorFlow.js computes on WebGL here; else why not (a throw included) */
 export async function probeWebgl(tf: TensorFlowProbe): Promise<string | null> {
-  const backend = tf.getBackend()
-  if (backend !== 'webgl') return `TensorFlow.js runs on ${backend}, not WebGL`
-  const x = tf.tensor1d(PROBE_IN)
-  let y: ReturnType<TensorFlowProbe['add']> | null = null
+  const made: { dispose(): void }[] = []
   try {
+    const backend = tf.getBackend()
+    if (backend !== 'webgl') return `TensorFlow.js runs on ${backend}, not WebGL`
+    const x = tf.tensor1d(PROBE_IN)
+    made.push(x)
     const sum = tf.tidy(() => tf.add(tf.mul(x, 2), 1))
-    y = sum
+    made.push(sum)
     const got = Array.from(await sum.data())
     if (got.length !== PROBE_OUT.length || got.some((v, i) => v !== PROBE_OUT[i])) {
       return `WebGL computed ${got.join(',')} for ${PROBE_OUT.join(',')}`
@@ -52,19 +53,22 @@ export async function probeWebgl(tf: TensorFlowProbe): Promise<string | null> {
   } catch (err) {
     return `WebGL check failed: ${why(err)}`
   } finally {
-    x.dispose()
-    y?.dispose()
+    for (const t of made) t.dispose()
   }
 }
 
 /** Whether this worker can draw and JPEG off the page */
 function offscreenReason(): string | null {
   if (typeof OffscreenCanvas === 'undefined') return 'no OffscreenCanvas in a worker'
-  const probe = new OffscreenCanvas(1, 1)
-  if (!probe.getContext('2d') || typeof probe.convertToBlob !== 'function') {
-    return 'no OffscreenCanvas 2D or JPEG in a worker'
+  try {
+    const probe = new OffscreenCanvas(1, 1)
+    if (!probe.getContext('2d') || typeof probe.convertToBlob !== 'function') {
+      return 'no OffscreenCanvas 2D or JPEG in a worker'
+    }
+    return null
+  } catch (err) {
+    return `OffscreenCanvas failed in a worker: ${why(err)}`
   }
-  return null
 }
 
 /** Start answering on this scope; resolves with the pipeline, or null when unsupported */
@@ -92,7 +96,10 @@ export function startPhonePipelineWorker(
     const pipeline = deps.createPipeline(() => post({ type: 'wake' }))
     post({ type: 'ready' })
     return pipeline
-  })()
+  })().catch((err) =>
+    // Whatever else throws on the way: the page must hear an answer, or it waits for good
+    unsupported(`the worker did not start: ${why(err)}`)
+  )
 
   scope.onmessage = (event: MessageEvent) => {
     const look = decodeLook(event.data)

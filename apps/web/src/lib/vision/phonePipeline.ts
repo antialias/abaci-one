@@ -192,7 +192,9 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
     quad: QuadCorners,
     pixels: RgbaPicture
   ): { columns: number; corners: QuadCorners } | undefined => {
-    if (!counter && !counterLoading) {
+    // A load that gave nothing is asked again only once its retry is due (its loader remembers
+    // the failure till then): asking on every frame before that would change nothing
+    if (!counter && !counterLoading && now() >= counterRetryAt) {
       counterLoading = true
       deps
         .loadColumnCounter()
@@ -200,11 +202,14 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
           counter = loaded
           if (!loaded) counterRetryAt = now() + RETRY_AFTER_FAILURE_MS
         })
+        .catch((err) => {
+          console.error('[PHONE] Column counter load failed:', err)
+          counterRetryAt = now() + RETRY_AFTER_FAILURE_MS
+        })
         .finally(() => {
           counterLoading = false
-          // Only a model loaded changes the next look (a load that gave nothing is asked again
-          // when its retry is due, or by any look before that, as the loader remembers it)
-          if (counter) wake()
+          // Loaded or not: the next look uses the model, or learns when to ask for it again
+          wake()
         })
     }
     const running = counter
@@ -327,7 +332,9 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
   const look = async (pixels: RgbaPicture, send: SendWanted): Promise<LookResult> => {
     const id = ++lookCount
 
-    if (!finder && !finderLoading) {
+    // A load that gave nothing is asked again only once its retry is due (its loader remembers
+    // the failure till then): asking on every frame before that would change nothing
+    if (!finder && !finderLoading && now() >= finderRetryAt) {
       finderLoading = true
       deps
         .loadFrameFinder()
@@ -335,11 +342,14 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
           finder = loaded
           if (!loaded) finderRetryAt = now() + RETRY_AFTER_FAILURE_MS
         })
+        .catch((err) => {
+          console.error('[PHONE] Frame finder load failed:', err)
+          finderRetryAt = now() + RETRY_AFTER_FAILURE_MS
+        })
         .finally(() => {
           finderLoading = false
-          // Only a model loaded changes the next look (a load that gave nothing is asked again
-          // when its retry is due, or by any look before that, as the loader remembers it)
-          if (finder) wake()
+          // Loaded or not: the next look uses the model, or learns when to ask for it again
+          wake()
         })
     }
     const finderOn = finder !== null

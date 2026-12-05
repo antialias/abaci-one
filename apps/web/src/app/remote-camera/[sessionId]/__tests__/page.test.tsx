@@ -8,6 +8,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RETRY_AFTER_FAILURE_MS } from '@/lib/vision/activeModel'
 import type { CalibrationGrid, QuadCorners } from '@/types/vision'
 
 const h = vi.hoisted(() => ({
@@ -34,6 +35,12 @@ const h = vi.hoisted(() => ({
   grabs: 0,
   /** While true, the fake client's looks wait until it is closed */
   holdLooks: false,
+  /** While true, the fake client answers as a worker whose finder is out: nothing, no due time */
+  fakeWorker: false,
+  workerLooks: 0,
+  /** This many looks fail first */
+  failLooks: 0,
+  onWake: undefined as undefined | (() => void),
   /** The plain 300 × 400 cut, and the slot canvas */
   cutQuad: vi.fn(),
   cutSlotCanvas: vi.fn(),
@@ -100,16 +107,37 @@ vi.mock('@/lib/vision/phonePipelineClient', async (importOriginal) => {
     ) => {
       h.clients += 1
       h.onFallback = options.onFallback
+      h.onWake = options.onWake
       const page = real.createPagePhonePipeline(options.onWake)
       let waiting: ((error: Error) => void) | null = null
       return {
         chosen: Promise.resolve(h.choice),
-        look: (...args: Parameters<typeof page.look>) =>
-          h.holdLooks
-            ? new Promise<never>((_resolve, reject) => {
-                waiting = reject
-              })
-            : page.look(...args),
+        look: (...args: Parameters<typeof page.look>) => {
+          if (h.holdLooks) {
+            return new Promise<never>((_resolve, reject) => {
+              waiting = reject
+            })
+          }
+          if (h.failLooks > 0) {
+            h.failLooks -= 1
+            return Promise.reject(new Error('the look failed'))
+          }
+          if (h.fakeWorker) {
+            h.workerLooks += 1
+            return Promise.resolve({
+              look: h.workerLooks,
+              held: null,
+              cut: null,
+              count: null,
+              frame: null,
+              finderOn: true,
+              finderStarted: false,
+              log: [],
+              nextInMs: null,
+            })
+          }
+          return page.look(...args)
+        },
         close: () => {
           h.closes += 1
           waiting?.(new Error('closed'))
@@ -224,6 +252,10 @@ describe('remote camera page', () => {
     h.finderGate = null
     h.grabs = 0
     h.holdLooks = false
+    h.fakeWorker = false
+    h.workerLooks = 0
+    h.failLooks = 0
+    h.onWake = undefined
     h.counterLoads = []
     h.counterAsks = 0
     h.choice = { pipeline: 'worker', reason: 'ready' }
@@ -319,8 +351,13 @@ describe('remote camera page', () => {
     h.counterLoads = [null, counter]
     await openPage()
     await findAbacus()
-    // The first ask failed; the page asks again on a later frame (the loader decides when)
-    expect(h.counterAsks).toBeGreaterThanOrEqual(2)
+    // The first ask gave nothing; the page asks again once its retry is due (the real loader
+    // answers from memory before that), the abacus held all along
+    expect(h.counterAsks).toBe(1)
+    const failedAt = clock
+    for (let i = 0; i < 100 && h.counterAsks < 2; i++) await step(A, 400)
+    expect(h.counterAsks).toBe(2)
+    expect(clock - failedAt).toBeGreaterThanOrEqual(RETRY_AFTER_FAILURE_MS - 400)
     let sent: { mode: string; columns?: number; columnsBy?: string }[] = []
     for (let i = 0; i < 4; i++) sent = await step(A, 400)
     expect(h.runCounter).toHaveBeenCalled()
@@ -381,6 +418,44 @@ describe('remote camera page', () => {
     })
     expect(h.closes).toBe(1)
     expect(error).not.toHaveBeenCalledWith('[PHONE] Look failed:', expect.anything())
+  })
+
+  it('looks in the page after the worker falls back while the page waits for its wake', async () => {
+    h.fakeWorker = true
+    await openPage()
+    // The worker's last answer: nothing due, its wake to come
+    for (let i = 0; i < 3; i++) await step(null)
+    const grabs = h.grabs
+    expect(h.workerLooks).toBeGreaterThan(0)
+    expect(h.findRuns).toBe(0)
+    // The worker fails: no wake will come from it
+    act(() => {
+      h.fakeWorker = false
+      h.onFallback?.({ pipeline: 'page', reason: 'worker error: lost' })
+    })
+    await step(null)
+    expect(h.grabs).toBe(grabs + 1)
+    // The page's pipeline answers: its finder loads and runs
+    for (let i = 0; i < 3; i++) await step(null)
+    expect(h.findRuns).toBeGreaterThan(0)
+  })
+
+  it('looks again on the next frame after a look fails, when nothing else was due', async () => {
+    h.fakeWorker = true
+    await openPage()
+    await step(null)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const grabs = h.grabs
+    h.failLooks = 1
+    // A wake: this look fails
+    act(() => h.onWake?.())
+    await step(null)
+    expect(h.grabs).toBe(grabs + 1)
+    expect(error).toHaveBeenCalledWith('[PHONE] Look failed:', expect.anything())
+    // The next frame is grabbed and looked at again
+    await step(null)
+    expect(h.grabs).toBe(grabs + 2)
+    expect(h.workerLooks).toBeGreaterThan(1)
   })
 
   it('goes on looking after a look fails to apply', async () => {
