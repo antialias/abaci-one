@@ -177,10 +177,10 @@ export const arithmeticKind: PartKind<
     const problem = t.payload.problem as SlotResult['problem'] | undefined
     if (!problem || !Array.isArray(problem.terms)) return 'a problem'
     const line = formatProblemExpression(problem.terms, problem.answer)
-    // A Flash try that used Watch again says so (A43)
-    return t.payload.presentation === FLASH_ANZAN && flashAgainOf(t.payload) !== undefined
-      ? `${line} after watching again`
-      : line
+    // A Flash try that used Watch again says so, and how often (A43.1)
+    const again = t.payload.presentation === FLASH_ANZAN ? flashAgainOf(t.payload) : undefined
+    if (again === undefined) return line
+    return again === 1 ? `${line} after watching again` : `${line} after watching again ${again} times`
   },
 
   // The song's story of a try (K5b): the problem the row answered, the kid's

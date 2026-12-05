@@ -21,8 +21,7 @@ export interface LadderRule {
 /**
  * A first try's credit toward the ladder: right (`true`, 1) or wrong
  * (`false`, 0), or a part of a right try, a number from 0 to 1 (Read the
- * abacus's right try that looked again is 0.5, A38; Flash's that watched
- * again, A43). Any credit above 0 is a
+ * abacus's right try that looked again is 0.5, A38). Any credit above 0 is a
  * right try (`wasRight`); only a wrong try has none.
  */
 export type FirstTryCredit = boolean | number

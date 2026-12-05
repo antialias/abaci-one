@@ -1,9 +1,8 @@
 /**
  * Flash's Watch again (A43), its pure pieces: the observations the screen
  * sends (`again` only above 0), the server's count (an integer held to 99,
- * anything else dropped), the report line, Flash's history credit (0.5 and
- * 0, Listening's still booleans) and the ladder over it (up on credit,
- * never down for right answers).
+ * anything else dropped), the report line with the count, and Flash's
+ * history: a try that watched again is right or wrong as judged (A43.1).
  */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -19,7 +18,7 @@ vi.mock('@/lib/feature-flags', () => ({
 const { arithmeticKind } = await import('../../../server')
 const { flashPayloadOf } = await import('../server')
 const { flashAgainOf } = await import('../presentation')
-const { flashCreditOf, flashLevelSessionsOf } = await import('../history')
+const { flashLevelSessionsOf } = await import('../history')
 const { flashObservedOf } = await import('../browser/FlashItemView')
 const { listeningLevelSessionsOf } = await import('../../listening/history')
 const { nextLevel } = await import('../../../../ladder')
@@ -94,10 +93,16 @@ describe('the report line', () => {
       payload: { kind: 'arithmetic', problem, ...payload },
     })
 
-  it('adds "after watching again" to a Flash try that used it', () => {
+  it('adds "after watching again", and how many times, to a Flash try that used it', () => {
     const plain = line({ presentation: 'flash_anzan' })
     expect(plain).not.toContain('again')
-    expect(line({ presentation: 'flash_anzan', again: 2 })).toBe(`${plain} after watching again`)
+    expect(line({ presentation: 'flash_anzan', again: 1 })).toBe(`${plain} after watching again`)
+    expect(line({ presentation: 'flash_anzan', again: 3 })).toBe(
+      `${plain} after watching again 3 times`
+    )
+    expect(line({ presentation: 'flash_anzan', again: 500 })).toBe(
+      `${plain} after watching again 99 times`
+    )
   })
 
   it('says nothing more for another presentation or a malformed count', () => {
@@ -139,11 +144,7 @@ function row(
 }
 
 describe('the history', () => {
-  it('Flash: a right try that watched again is 0.5, a wrong one 0; the rest as judged', () => {
-    expect(flashCreditOf(true, { again: 1 })).toBe(0.5)
-    expect(flashCreditOf(false, { again: 3 })).toBe(0)
-    expect(flashCreditOf(true, {})).toBe(true)
-    expect(flashCreditOf(false, {})).toBe(false)
+  it('Flash: a try that watched again is right or wrong as judged (A43.1)', () => {
     const [session] = flashLevelSessionsOf([
       row('flash_anzan', [
         { right: true },
@@ -152,7 +153,7 @@ describe('the history', () => {
         { right: false },
       ]),
     ])
-    expect(session.firstTries).toEqual([true, 0.5, 0, false])
+    expect(session.firstTries).toEqual([true, true, false, false])
   })
 
   it('Listening keeps booleans, whatever its payload says', () => {
@@ -163,30 +164,20 @@ describe('the history', () => {
   })
 })
 
-describe('the ladder over Flash credit (A38.2)', () => {
+describe('the ladder: Watch again changes nothing (A43.1)', () => {
   const levelAfter = (tries: Array<{ right: boolean; again?: number }>) =>
     nextLevel(flashLevelSessionsOf([row('flash_anzan', tries)]), 1, FLASH_STEPS)
   const right = (n: number) => Array.from({ length: n }, () => ({ right: true }))
   const afterAgain = (n: number) => Array.from({ length: n }, () => ({ right: true, again: 1 }))
   const wrong = (n: number) => Array.from({ length: n }, () => ({ right: false }))
 
-  it('moves up on credit: 8 right and 2 right after Watch again is 9', () => {
-    expect(levelAfter([...right(8), ...afterAgain(2)])).toBe(4)
-    // 7 + 1.5 = 8.5: holds
-    expect(levelAfter([...right(7), ...afterAgain(3)])).toBe(3)
-  })
-
-  it('never moves a kid down for right answers, however many watched again', () => {
-    expect(levelAfter(afterAgain(10))).toBe(3)
-    expect(levelAfter([...afterAgain(6), ...wrong(4)])).toBe(3)
-    // Only wrong answers move down: 5 right after Watch again and 5 wrong is 5 right
-    expect(levelAfter([...afterAgain(5), ...wrong(5)])).toBe(2)
+  it('moves up, holds and moves down as it would without it', () => {
     for (let n = 0; n <= 10; n++) {
       expect(levelAfter([...afterAgain(n), ...wrong(10 - n)])).toBe(
-        levelAfter([...right(n), ...wrong(10 - n)]) === 4
-          ? 3
-          : levelAfter([...right(n), ...wrong(10 - n)])
+        levelAfter([...right(n), ...wrong(10 - n)])
       )
     }
+    expect(levelAfter(afterAgain(10))).toBe(4)
+    expect(levelAfter([...right(8), ...afterAgain(2)])).toBe(4)
   })
 })
