@@ -75,12 +75,12 @@
     radial-gradient(closest-side, #000 25%, rgb(0 0 0 / 0.5) 60%, transparent 100%),
     linear-gradient(#000 0 0);
   -webkit-mask-clip: border-box, content-box;
-  -webkit-mask-composite: xor;
+  -webkit-mask-composite: source-out;
   mask-image:
     radial-gradient(closest-side, #000 25%, rgb(0 0 0 / 0.5) 60%, transparent 100%),
     linear-gradient(#000 0 0);
   mask-clip: border-box, content-box;
-  mask-composite: exclude;
+  mask-composite: subtract;
   filter: blur(5px);
   opacity: 0;
 }
