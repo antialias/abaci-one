@@ -16,6 +16,11 @@ export interface UsePhoneCameraReturn {
   isLoading: boolean
   /** Error message if camera failed */
   error: string | null
+  /**
+   * Camera permission was refused. Nothing asks again by itself after that (no
+   * getUserMedia loop): only start() (the retry button) does.
+   */
+  isPermissionDenied: boolean
   /** Current facing mode */
   facingMode: 'user' | 'environment'
   /** Whether torch is currently on */
@@ -36,6 +41,13 @@ export interface UsePhoneCameraReturn {
   setTorch: (on: boolean) => Promise<void>
 }
 
+/** True when there is no stream or its video track has ended (the phone slept, the OS took it) */
+export function isStreamDead(stream: MediaStream | null): boolean {
+  if (!stream) return true
+  const tracks = stream.getVideoTracks()
+  return tracks.length === 0 || tracks.every((track) => track.readyState === 'ended')
+}
+
 /**
  * Hook for managing phone camera with flip and torch support
  *
@@ -51,6 +63,21 @@ export function usePhoneCamera(options: UsePhoneCameraOptions = {}): UsePhoneCam
   const [isTorchOn, setIsTorchOn] = useState(false)
   const [isTorchAvailable, setIsTorchAvailable] = useState(false)
   const [availableDevices, setAvailableDevices] = useState<MediaDeviceInfo[]>([])
+  const [isPermissionDenied, setIsPermissionDenied] = useState(false)
+
+  // For the restart on visibility and track end, which run outside React's render
+  const streamRef = useRef<MediaStream | null>(null)
+  const loadingRef = useRef(false)
+  const deniedRef = useRef(false)
+  const facingModeRef = useRef(facingMode)
+  /** The camera was started (and not stopped): a dead track is then brought back */
+  const wantedRef = useRef(false)
+  useEffect(() => {
+    streamRef.current = stream
+  }, [stream])
+  useEffect(() => {
+    facingModeRef.current = facingMode
+  }, [facingMode])
 
   // Track if component is mounted
   const isMountedRef = useRef(true)
@@ -107,6 +134,8 @@ export function usePhoneCamera(options: UsePhoneCameraOptions = {}): UsePhoneCam
    */
   const startCamera = useCallback(
     async (targetFacingMode: 'user' | 'environment') => {
+      wantedRef.current = true
+      loadingRef.current = true
       setIsLoading(true)
       setError(null)
 
@@ -154,6 +183,9 @@ export function usePhoneCamera(options: UsePhoneCameraOptions = {}): UsePhoneCam
         const videoDevices = devices.filter((device) => device.kind === 'videoinput')
         setAvailableDevices(videoDevices)
 
+        streamRef.current = newStream
+        deniedRef.current = false
+        setIsPermissionDenied(false)
         setStream(newStream)
         setFacingMode(targetFacingMode)
         setError(null)
@@ -164,6 +196,8 @@ export function usePhoneCamera(options: UsePhoneCameraOptions = {}): UsePhoneCam
 
         if (err instanceof Error) {
           if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+            deniedRef.current = true
+            setIsPermissionDenied(true)
             setError('Camera permission denied. Please allow camera access.')
           } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
             setError('No camera found on this device.')
@@ -186,6 +220,7 @@ export function usePhoneCamera(options: UsePhoneCameraOptions = {}): UsePhoneCam
               const torchAvailable = videoTrack ? checkTorchAvailability(videoTrack) : false
               setIsTorchAvailable(torchAvailable)
 
+              streamRef.current = fallbackStream
               setStream(fallbackStream)
               setError(null)
               return
@@ -199,6 +234,7 @@ export function usePhoneCamera(options: UsePhoneCameraOptions = {}): UsePhoneCam
           setError('Unknown camera error occurred.')
         }
       } finally {
+        loadingRef.current = false
         if (isMountedRef.current) {
           setIsLoading(false)
         }
@@ -218,9 +254,45 @@ export function usePhoneCamera(options: UsePhoneCameraOptions = {}): UsePhoneCam
    * Stop the camera
    */
   const stop = useCallback(() => {
+    wantedRef.current = false
     stopStream()
     setError(null)
   }, [stopStream])
+
+  /**
+   * Bring the camera back when its track is dead and the page is shown: after the phone slept or
+   * another app took the camera. Never after a permission denial (that waits for start()).
+   */
+  const restartIfDead = useCallback(() => {
+    if (!isMountedRef.current || !wantedRef.current) return
+    if (loadingRef.current || deniedRef.current) return
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+    if (!isStreamDead(streamRef.current)) return
+    void startCamera(facingModeRef.current)
+  }, [startCamera])
+  const restartIfDeadRef = useRef(restartIfDead)
+  useEffect(() => {
+    restartIfDeadRef.current = restartIfDead
+  }, [restartIfDead])
+
+  // The video track ends when the OS takes the camera (the phone locked, a call): restart it,
+  // now if the page is shown, else when it is shown again (below)
+  useEffect(() => {
+    const track = stream?.getVideoTracks()[0]
+    if (!track) return
+    const onEnded = () => restartIfDeadRef.current()
+    track.addEventListener('ended', onEnded)
+    return () => track.removeEventListener('ended', onEnded)
+  }, [stream])
+
+  // The page shown again (the phone woke, the tab came back): restart a dead camera
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') restartIfDeadRef.current()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
 
   /**
    * Flip between front and back camera
@@ -277,6 +349,7 @@ export function usePhoneCamera(options: UsePhoneCameraOptions = {}): UsePhoneCam
     stream,
     isLoading,
     error,
+    isPermissionDenied,
     facingMode,
     isTorchOn,
     isTorchAvailable,

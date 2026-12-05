@@ -19,6 +19,9 @@ const h = vi.hoisted(() => ({
   },
   stream: {},
   noop: () => {},
+  /** The camera hook's state (each test may change it) */
+  camera: { isLoading: false, error: null as string | null, isPermissionDenied: false },
+  startCamera: vi.fn(),
   video: null as unknown as HTMLVideoElement,
   /** Where the finder places the abacus in the current frame, or null for none in view */
   visible: null as unknown,
@@ -31,14 +34,15 @@ vi.mock('next/navigation', () => ({ useParams: () => ({ sessionId: 'camera-sessi
 vi.mock('socket.io-client', () => ({ io: () => h.socket }))
 vi.mock('@/hooks/usePhoneCamera', () => ({
   usePhoneCamera: () => ({
-    isLoading: false,
-    error: null,
+    isLoading: h.camera.isLoading,
+    error: h.camera.error,
+    isPermissionDenied: h.camera.isPermissionDenied,
     stream: h.stream,
     facingMode: 'environment',
     isTorchOn: false,
     isTorchAvailable: false,
     availableDevices: [],
-    start: h.noop,
+    start: h.startCamera,
     stop: h.noop,
     flipCamera: h.noop,
     toggleTorch: h.noop,
@@ -145,6 +149,8 @@ describe('remote camera page', () => {
     clock = 10_000
     let nextId = 1
     h.visible = null
+    h.stream = {}
+    h.camera = { isLoading: false, error: null, isPermissionDenied: false }
     h.grid = null
     h.findRuns = 0
     h.rectify.mockReturnValue('cut')
@@ -260,5 +266,117 @@ describe('remote camera page', () => {
     // And it keeps sending the whole picture, rather than falling silent
     for (const frames of later) expect(frames).toEqual([expect.objectContaining({ mode: 'raw' })])
     expect(cropBy()).toBe('none')
+  })
+})
+
+describe('remote camera page: staying awake, and a denied camera', () => {
+  let visibility: DocumentVisibilityState = 'visible'
+  const setVisibility = (state: DocumentVisibilityState) => {
+    visibility = state
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  }
+  const wakeRequest = vi.fn()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    visibility = 'visible'
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+    h.stream = {}
+    h.camera = { isLoading: false, error: null, isPermissionDenied: false }
+    h.video = document.createElement('video')
+    Object.defineProperties(h.video, {
+      readyState: { value: 4 },
+      videoWidth: { value: 1280 },
+      videoHeight: { value: 720 },
+    })
+    wakeRequest.mockReset()
+    wakeRequest.mockImplementation(async () => {
+      const sentinel = new EventTarget() as EventTarget & { release: () => Promise<void> }
+      sentinel.release = async () => {}
+      return sentinel
+    })
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: { request: wakeRequest },
+    })
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }))
+    )
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: () => {},
+      getImageData: (_x: number, _y: number, width: number, height: number) => ({
+        width,
+        height,
+        data: new Uint8ClampedArray(4),
+      }),
+    } as unknown as null)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/jpeg;base64,desk'
+    )
+  })
+
+  afterEach(() => {
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined })
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps the screen on while streaming', async () => {
+    await openPage()
+    await act(async () => {})
+    expect(wakeRequest).toHaveBeenCalledWith('screen')
+  })
+
+  it('tells the laptop the phone is away when hidden, and joins again when shown', async () => {
+    await openPage()
+    h.socket.emit.mockClear()
+    setVisibility('hidden')
+    expect(h.socket.emit).toHaveBeenCalledWith('remote-camera:leave', {
+      sessionId: 'camera-session',
+    })
+    setVisibility('visible')
+    expect(h.socket.emit).toHaveBeenCalledWith('remote-camera:join', {
+      sessionId: 'camera-session',
+    })
+  })
+
+  it('after a denial, does not ask for the camera again by itself; the retry button does', async () => {
+    h.stream = null as unknown as object
+    h.camera = { isLoading: true, error: null, isPermissionDenied: false }
+    const view = render(<RemoteCameraPage />)
+    act(() => h.socket.on.mock.calls.find(([name]) => name === 'connect')?.[1]())
+    await waitFor(() =>
+      expect(h.socket.emit).toHaveBeenCalledWith('remote-camera:join', {
+        sessionId: 'camera-session',
+      })
+    )
+    expect(h.startCamera).not.toHaveBeenCalled() // still loading
+
+    // The request ends in a denial: loading stops, the error stands
+    h.camera = { isLoading: false, error: 'Camera permission denied.', isPermissionDenied: true }
+    view.rerender(<RemoteCameraPage />)
+    view.rerender(<RemoteCameraPage />)
+    expect(h.startCamera).not.toHaveBeenCalled()
+
+    // Shown as a picture, with a retry button
+    const picture = document.querySelector('[data-element="camera-error"] [data-phone-state]')
+    expect(picture?.getAttribute('data-phone-state')).toBe('denied')
+    act(() => {
+      ;(document.querySelector('[data-action="retry-camera"]') as HTMLButtonElement).click()
+    })
+    expect(h.startCamera).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks for the camera once on connecting', async () => {
+    h.stream = null as unknown as object
+    render(<RemoteCameraPage />)
+    act(() => h.socket.on.mock.calls.find(([name]) => name === 'connect')?.[1]())
+    await waitFor(() => expect(h.startCamera).toHaveBeenCalledTimes(1))
   })
 })
