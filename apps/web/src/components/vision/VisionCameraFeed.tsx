@@ -24,7 +24,7 @@ export interface VisionCameraFeedProps {
   rectifiedCanvasRef?: (el: HTMLCanvasElement | null) => void
   /** Called when video metadata is loaded (provides dimensions) */
   onVideoReady?: (width: number, height: number) => void
-  /** Children rendered over the video (e.g., CalibrationOverlay) */
+  /** Children rendered over the video (e.g., CalibrationQuadEditor) */
   children?: ReactNode
   /** Number of abacus columns (used for fixed aspect ratio in rectified view) */
   columnCount?: number
@@ -428,7 +428,7 @@ export function VisionCameraFeed({
           </div>
         )}
 
-      {/* Children (e.g., CalibrationOverlay during calibration) */}
+      {/* Children (e.g., the phone page's CalibrationQuadEditor) */}
       {children}
     </div>
   )

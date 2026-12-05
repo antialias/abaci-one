@@ -1046,7 +1046,10 @@ export function PracticeClient({
         startVisionRecording()
       }
 
-      sendVisionFrame(frame.imageData, frame.detectedValue, frame.confidence)
+      sendVisionFrame(frame.imageData, frame.detectedValue, frame.confidence, {
+        source: frame.source,
+        pipeline: frame.pipeline,
+      })
     })
 
     return () => {

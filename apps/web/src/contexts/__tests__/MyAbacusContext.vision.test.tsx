@@ -93,12 +93,6 @@ describe('MyAbacusContext - vision functionality', () => {
       expect(result.current.visionConfig.cameraDeviceId).toBeNull()
     })
 
-    it('starts with null calibration', () => {
-      const { result } = renderHook(() => useMyAbacus(), { wrapper })
-
-      expect(result.current.visionConfig.calibration).toBeNull()
-    })
-
     it('starts with null remoteCameraSessionId', () => {
       const { result } = renderHook(() => useMyAbacus(), { wrapper })
 
@@ -210,44 +204,6 @@ describe('MyAbacusContext - vision functionality', () => {
         'abacus-vision-config',
         expect.stringContaining('"cameraDeviceId":"camera-abc"')
       )
-    })
-  })
-
-  describe('setVisionCalibration', () => {
-    it('sets calibration grid', () => {
-      const { result } = renderHook(() => useMyAbacus(), { wrapper })
-
-      const calibration = {
-        roi: { x: 10, y: 20, width: 200, height: 100 },
-        columnCount: 5,
-        columnDividers: [0.2, 0.4, 0.6, 0.8],
-        rotation: 0,
-      }
-
-      act(() => {
-        result.current.setVisionCalibration(calibration)
-      })
-
-      expect(result.current.visionConfig.calibration).toEqual(calibration)
-    })
-
-    it('clears calibration when set to null', () => {
-      const { result } = renderHook(() => useMyAbacus(), { wrapper })
-
-      act(() => {
-        result.current.setVisionCalibration({
-          roi: { x: 0, y: 0, width: 100, height: 100 },
-          columnCount: 5,
-          columnDividers: [],
-          rotation: 0,
-        })
-      })
-
-      act(() => {
-        result.current.setVisionCalibration(null)
-      })
-
-      expect(result.current.visionConfig.calibration).toBeNull()
     })
   })
 
@@ -427,7 +383,7 @@ describe('MyAbacusContext - vision functionality', () => {
   })
 
   describe('localStorage persistence', () => {
-    it('loads saved config from localStorage on mount', () => {
+    it('loads saved config from localStorage on mount, and drops an old calibration grid', () => {
       const savedConfig = {
         enabled: false, // Always starts disabled per the code logic
         cameraDeviceId: 'saved-camera',
@@ -448,6 +404,8 @@ describe('MyAbacusContext - vision functionality', () => {
       expect(result.current.visionConfig.cameraDeviceId).toBe('saved-camera')
       // Note: enabled is always false on load per the implementation
       expect(result.current.visionConfig.enabled).toBe(false)
+      // An older page's marker calibration is read and ignored
+      expect(result.current.visionConfig).not.toHaveProperty('calibration')
     })
 
     it('handles corrupted localStorage gracefully', () => {

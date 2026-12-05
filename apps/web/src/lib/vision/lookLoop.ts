@@ -10,9 +10,13 @@
  * checked on the loop's animation frames.
  *
  * Wakes: the client's `onWake` (a run or a load ended) and `onFallback` (the worker failed, and
- * its wakes went with it) both call `wake()`. A look that fails wakes the loop too, so it looks
- * again on the next frame. A look that fails after `stop()` (the pipeline closed as its page left)
- * is no failure, and is not reported.
+ * its wakes went with it) both call `wake()`; createPipelineLoop wires both. A look that fails
+ * wakes the loop too, so it looks again on the next frame. A look that fails after `stop()` (the
+ * pipeline closed as its page left) is no failure, and is not reported.
+ *
+ * Nothing the caller gives can stop the loop by throwing: a frame source, `send` or `paused` that
+ * throws, an answer that fails to apply, even `onLookFailed` itself, is reported (or logged) and
+ * the loop goes on to the next frame.
  *
  * One handle per client, made once: its pacing and the look still out outlive the runs, so a run
  * started while the last run's look is out waits for that look to answer.
@@ -20,7 +24,7 @@
 
 import type { RgbaPicture } from './phoneCut'
 import type { LookResult, SendWanted } from './phonePipeline'
-import type { PhonePipelineClient } from './phonePipelineClient'
+import type { PhonePipelineClient, PipelineChoice } from './phonePipelineClient'
 
 /** What the loop needs of the pipeline client */
 export type LookClient = Pick<PhonePipelineClient, 'look'>
@@ -77,12 +81,13 @@ export interface LookLoopOptions {
 }
 
 export interface LookLoop {
-  /** Start a run, which looks at once (after the look still out, if any); a run on is replaced */
+  /**
+   * Start a run, which looks at once (after the look still out, if any). A run on is replaced:
+   * a new camera stream, or a change in what to send.
+   */
   start(run: LookRun): void
   /** Stop the run on: no frame is grabbed after this, and its look still out is only recorded */
   stop(): void
-  /** stop() and start(run): a new camera stream, or a change in what to send */
-  restart(run: LookRun): void
   /** The next frame is worth grabbing (the client's onWake and onFallback) */
   wake(): void
 }
@@ -90,16 +95,26 @@ export interface LookLoop {
 export function createLookLoop(options: LookLoopOptions): LookLoop {
   const {
     client,
-    onLookFailed = (error: unknown) => console.error('[lookLoop] Look failed:', error),
+    onLookFailed: reportFailure = (error: unknown) =>
+      console.error('[lookLoop] Look failed:', error),
     now = () => performance.now(),
     requestFrame = (callback: () => void) => requestAnimationFrame(callback),
     cancelFrame = (id: number) => cancelAnimationFrame(id),
   } = options
 
+  /** Report a failure; a report that throws is only logged, so the loop never stops on it */
+  const onLookFailed = (error: unknown) => {
+    try {
+      reportFailure(error)
+    } catch (thrown) {
+      console.error('[lookLoop] Reporting a failed look failed:', thrown, error)
+    }
+  }
+
   // When the next frame is worth grabbing: woken, or at `dueAt` (this loop's clock)
   const next = { woken: true, dueAt: 0 }
   // The one look out, if any; it always settles
-  let looking: Promise<void> | null = null
+  let lookOut: Promise<void> | null = null
   let current: { run: LookRun; stopped: boolean; frameId: number } | null = null
 
   const start = (run: LookRun) => {
@@ -107,11 +122,12 @@ export function createLookLoop(options: LookLoopOptions): LookLoop {
     const on = { run, stopped: false, frameId: 0 }
     current = on
 
-    const tick = () => {
-      if (on.stopped) return
-      const again = () => {
-        on.frameId = requestFrame(tick)
-      }
+    const again = () => {
+      on.frameId = requestFrame(tick)
+    }
+
+    /** One animation frame: grab and look, when a look will use the frame */
+    const look = () => {
       if (run.paused?.()) return again()
       // Grab only a frame a look will use: the pipeline is free, or something is due
       if (!next.woken && now() < next.dueAt) return again()
@@ -119,14 +135,16 @@ export function createLookLoop(options: LookLoopOptions): LookLoop {
       const pixels = run.source.grab()
       if (!pixels) return again()
       const grabMs = now() - grabStart
+      const send = run.send()
       // A wake from here on is for the next look
       next.woken = false
       // A look that fails, or an answer that fails to apply, is reported and the loop goes on:
-      // `look` always settles, so a run that waits on it starts too
-      const look: Promise<void> = client
-        .look(pixels, run.send())
+      // `looking` always settles, so a run that waits on it starts too
+      const looking: Promise<void> = client
+        .look(pixels, send)
         .then((result) => {
           next.dueAt = result.nextInMs === null ? Number.POSITIVE_INFINITY : now() + result.nextInMs
+          // The trial log first: its finder lines come before the lines `apply` writes
           run.record?.(result, grabMs)
           if (!on.stopped) run.apply(result)
         })
@@ -136,16 +154,29 @@ export function createLookLoop(options: LookLoopOptions): LookLoop {
           next.woken = true
           if (!on.stopped) onLookFailed(error)
         })
-      looking = look
-      look.then(() => {
-        if (looking === look) looking = null
+      lookOut = looking
+      looking.then(() => {
+        if (lookOut === looking) lookOut = null
         if (!on.stopped) again()
       })
     }
 
+    const tick = () => {
+      if (on.stopped) return
+      try {
+        look()
+      } catch (error) {
+        // The source, `send` or `paused` threw (or the client did, before its look began):
+        // reported, and the next frame tries again
+        next.woken = true
+        onLookFailed(error)
+        again()
+      }
+    }
+
     // A new run looks at once
     next.woken = true
-    if (looking) looking.then(tick)
+    if (lookOut) lookOut.then(tick)
     else tick()
   }
 
@@ -159,9 +190,60 @@ export function createLookLoop(options: LookLoopOptions): LookLoop {
   return {
     start,
     stop,
-    restart: start,
     wake() {
       next.woken = true
+    },
+  }
+}
+
+/** What a pipeline loop needs of its client: looks, and a close */
+export type PipelineLoopClient = LookClient & { close(): void }
+
+export interface PipelineLoopOptions<C extends PipelineLoopClient>
+  extends Omit<LookLoopOptions, 'client'> {
+  /** Make the client with these hooks (createPhonePipelineClient, or a test's fake) */
+  makeClient: (hooks: {
+    onWake: () => void
+    onFallback: (choice: PipelineChoice) => void
+  }) => C
+  /** Told after the loop is woken when the worker fails and the page looks from then on */
+  onFallback?: (choice: PipelineChoice) => void
+}
+
+export interface PipelineLoop<C extends PipelineLoopClient> {
+  loop: LookLoop
+  client: C
+  /** Stop the loop and close the client (its look still out fails, unreported) */
+  close(): void
+}
+
+/**
+ * A pipeline client and the look loop on it, wired together: the client's wakes and its
+ * fallback wake the loop. The client needs its hooks when it is made and the loop needs the
+ * client, so this is the one place that ties them. One per page or hook, so the pipeline's
+ * holds and the loop's pacing outlive its runs.
+ */
+export function createPipelineLoop<C extends PipelineLoopClient>(
+  options: PipelineLoopOptions<C>
+): PipelineLoop<C> {
+  const { makeClient, onFallback, ...loopOptions } = options
+  let loop: LookLoop | null = null
+  const client = makeClient({
+    onWake: () => loop?.wake(),
+    onFallback: (choice) => {
+      // The worker's wakes are gone with it: the page's pipeline looks on the next frame
+      loop?.wake()
+      onFallback?.(choice)
+    },
+  })
+  const made = createLookLoop({ ...loopOptions, client })
+  loop = made
+  return {
+    loop: made,
+    client,
+    close() {
+      made.stop()
+      client.close()
     },
   }
 }

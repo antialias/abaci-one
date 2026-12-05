@@ -11,6 +11,7 @@
 import type { QuadCorners } from '@/types/vision'
 import type { FoundFrame } from './frameFinder'
 import type { HoldStep } from './frameFinderHold'
+import type { LookResult } from './phonePipeline'
 import { canvasToJpegBase64, roundPoints, type TrialLog } from './trialLog'
 
 const FRAME_EVERY_MS = 1000
@@ -113,4 +114,43 @@ export function finderRunLine(run: {
 /** Whether the phone cuts at the finder's hold, written when that changes. */
 export function cropSourceLine(by: 'finder' | null): Record<string, unknown> {
   return { ev: 'crop', by }
+}
+
+/**
+ * The trial log of a look loop (lookLoop.ts), for the phone page and the computer's own camera
+ * alike: each answered look's `det` line (and its picture about once a second), the pipeline's
+ * own lines, and each finder run's line naming the picture its run started on.
+ */
+export function createLookTrialLog(log: TrialLog) {
+  const det = createPhoneTrialRecorder(log)
+  // Each finder run's picture, by the look it started on
+  const sources = new Map<number, { t: number; frame?: string }>()
+  return {
+    /** One answered look; `canvas` still holds the picture looked at */
+    record(canvas: HTMLCanvasElement, result: LookResult, grabMs: number) {
+      const logged = det(canvas, grabMs, {
+        finderOn: result.finderOn,
+        finderStarts: result.finderStarted,
+      })
+      if (result.finderStarted) sources.set(result.look, logged)
+      for (const entry of result.log) {
+        if (entry.kind === 'line') {
+          log.line(entry.line)
+          continue
+        }
+        const { look, ...run } = entry.run
+        const src = sources.get(look)
+        sources.delete(look)
+        log.line(finderRunLine({ src: src ?? { t: Date.now() }, ...run }))
+      }
+      // A run starts only after the last one ended, whose line came by this look at the latest
+      if (result.finderStarted) {
+        for (const look of sources.keys()) if (look < result.look) sources.delete(look)
+      }
+    },
+    /** The pipeline started over in the page (a worker fell back): it numbers its looks from 1 */
+    restart() {
+      sources.clear()
+    },
+  }
 }

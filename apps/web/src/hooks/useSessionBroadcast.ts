@@ -96,7 +96,12 @@ export interface UseSessionBroadcastResult {
   /** Send part transition complete event to observers */
   sendPartTransitionComplete: () => void
   /** Send vision frame to observers (when student has vision mode enabled) */
-  sendVisionFrame: (imageData: string, detectedValue: number | null, confidence: number) => void
+  sendVisionFrame: (
+    imageData: string,
+    detectedValue: number | null,
+    confidence: number,
+    meta?: Pick<VisionFrameEvent, 'source' | 'pipeline'>
+  ) => void
   /** Start vision recording for this session */
   startVisionRecording: () => void
   /** Stop vision recording for this session */
@@ -468,7 +473,12 @@ export function useSessionBroadcast(
 
   // Broadcast vision frame to observers
   const sendVisionFrame = useCallback(
-    (imageData: string, detectedValue: number | null, confidence: number) => {
+    (
+      imageData: string,
+      detectedValue: number | null,
+      confidence: number,
+      meta?: Pick<VisionFrameEvent, 'source' | 'pipeline'>
+    ) => {
       if (!socketRef.current || !isConnectedRef.current || !sessionId) {
         return
       }
@@ -479,6 +489,7 @@ export function useSessionBroadcast(
         detectedValue,
         confidence,
         timestamp: Date.now(),
+        ...meta,
       }
 
       socketRef.current.emit('vision-frame', event)

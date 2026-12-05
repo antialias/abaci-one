@@ -14,7 +14,7 @@ export type FrameCutBy = 'finder'
 /** LocalStorage key for persisting session ID */
 const STORAGE_KEY = 'remote-camera-session-id'
 
-interface RemoteCameraFrame {
+export interface RemoteCameraFrame {
   imageData: string // Base64 JPEG
   timestamp: number
   mode?: FrameMode // What mode the frame was captured in
@@ -73,7 +73,7 @@ export function pickAbacusFrame<F extends { mode?: FrameMode; timestamp?: number
   return Number.isFinite(lag) && lag <= ABACUS_FRAME_MAX_LAG_MS ? latestCroppedFrame : null
 }
 
-interface UseRemoteCameraDesktopReturn {
+export interface UseRemoteCameraDesktopReturn {
   /** Whether the phone is connected */
   isPhoneConnected: boolean
   /** Latest frame from the phone (regardless of mode) */

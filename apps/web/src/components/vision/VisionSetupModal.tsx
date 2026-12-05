@@ -22,7 +22,6 @@ export function VisionSetupModal() {
     isVisionSetupComplete,
     setVisionEnabled,
     setVisionCamera,
-    setVisionCalibration,
     setVisionRemoteSession,
     setVisionCameraSource,
   } = useMyAbacus()
@@ -30,7 +29,6 @@ export function VisionSetupModal() {
 
   const handleClearSettings = () => {
     setVisionCamera(null)
-    setVisionCalibration(null)
     setVisionRemoteSession(null)
     setVisionCameraSource(null)
     setVisionEnabled(false)
@@ -78,9 +76,6 @@ export function VisionSetupModal() {
             // Save configuration to context as it changes
             if (config.cameraDeviceId !== undefined) {
               setVisionCamera(config.cameraDeviceId)
-            }
-            if (config.calibration !== undefined) {
-              setVisionCalibration(config.calibration)
             }
             if (config.remoteCameraSessionId !== undefined) {
               setVisionRemoteSession(config.remoteCameraSessionId)
