@@ -10,6 +10,7 @@
  */
 
 import type { PipelineChoice } from '@/lib/vision/phonePipelineClient'
+import type { TrialLog } from '@/lib/vision/trialLog'
 import { type FoundOutline, useLocalAbacusFrames } from './useLocalAbacusFrames'
 import {
   type RemoteCameraFrame,
@@ -38,6 +39,8 @@ export interface AbacusFrames {
    * own), or null
    */
   found: FoundOutline | null
+  /** This computer's camera's trial log, for the reads to be written into (null: the phone's) */
+  trialLog: TrialLog | null
   /** The socket hook, for what only the phone has (pairing, torch, frame rate) */
   remote: UseRemoteCameraDesktopReturn
 }
@@ -54,6 +57,7 @@ export function useAbacusFrames(source: AbacusFrameSource): AbacusFrames {
       pipeline: local.pipeline,
       trial: local.trial,
       found: local.found,
+      trialLog: local.trialLog,
       remote,
     }
   }
@@ -65,6 +69,7 @@ export function useAbacusFrames(source: AbacusFrameSource): AbacusFrames {
     pipeline: null,
     trial: remote.currentSessionId,
     found: null,
+    trialLog: null,
     remote,
   }
 }

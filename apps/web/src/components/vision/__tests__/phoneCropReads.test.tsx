@@ -581,4 +581,30 @@ describe("setup screen: this computer's camera", () => {
       '400,300 1500,320 1480,1100 420,1080'
     )
   })
+
+  it('wakes a camera whose picture stopped on a tap, with a new stream', async () => {
+    const devices = deskCameras()
+    render(
+      <AbacusVisionBridge
+        columnCount={3}
+        onValueDetected={(v) => h.accepted(v)}
+        onClose={h.noop}
+        initialCameraSource="local"
+      />
+    )
+    await act(async () => {})
+    expect(document.querySelector('[data-action="wake-desk-camera"]')).toBeNull()
+    await act(async () => devices.streams.at(-1)!.track.end())
+
+    const wake = document.querySelector('[data-action="wake-desk-camera"]')
+    expect(wake).not.toBeNull()
+    await act(async () => {
+      fireEvent.click(wake!)
+    })
+    // The dead stream dropped, a new one read
+    expect(devices.streams).toHaveLength(2)
+    expect(devices.streams[0].track.readyState).toBe('ended')
+    expect(h.localStreams.at(-1)).toBe(devices.streams[1])
+    expect(document.querySelector('[data-action="wake-desk-camera"]')).toBeNull()
+  })
 })

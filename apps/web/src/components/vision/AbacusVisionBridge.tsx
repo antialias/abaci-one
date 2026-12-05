@@ -13,6 +13,7 @@ import { processPhoneFrame } from '@/lib/vision/frameProcessor'
 import { DEFAULT_STABILITY_CONFIG } from '@/types/vision'
 import { css } from '../../../styled-system/css'
 import { RemoteCameraQRCode } from './RemoteCameraQRCode'
+import { DockKidPicture } from './DockKidState'
 import { VisionCameraFeed } from './VisionCameraFeed'
 import { VisionStatusIndicator } from './VisionStatusIndicator'
 
@@ -156,7 +157,11 @@ export function AbacusVisionBridge({
     preloadClassifier()
   }, [preloadClassifier])
   const isInferringRef = useRef(false)
-  const { read: trialRead, stable: trialStable } = useDeskTrialLog(frames.trial)
+  const { read: trialRead, stable: trialStable } = useDeskTrialLog(
+    // The phone's trial is opened here; this computer's camera's is its own, written into
+    frames.source === 'phone' ? frames.trial : null,
+    frames.trialLog
+  )
 
   // Track last stable value to avoid duplicate callbacks
   const lastStableValueRef = useRef<number | null>(null)
@@ -540,6 +545,29 @@ export function AbacusVisionBridge({
                   strokeLinejoin="round"
                 />
               </svg>
+            )}
+
+            {/* The camera's picture stopped (unplugged, the lid closed): a tap opens it again, as
+                do the cameras changing and the page coming back (useDeskViewCamera) */}
+            {camera.videoStream && !frames.connected && (
+              <button
+                type="button"
+                data-action="wake-desk-camera"
+                aria-label="Start the camera again"
+                onClick={() => camera.reopen()}
+                className={css({
+                  position: 'absolute',
+                  inset: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  bg: 'rgba(0, 0, 0, 0.6)',
+                  border: 'none',
+                  cursor: 'pointer',
+                })}
+              >
+                <DockKidPicture state="asleep" camera="desk" />
+              </button>
             )}
 
             {/* The abacus cut out is read, not shown: the image the read takes it from */}

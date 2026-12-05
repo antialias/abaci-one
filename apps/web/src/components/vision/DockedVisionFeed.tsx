@@ -130,7 +130,9 @@ export function DockedVisionFeed({
     expiredSessionId: remoteExpiredSessionId,
   } = frames.remote
   const { read: trialRead, stable: trialStable } = useDeskTrialLog(
-    isRemoteCamera ? visionConfig.remoteCameraSessionId : isLocalCamera ? frames.trial : null
+    // The phone's trial is opened here; this computer's camera's is its own, written into
+    isRemoteCamera ? visionConfig.remoteCameraSessionId : null,
+    isLocalCamera ? frames.trialLog : null
   )
   // The picture shown: the abacus frame, or the phone's full-desk frame only until the first
   // abacus frame arrives (so it can be aimed; the desk camera shows its own video then). Reading,
