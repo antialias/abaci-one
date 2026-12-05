@@ -5,10 +5,14 @@ import { CALL_HZ, createPracticeSounds, PLUCK_HZ, readSoundSettings, SOUND } fro
 function fakeContext(state: AudioContextState = 'suspended') {
   const notes: { hz: number; peak: number; at: number }[] = []
   const ctx = {
-    state,
+    state: state as string,
     currentTime: 1,
     destination: {},
-    resume: vi.fn(() => Promise.resolve()),
+    // A resume runs the context (in the browser: once the promise settles)
+    resume: vi.fn(() => {
+      ctx.state = 'running'
+      return Promise.resolve()
+    }),
     createOscillator() {
       const note = { hz: 0, peak: 0, at: 0 }
       notes.push(note)
@@ -106,6 +110,31 @@ describe('practice sounds', () => {
     settings.volume = 0
     sounds.right(1)
     expect(notes).toHaveLength(0)
+  })
+
+  it('a gesture resumes any context not running: suspended, and iOS interrupted', () => {
+    const { sounds, ctx } = setup()
+    sounds.unlock()
+    expect(ctx.resume).toHaveBeenCalledTimes(1)
+    sounds.unlock()
+    expect(ctx.resume).toHaveBeenCalledTimes(1)
+    ctx.state = 'interrupted'
+    sounds.unlock()
+    expect(ctx.resume).toHaveBeenCalledTimes(2)
+  })
+
+  it('no sound is queued while the context is not running (it would play late, at the next tap)', () => {
+    const { sounds, ctx, notes } = setup()
+    sounds.unlock()
+    for (const state of ['suspended', 'interrupted', 'closed']) {
+      ctx.state = state
+      sounds.right(2)
+      sounds.call()
+    }
+    expect(notes).toHaveLength(0)
+    ctx.state = 'running'
+    sounds.right(2)
+    expect(notes).toHaveLength(1)
   })
 
   it("reads the app's audio setting", () => {

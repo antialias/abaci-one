@@ -110,10 +110,14 @@ export function createPracticeSounds(deps: PracticeSoundsDeps): PracticeSounds {
     osc.stop(at + SOUND.attackS + decayS + 0.05)
   }
 
-  /** The context, when a gesture has made it and the setting is on */
+  /**
+   * The context, when a gesture has made it, it is running and the setting
+   * is on. A context not running would queue the note to play late, at the
+   * next gesture's resume: no sound is better than a late one.
+   */
   const ready = (): { c: AudioContextLike; volume: number } | null => {
     const s = deps.settings()
-    if (!s.enabled || s.volume <= 0 || !ctx) return null
+    if (!s.enabled || s.volume <= 0 || !ctx || ctx.state !== 'running') return null
     return { c: ctx, volume: s.volume }
   }
 
@@ -124,7 +128,10 @@ export function createPracticeSounds(deps: PracticeSoundsDeps): PracticeSounds {
         made = true
         ctx = deps.createContext()
       }
-      if (ctx && ctx.state === 'suspended') void ctx.resume().catch(() => {})
+      // Any state but running (suspended; iOS's interrupted), but not a closed one
+      if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') {
+        void ctx.resume().catch(() => {})
+      }
     },
     right(level) {
       const r = ready()
