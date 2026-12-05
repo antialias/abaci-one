@@ -123,6 +123,9 @@
 /* The rays: soft, blurred, only on a roll. The box's padding is the reach;
    the box itself (the content box) is cut out, so they never fall on the
    problem */
+[data-fl-look="rays"] foreignObject {
+  overflow: visible;
+}
 [data-fl-rays-box] {
   position: relative;
   width: 100%;
