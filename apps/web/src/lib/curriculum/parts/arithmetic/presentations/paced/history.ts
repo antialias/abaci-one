@@ -10,7 +10,7 @@
 import { isCountedTry, isExcludedTry } from '@/db/schema/session-plan-helpers'
 import { normalizeTries } from '@/db/schema/session-plan-normalize'
 import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
-import type { FirstTryCredit, LevelSession } from '../../../ladder'
+import type { LevelSession } from '../../../ladder'
 
 /** The ladder reads at most this many sessions (A28.8) */
 export const HISTORY_SESSIONS = 12
@@ -27,12 +27,6 @@ export interface PacedHistoryOf {
   isPart(part: SessionPart): boolean
   /** A part-like value's level, clamped to the ladder (1 when it has none) */
   levelOf(part: object): number
-  /**
-   * A first try's credit toward the ladder, from its verdict and stored
-   * payload (Flash's Watch again, A43). Absent: right or wrong as judged
-   * (Listening)
-   */
-  creditOf?(isCorrect: boolean, payload: unknown): FirstTryCredit
 }
 
 function isoOf(value: Date | string): string {
@@ -74,9 +68,7 @@ export function pacedLevelSessionsOf(
       sessionId: row.id,
       completedAt: isoOf(row.completedAt),
       level: levelOf(of, row.parts[partIndex], counted[0].result),
-      firstTries: counted.map((t) =>
-        of.creditOf ? of.creditOf(t.isCorrect, t.result.payload) : t.isCorrect
-      ),
+      firstTries: counted.map((t) => t.isCorrect),
     })
   }
   return sessions

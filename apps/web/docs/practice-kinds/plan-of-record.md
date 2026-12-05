@@ -1675,9 +1675,9 @@ The owner: "We should show the kid a button that shows the numbers again for fla
 
 **3. The count.** The view counts the taps as `again`, apart from `replays` (restarts after a pause or cover; a tap is not one), and sends it with the answer in the client payload only when above 0. The server keeps it on the stored try payload (`FlashPayload.again`) by A38 §3's rule (`flashAgainOf`): an integer of at least 1, held to 99 (a larger count is never dropped: a dropped count would be full credit); anything else is dropped, not refused. The try stays right or wrong exactly as judged: `isCorrect`, the feedback, the dots and the summary do not change. The root's `data-again` says how many taps the try has taken.
 
-**4. Credit.** Toward Flash's level ladder a right first try that used Watch again counts 0.5 and a wrong one 0, as A38 §3. The paced presentations' shared history reading (`paced/history.ts`) takes an optional `creditOf`; Flash's (`flashCreditOf`) gives the number, Listening passes none and keeps `true` and `false`. The ladder is A38.2's: up reads the sum of credit (at least 9 of the newest 10 moves up, so at most two tries in ten may use it, however many taps each took), down reads the count of right tries (at most 5 moves down), so a right answer after Watch again never moves a kid down. A38.2 §2's "only Read the abacus gives part credit" now reads "Read the abacus and Flash"; every other kind is unchanged.
+**4. Credit** (superseded by A43.1: full credit). Toward Flash's level ladder a right first try that used Watch again counts 0.5 and a wrong one 0, as A38 §3. The paced presentations' shared history reading (`paced/history.ts`) takes an optional `creditOf`; Flash's (`flashCreditOf`) gives the number, Listening passes none and keeps `true` and `false`. The ladder is A38.2's: up reads the sum of credit (at least 9 of the newest 10 moves up, so at most two tries in ten may use it, however many taps each took), down reads the count of right tries (at most 5 moves down), so a right answer after Watch again never moves a kid down. A38.2 §2's "only Read the abacus gives part credit" now reads "Read the abacus and Flash"; every other kind is unchanged.
 
-**5. The report line.** `describe()` adds `after watching again` to a Flash try that used it: `3 + 4 + 1 = 8 after watching again`.
+**5. The report line** (A43.1 adds the count). `describe()` adds `after watching again` to a Flash try that used it: `3 + 4 + 1 = 8 after watching again`.
 
 **6. The grown-up's view** (`FlashObserverView`) mirrors the kid's card from the broadcast's card state (`FlashShown`: the term on the card, done or not), which is how it mirrors a pause's replay. A Watch again's replay is the same broadcast (not done, the lead-in, each term), so the watcher sees the terms flash again with no change to the view; the typed digits are unseen there while it plays, as on the kid's screen. No button is drawn for the watcher.
 
@@ -1686,3 +1686,15 @@ The owner: "We should show the kid a button that shows the numbers again for fla
 **8. Old tabs keep working.** `again` is optional everywhere: an old bundle sends none (full credit), and the new bundle reads an old payload's `again` as absent. No schema change.
 
 **Tests.** `flash-anzan/__tests__/useFlashSequence.test.ts` (Watch again only once done; the same terms at the same pace from the lead-in; `again` counted apart from `replays`; a pause mid-replay restarts and counts a replay; another try starts at 0), `flash-anzan/__tests__/flash-again.test.ts` (`again` sent only above 0; the server keeps 1 to 99, holds a larger count to 99, drops the rest; `describe()`; Flash's history 0.5 and 0, Listening's booleans; the ladder up on credit and never down for right answers), `FlashObserverView.test.tsx` (after the answer box, the watcher's card runs the terms again), and `e2e/flash-part.spec.ts`'s Watch again test (↻ absent during the flash and present once done, wordless, left of the answer, 48 px, clear of the floating abacus button; a tap plays the same terms again; a digit typed before stays; the stored try carries `again: 1` and is still right).
+
+### A43.1: Flash: Watch again is full credit (2026-12-05)
+
+The owner, the same day: "For right answer after replay... I would like to just count the number of replays and give them full credit for correct answers." Where this and A43 differ, this wins.
+
+**1. Credit.** A try that used Watch again is right or wrong exactly as judged, on the ladder too: Flash's history gives `true` and `false` again, as Listening's does. `flashCreditOf` and the shared reading's `creditOf` option (`paced/history.ts`) are gone. A38.2's ladder is unchanged and only Read the abacus gives part credit, as before A43.
+
+**2. The count.** The screen still counts the taps and the server still keeps `again` on the stored try (A43 §3). The report line now says how many times: `3 + 4 + 1 = 8 after watching again` for one tap, `… after watching again 3 times` for more.
+
+**3. Stored tries.** Nothing to change: tries stored under A43 already hold `again` and their verdict, and the history reads them as right or wrong from now on. A43 §7 (a reload restarts the count) no longer touches credit.
+
+**Tests.** `flash-anzan/__tests__/flash-again.test.ts`: Flash's history is booleans whatever `again` says; the ladder moves the same with or without Watch again; the report line's count (1, 3, and a count held to 99).
