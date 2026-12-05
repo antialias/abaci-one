@@ -20,7 +20,7 @@
  * layers' opacity. Only opacity and transform are ever transitioned or
  * animated. The layers sit behind the problem (the container is its own
  * stacking context; the layers' host is at z-index −1) and never cover a
- * digit; the rays overflow as ink only (an SVG foreignObject), so no level
+ * digit; the rays are plain SVG overflowing their SVG as ink, so no level
  * adds to the card's scroll range. Nothing loops; under
  * prefers-reduced-motion the pulse does not scale (the reward's sparkle is
  * here too: it fades without scaling). Light and dark themes
@@ -63,6 +63,11 @@
   opacity: 0;
   overflow: visible;
   transition: opacity 400ms ease-out;
+}
+/* No corner radius on the rays' <svg>: Safari's engine clips a rounded <svg>
+   to its box, overflow or not (the mask carries the box's corners) */
+[data-focus-light] > [data-fl-look="rays"] {
+  border-radius: 0;
 }
 
 /* Cooling: slow */
@@ -120,37 +125,23 @@
     0 0 calc(40px * var(--fl-s)) calc(14px * var(--fl-s)) rgb(255 255 255 / 0.55);
 }
 
-/* The rays: soft, blurred, only on a roll. The box's padding is the reach;
-   the box itself (the content box) is cut out, so they never fall on the
-   problem */
-[data-fl-look="rays"] foreignObject {
-  overflow: visible;
+/* The rays: soft, blurred, only on a roll (plain SVG, `FocusLightLayers`).
+   The mask's white stroke round the box sets the reach and its fade (half
+   the stroke falls outside the box; its blur fades it out), and the box
+   itself is black in the mask, so no ray falls on the problem */
+[data-fl-reach] {
+  stroke-width: 100px;
+  filter: var(--fl-reach-filter-s);
 }
-[data-fl-rays-box] {
-  position: relative;
-  width: 100%;
-  height: 100%;
+@media (min-width: 768px) and (min-height: 600px) {
+  [data-fl-reach] {
+    stroke-width: 150px;
+    filter: var(--fl-reach-filter-l);
+  }
 }
-[data-fl-rays] {
-  position: absolute;
-  inset: calc(-110px * var(--fl-s));
-  padding: calc(110px * var(--fl-s));
-  background: repeating-conic-gradient(
-    from 4deg,
-    rgb(245 180 40 / 0.55) 0deg 3deg,
-    rgb(245 180 40 / 0) 6deg 12deg
-  );
-  -webkit-mask-image:
-    radial-gradient(closest-side, #000 25%, rgb(0 0 0 / 0.5) 60%, transparent 100%),
-    linear-gradient(#000 0 0);
-  -webkit-mask-clip: border-box, content-box;
-  -webkit-mask-composite: source-out;
-  mask-image:
-    radial-gradient(closest-side, #000 25%, rgb(0 0 0 / 0.5) 60%, transparent 100%),
-    linear-gradient(#000 0 0);
-  mask-clip: border-box, content-box;
-  mask-composite: subtract;
-  filter: blur(5px);
+[data-fl-ray] {
+  fill: rgb(245 180 40);
+  fill-opacity: 0.55;
   opacity: 0.6;
 }
 
@@ -184,7 +175,7 @@ html[data-theme="dark"] [data-fl-look="halo"] {
     0 0 calc(16px * var(--fl-s)) calc(6px * var(--fl-s)) rgb(255 255 255 / 0.4),
     0 0 calc(40px * var(--fl-s)) calc(14px * var(--fl-s)) rgb(255 255 255 / 0.18);
 }
-html[data-theme="dark"] [data-fl-rays] {
+html[data-theme="dark"] [data-fl-ray] {
   opacity: 0.35;
 }
 
