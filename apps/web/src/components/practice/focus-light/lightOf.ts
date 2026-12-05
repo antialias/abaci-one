@@ -15,7 +15,10 @@
  *   right or wrong, over the stall time     −1 (min 0)
  *   wrong                                   −1 (min 0)
  *
- * Stall time = clamp(mean + 2 sd, 10 s, 120 s); 30 s with no pace yet.
+ * Stall time = clamp(mean + 2 sd, 10 s, 120 s); 30 s with no pace yet. A
+ * try whose recorded time was capped as idle is tested against the stall
+ * time by its raw time (what the screen's live stall saw); the pace keeps
+ * the capped time.
  */
 
 import { isCountedTry, isExcludedTry } from '@/db/schema/session-plan-helpers'
@@ -51,6 +54,8 @@ export type LightLevel = 0 | 1 | 2 | 3
 export interface LightTry {
   isCorrect: boolean
   responseTimeMs: number
+  /** The time the stall is tested against, when it is not `responseTimeMs` (an idle cap's raw time) */
+  stallTestMs?: number
   hadHelp: boolean
   /** The presentation of the try's part (`partPresentationLabelOf(part).id`) */
   presentation: string
@@ -86,7 +91,7 @@ export function paceFor(tries: readonly LightTry[], presentation: string): Pace 
 function stepOf(t: LightTry, pace: Pace | null): -1 | 0 | 1 {
   const stallMs = stallTimeOf(pace)
   if (t.hadHelp) return 0
-  if (t.responseTimeMs > stallMs) return -1
+  if ((t.stallTestMs ?? t.responseTimeMs) > stallMs) return -1
   if (!t.isCorrect) return -1
   if (!pace || t.responseTimeMs <= pace.meanMs + FOCUS_LIGHT.goodPaceSd * pace.sdMs) return 1
   return 0
@@ -103,6 +108,24 @@ export function lightOf(tries: readonly LightTry[]): { level: LightLevel } {
     earlier.set(t.presentation, times)
   }
   return { level: level as LightLevel }
+}
+
+/** The timing fields of a recorded or pending try that the light reads */
+export type TryTiming = Pick<
+  SlotResult,
+  'responseTimeMs' | 'responseTimeMsRaw' | 'wasIdleCapped' | 'capReason'
+>
+
+/**
+ * The time a try's stall is tested against: the raw time when the capture
+ * guard capped it as idle (`idle-exceeded`), else its recorded time. The
+ * same for the saved try and the screen's pending copy, so the level does
+ * not move when the save lands.
+ */
+export function stallTestMsOf(t: TryTiming): number | undefined {
+  return t.wasIdleCapped && t.capReason === 'idle-exceeded' && typeof t.responseTimeMsRaw === 'number'
+    ? t.responseTimeMsRaw
+    : undefined
 }
 
 /** The presentation of a plan's part (by index) */
@@ -125,9 +148,11 @@ export function lightTriesOf(
   for (const r of results) {
     if (r.tryId) saved.add(r.tryId)
     if (!isCountedTry(r) || isExcludedTry(r) || r.source === 'recency-refresh') continue
+    const stallTestMs = stallTestMsOf(r)
     tries.push({
       isCorrect: r.isCorrect,
       responseTimeMs: r.responseTimeMs,
+      ...(stallTestMs !== undefined ? { stallTestMs } : {}),
       hadHelp: r.hadHelp,
       presentation: presentationOfPart(parts.find((p) => p.partNumber === r.partNumber)),
     })
@@ -137,6 +162,7 @@ export function lightTriesOf(
     tries.push({
       isCorrect: t.isCorrect,
       responseTimeMs: t.responseTimeMs,
+      ...(t.stallTestMs !== undefined ? { stallTestMs: t.stallTestMs } : {}),
       hadHelp: t.hadHelp,
       presentation: t.presentation,
     })

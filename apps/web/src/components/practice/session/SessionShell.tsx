@@ -29,7 +29,7 @@ import { partItemAfter, partItemOf } from '@/lib/curriculum/parts/registry'
 import { mintGlitchRef } from '@/lib/glitch-ref'
 import { css } from '../../../../styled-system/css'
 import { BrowseModeView } from '../BrowseModeView'
-import { presentationOfPart } from '../focus-light/lightOf'
+import { presentationOfPart, stallTestMsOf, type TryTiming } from '../focus-light/lightOf'
 import { RewardSparkle } from '../focus-light/RewardSparkle'
 import { type FocusLightState, useFocusLight } from '../focus-light/useFocusLight'
 import { useAnswerPadBinding } from '../input/answerPadBinding'
@@ -883,6 +883,21 @@ function KindSession({
         : null,
     [attempt, plan.parts, kind]
   )
+  // The answer in progress, as the observer's broadcast has it (every kind
+  // broadcasts one; it changes however the answer was set: a key, a tap,
+  // the camera reader, the remote control)
+  const answerInProgress = useMemo(
+    () =>
+      attempt
+        ? kind.broadcastOf(plan.parts, attempt, {
+            phase: 'problem',
+            isCorrect: null,
+            startedAt: attempt.startTime,
+            item: { partIndex: 0, itemId: '', doOver: false, round: 0 },
+          }).studentAnswer
+        : null,
+    [attempt, plan.parts, kind]
+  )
   const focus = useFocusLight({
     parts: plan.parts,
     results: plan.results,
@@ -894,21 +909,29 @@ function KindSession({
       acceptsInput({ phase: activePhaseNow }) &&
       activePhaseNow !== 'helpMode' &&
       !holding,
+    paused: isPaused,
+    helpOpen: activePhaseNow === 'helpMode',
+    answer: answerInProgress,
     onChange: onFocusLight,
   })
   const { onVerdict: lightVerdict } = focus
   /** A try as the light reads it: its time, help and presentation */
   const lightTryOf = useCallback(
     (
-      result: { tryId: string; isCorrect: boolean; responseTimeMs: number; hadHelp?: boolean },
+      result: TryTiming & { tryId: string; isCorrect: boolean; hadHelp?: boolean },
       partIndex: number
-    ) => ({
-      tryId: result.tryId,
-      isCorrect: result.isCorrect,
-      responseTimeMs: result.responseTimeMs,
-      hadHelp: result.hadHelp === true,
-      presentation: presentationOfPart(plan.parts[partIndex]),
-    }),
+    ) => {
+      // The same fields the saved try will have (an idle cap's raw time)
+      const stallTestMs = stallTestMsOf(result)
+      return {
+        tryId: result.tryId,
+        isCorrect: result.isCorrect,
+        responseTimeMs: result.responseTimeMs,
+        ...(stallTestMs !== undefined ? { stallTestMs } : {}),
+        hadHelp: result.hadHelp === true,
+        presentation: presentationOfPart(plan.parts[partIndex]),
+      }
+    },
     [plan.parts]
   )
 
@@ -951,12 +974,14 @@ function KindSession({
       const result = outcome === 'timeout' ? { ...recorded, outcome } : recorded
 
       const isDoOver = isInRedoMode && !!redoState
-      // The light and the reward, as the feedback shows (a do-over joins the
-      // light once saved)
-      lightVerdict(
-        isCorrect,
-        isDoOver ? null : lightTryOf({ ...result, isCorrect }, answered.partIndex)
-      )
+      // The light and the reward come with the feedback as it shows, with the
+      // verdict it shows (a do-over joins the light once saved): at once for
+      // an optimistic try, after the server's reply for a held one
+      const lightOn = (shownCorrect: boolean) =>
+        lightVerdict(
+          shownCorrect,
+          isDoOver ? null : lightTryOf({ ...result, isCorrect: shownCorrect }, answered.partIndex)
+        )
       const settleContext: SettleContext = {
         attemptTryId: attemptData.tryId,
         pending: pendingOf(
@@ -1019,6 +1044,7 @@ function KindSession({
         const next = tryItemOfTarget(
           chooseRedoReturnTarget(plan, redoOutcome, redoReturnTargetAtSubmit)
         )
+        lightOn(shownResult)
         completeSubmit(shownResult ? 'correct' : 'incorrect')
         armAdvance(attemptData.tryId, advanceAfterFeedback(next), shownResult ? 500 : 1500)
         return
@@ -1055,6 +1081,7 @@ function KindSession({
             armAdvance(attemptData.tryId, armed.run, 1500)
           }
         })
+        lightOn(isCorrect)
         completeSubmit(isCorrect ? 'correct' : 'incorrect')
         armAdvance(attemptData.tryId, run, isCorrect ? 500 : 1500)
         return
@@ -1070,6 +1097,7 @@ function KindSession({
       setHolding(false)
       const stored = settleFeedback(reply, settleContext, false)?.stored ?? isCorrect
       const next = tryItemOfTarget(chooseAdvanceTarget(answered, reply?.plan ?? null))
+      lightOn(stored)
       completeSubmit(stored ? 'correct' : 'incorrect')
       armAdvance(attemptData.tryId, advanceAfterFeedback(next), stored ? 500 : 1500)
     },

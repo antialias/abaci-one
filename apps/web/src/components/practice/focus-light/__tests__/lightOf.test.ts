@@ -143,4 +143,26 @@ describe('lightTriesOf', () => {
     )
     expect(tries.map((x) => x.isCorrect)).toEqual([true, false, false])
   })
+
+  it('tests an idle-capped try against its raw time, and keeps the capped time for the pace', () => {
+    const capped = r({
+      tryId: 'x',
+      responseTimeMs: 20_000,
+      responseTimeMsRaw: 45_000,
+      wasIdleCapped: true,
+      capReason: 'idle-exceeded',
+    })
+    const [saved] = lightTriesOf(parts, [capped])
+    expect(saved).toMatchObject({ responseTimeMs: 20_000, stallTestMs: 45_000 })
+    // light 1, then the capped try: over the 30 s no-pace stall by its raw time
+    expect(lightOf([t({}), saved]).level).toBe(0)
+    // the screen's pending copy carries the same fields: the same level before and after the save
+    const pending = lightTriesOf(parts, [], [{ ...saved, tryId: 'x' }])
+    expect(lightOf([t({}), ...pending]).level).toBe(0)
+    // a clock anomaly is not an idle cap: its recorded time is tested
+    const [anomaly] = lightTriesOf(parts, [
+      r({ responseTimeMs: 0, responseTimeMsRaw: -5, wasIdleCapped: true, capReason: 'clock-anomaly' }),
+    ])
+    expect(anomaly.stallTestMs).toBeUndefined()
+  })
 })

@@ -9,10 +9,15 @@
  * - The level is `lightOf` over the plan's saved tries and the screen's own
  *   verdicts of tries not saved yet, so it steps on the screen's verdict and
  *   settles on the server's (once a try is saved, its saved verdict is used).
- * - Live stall: while the problem's own clock is past its stall time, one
- *   level less (what `lightOf` will say once that try lands).
+ * - Live stall: once the problem's own clock (elapsed less paused and hidden
+ *   time, the clock the shell records with) passes its stall time, one level
+ *   less (what `lightOf` will say once that try lands). No timer runs while
+ *   the session is paused or the tab hidden; it is armed again on the resume
+ *   and when the tab shows. Opening help cancels it for that try (a helped
+ *   try holds the light).
  * - The stall cue: once per problem, past the stall time and quiet for 4 s;
- *   it ends on any input, an answer or a pause.
+ *   it ends on any input (a tap, a key, or the answer changing by any route:
+ *   the camera reader, the remote control), an answer or a pause.
  *
  * Timers are armed from known times (the problem's start, the last input);
  * nothing polls.
@@ -34,6 +39,8 @@ import { createStallCue, type StallCue } from './stallCue'
 export interface FocusLightState {
   level: LightLevel
   stalled: boolean
+  /** Help is open: the light is not drawn (its level is kept for when help closes) */
+  helpOpen: boolean
 }
 
 /** The sparkle under the answer: where, and which (a new key each right answer) */
@@ -64,6 +71,12 @@ export interface UseFocusLightOptions {
    * help, no cover, the paced kinds' sequence done)
    */
   cueAllowed: boolean
+  /** The session is paused (the lifecycle's pause: the problem's clock is stopped) */
+  paused: boolean
+  /** Help is open on the problem on screen */
+  helpOpen: boolean
+  /** The answer in progress as the observer's broadcast has it, or null */
+  answer: string | null
   onChange?: (state: FocusLightState) => void
 }
 
@@ -87,21 +100,33 @@ export function useFocusLight({
   outboxTries,
   current,
   cueAllowed,
+  paused,
+  helpOpen,
+  answer,
   onChange,
 }: UseFocusLightOptions) {
   // The screen's own verdicts of the tries it sent (first tries, retries,
   // skips, time-ups; a do-over waits for its save)
   const [screenTries, setScreenTries] = useState<(LightTry & { tryId: string })[]>([])
-  const live = useMemo(
-    () => new Set(outboxTries.filter((t) => !t.dropped).map((t) => t.tryId)),
-    [outboxTries]
-  )
+  // A screen verdict counts while its try is in the outbox (pending, or
+  // landed in this tab) and before the outbox has it at all (the verdict can
+  // show as the write is queued); once the outbox has let it go it counts
+  // only as a saved try (a dropped write never lands)
+  const seenInOutbox = useRef(new Set<string>())
+  const live = useMemo(() => {
+    const ids = new Set<string>()
+    for (const t of outboxTries) {
+      seenInOutbox.current.add(t.tryId)
+      if (!t.dropped) ids.add(t.tryId)
+    }
+    return ids
+  }, [outboxTries])
   const tries = useMemo(
     () =>
       lightTriesOf(
         parts,
         results,
-        screenTries.filter((t) => live.has(t.tryId))
+        screenTries.filter((t) => live.has(t.tryId) || !seenInOutbox.current.has(t.tryId))
       ),
     [parts, results, screenTries, live]
   )
@@ -129,19 +154,30 @@ export function useFocusLight({
     return () => document.removeEventListener('visibilitychange', update)
   }, [])
 
-  // Live stall: armed from the problem's start for its stall time; held
-  // through a pause (the clock leaves it out; a resume re-arms it)
+  // Help opened on this try: its live stall is cancelled (the light holds in help)
+  const [helpedOf, setHelpedOf] = useState<string | null>(null)
+  useEffect(() => {
+    if (helpOpen && tryId !== null) setHelpedOf(tryId)
+  }, [helpOpen, tryId])
+  const helped = helpedOf !== null && helpedOf === tryId
+
+  // Live stall, on the problem's own clock: while it runs (not paused, the
+  // tab showing), due when elapsed less the paused and hidden time folded in
+  // so far reaches the stall time. The lifecycle folds a pause or a hidden
+  // span into `accumulatedPauseMs` in the same update that ends it, so the
+  // re-armed timer reads the clock as the shell will record it.
   const [liveStallOf, setLiveStallOf] = useState<string | null>(null)
   const startTime = current?.startTime
   const pausedMs = current?.accumulatedPauseMs
+  const clockRunning = !paused && visible
   useEffect(() => {
     if (tryId === null || startTime === undefined || pausedMs === undefined) return
-    if (answered || !visible) return
+    if (answered || helped || !clockRunning) return
     const due = startTime + pausedMs + stallMs
     const timer = setTimeout(() => setLiveStallOf(tryId), Math.max(0, due - Date.now()))
     return () => clearTimeout(timer)
-  }, [tryId, startTime, pausedMs, stallMs, answered, visible])
-  const liveStalled = liveStallOf !== null && liveStallOf === tryId && !answered
+  }, [tryId, startTime, pausedMs, stallMs, answered, helped, clockRunning])
+  const liveStalled = liveStallOf !== null && liveStallOf === tryId && !answered && !helped
   const shownLevel = (liveStalled ? Math.max(0, level - 1) : level) as LightLevel
 
   // The stall cue
@@ -195,14 +231,28 @@ export function useFocusLight({
     }
   }, [])
 
+  // The answer changing by any route (a tap, a key, the camera reader, the
+  // remote control) is input; a new problem's empty answer is not
+  const answerSeen = useRef<{ tryId: string | null; answer: string | null }>({
+    tryId: null,
+    answer: null,
+  })
+  useEffect(() => {
+    const seen = answerSeen.current
+    answerSeen.current = { tryId, answer }
+    if (tryId === null || seen.tryId !== tryId || seen.answer === answer) return
+    cueRef.current?.input(Date.now())
+    setCuedOf(null)
+  }, [tryId, answer])
+
   // The page hears the level and the cue
   useEffect(() => {
-    onChange?.({ level: shownLevel, stalled })
-  }, [onChange, shownLevel, stalled])
+    onChange?.({ level: shownLevel, stalled, helpOpen })
+  }, [onChange, shownLevel, stalled, helpOpen])
   // Gone (a game break, another kind's shell): the light stays, the cue ends
   const shownRef = useRef(shownLevel)
   shownRef.current = shownLevel
-  useEffect(() => () => onChange?.({ level: shownRef.current, stalled: false }), [onChange])
+  useEffect(() => () => onChange?.({ level: shownRef.current, stalled: false, helpOpen: false }), [onChange])
 
   // The reward
   const [sparkle, setSparkle] = useState<Sparkle | null>(null)
