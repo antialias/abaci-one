@@ -55,7 +55,6 @@ describe('useRemoteCameraPhone', () => {
       expect(result.current.isConnected).toBe(false)
       expect(result.current.isSending).toBe(false)
       expect(result.current.frameMode).toBe('raw')
-      expect(result.current.desktopCalibration).toBeNull()
       expect(result.current.error).toBeNull()
     })
 
@@ -239,66 +238,6 @@ describe('useRemoteCameraPhone', () => {
       expect(result.current.frameMode).toBe('cropped')
     })
 
-    it('should handle set-calibration command from desktop', () => {
-      const { result } = renderHook(() => useRemoteCameraPhone())
-
-      const calibrationHandler = mockSocket.on.mock.calls.find(
-        (call) => call[0] === 'remote-camera:set-calibration'
-      )?.[1]
-
-      const corners = {
-        topLeft: { x: 10, y: 10 },
-        topRight: { x: 100, y: 10 },
-        bottomLeft: { x: 10, y: 100 },
-        bottomRight: { x: 100, y: 100 },
-      }
-
-      if (calibrationHandler) {
-        act(() => {
-          calibrationHandler({ corners })
-        })
-      }
-
-      expect(result.current.desktopCalibration).toEqual(corners)
-      // Should auto-switch to cropped mode
-      expect(result.current.frameMode).toBe('cropped')
-    })
-
-    it('should handle clear-calibration command from desktop', () => {
-      const { result } = renderHook(() => useRemoteCameraPhone())
-
-      // First set calibration
-      const calibrationHandler = mockSocket.on.mock.calls.find(
-        (call) => call[0] === 'remote-camera:set-calibration'
-      )?.[1]
-      if (calibrationHandler) {
-        act(() => {
-          calibrationHandler({
-            corners: {
-              topLeft: { x: 0, y: 0 },
-              topRight: { x: 100, y: 0 },
-              bottomLeft: { x: 0, y: 100 },
-              bottomRight: { x: 100, y: 100 },
-            },
-          })
-        })
-      }
-
-      expect(result.current.desktopCalibration).not.toBeNull()
-
-      // Then clear it
-      const clearHandler = mockSocket.on.mock.calls.find(
-        (call) => call[0] === 'remote-camera:clear-calibration'
-      )?.[1]
-      if (clearHandler) {
-        act(() => {
-          clearHandler()
-        })
-      }
-
-      expect(result.current.desktopCalibration).toBeNull()
-    })
-
     it('should handle set-torch command from desktop', () => {
       const torchCallback = vi.fn()
       renderHook(() => useRemoteCameraPhone({ onTorchRequest: torchCallback }))
@@ -414,26 +353,6 @@ describe('useRemoteCameraPhone', () => {
 
       expect(result.current.error).toBe('Session expired')
       expect(result.current.isConnected).toBe(false)
-    })
-  })
-
-  describe('calibration update', () => {
-    it('should update calibration for frame processing', () => {
-      const { result } = renderHook(() => useRemoteCameraPhone())
-
-      const newCalibration = {
-        topLeft: { x: 20, y: 20 },
-        topRight: { x: 200, y: 20 },
-        bottomLeft: { x: 20, y: 200 },
-        bottomRight: { x: 200, y: 200 },
-      }
-
-      act(() => {
-        result.current.updateCalibration(newCalibration)
-      })
-
-      // The calibration is stored in a ref for frame processing
-      // We can verify by checking that no error is thrown
     })
   })
 

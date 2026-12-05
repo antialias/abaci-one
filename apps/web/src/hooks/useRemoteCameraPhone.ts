@@ -23,7 +23,7 @@ export interface SlotCut {
   columnsBy: FrameColumnsBy
 }
 
-/** Frame mode: raw sends uncropped frames, cropped applies calibration */
+/** Frame mode: raw sends uncropped frames, cropped sends the abacus cut out */
 export type FrameMode = 'raw' | 'cropped'
 
 interface UseRemoteCameraPhoneOptions {
@@ -37,7 +37,7 @@ interface UseRemoteCameraPhoneOptions {
   rawWidth?: number
   /** Callback when desktop requests torch change */
   onTorchRequest?: (on: boolean) => void
-  /** Callback when desktop requests frame mode change (called BEFORE state updates) */
+  /** Callback when the laptop asks for a frame mode (called BEFORE state updates) */
   onDesktopSetMode?: (mode: FrameMode) => void
 }
 
@@ -54,10 +54,6 @@ interface UseRemoteCameraPhoneReturn {
   isSending: boolean
   /** Current frame mode (raw or cropped) */
   frameMode: FrameMode
-  /** Current calibration from desktop (if any) */
-  desktopCalibration: QuadCorners | null
-  /** Column count from desktop calibration */
-  desktopColumnCount: number | null
   /** Error message if any */
   error: string | null
   /** Connect to a session */
@@ -65,24 +61,16 @@ interface UseRemoteCameraPhoneReturn {
   /** Disconnect from session */
   disconnect: () => void
   /** Start sending frames */
-  startSending: (video: HTMLVideoElement, calibration?: QuadCorners) => void
+  startSending: (video: HTMLVideoElement) => void
   /** Stop sending frames */
   stopSending: () => void
-  /** Update the laptop's calibration while sending (never auto-detected corners) */
-  updateCalibration: (calibration: QuadCorners) => void
   /** Set frame mode locally */
   setFrameMode: (mode: FrameMode) => void
   /** Emit torch state to desktop */
   emitTorchState: (isTorchOn: boolean, isTorchAvailable: boolean) => void
-  /** Set detected corners to include with raw frames (from phone's marker detection) */
-  setDetectedCorners: (corners: QuadCorners | null) => void
-  /** Capture and send a raw frame with specific corners atomically (for boundary training) */
-  captureAndSendRawFrame: (video: HTMLVideoElement, corners: QuadCorners) => void
-  /** Capture and send a cropped preview frame (for calibration preview during dual-stream mode) */
-  captureAndSendCroppedPreviewFrame: (video: HTMLVideoElement, corners: QuadCorners) => void
   /**
-   * Auto mode: send the still frame that marker detection just looked at, cut
-   * at the corners found in it, or uncut if they weren't all found (null).
+   * Auto mode: send the still frame the page just looked at, cut at the
+   * frame finder's held corners, or uncut when there are none (null).
    * With `slots`, straightened at the abacus's true shape for that column
    * count and sent with the count (the slot canvas, slotCut.ts); without, the
    * 300 × 400 cut as before
@@ -100,7 +88,6 @@ interface UseRemoteCameraPhoneReturn {
  *
  * Handles connecting to a session, capturing video frames,
  * applying perspective crop, and sending to the desktop.
- * Supports receiving calibration commands from the desktop.
  */
 export function useRemoteCameraPhone(
   options: UseRemoteCameraPhoneOptions = {}
@@ -135,8 +122,6 @@ export function useRemoteCameraPhone(
   const [error, setError] = useState<string | null>(null)
   const [opencvReady, setOpencvReady] = useState(false)
   const [frameMode, setFrameModeState] = useState<FrameMode>('raw')
-  const [desktopCalibration, setDesktopCalibration] = useState<QuadCorners | null>(null)
-  const [desktopColumnCount, setDesktopColumnCount] = useState<number | null>(null)
 
   // Use refs for values that need to be accessed in animation loop
   // to avoid stale closure issues
@@ -145,14 +130,9 @@ export function useRemoteCameraPhone(
   const opencvReadyRef = useRef(false)
   const sessionIdRef = useRef<string | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  // The laptop's calibration only. Corners found by marker detection are valid
-  // for their own frame alone, so they go through sendAutoFrame, never in here.
-  const calibrationRef = useRef<QuadCorners | null>(null)
   const animationFrameRef = useRef<number | null>(null)
   const lastFrameTimeRef = useRef(0)
   const frameModeRef = useRef<FrameMode>('raw')
-  // Detected corners from phone's marker detection - sent with raw frames
-  const detectedCornersRef = useRef<QuadCorners | null>(null)
 
   // Keep refs in sync with state
   useEffect(() => {
@@ -246,71 +226,10 @@ export function useRemoteCameraPhone(
 
     // Handle mode change from desktop
     const handleSetMode = ({ mode }: { mode: FrameMode }) => {
-      console.log('[RemoteCameraPhone] Desktop set mode to:', mode)
       // Call callback BEFORE state updates so caller can update refs immediately
       onDesktopSetModeRef.current?.(mode)
       setFrameModeState(mode)
       frameModeRef.current = mode
-    }
-
-    // Handle calibration from desktop
-    const handleSetCalibration = ({
-      corners,
-      columnCount,
-      preview,
-    }: {
-      corners: QuadCorners
-      columnCount?: number
-      preview?: boolean
-    }) => {
-      console.log(
-        '[RemoteCameraPhone] Received calibration from desktop, columns:',
-        columnCount,
-        'preview:',
-        preview
-      )
-
-      // Desktop sends corners in the scaled JPEG coordinate space (rawWidth).
-      // We need to scale them up to native video resolution for display.
-      const video = videoRef.current
-      let scaledCorners = corners
-      if (video && video.videoWidth > 0) {
-        const scaleUp = video.videoWidth / rawWidth
-        console.log(
-          '[RemoteCameraPhone] Scaling corners from JPEG to native:',
-          rawWidth,
-          '->',
-          video.videoWidth,
-          'scale:',
-          scaleUp
-        )
-        scaledCorners = {
-          topLeft: { x: corners.topLeft.x * scaleUp, y: corners.topLeft.y * scaleUp },
-          topRight: { x: corners.topRight.x * scaleUp, y: corners.topRight.y * scaleUp },
-          bottomLeft: { x: corners.bottomLeft.x * scaleUp, y: corners.bottomLeft.y * scaleUp },
-          bottomRight: { x: corners.bottomRight.x * scaleUp, y: corners.bottomRight.y * scaleUp },
-        }
-      }
-
-      setDesktopCalibration(scaledCorners)
-      calibrationRef.current = scaledCorners
-      if (columnCount !== undefined) {
-        setDesktopColumnCount(columnCount)
-      }
-      // Auto-switch to cropped mode when calibration is finalized (not preview)
-      // During preview, stay in raw mode so desktop can see the full frame
-      if (!preview) {
-        setFrameModeState('cropped')
-        frameModeRef.current = 'cropped'
-      }
-    }
-
-    // Handle clear calibration from desktop (go back to auto-detection)
-    const handleClearCalibration = () => {
-      console.log('[RemoteCameraPhone] Desktop cleared calibration - returning to auto-detection')
-      setDesktopCalibration(null)
-      setDesktopColumnCount(null)
-      calibrationRef.current = null
     }
 
     // Handle torch command from desktop
@@ -321,15 +240,11 @@ export function useRemoteCameraPhone(
 
     socket.on('remote-camera:error', handleError)
     socket.on('remote-camera:set-mode', handleSetMode)
-    socket.on('remote-camera:set-calibration', handleSetCalibration)
-    socket.on('remote-camera:clear-calibration', handleClearCalibration)
     socket.on('remote-camera:set-torch', handleSetTorch)
 
     return () => {
       socket.off('remote-camera:error', handleError)
       socket.off('remote-camera:set-mode', handleSetMode)
-      socket.off('remote-camera:set-calibration', handleSetCalibration)
-      socket.off('remote-camera:clear-calibration', handleClearCalibration)
       socket.off('remote-camera:set-torch', handleSetTorch)
     }
   }, [isSocketConnected]) // Re-run when socket connects
@@ -387,26 +302,16 @@ export function useRemoteCameraPhone(
   )
 
   /**
-   * Frame capture loop - uses refs to avoid stale closure issues
+   * Raw mode's sender: the whole desk at the target frame rate. In cropped (Auto) mode
+   * sendAutoFrame sends instead. Uses refs to avoid stale closure issues.
    */
   const captureFrame = useCallback(() => {
     const video = videoRef.current
-    const calibration = calibrationRef.current
     const sessionId = sessionIdRef.current
     const socket = socketRef.current
     const isConnected = isConnectedRef.current
-    const cvReady = opencvReadyRef.current
-    const mode = frameModeRef.current
 
-    // For raw mode, we don't need calibration or OpenCV
-    if (!video || !sessionId || !socket || !isConnected) {
-      animationFrameRef.current = requestAnimationFrame(captureFrame)
-      return
-    }
-
-    // For cropped mode, we need the laptop's calibration and OpenCV. Without a
-    // calibration this is Auto mode, where sendAutoFrame does the sending.
-    if (mode === 'cropped' && (!calibration || !cvReady)) {
+    if (!video || !sessionId || !socket || !isConnected || frameModeRef.current !== 'raw') {
       animationFrameRef.current = requestAnimationFrame(captureFrame)
       return
     }
@@ -421,73 +326,24 @@ export function useRemoteCameraPhone(
 
     lastFrameTimeRef.current = now
 
-    // Capture frame based on mode
-    let imageData: string | null = null
-    if (mode === 'raw') {
-      imageData = captureRawFrame(video)
-    } else if (calibration) {
-      imageData = cropToQuad(video, calibration)
-    }
-
+    const imageData = captureRawFrame(video)
     if (imageData) {
-      // Scale corners to match the JPEG's coordinate space
-      // The raw frame is scaled down from video dimensions to rawWidth
-      // Corners are detected in video coordinates, so we need to scale them too
-      let scaledCorners: typeof detectedCornersRef.current = null
-      if (mode === 'raw' && detectedCornersRef.current) {
-        const scale = rawWidth / video.videoWidth
-        const corners = detectedCornersRef.current
-        scaledCorners = {
-          topLeft: {
-            x: corners.topLeft.x * scale,
-            y: corners.topLeft.y * scale,
-          },
-          topRight: {
-            x: corners.topRight.x * scale,
-            y: corners.topRight.y * scale,
-          },
-          bottomLeft: {
-            x: corners.bottomLeft.x * scale,
-            y: corners.bottomLeft.y * scale,
-          },
-          bottomRight: {
-            x: corners.bottomRight.x * scale,
-            y: corners.bottomRight.y * scale,
-          },
-        }
-      }
-
-      const frameData = {
+      socket.emit('remote-camera:frame', {
         sessionId,
         imageData,
         timestamp: Date.now(),
-        mode, // Include mode so desktop knows what it's receiving
-        // Send the JPEG dimensions, not the original video dimensions
-        // This matches the coordinate space of the scaled corners
-        videoDimensions:
-          mode === 'raw'
-            ? {
-                width: rawWidth,
-                height: Math.round(video.videoHeight * (rawWidth / video.videoWidth)),
-              }
-            : undefined,
-        // Include scaled corners with raw frames so desktop doesn't need to re-detect
-        detectedCorners: mode === 'raw' ? scaledCorners : undefined,
-      }
-      // Log what we're sending (only log corners info, not full image data)
-      if (mode === 'raw') {
-        console.log('[PHONE-HOOK] Emitting frame:', {
-          mode: frameData.mode,
-          hasCorners: !!frameData.detectedCorners,
-          corners: frameData.detectedCorners ? JSON.stringify(frameData.detectedCorners) : null,
-          videoDimensions: frameData.videoDimensions,
-        })
-      }
-      socket.emit('remote-camera:frame', frameData)
+        mode: 'raw' as const,
+        // The JPEG's dimensions, not the video's
+        videoDimensions: {
+          width: rawWidth,
+          height: Math.round(video.videoHeight * (rawWidth / video.videoWidth)),
+        },
+        detectedCorners: null,
+      })
     }
 
     animationFrameRef.current = requestAnimationFrame(captureFrame)
-  }, [targetFps, cropToQuad, captureRawFrame, rawWidth])
+  }, [targetFps, captureRawFrame, rawWidth])
 
   const connect = useCallback((sessionId: string) => {
     const socket = socketRef.current
@@ -535,20 +391,16 @@ export function useRemoteCameraPhone(
     setIsConnected(false)
     isConnectedRef.current = false
     videoRef.current = null
-    calibrationRef.current = null
   }, [])
 
   const startSending = useCallback(
-    (video: HTMLVideoElement, calibration?: QuadCorners) => {
+    (video: HTMLVideoElement) => {
       if (!isConnected) {
         setError('Not connected to session')
         return
       }
 
       videoRef.current = video
-      if (calibration) {
-        calibrationRef.current = calibration
-      }
       setIsSending(true)
 
       // Start capture loop
@@ -570,19 +422,6 @@ export function useRemoteCameraPhone(
     setIsSending(false)
   }, [])
 
-  const updateCalibration = useCallback((calibration: QuadCorners) => {
-    calibrationRef.current = calibration
-  }, [])
-
-  /**
-   * Set detected corners from phone's marker detection
-   * These will be sent with raw frames so desktop doesn't need to re-detect
-   */
-  const setDetectedCorners = useCallback((corners: QuadCorners | null) => {
-    console.log('[PHONE-HOOK] setDetectedCorners called:', corners ? 'has corners' : 'null')
-    detectedCornersRef.current = corners
-  }, [])
-
   /**
    * Emit torch state to desktop
    */
@@ -599,137 +438,26 @@ export function useRemoteCameraPhone(
   }, [])
 
   /**
-   * Capture and send a raw frame with specific corners atomically.
-   * This ensures the corners and frame are from the exact same video frame.
-   * Used for boundary training where frame/corner sync is critical.
-   */
-  const captureAndSendRawFrame = useCallback(
-    (video: HTMLVideoElement, corners: QuadCorners) => {
-      const socket = socketRef.current
-      const sessionId = sessionIdRef.current
-      // Note: caller is responsible for checking isSending before calling
-      if (!socket || !sessionId) return
-
-      // Capture the frame right now
-      try {
-        const canvas = document.createElement('canvas')
-        const scale = rawWidth / video.videoWidth
-        canvas.width = rawWidth
-        canvas.height = Math.round(video.videoHeight * scale)
-
-        const ctx = canvas.getContext('2d')
-        if (!ctx) return
-
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-        const dataUrl = canvas.toDataURL('image/jpeg', jpegQuality)
-        const imageData = dataUrl.split(',')[1]
-
-        // Scale corners to match the JPEG's coordinate space
-        const scaledCorners: QuadCorners = {
-          topLeft: {
-            x: corners.topLeft.x * scale,
-            y: corners.topLeft.y * scale,
-          },
-          topRight: {
-            x: corners.topRight.x * scale,
-            y: corners.topRight.y * scale,
-          },
-          bottomLeft: {
-            x: corners.bottomLeft.x * scale,
-            y: corners.bottomLeft.y * scale,
-          },
-          bottomRight: {
-            x: corners.bottomRight.x * scale,
-            y: corners.bottomRight.y * scale,
-          },
-        }
-
-        const frameData = {
-          sessionId,
-          imageData,
-          timestamp: Date.now(),
-          mode: 'raw' as const,
-          videoDimensions: {
-            width: canvas.width,
-            height: canvas.height,
-          },
-          detectedCorners: scaledCorners,
-        }
-
-        console.log('[PHONE-HOOK] captureAndSendRawFrame: sending atomic frame+corners')
-        socket.emit('remote-camera:frame', frameData)
-      } catch (error) {
-        console.error('[PHONE-HOOK] captureAndSendRawFrame error:', error)
-      }
-    },
-    [rawWidth, jpegQuality]
-  )
-
-  /**
-   * Capture and send a cropped (rectified) preview frame.
-   * Used during calibration to show what the cropped result will look like
-   * while still in raw mode for the main calibration view.
-   */
-  const captureAndSendCroppedPreviewFrame = useCallback(
-    (video: HTMLVideoElement, corners: QuadCorners) => {
-      const socket = socketRef.current
-      const sessionId = sessionIdRef.current
-      const cvReady = opencvReadyRef.current
-
-      if (!socket || !sessionId) return
-      if (!cvReady) {
-        console.warn('[PHONE-HOOK] captureAndSendCroppedPreviewFrame: OpenCV not ready')
-        return
-      }
-
-      try {
-        // Use the same cropToQuad logic as regular cropped frames
-        const imageData = cropToQuad(video, corners)
-        if (!imageData) {
-          console.warn('[PHONE-HOOK] captureAndSendCroppedPreviewFrame: cropToQuad returned null')
-          return
-        }
-
-        const frameData = {
-          sessionId,
-          imageData,
-          timestamp: Date.now(),
-          mode: 'cropped' as const,
-        }
-
-        console.log('[PHONE-HOOK] captureAndSendCroppedPreviewFrame: sending cropped preview')
-        socket.emit('remote-camera:frame', frameData)
-      } catch (error) {
-        console.error('[PHONE-HOOK] captureAndSendCroppedPreviewFrame error:', error)
-      }
-    },
-    [cropToQuad]
-  )
-
-  /**
-   * Auto mode's only sender, called once per marker detection with the still
-   * frame it looked at, so the picture and the corners can't come from
+   * Auto mode's only sender, called once per look at the video with the still
+   * frame the page looked at, so the picture and the corners can't come from
    * different frames. Shares the send loop's rate limit; does nothing in raw
-   * mode or with a laptop calibration (the send loop sends those).
+   * mode (the send loop sends those).
    *
-   * With a marker hidden it sends the whole desk without corners, as before
-   * the markers are first found. Having no corners marks it as not for passive
-   * saving, so this path never saves it as training data; an admin's manual
-   * Capture on a training page can still use whichever frame is showing. It's
-   * sent because the laptop only drops its last cut-out once newer raw frames
-   * arrive (pickAbacusFrame).
+   * Without corners it sends the whole desk, as before the frame is first
+   * found. It's sent because the laptop only drops its last cut-out once newer
+   * raw frames arrive (pickAbacusFrame).
    */
   const sendAutoFrame = useCallback(
     (
       frame: HTMLCanvasElement,
       corners: QuadCorners | null,
-      cutBy: FrameCutBy = 'markers',
+      cutBy: FrameCutBy = 'finder',
       slots?: SlotCut
     ) => {
       const socket = socketRef.current
       const sessionId = sessionIdRef.current
       if (!socket || !sessionId || !isConnectedRef.current) return
-      if (frameModeRef.current !== 'cropped' || calibrationRef.current) return
+      if (frameModeRef.current !== 'cropped') return
       if (corners && !opencvReadyRef.current) return
 
       const now = performance.now()
@@ -798,19 +526,13 @@ export function useRemoteCameraPhone(
     isConnected,
     isSending,
     frameMode,
-    desktopCalibration,
-    desktopColumnCount,
     error,
     connect,
     disconnect,
     startSending,
     stopSending,
-    updateCalibration,
     setFrameMode,
     emitTorchState,
-    setDetectedCorners,
-    captureAndSendRawFrame,
-    captureAndSendCroppedPreviewFrame,
     sendAutoFrame,
   }
 }

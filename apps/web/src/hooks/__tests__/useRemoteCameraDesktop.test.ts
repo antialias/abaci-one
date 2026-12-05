@@ -423,59 +423,6 @@ describe('useRemoteCameraDesktop', () => {
     })
   })
 
-  describe('calibration commands', () => {
-    it('should emit calibration to phone', () => {
-      const { result } = renderHook(() => useRemoteCameraDesktop())
-
-      // Simulate connection and subscription
-      const connectHandler = mockSocket.on.mock.calls.find((call) => call[0] === 'connect')?.[1]
-      act(() => {
-        connectHandler()
-      })
-      act(() => {
-        result.current.subscribe('calibration-session')
-      })
-
-      const corners = {
-        topLeft: { x: 0, y: 0 },
-        topRight: { x: 100, y: 0 },
-        bottomLeft: { x: 0, y: 100 },
-        bottomRight: { x: 100, y: 100 },
-      }
-
-      act(() => {
-        result.current.sendCalibration(corners, 13)
-      })
-
-      expect(mockSocket.emit).toHaveBeenCalledWith('remote-camera:set-calibration', {
-        sessionId: 'calibration-session',
-        corners,
-        columnCount: 13,
-        preview: undefined,
-      })
-    })
-
-    it('should emit clear calibration to phone', () => {
-      const { result } = renderHook(() => useRemoteCameraDesktop())
-
-      const connectHandler = mockSocket.on.mock.calls.find((call) => call[0] === 'connect')?.[1]
-      act(() => {
-        connectHandler()
-      })
-      act(() => {
-        result.current.subscribe('clear-cal-session')
-      })
-
-      act(() => {
-        result.current.clearCalibration()
-      })
-
-      expect(mockSocket.emit).toHaveBeenCalledWith('remote-camera:clear-calibration', {
-        sessionId: 'clear-cal-session',
-      })
-    })
-  })
-
   describe('frame mode control', () => {
     it('should emit frame mode change to phone', () => {
       const { result } = renderHook(() => useRemoteCameraDesktop())

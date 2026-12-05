@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { VisionCameraFeed } from '@/components/vision/VisionCameraFeed'
 import { usePhoneCamera } from '@/hooks/usePhoneCamera'
 import { type SlotCut, useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
-import { detectMarkers, initArucoDetector, loadAruco } from '@/lib/vision/arucoDetection'
 import {
   type CountHold,
   type Counted,
@@ -27,13 +26,13 @@ import {
   runFrameFinder,
 } from '@/lib/vision/frameFinderNets'
 import { buildPhoneGrid } from '@/lib/vision/phoneGrid'
-import { virtualQuad } from '@/lib/vision/sorobanCut'
 import {
   cameraSettings,
   createPhoneTrialRecorder,
   cropSourceLine,
   finderRunLine,
 } from '@/lib/vision/phoneTrialLog'
+import { virtualQuad } from '@/lib/vision/sorobanCut'
 import { openTrialLog, TRIAL_LOG_ENABLED, type TrialLog } from '@/lib/vision/trialLog'
 import type { CalibrationGrid, QuadCorners } from '@/types/vision'
 import { css } from '../../../../styled-system/css'
@@ -47,8 +46,7 @@ const COUNTER_ASK_AGAIN_MS = 30_000
  * Phone Camera Page
  *
  * Accessed by scanning QR code on desktop.
- * Starts streaming immediately, auto-detects ArUco markers for cropping.
- * Desktop can override with manual calibration.
+ * Starts streaming immediately, finds the abacus with the frame finder and cuts it out.
  */
 export default function RemoteCameraPage() {
   const params = useParams<{ sessionId: string }>()
@@ -74,20 +72,14 @@ export default function RemoteCameraPage() {
     setTorch,
   } = usePhoneCamera({ initialFacingMode: 'environment' })
 
-  // Handler for when desktop requests a mode change - defined before hook call
-  // This is called BEFORE the React state updates, so we can set the ref immediately
-  // to prevent the race condition in the detection loop
-  const desktopIsCalibratingRef = useRef(false)
-  // NOTE: We use a ref to hold the state setter to avoid recreating the callback
-  const setDesktopIsCalibratingRef = useRef<(v: boolean) => void>(() => {})
+  // The laptop asked for raw frames (an admin capture page): the phone then stops finding and
+  // cutting the abacus, and the hook's send loop sends the whole picture. Set from the socket
+  // handler BEFORE the hook's state updates, so the loop sees it on its next frame.
+  const rawRequestedRef = useRef(false)
+  const [rawRequested, setRawRequested] = useState(false)
   const handleDesktopSetMode = useCallback((mode: 'raw' | 'cropped') => {
-    if (mode === 'raw') {
-      // Desktop requested raw mode - they're calibrating
-      // Set the ref IMMEDIATELY so detection loop sees it right away
-      desktopIsCalibratingRef.current = true
-      // Also set the state for UI (this is async but that's OK for UI)
-      setDesktopIsCalibratingRef.current(true)
-    }
+    rawRequestedRef.current = mode === 'raw'
+    setRawRequested(mode === 'raw')
   }, [])
 
   // Remote camera connection - pass setTorch for desktop control
@@ -95,8 +87,6 @@ export default function RemoteCameraPage() {
     isConnected,
     isSending,
     frameMode,
-    desktopCalibration,
-    desktopColumnCount,
     error: connectionError,
     connect,
     disconnect,
@@ -104,48 +94,33 @@ export default function RemoteCameraPage() {
     stopSending,
     setFrameMode,
     emitTorchState,
-    setDetectedCorners,
-    captureAndSendRawFrame,
-    captureAndSendCroppedPreviewFrame,
     sendAutoFrame,
   } = useRemoteCameraPhone({
     onTorchRequest: setTorch,
     onDesktopSetMode: handleDesktopSetMode,
   })
 
-  // Auto-detection state
+  // The grid drawn over the video, at the corners the phone cuts at
   const [calibration, setCalibration] = useState<CalibrationGrid | null>(null)
-  const [markersDetected, setMarkersDetected] = useState(0)
-  const [arucoReady, setArucoReady] = useState(false)
   const [isVideoReady, setIsVideoReady] = useState(false)
 
-  // Track if we're using desktop calibration (to show in UI)
-  const [usingDesktopCalibration, setUsingDesktopCalibration] = useState(false)
-
-  // Track if desktop is actively calibrating (has requested raw mode)
-  // When true, we don't auto-switch to cropped even if markers are detected
-  // State is used for UI, the ref (defined above) is used in the detection loop
-  // to avoid race conditions
-  const [desktopIsCalibrating, setDesktopIsCalibrating] = useState(false)
-  // Connect the state setter ref so the callback can update state
-  setDesktopIsCalibratingRef.current = setDesktopIsCalibrating
-
-  // The marker-free frame finder (Gitea #62): used only when the markers give no quad. It runs
-  // off the detection loop, one run at a time, on a copy of the frame's pixels; its results go
-  // through the hold (frameFinderHold.ts), and the held corners are what the phone cuts at.
+  // The frame finder (Gitea #62). It runs off the look loop, one run at a time, on the frame's
+  // pixels; its results go through the hold (frameFinderHold.ts), and the held corners are what
+  // the phone cuts at.
   const finderRef = useRef<LoadedFrameFinder | null>(null)
   const finderLoadingRef = useRef(false)
   const finderBusyRef = useRef(false)
   const holdRef = useRef<HoldState>(NO_HOLD)
-  // What the phone cuts at, for the status line and the trial log (written when it changes)
-  const [cropBy, setCropBy] = useState<'markers' | 'finder' | null>(null)
-  const cropByRef = useRef<'markers' | 'finder' | null>(null)
+  // Whether the phone cuts at the finder's hold, for the status line and the trial log
+  // (written when it changes)
+  const [cropBy, setCropBy] = useState<'finder' | null>(null)
+  const cropByRef = useRef<'finder' | null>(null)
 
-  // The column counter (Gitea #68): counts the abacus's columns at the quad in use (markers or
-  // the finder's hold). Like the finder it runs off the detection loop, one run at a time, on
-  // the frame's pixels; its results go through the count hold (columnCountHold.ts). A held count
-  // is what the phone draws its grid at and straightens the frame at (the slot canvas), and
-  // travels with the frame. Without one the frame goes as before and the laptop's setting stands.
+  // The column counter (Gitea #68): counts the abacus's columns at the held quad. Like the
+  // finder it runs off the look loop, one run at a time, on the frame's pixels; its results go
+  // through the count hold (columnCountHold.ts). A held count is what the phone draws its grid
+  // at and straightens the frame at (the slot canvas), and travels with the frame. Without one
+  // the frame goes as the plain 300 × 400 cut and the laptop's setting stands.
   // A held soroban count (Gitea #70) is cut on the virtual quad through its rods (sorobanCut.ts),
   // which the phone draws and sends as the corners, so the laptop cuts it as a Studio abacus.
   const counterRef = useRef<LoadedColumnCounter | null>(null)
@@ -159,24 +134,11 @@ export default function RemoteCameraPage() {
   const countEpochRef = useRef(0)
   const [countedColumns, setCountedColumns] = useState<number | null>(null)
 
-  // Track previous frame mode to detect changes (not just initial state)
-  const prevFrameModeRef = useRef<typeof frameMode | null>(null)
-
   // Video element ref
   const videoRef = useRef<HTMLVideoElement | null>(null)
 
-  // Holds the one still frame that each detection looks at and Auto mode sends
-  const detectionCanvasRef = useRef<HTMLCanvasElement | null>(null)
-
-  // Rate limiter for training data capture (separate from regular frame sending)
-  // We capture raw frames with corners for boundary detector training at 200ms intervals
-  const lastTrainingCaptureRef = useRef<number>(0)
-  const TRAINING_CAPTURE_INTERVAL_MS = 200
-
-  // Rate limiter for cropped preview capture during calibration
-  // Capture cropped previews at 100ms intervals (10fps) to show in desktop preview
-  const lastPreviewCaptureRef = useRef<number>(0)
-  const PREVIEW_CAPTURE_INTERVAL_MS = 100
+  // Holds the one still frame that each look takes and Auto mode sends
+  const frameCanvasRef = useRef<HTMLCanvasElement | null>(null)
 
   // Refs for cleanup functions (to avoid stale closures in unmount effect)
   const stopSendingRef = useRef(stopSending)
@@ -190,21 +152,12 @@ export default function RemoteCameraPage() {
     stopCameraRef.current = stopCamera
   }, [stopSending, disconnect, stopCamera])
 
-  // Keep desktopIsCalibratingRef in sync with state
-  useEffect(() => {
-    desktopIsCalibratingRef.current = desktopIsCalibrating
-  }, [desktopIsCalibrating])
-
   // Validate session on mount
   useEffect(() => {
     async function validateSession() {
-      console.log('[RemoteCameraPage] Validating session:', sessionId)
       try {
         const response = await fetch(`/api/remote-camera?sessionId=${sessionId}`)
-        console.log('[RemoteCameraPage] Session validation response:', response.status)
         if (response.ok) {
-          const data = await response.json()
-          console.log('[RemoteCameraPage] Session valid:', data)
           setSessionStatus('connected')
         } else if (response.status === 404) {
           setSessionStatus('expired')
@@ -223,18 +176,6 @@ export default function RemoteCameraPage() {
 
     validateSession()
   }, [sessionId])
-
-  // Load ArUco library
-  useEffect(() => {
-    loadAruco()
-      .then(() => {
-        initArucoDetector()
-        setArucoReady(true)
-      })
-      .catch((err) => {
-        console.error('Failed to load ArUco:', err)
-      })
-  }, [])
 
   // Connect to session when validated
   useEffect(() => {
@@ -258,16 +199,13 @@ export default function RemoteCameraPage() {
   }, [isConnected, isTorchOn, isTorchAvailable, emitTorchState])
 
   // Handle video ready - start sending immediately
-  const handleVideoReady = useCallback(
-    (width: number, height: number) => {
-      setIsVideoReady(true)
-      // Start sending as soon as video is ready
-      if (isConnected && videoRef.current && !isSending) {
-        startSending(videoRef.current)
-      }
-    },
-    [isConnected, isSending, startSending]
-  )
+  const handleVideoReady = useCallback(() => {
+    setIsVideoReady(true)
+    // Start sending as soon as video is ready
+    if (isConnected && videoRef.current && !isSending) {
+      startSending(videoRef.current)
+    }
+  }, [isConnected, isSending, startSending])
 
   // Also try to start sending when connection is established (if video already ready)
   useEffect(() => {
@@ -276,39 +214,15 @@ export default function RemoteCameraPage() {
     }
   }, [isConnected, isVideoReady, isSending, startSending])
 
-  // Sync desktop calibration to local state
-  useEffect(() => {
-    if (desktopCalibration) {
-      setCalibration(buildPhoneGrid(desktopCalibration, desktopColumnCount))
-      // Only mark as "using desktop calibration" when calibration is COMPLETE.
-      // Preview calibrations keep the phone in raw mode - we're still calibrating.
-      // This allows the detection loop to keep running and send cropped previews.
-      if (frameMode === 'cropped') {
-        setUsingDesktopCalibration(true)
-        setDesktopIsCalibrating(false)
-        desktopIsCalibratingRef.current = false
-      }
-      // The sending loop's copy is set and cleared by the hook's socket
-      // handlers. Setting it here too could undo a clear that came in between.
-    } else if (usingDesktopCalibration) {
-      // Desktop cleared calibration - go back to auto-detection
-      setUsingDesktopCalibration(false)
-      setCalibration(null)
-    }
-  }, [desktopCalibration, desktopColumnCount, frameMode, usingDesktopCalibration])
-
   // Camera trial log (local servers only): one log per camera stream
   const trialLogRef = useRef<TrialLog | null>(null)
   const trialRecorderRef = useRef<ReturnType<typeof createPhoneTrialRecorder> | null>(null)
-  const desktopColumnCountRef = useRef(desktopColumnCount)
-  desktopColumnCountRef.current = desktopColumnCount
   useEffect(() => {
     if (!TRIAL_LOG_ENABLED || !videoStream) return
     const log = openTrialLog(sessionId, 'phone')
     log.line({
       ev: 'start',
       camera: cameraSettings(videoStream),
-      columns: desktopColumnCountRef.current,
       screen: { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio },
       ua: navigator.userAgent,
     })
@@ -321,22 +235,21 @@ export default function RemoteCameraPage() {
       log.close()
     }
   }, [videoStream, sessionId])
-  useEffect(() => {
-    trialLogRef.current?.line({ ev: 'columns', columns: desktopColumnCount })
-  }, [desktopColumnCount])
 
-  // Auto-detect markers (always runs unless using desktop calibration)
+  // Find the abacus and cut it out (always runs unless the laptop asked for raw frames)
   useEffect(() => {
-    // Don't run auto-detection if using desktop calibration
-    if (usingDesktopCalibration) return
-    if (!videoStream || !arucoReady || !videoRef.current) return
+    if (rawRequested) {
+      setCalibration(null)
+      return
+    }
+    if (!videoStream || !videoRef.current) return
 
     const video = videoRef.current
-    detectionCanvasRef.current ??= document.createElement('canvas')
-    const frame = detectionCanvasRef.current
+    frameCanvasRef.current ??= document.createElement('canvas')
+    const frame = frameCanvasRef.current
     let animationId: number
 
-    const cutBy = (by: 'markers' | 'finder' | null) => {
+    const cutBy = (by: 'finder' | null) => {
       if (cropByRef.current === by) return
       cropByRef.current = by
       setCropBy(by)
@@ -351,19 +264,25 @@ export default function RemoteCameraPage() {
       showCount()
     }
 
+    /** Draw the video's current picture into the frame canvas and return its pixels */
+    const grab = (): ImageData | null => {
+      frame.width = video.videoWidth
+      frame.height = video.videoHeight
+      const ctx = frame.getContext('2d', { willReadFrequently: true })
+      if (!ctx || frame.width === 0 || frame.height === 0) return null
+      ctx.drawImage(video, 0, 0)
+      return ctx.getImageData(0, 0, frame.width, frame.height)
+    }
+
     /**
-     * Count the columns at this quad in this frame when a run is due (none while the laptop is
-     * calibrating), and say what to cut at: the held count's slot canvas and the corners to
-     * straighten it from (a soroban's virtual quad, else the quad itself), or nothing (the cut
-     * as before, at the laptop's setting).
+     * Count the columns at this quad in this frame when a run is due, and say what to cut at:
+     * the held count's slot canvas and the corners to straighten it from (a soroban's virtual
+     * quad, else the quad itself), or nothing (the plain cut, at the laptop's setting).
      */
     const countAt = (
       quad: QuadCorners,
-      pixels: ImageData | undefined
+      pixels: ImageData
     ): { slots: SlotCut; corners: QuadCorners } | undefined => {
-      // Not while the laptop calibrates, nor while its manual calibration is in force: those
-      // frames are cut by the calibration, not by the count
-      if (desktopIsCalibratingRef.current || desktopCalibration || !pixels) return undefined
       // Loaded the first time it is wanted (its loader remembers a missing or failed counter)
       const gaveNothingAt = counterGaveNothingAtRef.current
       if (
@@ -427,18 +346,12 @@ export default function RemoteCameraPage() {
       return { slots, corners: virtualQuad(quad, held.row, held.count, depth) }
     }
 
-    const detectLoop = () => {
-      if (video.readyState >= 2) {
-        const detectStart = performance.now()
-        const result = detectMarkers(video, frame)
-        // The finder is wanted only when the markers give no quad and the laptop isn't
-        // calibrating (nothing uses it then), so a phone reading a print with markers neither
-        // downloads nor runs it. A local trial (trial log on) runs it on every frame, so its log
-        // holds marker-labelled frames to score the finder against.
-        const finderWanted =
-          TRIAL_LOG_ENABLED || (!result.quadCorners && !desktopIsCalibratingRef.current)
+    const lookLoop = () => {
+      const grabStart = performance.now()
+      const pixels = video.readyState >= 2 ? grab() : null
+      if (pixels) {
         // Loaded the first time it is wanted (its loader remembers a missing or failed finder)
-        if (finderWanted && !finderRef.current && !finderLoadingRef.current) {
+        if (!finderRef.current && !finderLoadingRef.current) {
           finderLoadingRef.current = true
           loadFrameFinder()
             .then((finder) => {
@@ -449,220 +362,80 @@ export default function RemoteCameraPage() {
             })
         }
         const finder = finderRef.current
-        const finderStarts = finder !== null && !finderBusyRef.current && finderWanted
-        const logged = trialRecorderRef.current?.(result, frame, performance.now() - detectStart, {
+        const finderStarts = finder !== null && !finderBusyRef.current
+        const logged = trialRecorderRef.current?.(frame, performance.now() - grabStart, {
           finderOn: finder !== null,
           finderStarts,
         })
-        setMarkersDetected(result.markersFound)
 
-        // A finder run on this frame: its pixels are copied now, the run finishes later
-        if (finderStarts && frame.width > 0 && frame.height > 0) {
-          const pixels = frame
-            .getContext('2d', { willReadFrequently: true })
-            ?.getImageData(0, 0, frame.width, frame.height)
-          if (pixels) {
-            finderBusyRef.current = true
-            const takenAt = performance.now()
-            runFrameFinder(pixels)
-              .then((run) => {
-                if (!run) return
-                // Stamped when the result arrives, the clock the hold expires on, so a slow
-                // phone's back-to-back runs keep a hold alive
-                const step = stepHold(
-                  holdRef.current,
-                  { corners: run.found.corners, here: run.found.here, t: performance.now() },
-                  run.finder.threshold
-                )
-                holdRef.current = step.state
-                trialLogRef.current?.line(
-                  finderRunLine({
-                    src: logged ?? { t: Date.now() },
-                    model: run.finder.id,
-                    ms: performance.now() - takenAt,
-                    w: pixels.width,
-                    h: pixels.height,
-                    found: run.found,
-                    step,
-                  })
-                )
-              })
-              .catch((err) => console.error('[PHONE] Frame finder run failed:', err))
-              .finally(() => {
-                finderBusyRef.current = false
-              })
-          }
+        // A finder run on this frame: the run finishes later, on these pixels
+        if (finderStarts) {
+          finderBusyRef.current = true
+          const takenAt = performance.now()
+          runFrameFinder(pixels)
+            .then((run) => {
+              if (!run) return
+              // Stamped when the result arrives, the clock the hold expires on, so a slow
+              // phone's back-to-back runs keep a hold alive
+              const step = stepHold(
+                holdRef.current,
+                { corners: run.found.corners, here: run.found.here, t: performance.now() },
+                run.finder.threshold
+              )
+              holdRef.current = step.state
+              trialLogRef.current?.line(
+                finderRunLine({
+                  src: logged ?? { t: Date.now() },
+                  model: run.finder.id,
+                  ms: performance.now() - takenAt,
+                  w: pixels.width,
+                  h: pixels.height,
+                  found: run.found,
+                  step,
+                })
+              )
+            })
+            .catch((err) => console.error('[PHONE] Frame finder run failed:', err))
+            .finally(() => {
+              finderBusyRef.current = false
+            })
         }
 
-        // The quad is known: all four markers, or three and the fourth placed from them
-        if (result.quadCorners) {
-          // Auto-calibration successful!
-          // NOTE: detectMarkers() returns corners swapped for Desk View camera (180° rotated).
-          // Phone camera is NOT Desk View, so we need to swap corners back to get correct orientation.
-          // detectMarkers maps: marker 2 (physical BR) → topLeft, marker 0 (physical TL) → bottomRight
-          // For phone camera we need: marker 0 (physical TL) → topLeft, marker 2 (physical BR) → bottomRight
-          const phoneCorners = {
-            topLeft: result.quadCorners.bottomRight, // marker 0 (physical TL)
-            topRight: result.quadCorners.bottomLeft, // marker 1 (physical TR)
-            bottomRight: result.quadCorners.topLeft, // marker 2 (physical BR)
-            bottomLeft: result.quadCorners.topRight, // marker 3 (physical BL)
-          }
-          console.log('[PHONE] Markers detected! phoneCorners:', JSON.stringify(phoneCorners))
-          console.log('[PHONE] desktopIsCalibratingRef.current:', desktopIsCalibratingRef.current)
-          console.log('[PHONE] isSending:', isSending, 'frameMode:', frameMode)
-          const cut = countAt(phoneCorners, result.pixels)
+        // Cut at the finder's hold while it lasts: it follows the abacus and lets go after a
+        // while without it (frameFinderHold.ts). Without a hold the whole desk goes.
+        const expired = expireHold(holdRef.current, performance.now())
+        if (expired.dropped) {
+          holdRef.current = expired.state
+          trialLogRef.current?.line({ ev: 'finder-drop' })
+        }
+        const held = holdRef.current.held
+        if (held) {
+          const cut = countAt(held, pixels)
           setCalibration(
-            buildPhoneGrid(
-              cut?.corners ?? phoneCorners,
-              cut?.slots.columns ?? desktopColumnCount,
-              cut !== undefined
-            )
+            buildPhoneGrid(cut?.corners ?? held, cut?.slots.columns ?? null, cut !== undefined)
           )
-
-          // Raw frames carry corners only when all four markers were seen: the laptop saves raw
-          // frames with corners as boundary-training labels, and a corner placed from the other
-          // three is a few pixels out. The crop and the outline here use the placed one.
-          const seen = result.allMarkersFound
-
-          // When desktop is calibrating (raw mode), capture and send frame atomically
-          // This ensures the corners and frame are from the exact same video frame
-          if (desktopIsCalibratingRef.current && isSending) {
-            console.log('[PHONE] Desktop calibrating - capturing atomic frame+corners')
-            if (seen) captureAndSendRawFrame(video, phoneCorners)
-
-            // Also send cropped preview frame if desktop has sent calibration corners
-            // Rate-limited to 100ms intervals (10fps) to avoid overwhelming socket
-            if (desktopCalibration) {
-              const now = performance.now()
-              if (now - lastPreviewCaptureRef.current >= PREVIEW_CAPTURE_INTERVAL_MS) {
-                lastPreviewCaptureRef.current = now
-                console.log('[PHONE] Desktop calibrating - also capturing cropped preview')
-                captureAndSendCroppedPreviewFrame(video, desktopCalibration)
-              }
-            }
-          } else {
-            // Normal mode: just store corners for the regular capture loop
-            console.log('[PHONE] Calling setDetectedCorners with phoneCorners')
-            setDetectedCorners(seen ? phoneCorners : null)
-
-            // TRAINING DATA CAPTURE: Also send raw frames for boundary detector training
-            // Rate-limited to 200ms intervals (5fps) - not every detection frame
-            if (isSending && seen) {
-              const now = performance.now()
-              if (now - lastTrainingCaptureRef.current >= TRAINING_CAPTURE_INTERVAL_MS) {
-                lastTrainingCaptureRef.current = now
-                captureAndSendRawFrame(video, phoneCorners)
-              }
-            }
-          }
-
-          // Switch to cropped mode and send this frame, cut at its own corners
-          // BUT: don't switch to cropped if desktop is actively calibrating (they need raw frames)
-          // CRITICAL: Use the ref, not state, to avoid race conditions. The ref is updated
-          // immediately when desktop requests raw mode, while state updates asynchronously.
-          if (isSending && !desktopIsCalibratingRef.current) {
+          if (isSending) {
             setFrameMode('cropped')
-            sendAutoFrame(frame, cut?.corners ?? phoneCorners, 'markers', cut?.slots)
+            sendAutoFrame(frame, cut?.corners ?? held, 'finder', cut?.slots)
           }
-          cutBy('markers')
+          cutBy('finder')
         } else {
-          // No markers found - clear detected corners so desktop knows
-          setDetectedCorners(null)
-
-          // Even without markers, send cropped preview if desktop is calibrating
-          // Rate-limited to 100ms intervals (10fps)
-          if (desktopIsCalibratingRef.current && isSending && desktopCalibration) {
-            const now = performance.now()
-            if (now - lastPreviewCaptureRef.current >= PREVIEW_CAPTURE_INTERVAL_MS) {
-              lastPreviewCaptureRef.current = now
-              console.log(
-                '[PHONE] No markers but desktop has calibration - sending cropped preview'
-              )
-              captureAndSendCroppedPreviewFrame(video, desktopCalibration)
-            }
-          }
-
-          // Auto mode: marker corners found in an earlier frame say nothing about
-          // this one (the phone or abacus may have moved), so stop cutting and
-          // drawing at them until at least three markers are visible again. The
-          // frame finder's hold is used instead while it lasts: it follows the
-          // abacus and lets go after a while without it (frameFinderHold.ts).
-          // Its corners are never training labels: no raw frame carries them.
-          // A laptop calibration doesn't depend on markers and stays.
-          if (!desktopIsCalibratingRef.current) {
-            const expired = expireHold(holdRef.current, performance.now())
-            if (expired.dropped) {
-              holdRef.current = expired.state
-              trialLogRef.current?.line({ ev: 'finder-drop' })
-            }
-            const held = holdRef.current.held
-            if (held) {
-              const cut = countAt(held, result.pixels)
-              setCalibration(
-                buildPhoneGrid(
-                  cut?.corners ?? held,
-                  cut?.slots.columns ?? desktopColumnCount,
-                  cut !== undefined
-                )
-              )
-              if (isSending) {
-                setFrameMode('cropped')
-                sendAutoFrame(frame, cut?.corners ?? held, 'finder', cut?.slots)
-              }
-              cutBy('finder')
-            } else {
-              dropCount()
-              if (!desktopCalibration) setCalibration(null)
-              if (isSending) sendAutoFrame(frame, null)
-              cutBy(null)
-            }
-          }
+          dropCount()
+          setCalibration(null)
+          if (isSending) sendAutoFrame(frame, null)
+          cutBy(null)
         }
       }
 
-      animationId = requestAnimationFrame(detectLoop)
+      animationId = requestAnimationFrame(lookLoop)
     }
 
-    detectLoop()
+    lookLoop()
 
     return () => {
       if (animationId) cancelAnimationFrame(animationId)
     }
-  }, [
-    videoStream,
-    arucoReady,
-    isSending,
-    setFrameMode,
-    usingDesktopCalibration,
-    setDetectedCorners,
-    captureAndSendRawFrame,
-    captureAndSendCroppedPreviewFrame,
-    sendAutoFrame,
-    desktopCalibration,
-    desktopColumnCount,
-    // NOTE: desktopIsCalibrating state was removed from deps - we use the ref instead
-    // to avoid race conditions. The ref (desktopIsCalibratingRef) is accessed directly
-    // in the loop and is updated immediately when desktop requests raw mode.
-  ])
-
-  // When frameMode CHANGES to 'raw' from 'cropped', mark desktop as calibrating
-  // This prevents auto-switching back to cropped when markers are detected
-  // We check prevFrameModeRef to avoid triggering on initial render
-  useEffect(() => {
-    const prevMode = prevFrameModeRef.current
-    prevFrameModeRef.current = frameMode
-
-    // Only trigger when changing from cropped to raw (not on initial load)
-    if (frameMode === 'raw' && prevMode === 'cropped') {
-      // Desktop requested raw mode - they're calibrating
-      setDesktopIsCalibrating(true)
-      desktopIsCalibratingRef.current = true
-      if (usingDesktopCalibration) {
-        setUsingDesktopCalibration(false)
-        setCalibration(null)
-      }
-    }
-  }, [frameMode, usingDesktopCalibration])
+  }, [videoStream, rawRequested, isSending, setFrameMode, sendAutoFrame])
 
   // Cleanup on unmount only (use refs to avoid stale closures)
   useEffect(() => {
@@ -944,7 +717,7 @@ export default function RemoteCameraPage() {
           borderColor: 'gray.800',
         })}
       >
-        {/* Marker detection status */}
+        {/* Whether the abacus is found */}
         <div
           className={css({
             display: 'flex',
@@ -955,29 +728,27 @@ export default function RemoteCameraPage() {
             borderRadius: 'lg',
           })}
         >
-          <span className={css({ fontSize: 'lg' })}>
-            {usingDesktopCalibration ? '🎯' : markersDetected === 4 ? '✅' : '🔍'}
-          </span>
+          <span className={css({ fontSize: 'lg' })}>{calibration ? '✅' : '🔍'}</span>
           <div>
             <p className={css({ fontWeight: 'medium' })}>
-              {usingDesktopCalibration
-                ? 'Using Desktop Calibration'
-                : `${markersDetected}/4 Markers Detected`}
+              {rawRequested
+                ? 'Sending the whole picture'
+                : calibration
+                  ? 'Abacus found'
+                  : 'Looking for the abacus'}
             </p>
             <p
               className={css({ fontSize: 'sm', color: 'gray.400' })}
               data-element="crop-status"
               data-crop-by={cropBy ?? 'none'}
             >
-              {usingDesktopCalibration
-                ? 'Cropping set by desktop'
+              {rawRequested
+                ? 'Requested by the laptop'
                 : calibration
-                  ? cropBy === 'finder'
-                    ? 'Auto-cropping at the frame found without markers'
-                    : 'Auto-cropping active'
-                  : 'Point camera at abacus markers'}
+                  ? 'Auto-cropping active'
+                  : 'Point the camera at the abacus'}
             </p>
-            {!usingDesktopCalibration && calibration && countedColumns !== null && (
+            {calibration && countedColumns !== null && (
               <p
                 className={css({ fontSize: 'sm', color: 'green.300' })}
                 data-element="column-count"

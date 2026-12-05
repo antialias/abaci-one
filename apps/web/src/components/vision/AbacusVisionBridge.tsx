@@ -9,8 +9,7 @@ import { useDeskTrialLog } from '@/hooks/useDeskTrialLog'
 import { useFrameStability } from '@/hooks/useFrameStability'
 import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
 import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
-import { analyzeColumns, analysesToDigits } from '@/lib/vision/beadDetector'
-import { processImageFrame, processPhoneFrame } from '@/lib/vision/frameProcessor'
+import { processPhoneFrame } from '@/lib/vision/frameProcessor'
 import { isOpenCVReady, loadOpenCV, rectifyQuadrilateral } from '@/lib/vision/perspectiveTransform'
 import type { CalibrationGrid, Point, QuadCorners, ROI } from '@/types/vision'
 import { DEFAULT_STABILITY_CONFIG } from '@/types/vision'
@@ -219,7 +218,6 @@ export function AbacusVisionBridge({
 
   const containerRef = useRef<HTMLDivElement>(null)
   const cameraFeedContainerRef = useRef<HTMLDivElement>(null)
-  const remoteFeedContainerRef = useRef<HTMLDivElement>(null)
   const remoteImageRef = useRef<HTMLImageElement>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const previewCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -231,12 +229,6 @@ export function AbacusVisionBridge({
     null
   )
 
-  // Track remote image container dimensions for calibration
-  const [remoteContainerDimensions, setRemoteContainerDimensions] = useState<{
-    width: number
-    height: number
-  } | null>(null)
-
   const [opencvReady, setOpencvReady] = useState(false)
 
   // Camera source selection
@@ -245,19 +237,6 @@ export function AbacusVisionBridge({
   // Track whether we've checked localStorage for persisted session - prevents race condition
   // where RemoteCameraQRCode creates a new session before we read the persisted one
   const [hasCheckedPersistence, setHasCheckedPersistence] = useState(false)
-
-  // Remote camera state
-  const [remoteCalibrationMode, setRemoteCalibrationMode] = useState<'auto' | 'manual'>('auto')
-  const [remoteIsCalibrating, setRemoteIsCalibrating] = useState(false)
-  const [remoteCalibration, setRemoteCalibration] = useState<CalibrationGrid | null>(null)
-
-  // Remote calibration editing state (managed here, passed to CalibrationQuadEditor)
-  const [remoteEditingCorners, setRemoteEditingCorners] = useState<QuadCorners | null>(null)
-  const [remoteEditingDividers, setRemoteEditingDividers] = useState<number[] | null>(null)
-  // Remote rotation animation state
-  const [remoteRotationAnimation, setRemoteRotationAnimation] = useState<RotationAnimation | null>(
-    null
-  )
 
   // Crop settings expansion state
   const [isCropSettingsExpanded, setIsCropSettingsExpanded] = useState(false)
@@ -271,12 +250,10 @@ export function AbacusVisionBridge({
   const {
     isPhoneConnected: remoteIsPhoneConnected,
     latestFrame: remoteLatestFrame,
-    latestRawFrame: remoteLatestRawFrame,
     latestCroppedFrame: remoteLatestCroppedFrame,
     latestAbacusFrame: remoteLatestAbacusFrame,
     frameRate: remoteFrameRate,
     frameMode: remoteFrameMode,
-    videoDimensions: remoteVideoDimensions,
     isTorchOn: remoteIsTorchOn,
     isTorchAvailable: remoteIsTorchAvailable,
     error: remoteError,
@@ -284,29 +261,15 @@ export function AbacusVisionBridge({
     isReconnecting: remoteIsReconnecting,
     subscribe: remoteSubscribe,
     unsubscribe: remoteUnsubscribe,
-    setPhoneFrameMode: remoteSetPhoneFrameMode,
-    sendCalibration: remoteSendCalibration,
-    clearCalibration: remoteClearCalibration,
     setRemoteTorch,
     getPersistedSessionId: remoteGetPersistedSessionId,
     clearSession: remoteClearSession,
   } = useRemoteCameraDesktop()
-  // The frame numbers are read from. In auto mode the phone crops, so a raw
-  // (full-desk) frame, sent only as boundary-training data, is not read, and
-  // with no live cropped frame nothing is read. In manual mode, once the
-  // calibration is saved the phone crops with the desktop's corners, and the
-  // reading below then applies remoteCalibration again to that already-cut
-  // picture; that behaviour is unchanged here.
-  const remoteReadFrame =
-    remoteCalibrationMode === 'auto' ? remoteLatestAbacusFrame : remoteLatestFrame
-  // Shown when not calibrating: the frame read, or the desk until one arrives
+  // The frame numbers are read from. The phone crops, so a raw (full-desk)
+  // frame is not read, and with no live cropped frame nothing is read.
+  const remoteReadFrame = remoteLatestAbacusFrame
+  // Shown: the frame read, or the desk until one arrives
   const remoteViewFrame = remoteReadFrame ?? remoteLatestFrame
-
-  // Refs for stable access in animation effects (avoid stale closures)
-  const remoteSendCalibrationRef = useRef(remoteSendCalibration)
-  remoteSendCalibrationRef.current = remoteSendCalibration
-  const columnCountRef = useRef(columnCount)
-  columnCountRef.current = columnCount
 
   // Stability tracking for remote frames (a new object each render; pushFrame is stable)
   const remoteStability = useFrameStability()
@@ -314,11 +277,9 @@ export function AbacusVisionBridge({
   const claimFrame = useClaimFrame()
 
   // The phone's frames are read by the trained column reader, as the docked
-  // feed reads them; the bead-pixel check stands in only when no trained
-  // reader is served.
+  // feed reads them; with no trained reader served nothing is read.
   const {
     isModelLoaded,
-    isModelUnavailable,
     classifyColumns,
     preload: preloadClassifier,
   } = useColumnClassifier()
@@ -406,173 +367,6 @@ export function AbacusVisionBridge({
     }
   }, [remoteCameraSessionId, cameraSource, remoteSubscribe, remoteUnsubscribe])
 
-  // Handle remote camera mode change
-  const handleRemoteModeChange = useCallback(
-    (mode: 'auto' | 'manual') => {
-      setRemoteCalibrationMode(mode)
-      if (mode === 'auto') {
-        // Tell phone to use its auto-calibration (cropped frames)
-        remoteSetPhoneFrameMode('cropped')
-        setRemoteIsCalibrating(false)
-        // Clear desktop calibration on phone so it goes back to auto-detection
-        remoteClearCalibration()
-        setRemoteCalibration(null)
-      } else {
-        // Tell phone to send raw frames for desktop calibration
-        remoteSetPhoneFrameMode('raw')
-      }
-    },
-    [remoteSetPhoneFrameMode, remoteClearCalibration]
-  )
-
-  // Start remote camera calibration
-  const handleRemoteStartCalibration = useCallback(() => {
-    remoteSetPhoneFrameMode('raw')
-    setRemoteIsCalibrating(true)
-    // Initialize editing corners/dividers from existing calibration or defaults
-    // Compute corners first so we can send them to phone immediately
-    let corners: QuadCorners
-    let dividers: number[]
-    if (remoteCalibration?.corners) {
-      corners = remoteCalibration.corners
-      dividers = remoteCalibration.columnDividers ?? getDefaultDividers(columnCount)
-    } else if (remoteVideoDimensions) {
-      corners = getDefaultCorners(remoteVideoDimensions.width, remoteVideoDimensions.height)
-      dividers = getDefaultDividers(columnCount)
-    } else {
-      // No video dimensions yet, can't initialize
-      return
-    }
-    setRemoteEditingCorners(corners)
-    setRemoteEditingDividers(dividers)
-    // Send initial calibration to phone so overlay shows immediately
-    remoteSendCalibration(corners, columnCount, true)
-  }, [
-    remoteSetPhoneFrameMode,
-    remoteCalibration,
-    remoteVideoDimensions,
-    columnCount,
-    remoteSendCalibration,
-  ])
-
-  // Complete remote camera calibration (build grid from editing state)
-  const handleRemoteCalibrationComplete = useCallback(() => {
-    if (!remoteEditingCorners || !remoteEditingDividers) return
-
-    const grid: CalibrationGrid = {
-      roi: cornersToROI(remoteEditingCorners),
-      corners: remoteEditingCorners,
-      columnCount,
-      columnDividers: remoteEditingDividers,
-      rotation: 0,
-    }
-    setRemoteCalibration(grid)
-    setRemoteIsCalibrating(false)
-    setRemoteEditingCorners(null)
-    setRemoteEditingDividers(null)
-    // Send calibration to phone
-    remoteSendCalibration(remoteEditingCorners, columnCount)
-  }, [remoteEditingCorners, remoteEditingDividers, columnCount, remoteSendCalibration])
-
-  // Cancel remote camera calibration
-  const handleRemoteCancelCalibration = useCallback(() => {
-    setRemoteIsCalibrating(false)
-    setRemoteEditingCorners(null)
-    setRemoteEditingDividers(null)
-    // Go back to previous mode
-    if (remoteCalibrationMode === 'auto') {
-      remoteSetPhoneFrameMode('cropped')
-    }
-  }, [remoteCalibrationMode, remoteSetPhoneFrameMode])
-
-  // Rotate remote calibration corners (with animation)
-  const handleRemoteRotate = useCallback(
-    (direction: 'left' | 'right') => {
-      // Don't start a new animation if one is already in progress
-      if (remoteRotationAnimation || !remoteEditingCorners) return
-
-      const endCorners = rotateCorners(remoteEditingCorners, direction)
-      setRemoteRotationAnimation({
-        startCorners: remoteEditingCorners,
-        endCorners,
-        startTime: performance.now(),
-      })
-    },
-    [remoteRotationAnimation, remoteEditingCorners]
-  )
-
-  // Animate remote rotation
-  useEffect(() => {
-    if (!remoteRotationAnimation) return
-
-    let animationId: number
-
-    const animate = () => {
-      const elapsed = performance.now() - remoteRotationAnimation.startTime
-      const progress = Math.min(elapsed / ROTATION_DURATION_MS, 1)
-      const easedProgress = easeOutCubic(progress)
-
-      const interpolatedCorners = lerpCorners(
-        remoteRotationAnimation.startCorners,
-        remoteRotationAnimation.endCorners,
-        easedProgress
-      )
-
-      setRemoteEditingCorners(interpolatedCorners)
-
-      if (progress < 1) {
-        animationId = requestAnimationFrame(animate)
-      } else {
-        // Animation complete - ensure we're exactly at the end position
-        setRemoteEditingCorners(remoteRotationAnimation.endCorners)
-        setRemoteRotationAnimation(null)
-        // Send rotated corners to phone for cropped preview
-        remoteSendCalibrationRef.current(
-          remoteRotationAnimation.endCorners,
-          columnCountRef.current,
-          true
-        )
-      }
-    }
-
-    animationId = requestAnimationFrame(animate)
-
-    return () => {
-      if (animationId) {
-        cancelAnimationFrame(animationId)
-      }
-    }
-  }, [remoteRotationAnimation])
-
-  // Initialize remote editing corners when dimensions become available during calibration
-  useEffect(() => {
-    if (remoteIsCalibrating && remoteVideoDimensions && !remoteEditingCorners) {
-      if (remoteCalibration?.corners) {
-        setRemoteEditingCorners(remoteCalibration.corners)
-        setRemoteEditingDividers(
-          remoteCalibration.columnDividers ?? getDefaultDividers(columnCount)
-        )
-      } else {
-        setRemoteEditingCorners(
-          getDefaultCorners(remoteVideoDimensions.width, remoteVideoDimensions.height)
-        )
-        setRemoteEditingDividers(getDefaultDividers(columnCount))
-      }
-    }
-  }, [
-    remoteIsCalibrating,
-    remoteVideoDimensions,
-    remoteEditingCorners,
-    remoteCalibration,
-    columnCount,
-  ])
-
-  // Reset remote calibration
-  const handleRemoteResetCalibration = useCallback(() => {
-    setRemoteCalibration(null)
-    remoteSetPhoneFrameMode('cropped')
-  }, [remoteSetPhoneFrameMode])
-
   // Start camera on mount (only for local source)
   useEffect(() => {
     if (cameraSource === 'local') {
@@ -634,33 +428,11 @@ export function AbacusVisionBridge({
     }
   }, [cameraSource, remoteCameraSessionId, onConfigurationChange])
 
-  // Notify about remote calibration changes (manual mode)
-  useEffect(() => {
-    if (
-      cameraSource === 'phone' &&
-      remoteCalibration &&
-      remoteCalibration !== lastReportedCalibrationRef.current
-    ) {
-      lastReportedCalibrationRef.current = remoteCalibration
-      onConfigurationChange?.({ calibration: remoteCalibration })
-    }
-  }, [cameraSource, remoteCalibration, onConfigurationChange])
-
   // Read the phone's frame through the CV pipeline. Each frame is read once,
   // and the phone sends at most about 10 a second, so no rate limit here.
   const readRemoteFrame = useCallback(() => {
     // Only process when using phone camera and connected
     if (cameraSource !== 'phone' || !remoteIsPhoneConnected || !remoteReadFrame) {
-      return
-    }
-
-    // Don't process during calibration
-    if (remoteIsCalibrating) {
-      return
-    }
-
-    // In manual mode, need calibration to process
-    if (remoteCalibrationMode === 'manual' && !remoteCalibration) {
       return
     }
 
@@ -670,44 +442,26 @@ export function AbacusVisionBridge({
       return
     }
 
-    // Wait for the trained reader unless none is served
-    if (!isModelLoaded && !isModelUnavailable) return
+    // Nothing is read until the trained reader is loaded
+    if (!isModelLoaded) return
     if (isInferringRef.current) return
     if (!claimFrame(remoteReadFrame)) return
     const frame = remoteReadFrame
 
-    // Determine calibration to use
-    // In auto mode (cropped frames), no calibration needed - phone already cropped
-    // In manual mode, use the desktop calibration
-    const calibration = remoteCalibrationMode === 'auto' ? null : remoteCalibration
-
-    // Process frame through CV pipeline. In auto mode a frame that carries a column count is
-    // cut on its slots at that count (Gitea #68); otherwise split evenly at the setting.
-    const cut =
-      calibration === null
-        ? processPhoneFrame(image, frame, columnCount)
-        : { columns: processImageFrame(image, calibration, columnCount), count: columnCount }
+    // The phone has already cropped the frame. One that carries a column count is cut on its
+    // slots at that count (Gitea #68); otherwise split evenly at the setting.
+    const cut = processPhoneFrame(image, frame, columnCount)
     const columnImages = cut.columns
     if (columnImages.length === 0) return
-
-    const pushDigits = (reader: 'model' | 'beads', digits: number[], confidences: number[]) => {
-      trialRead({ view: 'setup', reader, frame, columns: cut.count, digits, confidences })
-      const detectedValue = digits.reduce((acc, d) => acc * 10 + d, 0)
-      remotePushFrame(detectedValue, Math.min(...confidences))
-    }
-
-    if (!isModelLoaded) {
-      // No trained reader served: the bead-pixel check
-      const { digits, confidences } = analysesToDigits(analyzeColumns(columnImages))
-      pushDigits('beads', digits, confidences)
-      return undefined
-    }
 
     isInferringRef.current = true
     return classifyColumns(columnImages)
       .then((results) => {
         if (!results || results.digits.length === 0) return
-        pushDigits('model', results.digits, results.confidences)
+        const { digits, confidences } = results
+        trialRead({ view: 'setup', reader: 'model', frame, columns: cut.count, digits, confidences })
+        const detectedValue = digits.reduce((acc, d) => acc * 10 + d, 0)
+        remotePushFrame(detectedValue, Math.min(...confidences))
       })
       .finally(() => {
         isInferringRef.current = false
@@ -716,14 +470,10 @@ export function AbacusVisionBridge({
     cameraSource,
     remoteIsPhoneConnected,
     remoteReadFrame,
-    remoteIsCalibrating,
-    remoteCalibrationMode,
-    remoteCalibration,
     columnCount,
     claimFrame,
     remotePushFrame,
     isModelLoaded,
-    isModelUnavailable,
     classifyColumns,
     trialRead,
   ])
@@ -742,40 +492,14 @@ export function AbacusVisionBridge({
     }
   }, [cameraSource, remoteStability.stableValue, onValueDetected, trialStable])
 
-  // Load OpenCV when calibrating (local or remote)
+  // Load OpenCV when calibrating the local camera
   useEffect(() => {
-    const isCalibrating = vision.isCalibrating || remoteIsCalibrating
-    if (isCalibrating && !opencvReady) {
+    if (vision.isCalibrating && !opencvReady) {
       loadOpenCV()
         .then(() => setOpencvReady(true))
         .catch((err) => console.error('Failed to load OpenCV:', err))
     }
-  }, [vision.isCalibrating, remoteIsCalibrating, opencvReady])
-
-  // Track remote image container dimensions for calibration overlay
-  useEffect(() => {
-    const container = remoteFeedContainerRef.current
-    if (!container || !remoteIsCalibrating) return
-
-    const updateDimensions = () => {
-      const rect = container.getBoundingClientRect()
-      if (rect.width > 0 && rect.height > 0) {
-        setRemoteContainerDimensions({
-          width: rect.width,
-          height: rect.height,
-        })
-      }
-    }
-
-    // Update immediately
-    updateDimensions()
-
-    // Also update on resize
-    const resizeObserver = new ResizeObserver(updateDimensions)
-    resizeObserver.observe(container)
-
-    return () => resizeObserver.disconnect()
-  }, [remoteIsCalibrating, remoteLatestFrame])
+  }, [vision.isCalibrating, opencvReady])
 
   // Render preview when calibrating (local camera only)
   useEffect(() => {
@@ -962,7 +686,7 @@ export function AbacusVisionBridge({
   )
 
   // Determine if any calibration is active
-  const isCalibrating = vision.isCalibrating || remoteIsCalibrating
+  const isCalibrating = vision.isCalibrating
 
   // Drag controls allow dragging from header even during calibration
   const dragControls = useDragControls()
@@ -1348,7 +1072,6 @@ export function AbacusVisionBridge({
             ) : (
               /* Show camera frames */
               <div
-                ref={remoteFeedContainerRef}
                 className={css({
                   position: 'relative',
                   width: '100%',
@@ -1358,23 +1081,14 @@ export function AbacusVisionBridge({
                   justifyContent: 'center',
                 })}
               >
-                {/* During calibration, prefer raw frames for the editing view */}
                 {(() => {
-                  const frameToShow = remoteIsCalibrating
-                    ? remoteLatestRawFrame || remoteLatestFrame
-                    : remoteViewFrame
+                  const frameToShow = remoteViewFrame
                   if (frameToShow) {
                     return (
                       <img
                         // A new element when the view switches between the desk and
                         // the abacus, so nothing reads a picture the old one still holds
-                        key={
-                          remoteIsCalibrating
-                            ? 'calibrating'
-                            : frameToShow === remoteReadFrame
-                              ? 'read'
-                              : 'view'
-                        }
+                        key={frameToShow === remoteReadFrame ? 'read' : 'view'}
                         ref={remoteImageRef}
                         src={`data:image/jpeg;base64,${frameToShow.imageData}`}
                         onLoad={triggerRemoteRead}
@@ -1404,123 +1118,95 @@ export function AbacusVisionBridge({
                   )
                 })()}
 
-                {/* Calibration quad editor when calibrating (SVG + handles only) */}
-                {remoteIsCalibrating &&
-                  remoteVideoDimensions &&
-                  remoteContainerDimensions &&
-                  remoteEditingCorners &&
-                  remoteEditingDividers && (
-                    <CalibrationQuadEditor
-                      columnCount={columnCount}
-                      videoWidth={remoteVideoDimensions.width}
-                      videoHeight={remoteVideoDimensions.height}
-                      containerWidth={remoteContainerDimensions.width}
-                      containerHeight={remoteContainerDimensions.height}
-                      corners={remoteEditingCorners}
-                      columnDividers={remoteEditingDividers}
-                      onCornersChange={(corners) => {
-                        setRemoteEditingCorners(corners)
-                        // Send preview calibration to phone so it can generate cropped preview
-                        // preview=true keeps phone in raw mode while sending cropped previews
-                        remoteSendCalibration(corners, columnCount, true)
-                      }}
-                      onDividersChange={setRemoteEditingDividers}
-                    />
-                  )}
-
                 {/* Detection status indicator */}
-                {!remoteIsCalibrating && (
-                  <div
-                    className={css({
-                      position: 'absolute',
-                      top: 2,
-                      left: 2,
-                    })}
-                  >
-                    <VisionStatusIndicator
-                      isCalibrated={remoteCalibrationMode === 'auto' || remoteCalibration !== null}
-                      isDetecting={remoteLatestFrame !== null}
-                      confidence={remoteStability.currentConfidence}
-                      handDetected={remoteStability.isHandDetected}
-                      detectedValue={remoteStability.stableValue}
-                      consecutiveFrames={remoteStability.consecutiveFrames}
-                      minFrames={DEFAULT_STABILITY_CONFIG.minConsecutiveFrames}
-                    />
-                  </div>
-                )}
+                <div
+                  className={css({
+                    position: 'absolute',
+                    top: 2,
+                    left: 2,
+                  })}
+                >
+                  <VisionStatusIndicator
+                    isCalibrated
+                    isDetecting={remoteLatestFrame !== null}
+                    confidence={remoteStability.currentConfidence}
+                    handDetected={remoteStability.isHandDetected}
+                    detectedValue={remoteStability.stableValue}
+                    consecutiveFrames={remoteStability.consecutiveFrames}
+                    minFrames={DEFAULT_STABILITY_CONFIG.minConsecutiveFrames}
+                  />
+                </div>
 
                 {/* Toolbar docked to feed - phone camera */}
-                {!remoteIsCalibrating && (
+                <div
+                  data-element="feed-toolbar"
+                  className={css({
+                    position: 'absolute',
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 2,
+                    p: 2,
+                    bg: 'rgba(0, 0, 0, 0.6)',
+                    backdropFilter: 'blur(4px)',
+                  })}
+                >
+                  {/* Connection status */}
                   <div
-                    data-element="feed-toolbar"
                     className={css({
-                      position: 'absolute',
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'space-between',
                       gap: 2,
-                      p: 2,
-                      bg: 'rgba(0, 0, 0, 0.6)',
-                      backdropFilter: 'blur(4px)',
+                      fontSize: 'xs',
+                      color: 'white',
                     })}
                   >
-                    {/* Connection status */}
-                    <div
+                    <span
                       className={css({
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 2,
-                        fontSize: 'xs',
-                        color: 'white',
+                        width: 2,
+                        height: 2,
+                        borderRadius: 'full',
+                        bg: 'green.500',
                       })}
-                    >
-                      <span
-                        className={css({
-                          width: 2,
-                          height: 2,
-                          borderRadius: 'full',
-                          bg: 'green.500',
-                        })}
-                      />
-                      {remoteFrameRate} fps
-                    </div>
-
-                    {/* Toolbar buttons */}
-                    <div className={css({ display: 'flex', gap: 1 })}>
-                      {/* Torch toggle - if available on phone */}
-                      {remoteIsTorchAvailable && (
-                        <button
-                          type="button"
-                          onClick={() => setRemoteTorch(!remoteIsTorchOn)}
-                          data-action="toggle-torch"
-                          data-status={remoteIsTorchOn ? 'on' : 'off'}
-                          className={css({
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            width: '36px',
-                            height: '36px',
-                            bg: remoteIsTorchOn ? 'yellow.600' : 'rgba(255, 255, 255, 0.15)',
-                            color: 'white',
-                            border: 'none',
-                            borderRadius: 'md',
-                            cursor: 'pointer',
-                            fontSize: 'md',
-                            _hover: {
-                              bg: remoteIsTorchOn ? 'yellow.500' : 'rgba(255, 255, 255, 0.25)',
-                            },
-                          })}
-                          title={remoteIsTorchOn ? 'Turn off flash' : 'Turn on flash'}
-                        >
-                          {remoteIsTorchOn ? '🔦' : '💡'}
-                        </button>
-                      )}
-                    </div>
+                    />
+                    {remoteFrameRate} fps
                   </div>
-                )}
+
+                  {/* Toolbar buttons */}
+                  <div className={css({ display: 'flex', gap: 1 })}>
+                    {/* Torch toggle - if available on phone */}
+                    {remoteIsTorchAvailable && (
+                      <button
+                        type="button"
+                        onClick={() => setRemoteTorch(!remoteIsTorchOn)}
+                        data-action="toggle-torch"
+                        data-status={remoteIsTorchOn ? 'on' : 'off'}
+                        className={css({
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: '36px',
+                          height: '36px',
+                          bg: remoteIsTorchOn ? 'yellow.600' : 'rgba(255, 255, 255, 0.15)',
+                          color: 'white',
+                          border: 'none',
+                          borderRadius: 'md',
+                          cursor: 'pointer',
+                          fontSize: 'md',
+                          _hover: {
+                            bg: remoteIsTorchOn ? 'yellow.500' : 'rgba(255, 255, 255, 0.25)',
+                          },
+                        })}
+                        title={remoteIsTorchOn ? 'Turn off flash' : 'Turn on flash'}
+                      >
+                        {remoteIsTorchOn ? '🔦' : '💡'}
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -1679,185 +1365,6 @@ export function AbacusVisionBridge({
         </div>
       )}
 
-      {/* Calibration controls area (phone camera) */}
-      {cameraSource === 'phone' && remoteIsCalibrating && (
-        <div
-          data-element="calibration-preview"
-          className={css({
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 3,
-            p: 3,
-            bg: 'gray.800',
-            borderRadius: 'md',
-          })}
-        >
-          {/* Instructions and preview row */}
-          <div
-            className={css({
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 3,
-            })}
-          >
-            {/* Cropped preview image */}
-            <div data-element="cropped-preview" className={css({ flexShrink: 0 })}>
-              {remoteLatestCroppedFrame ? (
-                <img
-                  src={`data:image/jpeg;base64,${remoteLatestCroppedFrame.imageData}`}
-                  alt="Cropped preview"
-                  className={css({
-                    width: '120px',
-                    height: '160px',
-                    borderRadius: 'sm',
-                    border: '1px solid',
-                    borderColor: 'gray.600',
-                    bg: 'gray.900',
-                    objectFit: 'contain',
-                  })}
-                />
-              ) : (
-                <div
-                  className={css({
-                    width: '120px',
-                    height: '160px',
-                    borderRadius: 'sm',
-                    border: '1px dashed',
-                    borderColor: 'gray.600',
-                    bg: 'gray.900',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: 'xs',
-                    color: 'gray.500',
-                    textAlign: 'center',
-                    p: 2,
-                  })}
-                >
-                  Preview will appear here
-                </div>
-              )}
-            </div>
-
-            {/* Instructions */}
-            <div
-              data-element="calibration-instructions"
-              className={css({
-                fontSize: 'xs',
-                color: 'gray.400',
-                lineHeight: 1.5,
-              })}
-            >
-              <p>Drag inside to move. Drag corners to resize.</p>
-              <p className={css({ color: 'yellow.400' })}>Yellow lines = column dividers</p>
-              <p className={css({ mt: 2 })}>
-                The preview shows what will be captured during practice.
-              </p>
-            </div>
-          </div>
-
-          {/* Control buttons row */}
-          <div
-            data-element="calibration-controls"
-            className={css({
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 2,
-            })}
-          >
-            {/* Rotate buttons */}
-            <div className={css({ display: 'flex', gap: 1 })}>
-              <button
-                type="button"
-                onClick={() => handleRemoteRotate('left')}
-                data-action="rotate-left"
-                className={css({
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '36px',
-                  height: '36px',
-                  bg: 'gray.700',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: 'md',
-                  cursor: 'pointer',
-                  fontSize: 'md',
-                  _hover: { bg: 'gray.600' },
-                })}
-                title="Rotate left 90°"
-              >
-                ↶
-              </button>
-              <button
-                type="button"
-                onClick={() => handleRemoteRotate('right')}
-                data-action="rotate-right"
-                className={css({
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '36px',
-                  height: '36px',
-                  bg: 'gray.700',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: 'md',
-                  cursor: 'pointer',
-                  fontSize: 'md',
-                  _hover: { bg: 'gray.600' },
-                })}
-                title="Rotate right 90°"
-              >
-                ↷
-              </button>
-            </div>
-
-            {/* Cancel / Done buttons */}
-            <div className={css({ display: 'flex', gap: 2 })}>
-              <button
-                type="button"
-                onClick={handleRemoteCancelCalibration}
-                data-action="cancel-calibration"
-                className={css({
-                  px: 3,
-                  py: 2,
-                  bg: 'gray.700',
-                  color: 'gray.300',
-                  border: 'none',
-                  borderRadius: 'md',
-                  fontSize: 'sm',
-                  cursor: 'pointer',
-                  _hover: { bg: 'gray.600' },
-                })}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleRemoteCalibrationComplete}
-                data-action="complete-calibration"
-                className={css({
-                  px: 3,
-                  py: 2,
-                  bg: 'green.600',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: 'md',
-                  fontSize: 'sm',
-                  fontWeight: 'medium',
-                  cursor: 'pointer',
-                  _hover: { bg: 'green.500' },
-                })}
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Camera source selector - segmented tabs (hidden during calibration) */}
       {!isCalibrating && (
         <div
@@ -1980,8 +1487,7 @@ export function AbacusVisionBridge({
               <span className={css({ fontSize: 'sm', fontWeight: 'medium' })}>Crop</span>
               <span className={css({ color: 'gray.400', fontSize: 'sm' })}>·</span>
               {/* Status summary */}
-              {(cameraSource === 'local' && vision.isCalibrated) ||
-              (cameraSource === 'phone' && remoteCalibration) ? (
+              {cameraSource === 'local' && vision.isCalibrated ? (
                 <span className={css({ color: 'blue.300', fontSize: 'sm' })}>Manual</span>
               ) : (
                 <span
@@ -2003,7 +1509,7 @@ export function AbacusVisionBridge({
                       : `${vision.markerDetection.markersFound}/4 markers`
                     : remoteFrameMode === 'cropped'
                       ? 'Auto'
-                      : 'Detecting...'}
+                      : 'Looking...'}
                 </span>
               )}
             </div>
@@ -2024,8 +1530,7 @@ export function AbacusVisionBridge({
               })}
             >
               {/* Manual crop indicator (if set) */}
-              {((cameraSource === 'local' && vision.isCalibrated) ||
-                (cameraSource === 'phone' && remoteCalibration)) && (
+              {cameraSource === 'local' && vision.isCalibrated && (
                 <div
                   className={css({
                     display: 'flex',
@@ -2057,13 +1562,7 @@ export function AbacusVisionBridge({
                     <button
                       type="button"
                       data-action="adjust-crop"
-                      onClick={() => {
-                        if (cameraSource === 'local') {
-                          vision.startCalibration()
-                        } else {
-                          handleRemoteStartCalibration()
-                        }
-                      }}
+                      onClick={() => vision.startCalibration()}
                       className={css({
                         px: 2,
                         py: 1,
@@ -2082,13 +1581,7 @@ export function AbacusVisionBridge({
                     <button
                       type="button"
                       data-action="reset-to-auto"
-                      onClick={() => {
-                        if (cameraSource === 'local') {
-                          vision.resetCalibration()
-                        } else {
-                          handleRemoteResetCalibration()
-                        }
-                      }}
+                      onClick={() => vision.resetCalibration()}
                       className={css({
                         px: 2,
                         py: 1,
@@ -2109,10 +1602,7 @@ export function AbacusVisionBridge({
               )}
 
               {/* Auto crop status (when no manual crop) */}
-              {!(
-                (cameraSource === 'local' && vision.isCalibrated) ||
-                (cameraSource === 'phone' && remoteCalibration)
-              ) && (
+              {!(cameraSource === 'local' && vision.isCalibrated) && (
                 <>
                   <div
                     className={css({
@@ -2151,50 +1641,45 @@ export function AbacusVisionBridge({
                             : `Looking for markers (${vision.markerDetection.markersFound}/4 found)`
                           : remoteFrameMode === 'cropped'
                             ? 'Phone auto-cropping'
-                            : 'Looking for markers...'}
+                            : 'Looking for the abacus...'}
                       </span>
                     </div>
                   </div>
 
-                  {/* Get markers link */}
-                  <div
-                    className={css({
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 3,
-                    })}
-                  >
-                    <a
-                      href="/create/abacus"
-                      target="_blank"
-                      rel="noopener noreferrer"
+                  {/* Get markers link (the desk camera reads printed markers) */}
+                  {cameraSource === 'local' && (
+                    <div
                       className={css({
-                        color: 'blue.300',
-                        fontSize: 'sm',
-                        textDecoration: 'underline',
-                        _hover: { color: 'blue.200' },
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 3,
                       })}
                     >
-                      Print markers →
-                    </a>
-                  </div>
+                      <a
+                        href="/create/abacus"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={css({
+                          color: 'blue.300',
+                          fontSize: 'sm',
+                          textDecoration: 'underline',
+                          _hover: { color: 'blue.200' },
+                        })}
+                      >
+                        Print markers →
+                      </a>
+                    </div>
+                  )}
 
                   {/* Manual crop button */}
-                  {!(cameraSource === 'local' ? vision.isCalibrating : remoteIsCalibrating) && (
+                  {cameraSource === 'local' && !vision.isCalibrating && (
                     <button
                       type="button"
                       onClick={() => {
-                        if (cameraSource === 'local') {
-                          vision.setCalibrationMode('manual')
-                          vision.startCalibration()
-                        } else {
-                          handleRemoteModeChange('manual')
-                          handleRemoteStartCalibration()
-                        }
+                        vision.setCalibrationMode('manual')
+                        vision.startCalibration()
                       }}
-                      disabled={
-                        cameraSource === 'local' ? !vision.videoStream : !remoteIsPhoneConnected
-                      }
+                      disabled={!vision.videoStream}
                       className={css({
                         px: 3,
                         py: 1.5,
@@ -2320,24 +1805,6 @@ export function AbacusVisionBridge({
                   ? 'Connect your phone to enable vision'
                   : 'Setting up camera...'}
             </p>
-          )}
-
-          {/* Training data collection disclaimer - only show when setup complete */}
-          {isVisionSetupComplete && (
-            <div
-              data-element="training-data-disclaimer"
-              className={css({
-                p: 2,
-                bg: 'blue.900/50',
-                borderRadius: 'md',
-                fontSize: '10px',
-                color: 'blue.200',
-                lineHeight: 1.3,
-              })}
-            >
-              <strong>Training Data:</strong> Column images may be saved on correct answers to
-              improve bead detection. No personal data is collected.
-            </div>
           )}
         </div>
       )}

@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
   video: null as unknown as HTMLVideoElement,
   localCalibration: {},
   processVideoFrame: vi.fn(),
+  /** Whether the trained column reader is loaded */
+  modelLoaded: true,
 }))
 
 vi.mock('socket.io-client', () => ({ io: () => h.socket }))
@@ -54,7 +56,7 @@ const classifyColumns = (columns: { digit: number }[]) => {
 }
 vi.mock('@/hooks/useColumnClassifier', () => ({
   // A new object each render with stable functions, like the real hook
-  useColumnClassifier: () => ({ isModelLoaded: true, preload: h.noop, classifyColumns }),
+  useColumnClassifier: () => ({ isModelLoaded: h.modelLoaded, preload: h.noop, classifyColumns }),
 }))
 vi.mock('@/lib/vision/frameProcessor', () => ({
   processImageFrame: h.processImageFrame,
@@ -67,14 +69,6 @@ vi.mock('@/lib/vision/frameProcessor', () => ({
   }),
   processVideoFrame: h.processVideoFrame,
   digitsToNumber: (digits: number[]) => Number(digits.join('')),
-}))
-vi.mock('@/lib/vision/beadDetector', () => ({
-  analyzeColumns: (columns: { digit: number }[]) =>
-    columns.map((c) => ({ digit: c.digit, confidence: 1, earthActiveCount: 0 })),
-  analysesToDigits: (analyses: { digit: number }[]) => ({
-    digits: analyses.map((a) => a.digit),
-    minConfidence: 0.95,
-  }),
 }))
 vi.mock('@/lib/vision/perspectiveTransform', () => ({
   isOpenCVReady: () => true,
@@ -109,33 +103,25 @@ vi.mock('../VisionStatusIndicator', () => ({ VisionStatusIndicator: () => null }
 import { AbacusVisionBridge } from '../AbacusVisionBridge'
 import { DockedVisionFeed } from '../DockedVisionFeed'
 
-const corners = {
-  topLeft: { x: 12, y: 8 },
-  topRight: { x: 310, y: 20 },
-  bottomLeft: { x: 5, y: 270 },
-  bottomRight: { x: 330, y: 255 },
-}
-
 let time: number
 const crop = (value: number) => ({
   imageData: String(value),
   timestamp: (time += 100),
   mode: 'cropped',
 })
-const desk = (detectedCorners: typeof corners | null) => ({
+/** The whole desk, as the phone sends while it has no frame to cut at */
+const desk = () => ({
   imageData: 'desk',
   timestamp: (time += 20),
   mode: 'raw',
   videoDimensions: { width: 640, height: 360 },
-  detectedCorners,
+  detectedCorners: null,
 })
-const markerLost = () => desk(null)
 /** Desk frames until the laptop drops its last crop and shows the desk */
 const longPause = () => {
   time += 1500
-  return markerLost()
+  return desk()
 }
-const training = () => desk(corners)
 
 function emitToLaptop(event: string, data: unknown) {
   const calls = h.socket.on.mock.calls.filter(([name]) => name === event)
@@ -199,6 +185,7 @@ beforeEach(() => {
   h.release = []
   h.decoded = true
   h.source = 'phone'
+  h.modelLoaded = true
   localStorage.setItem('remote-camera-session-id', 'camera-session')
   h.processImageFrame.mockImplementation((img: HTMLImageElement, _grid, columnCount: number) =>
     img.src
@@ -233,33 +220,33 @@ describe.each(cases)('$name, $columnCount columns', ({ ui, columnCount, value })
     const view = await open(ui(columnCount))
     await send(crop(value))
     for (let i = 0; i < 6; i++) {
-      await send(training())
+      await send(desk())
       await act(async () => view.rerender(ui(columnCount)))
     }
-    for (let i = 0; i < 6; i++) await send(markerLost())
+    for (let i = 0; i < 6; i++) await send(desk())
     expect(reads()).toBe(1)
     expect(acceptedValues()).toEqual([])
   })
 
-  it('accepts a number after three separate crops, with training frames between', async () => {
+  it('accepts a number after three separate crops, with desk frames between', async () => {
     await open(ui(columnCount))
     await send(crop(value))
-    await send(training())
+    await send(desk())
     await send(crop(value))
-    await send(training())
+    await send(desk())
     expect(acceptedValues()).toEqual([])
     await send(crop(value))
     expect(reads()).toBe(3)
     expect(acceptedValues()).toEqual([value])
   })
 
-  it('keeps counting through raw frames without corners', async () => {
+  it('keeps counting through desk frames', async () => {
     await open(ui(columnCount))
     for (let i = 0; i < 3; i++) {
       expect(acceptedValues()).toEqual([])
-      await send(markerLost())
+      await send(desk())
       await send(crop(value))
-      await send(markerLost(), training())
+      await send(desk(), desk())
     }
     expect(reads()).toBe(3)
     expect(acceptedValues()).toEqual([value])
@@ -270,7 +257,7 @@ describe.each(cases)('$name, $columnCount columns', ({ ui, columnCount, value })
     for (let i = 0; i < 3; i++) await send(crop(value))
     expect(acceptedValues()).toEqual([value])
 
-    await send(markerLost())
+    await send(desk())
     await send(longPause())
     expect(screen.getByAltText<HTMLImageElement>(/camera view/).src).toContain('desk')
     await act(async () => view.rerender(ui(columnCount)))
@@ -375,7 +362,7 @@ describe('docked feed: the local camera', () => {
 
     await open(places[0].ui(columnCount))
     for (let i = 0; i < 5; i++) {
-      await send(crop(1), markerLost())
+      await send(crop(1), desk())
       await videoFrame()
     }
     expect(h.processVideoFrame.mock.calls.length).toBeGreaterThanOrEqual(3)
@@ -384,36 +371,12 @@ describe('docked feed: the local camera', () => {
   })
 })
 
-describe('manual calibration', () => {
-  it.each([
-    { columnCount: 2, value: 64 },
-    { columnCount: 7, value: 3150927 },
-  ])('setup screen: raw frames without corners change nothing ($columnCount columns)', async ({
-    columnCount,
-    value,
-  }) => {
-    const { container } = await open(places[1].ui(columnCount))
-    const click = async (el: Element | null) => {
-      expect(el).not.toBeNull()
-      await act(async () => {
-        fireEvent.click(el as Element)
-      })
-    }
-    await send(training())
-    await click(container.querySelector('[data-element="crop-settings-header"]'))
-    await click(screen.getByText('Set crop manually instead'))
-    await click(container.querySelector('[data-action="complete-calibration"]'))
-    expect(h.socket.emit).toHaveBeenCalledWith(
-      'remote-camera:set-calibration',
-      expect.objectContaining({ columnCount })
-    )
-    h.processImageFrame.mockClear()
-
-    await send(crop(value))
-    await send(crop(value))
-    // Batched with the next crop, so the desk itself is never read
-    await send(markerLost(), crop(value))
-    expect(reads()).toBe(3)
-    expect(acceptedValues()).toEqual([value])
+describe('setup screen without a trained reader', () => {
+  it('reads nothing', async () => {
+    h.modelLoaded = false
+    await open(places[1].ui(3))
+    for (let i = 0; i < 3; i++) await send(crop(572))
+    expect(reads()).toBe(0)
+    expect(acceptedValues()).toEqual([])
   })
 })
