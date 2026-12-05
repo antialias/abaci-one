@@ -9,26 +9,10 @@ import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
 import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { useColumnClassifier } from '@/hooks/useColumnClassifier'
 import { useDeskTrialLog } from '@/hooks/useDeskTrialLog'
-import { usePassiveBoundaryCapture } from '@/hooks/usePassiveBoundaryCapture'
 import type { FrameColumnsBy } from '@/lib/vision/frameColumns'
 import { digitsToNumber, processPhoneFrame, processVideoFrame } from '@/lib/vision/frameProcessor'
 import { VisionCameraFeed } from './VisionCameraFeed'
 import { css } from '../../../styled-system/css'
-
-/**
- * Feature flag: Enable automatic abacus value detection from video feed.
- *
- * When enabled:
- * - Runs ML-based digit classification on video frames
- * - Shows detected value overlay
- * - Calls setDockedValue and onValueDetected with detected values
- *
- * When disabled:
- * - Only shows the video feed (no detection)
- * - Hides the detection overlay
- * - Does not interfere with student's manual input
- */
-const ENABLE_AUTO_DETECTION = true
 
 interface DockedVisionFeedProps {
   /** Called when a stable value is detected */
@@ -37,10 +21,6 @@ interface DockedVisionFeedProps {
   columnCount?: number
   /** Called when user wants to undock the abacus */
   onUndock?: () => void
-  /** Current practice session ID (for passive training data capture) */
-  practiceSessionId?: string
-  /** Current player/student ID (for passive training data capture) */
-  playerId?: string
 }
 
 /**
@@ -55,8 +35,6 @@ export function DockedVisionFeed({
   onValueDetected,
   columnCount = 5,
   onUndock,
-  practiceSessionId,
-  playerId,
 }: DockedVisionFeedProps) {
   const {
     visionConfig,
@@ -67,7 +45,6 @@ export function DockedVisionFeed({
     setVisionMirrorMode,
     openVisionSetup,
     emitVisionFrame,
-    visionSourceRef,
   } = useMyAbacus()
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -114,9 +91,7 @@ export function DockedVisionFeed({
 
   // Preload the ML model when component mounts
   useEffect(() => {
-    if (ENABLE_AUTO_DETECTION) {
-      classifier.preload()
-    }
+    classifier.preload()
   }, [classifier])
 
   // Stability tracking for detected values (hook must be called unconditionally)
@@ -136,17 +111,6 @@ export function DockedVisionFeed({
     videoElement,
     columnCount,
     onCalibrationChange: setVisionCalibration,
-  })
-
-  // Passive boundary capture for training data collection
-  // Captures raw frames with detected corners during practice
-  // Rate: 200ms (5fps) to match phone sending rate - we need massive training data
-  const { maybeCapture: maybeCaptureForTraining } = usePassiveBoundaryCapture({
-    enabled: visionConfig.enabled && isRemoteCamera,
-    captureIntervalMs: 200, // Match phone rate - 5fps when markers visible
-    deviceId: 'passive-practice-remote',
-    sessionId: practiceSessionId,
-    playerId,
   })
 
   // Remote camera hook
@@ -226,42 +190,6 @@ export function DockedVisionFeed({
     }
   }, [videoStream])
 
-  // Register vision source for training data capture
-  // Note: We depend on remoteAbacusFrame because the <img> element only renders when we have a frame,
-  // so remoteImageRef.current is null until the first frame arrives
-  useEffect(() => {
-    if (isLocalCamera && videoRef.current && videoStream) {
-      visionSourceRef.current = { type: 'video', element: videoRef.current }
-    } else if (
-      isRemoteCamera &&
-      remoteImageRef.current &&
-      remoteIsPhoneConnected &&
-      remoteAbacusFrame
-    ) {
-      visionSourceRef.current = {
-        type: 'image',
-        element: remoteImageRef.current,
-        // A frame cut at the marker-free finder's corners may be cut wrong: never training data
-        trainable: remoteAbacusFrame.cutBy !== 'finder',
-        // Cut on its slots at this count (Gitea #68): training pictures take the same cut
-        columns: remoteAbacusFrame.columns,
-        columnsBy: remoteAbacusFrame.columnsBy,
-      }
-    }
-
-    return () => {
-      // Clear the source ref when this component unmounts
-      visionSourceRef.current = null
-    }
-  }, [
-    isLocalCamera,
-    isRemoteCamera,
-    videoStream,
-    remoteIsPhoneConnected,
-    remoteAbacusFrame,
-    visionSourceRef,
-  ])
-
   // Subscribe to remote camera session
   useEffect(() => {
     if (!visionConfig.enabled || !isRemoteCamera || !visionConfig.remoteCameraSessionId) {
@@ -303,10 +231,9 @@ export function DockedVisionFeed({
     return () => clearTimeout(timeoutId)
   }, [isRemoteCamera, isLoading, remoteIsPhoneConnected])
 
-  // Process local camera frames for detection (only when enabled)
+  // Process local camera frames for detection
   const processLocalFrame = useCallback(async () => {
-    // Skip detection when feature is disabled or model not ready
-    if (!ENABLE_AUTO_DETECTION) return
+    // Skip detection while the model is not ready
     if (!classifier.isModelLoaded) return
     if (isInferringRef.current) return // Skip if already inferring
 
@@ -348,11 +275,10 @@ export function DockedVisionFeed({
     }
   }, [visionConfig.calibration, stability, classifier])
 
-  // Read the phone's crop as a number (only when enabled). Each crop is read
+  // Read the phone's crop as a number. Each crop is read
   // once, and the phone sends at most about 10 a second, so no rate limit here.
   const readRemoteCrop = useCallback(() => {
-    // Skip detection when feature is disabled or model not ready
-    if (!ENABLE_AUTO_DETECTION) return
+    // Skip detection while the model is not ready
     if (!isModelLoaded) return
 
     if (!isRemoteCamera || !remoteIsPhoneConnected || !remoteAbacusFrame) {
@@ -422,39 +348,9 @@ export function DockedVisionFeed({
   ])
   const triggerRemoteRead = useCropReadTrigger(readRemoteCrop)
 
-  // Passive boundary capture: save raw frames with detected corners for training
-  // This runs when the phone is in raw mode and sending marker detection data
+  // Local camera detection loop
   useEffect(() => {
-    if (!isRemoteCamera || !remoteIsPhoneConnected || !remoteLatestFrame) {
-      return
-    }
-
-    // Only capture raw mode frames with detected corners
-    if (remoteLatestFrame.mode !== 'raw') {
-      return
-    }
-
-    const corners = remoteLatestFrame.detectedCorners
-    const dimensions = remoteLatestFrame.videoDimensions
-
-    if (!corners || !dimensions) {
-      return
-    }
-
-    // Attempt to capture this frame for boundary detector training
-    // The hook handles rate-limiting internally
-    maybeCaptureForTraining(
-      remoteLatestFrame.imageData,
-      corners,
-      dimensions.width,
-      dimensions.height
-    )
-  }, [isRemoteCamera, remoteIsPhoneConnected, remoteLatestFrame, maybeCaptureForTraining])
-
-  // Local camera detection loop (only when enabled)
-  useEffect(() => {
-    // Skip detection loop when feature is disabled or model not loaded
-    if (!ENABLE_AUTO_DETECTION) return
+    // Skip the detection loop while the model is not loaded
     if (!classifier.isModelLoaded) return
 
     if (!visionConfig.enabled || !isLocalCamera || !videoStream || !visionConfig.calibration) {
@@ -489,11 +385,8 @@ export function DockedVisionFeed({
     classifier.isModelLoaded,
   ])
 
-  // Handle stable value changes (only when auto-detection is enabled)
+  // Handle stable value changes
   useEffect(() => {
-    // Skip value updates when feature is disabled
-    if (!ENABLE_AUTO_DETECTION) return
-
     if (stability.stableValue !== null && stability.stableValue !== detectedValue) {
       trialStable('docked', stability.stableValue)
       setDetectedValue(stability.stableValue)
@@ -514,7 +407,6 @@ export function DockedVisionFeed({
   // Once shown, keep it visible until dismissed or mirror mode enabled
   // This prevents flashing when stability temporarily drops
   useEffect(() => {
-    if (!ENABLE_AUTO_DETECTION) return
     if (!classifier.isModelLoaded) return
     if (hintDismissedRef.current) return // Don't show again if dismissed this session
     if (showAbacusMirror) return // Already in mirror mode, no need to suggest it
@@ -967,286 +859,257 @@ export function DockedVisionFeed({
       </div>
 
       {/* Unified status bar - combines detection info, mode toggle, and close button */}
-      {ENABLE_AUTO_DETECTION && (
+      <div
+        data-element="vision-status-bar"
+        className={css({
+          flex: '0 0 auto', // Don't grow, don't shrink
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          px: 2,
+          py: 1.5,
+          bg: 'rgba(0, 0, 0, 0.85)',
+          borderTop: '1px solid rgba(255, 255, 255, 0.1)',
+        })}
+      >
+        {/* Left side: Status (detected value or loading message) */}
         <div
-          data-element="vision-status-bar"
           className={css({
-            flex: '0 0 auto', // Don't grow, don't shrink
             display: 'flex',
-            justifyContent: 'space-between',
             alignItems: 'center',
-            px: 2,
-            py: 1.5,
-            bg: 'rgba(0, 0, 0, 0.85)',
-            borderTop: '1px solid rgba(255, 255, 255, 0.1)',
+            gap: 2,
+            minWidth: 0,
           })}
         >
-          {/* Left side: Status (detected value or loading message) */}
-          <div
-            className={css({
-              display: 'flex',
-              alignItems: 'center',
-              gap: 2,
-              minWidth: 0,
-            })}
-          >
-            {classifier.isLoading ? (
-              <span className={css({ fontSize: 'xs', color: 'yellow.400' })}>Loading...</span>
-            ) : !classifier.isModelLoaded ? (
-              <span className={css({ fontSize: 'xs', color: 'gray.500' })}>No model</span>
-            ) : (
-              <>
-                {/* Detected value */}
+          {classifier.isLoading ? (
+            <span className={css({ fontSize: 'xs', color: 'yellow.400' })}>Loading...</span>
+          ) : !classifier.isModelLoaded ? (
+            <span className={css({ fontSize: 'xs', color: 'gray.500' })}>No model</span>
+          ) : (
+            <>
+              {/* Detected value */}
+              <span
+                className={css({
+                  fontSize: 'md',
+                  fontWeight: 'bold',
+                  color: 'white',
+                  fontFamily: 'mono',
+                })}
+              >
+                {detectedValue !== null ? detectedValue : '---'}
+              </span>
+              {/* Columns read: counted by the phone from the picture, or the setting */}
+              {isRemoteCamera && readColumns && (
                 <span
+                  data-element="column-count"
+                  data-columns={readColumns.count}
+                  data-columns-by={readColumns.by}
+                  title={
+                    readColumns.by === 'counted'
+                      ? 'Columns counted from the picture'
+                      : 'Columns from the column-count setting'
+                  }
                   className={css({
-                    fontSize: 'md',
-                    fontWeight: 'bold',
-                    color: 'white',
-                    fontFamily: 'mono',
+                    fontSize: 'xs',
+                    color: readColumns.by === 'counted' ? 'green.300' : 'gray.400',
+                    whiteSpace: 'nowrap',
                   })}
                 >
-                  {detectedValue !== null ? detectedValue : '---'}
+                  {readColumns.count} cols · {readColumns.by}
                 </span>
-                {/* Columns read: counted by the phone from the picture, or the setting */}
-                {isRemoteCamera && readColumns && (
-                  <span
-                    data-element="column-count"
-                    data-columns={readColumns.count}
-                    data-columns-by={readColumns.by}
-                    title={
-                      readColumns.by === 'counted'
-                        ? 'Columns counted from the picture'
-                        : 'Columns from the column-count setting'
-                    }
-                    className={css({
-                      fontSize: 'xs',
-                      color: readColumns.by === 'counted' ? 'green.300' : 'gray.400',
-                      whiteSpace: 'nowrap',
-                    })}
-                  >
-                    {readColumns.count} cols · {readColumns.by}
-                  </span>
-                )}
-                {/* Stability dots - show detection stability */}
-                {stability.consecutiveFrames > 0 && (
-                  <div
-                    className={css({
-                      display: 'flex',
-                      gap: '2px',
-                      alignItems: 'center',
-                    })}
-                    title={`Stability: ${stability.consecutiveFrames}/3`}
-                  >
-                    {Array.from({ length: 3 }).map((_, i) => (
-                      <div
-                        key={i}
-                        className={css({
-                          w: '5px',
-                          h: '5px',
-                          borderRadius: 'full',
-                          bg: i < stability.consecutiveFrames ? 'green.400' : 'gray.600',
-                        })}
-                      />
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* Center: Mode toggle with text labels */}
-          <div
-            className={css({
-              display: 'flex',
-              alignItems: 'center',
-              gap: 1,
-              position: 'relative',
-            })}
-          >
-            {columnDigits.length > 0 && (
-              <>
+              )}
+              {/* Stability dots - show detection stability */}
+              {stability.consecutiveFrames > 0 && (
                 <div
-                  data-element="mode-toggle"
                   className={css({
                     display: 'flex',
-                    bg: 'rgba(255, 255, 255, 0.1)',
-                    borderRadius: 'md',
-                    p: '2px',
+                    gap: '2px',
+                    alignItems: 'center',
+                  })}
+                  title={`Stability: ${stability.consecutiveFrames}/3`}
+                >
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className={css({
+                        w: '5px',
+                        h: '5px',
+                        borderRadius: 'full',
+                        bg: i < stability.consecutiveFrames ? 'green.400' : 'gray.600',
+                      })}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Center: Mode toggle with text labels */}
+        <div
+          className={css({
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+            position: 'relative',
+          })}
+        >
+          {columnDigits.length > 0 && (
+            <>
+              <div
+                data-element="mode-toggle"
+                className={css({
+                  display: 'flex',
+                  bg: 'rgba(255, 255, 255, 0.1)',
+                  borderRadius: 'md',
+                  p: '2px',
+                })}
+              >
+                <button
+                  type="button"
+                  data-action="show-video"
+                  onClick={() => setShowAbacusMirror(false)}
+                  title="Show camera feed"
+                  className={css({
+                    px: 2,
+                    py: 0.5,
+                    borderRadius: 'sm',
+                    border: 'none',
+                    fontSize: 'xs',
+                    fontWeight: 'medium',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s',
+                    bg: !showAbacusMirror ? 'blue.500' : 'transparent',
+                    color: !showAbacusMirror ? 'white' : 'gray.400',
+                    _hover: {
+                      color: 'white',
+                    },
                   })}
                 >
+                  Video
+                </button>
+                <button
+                  type="button"
+                  data-action="show-mirror"
+                  onClick={() => {
+                    hintDismissedRef.current = true
+                    setShowMirrorHint(false)
+                    setShowAbacusMirror(true)
+                  }}
+                  title="Show digital abacus mirror"
+                  className={css({
+                    px: 2,
+                    py: 0.5,
+                    borderRadius: 'sm',
+                    border: 'none',
+                    fontSize: 'xs',
+                    fontWeight: 'medium',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s',
+                    bg: showAbacusMirror ? 'blue.500' : 'transparent',
+                    color: showAbacusMirror ? 'white' : 'gray.400',
+                    _hover: {
+                      color: 'white',
+                    },
+                  })}
+                >
+                  Mirror
+                </button>
+              </div>
+
+              {/* Subtle hint when detection is working well */}
+              {showMirrorHint && !showAbacusMirror && (
+                <div
+                  data-element="mirror-hint"
+                  className={css({
+                    position: 'absolute',
+                    top: '-22px',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '2px',
+                    bg: 'green.600',
+                    borderRadius: 'full',
+                    whiteSpace: 'nowrap',
+                    animation: 'pulse 2s ease-in-out infinite',
+                  })}
+                >
+                  {/* Main clickable area - enables mirror mode */}
                   <button
                     type="button"
-                    data-action="show-video"
-                    onClick={() => setShowAbacusMirror(false)}
-                    title="Show camera feed"
-                    className={css({
-                      px: 2,
-                      py: 0.5,
-                      borderRadius: 'sm',
-                      border: 'none',
-                      fontSize: 'xs',
-                      fontWeight: 'medium',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s',
-                      bg: !showAbacusMirror ? 'blue.500' : 'transparent',
-                      color: !showAbacusMirror ? 'white' : 'gray.400',
-                      _hover: {
-                        color: 'white',
-                      },
-                    })}
-                  >
-                    Video
-                  </button>
-                  <button
-                    type="button"
-                    data-action="show-mirror"
                     onClick={() => {
                       hintDismissedRef.current = true
                       setShowMirrorHint(false)
                       setShowAbacusMirror(true)
                     }}
-                    title="Show digital abacus mirror"
                     className={css({
                       px: 2,
                       py: 0.5,
-                      borderRadius: 'sm',
+                      bg: 'transparent',
                       border: 'none',
-                      fontSize: 'xs',
+                      color: 'white',
+                      fontSize: '10px',
                       fontWeight: 'medium',
                       cursor: 'pointer',
-                      transition: 'all 0.15s',
-                      bg: showAbacusMirror ? 'blue.500' : 'transparent',
-                      color: showAbacusMirror ? 'white' : 'gray.400',
                       _hover: {
+                        bg: 'green.500',
+                      },
+                      borderRadius: 'full',
+                      borderTopRightRadius: 0,
+                      borderBottomRightRadius: 0,
+                    })}
+                  >
+                    ✨ Try Mirror
+                  </button>
+                  {/* Dismiss button */}
+                  <button
+                    type="button"
+                    data-action="dismiss-mirror-hint"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      hintDismissedRef.current = true
+                      setShowMirrorHint(false)
+                    }}
+                    title="Dismiss"
+                    className={css({
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      w: '16px',
+                      h: '16px',
+                      mr: '2px',
+                      bg: 'transparent',
+                      border: 'none',
+                      color: 'green.200',
+                      fontSize: '10px',
+                      cursor: 'pointer',
+                      borderRadius: 'full',
+                      _hover: {
+                        bg: 'green.700',
                         color: 'white',
                       },
                     })}
                   >
-                    Mirror
+                    ✕
                   </button>
                 </div>
+              )}
+            </>
+          )}
+        </div>
 
-                {/* Subtle hint when detection is working well */}
-                {showMirrorHint && !showAbacusMirror && (
-                  <div
-                    data-element="mirror-hint"
-                    className={css({
-                      position: 'absolute',
-                      top: '-22px',
-                      left: '50%',
-                      transform: 'translateX(-50%)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '2px',
-                      bg: 'green.600',
-                      borderRadius: 'full',
-                      whiteSpace: 'nowrap',
-                      animation: 'pulse 2s ease-in-out infinite',
-                    })}
-                  >
-                    {/* Main clickable area - enables mirror mode */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        hintDismissedRef.current = true
-                        setShowMirrorHint(false)
-                        setShowAbacusMirror(true)
-                      }}
-                      className={css({
-                        px: 2,
-                        py: 0.5,
-                        bg: 'transparent',
-                        border: 'none',
-                        color: 'white',
-                        fontSize: '10px',
-                        fontWeight: 'medium',
-                        cursor: 'pointer',
-                        _hover: {
-                          bg: 'green.500',
-                        },
-                        borderRadius: 'full',
-                        borderTopRightRadius: 0,
-                        borderBottomRightRadius: 0,
-                      })}
-                    >
-                      ✨ Try Mirror
-                    </button>
-                    {/* Dismiss button */}
-                    <button
-                      type="button"
-                      data-action="dismiss-mirror-hint"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        hintDismissedRef.current = true
-                        setShowMirrorHint(false)
-                      }}
-                      title="Dismiss"
-                      className={css({
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        w: '16px',
-                        h: '16px',
-                        mr: '2px',
-                        bg: 'transparent',
-                        border: 'none',
-                        color: 'green.200',
-                        fontSize: '10px',
-                        cursor: 'pointer',
-                        borderRadius: 'full',
-                        _hover: {
-                          bg: 'green.700',
-                          color: 'white',
-                        },
-                      })}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* Right side: Undock + Close buttons */}
-          <div className={css({ display: 'flex', alignItems: 'center', gap: 1 })}>
-            {onUndock && (
-              <button
-                type="button"
-                data-action="undock-abacus"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onUndock()
-                }}
-                title="Undock abacus"
-                className={css({
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  w: '24px',
-                  h: '24px',
-                  bg: 'transparent',
-                  border: '1px solid rgba(255, 255, 255, 0.3)',
-                  borderRadius: 'md',
-                  color: 'gray.400',
-                  fontSize: 'xs',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s',
-                  _hover: {
-                    bg: 'blue.600',
-                    borderColor: 'blue.600',
-                    color: 'white',
-                  },
-                })}
-              >
-                ↗
-              </button>
-            )}
+        {/* Right side: Undock + Close buttons */}
+        <div className={css({ display: 'flex', alignItems: 'center', gap: 1 })}>
+          {onUndock && (
             <button
               type="button"
-              data-action="disable-vision"
-              onClick={handleDisableVision}
-              title="Turn off camera"
+              data-action="undock-abacus"
+              onClick={(e) => {
+                e.stopPropagation()
+                onUndock()
+              }}
+              title="Undock abacus"
               className={css({
                 display: 'flex',
                 alignItems: 'center',
@@ -1261,17 +1124,44 @@ export function DockedVisionFeed({
                 cursor: 'pointer',
                 transition: 'all 0.15s',
                 _hover: {
-                  bg: 'red.600',
-                  borderColor: 'red.600',
+                  bg: 'blue.600',
+                  borderColor: 'blue.600',
                   color: 'white',
                 },
               })}
             >
-              ✕
+              ↗
             </button>
-          </div>
+          )}
+          <button
+            type="button"
+            data-action="disable-vision"
+            onClick={handleDisableVision}
+            title="Turn off camera"
+            className={css({
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              w: '24px',
+              h: '24px',
+              bg: 'transparent',
+              border: '1px solid rgba(255, 255, 255, 0.3)',
+              borderRadius: 'md',
+              color: 'gray.400',
+              fontSize: 'xs',
+              cursor: 'pointer',
+              transition: 'all 0.15s',
+              _hover: {
+                bg: 'red.600',
+                borderColor: 'red.600',
+                color: 'white',
+              },
+            })}
+          >
+            ✕
+          </button>
         </div>
-      )}
+      </div>
     </div>
   )
 }

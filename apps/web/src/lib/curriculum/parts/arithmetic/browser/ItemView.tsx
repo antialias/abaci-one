@@ -18,7 +18,6 @@
  */
 
 import { animated, useSpring } from '@react-spring/web'
-import { useAbacusDisplay } from '@soroban/abacus-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { DecompositionProvider } from '@/components/decomposition'
@@ -166,7 +165,6 @@ export function ArithmeticItemView({
     dock,
     setDockedValue,
     visionConfig,
-    captureTrainingColumns,
     setVisionRemoteSession,
   } = useMyAbacus()
 
@@ -207,69 +205,6 @@ export function ArithmeticItemView({
     setVisionRemoteSession,
     setRemoteCameraSessionMutation,
   ])
-
-  // Get abacus display config (for physical abacus column count in vision mode)
-  const { config: abacusDisplayConfig } = useAbacusDisplay()
-
-  // Track which problems have had training data collected (one frame per problem)
-  const trainingDataCollectedRef = useRef<Set<string>>(new Set())
-
-  // Vision training data (A23.5): the camera's columns are captured at
-  // submit, whatever the screen's verdict (later would capture the next
-  // problem's beads), and held for the server's: sent on a settled correct,
-  // discarded otherwise (a sample labelled by a corrected verdict is a bad
-  // sample). Returns the send, or null when there is nothing to send.
-  const captureVisionTrainingData = useCallback(
-    (correctAnswer: number, slotIndex: number): (() => Promise<void>) | null => {
-      // Only collect if vision is enabled and docked
-      if (!visionConfig.enabled || !isDockedByUser) return null
-
-      // Create a unique key for this problem to avoid duplicate collection
-      const problemKey = `${plan.id}-${slotIndex}`
-      if (trainingDataCollectedRef.current.has(problemKey)) return null
-
-      // Get column count from display config (physicalAbacusColumns for vision detection)
-      const columnCount = abacusDisplayConfig?.physicalAbacusColumns ?? 5
-
-      // Capture the current column images
-      const columns = captureTrainingColumns(columnCount)
-      if (!columns || columns.length === 0) {
-        return null
-      }
-
-      return () => sendVisionTrainingData(problemKey, columns, correctAnswer)
-    },
-    [visionConfig.enabled, isDockedByUser, plan.id, captureTrainingColumns, abacusDisplayConfig]
-  )
-
-  // Send a captured sample to the collection API (fire and forget)
-  const sendVisionTrainingData = useCallback(
-    async (problemKey: string, columns: unknown[], correctAnswer: number) => {
-      if (trainingDataCollectedRef.current.has(problemKey)) return
-      // Mark as collected before sending (to avoid race conditions)
-      trainingDataCollectedRef.current.add(problemKey)
-
-      // Send to the collection API (fire and forget - don't block the UI)
-      try {
-        const response = await fetch('/api/vision-training/collect', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            columns,
-            correctAnswer,
-            playerId: student.id,
-            sessionId: plan.id,
-          }),
-        })
-        if (!response.ok) {
-          return
-        }
-      } catch {
-        return
-      }
-    },
-    [plan.id, student.id]
-  )
 
   // The item the plan shows, as the shell derived it (the kind's expectedItem
   // over the part's state; it accounts for retry rounds)
@@ -719,7 +654,6 @@ export function ArithmeticItemView({
     }
 
     const inHelpMode = phase.phase === 'helpMode'
-    let visionSample: (() => Promise<void>) | null = null
     await channel.submit(attemptData, {
       answer: answerNum,
       // The capture-time timing guard (#156) caps at this child's auto-pause threshold
@@ -729,14 +663,6 @@ export function ArithmeticItemView({
         if (!isCorrect) {
           assistance.onWrongAnswer()
         }
-
-        // Capture the vision training columns now, whatever the verdict
-        visionSample = captureVisionTrainingData(attemptData.problem.answer, attemptData.slotIndex)
-      },
-      onSettled: (isCorrect) => {
-        // Sent on the server's correct, discarded otherwise (fire-and-forget)
-        if (isCorrect === true) void visionSample?.()
-        visionSample = null
       },
       resultOf: ({ isCorrect, timing, hiddenTimeExcludedMs }) => ({
         // The round tells the server a resubmit from the next try of the same slot
@@ -762,7 +688,6 @@ export function ArithmeticItemView({
     prefixSums,
     enterHelpMode,
     isLinearActive,
-    captureVisionTrainingData,
     assistance.onWrongAnswer,
     assistance.machineState.context.wrongAttemptCount,
     assistance.machineState.context.helpedTermIndices,

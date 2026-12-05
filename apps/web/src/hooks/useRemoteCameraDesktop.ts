@@ -8,8 +8,8 @@ import type { QuadCorners } from '@/types/vision'
 
 /** Frame mode: raw sends uncropped frames, cropped applies calibration */
 export type FrameMode = 'raw' | 'cropped'
-/** What a cropped frame was cut at: the printed markers, or the marker-free frame finder (Gitea #62) */
-export type FrameCutBy = 'markers' | 'finder'
+/** What a cropped frame was cut at: the frame finder's corners (Gitea #62) */
+export type FrameCutBy = 'finder'
 
 /** LocalStorage key for persisting session ID */
 const STORAGE_KEY = 'remote-camera-session-id'
@@ -19,8 +19,8 @@ interface RemoteCameraFrame {
   timestamp: number
   mode?: FrameMode // What mode the frame was captured in
   videoDimensions?: { width: number; height: number } // Original video dimensions (for raw mode)
-  detectedCorners?: QuadCorners | null // Corners detected by phone's marker detection (only in raw mode)
-  /** Cropped frames: 'finder' when cut at the marker-free frame finder's corners (never training data) */
+  detectedCorners?: QuadCorners | null // Always null from today's phone (it detects no markers)
+  /** Cropped frames: 'finder' when cut at the frame finder's corners */
   cutBy?: FrameCutBy
   /**
    * Cropped frames cut on the slots (Gitea #68): the column count the picture was straightened
@@ -37,22 +37,19 @@ interface RemoteCameraFrame {
  * (both stamped with Date.now() on the phone, so one clock).
  *
  * While practising the phone sends cropped frames about every 100 ms (its
- * capture loop at the default 10 fps) and raw training frames at most every
- * 200 ms (TRAINING_CAPTURE_INTERVAL_MS on the phone page), so a live cropped
- * frame is normally under ~200 ms older than a raw one. 1,000 ms leaves a
- * wide margin for a slow phone or a hiccup, while a phone that has stopped
- * cropping (Manual then back to Auto in camera setup, or a reloaded page
- * with the markers out of view) goes back to showing the desk within a
- * second instead of freezing on an old abacus picture.
+ * send loop at the default 10 fps) and raw frames only while it has no frame
+ * to cut at. 1,000 ms leaves a wide margin for a slow phone or a hiccup,
+ * while a phone that has stopped cropping (it lost the abacus, or its page
+ * was reloaded with the abacus out of view) goes back to showing the desk
+ * within a second instead of freezing on an old abacus picture.
  */
 export const ABACUS_FRAME_MAX_LAG_MS = 1000
 
 /**
  * The live frame that shows the abacus itself, or null if there is none.
  *
- * During practice the phone sends cut-out (cropped) abacus frames and, a
- * few times a second, full-desk (raw) frames with the detected corners, kept
- * only as boundary-detector training data. This picks the frame for the
+ * During practice the phone sends cut-out (cropped) abacus frames, and
+ * full-desk (raw) frames while it has nothing to cut at. This picks the frame for the
  * practice docked feed and the camera setup modal to read, save and send:
  * when the newest frame is raw, the newest cropped frame stands, unless it
  * is more than ABACUS_FRAME_MAX_LAG_MS older than that raw frame (then the
@@ -81,8 +78,6 @@ interface UseRemoteCameraDesktopReturn {
   isPhoneConnected: boolean
   /** Latest frame from the phone (regardless of mode) */
   latestFrame: RemoteCameraFrame | null
-  /** Latest raw (uncropped) frame - useful during calibration */
-  latestRawFrame: RemoteCameraFrame | null
   /** Latest cropped (rectified) frame - useful for preview during calibration */
   latestCroppedFrame: RemoteCameraFrame | null
   /**
@@ -114,12 +109,8 @@ interface UseRemoteCameraDesktopReturn {
   subscribe: (sessionId: string) => void
   /** Unsubscribe from the session */
   unsubscribe: () => void
-  /** Set the phone's frame mode (raw = uncropped for calibration, cropped = use calibration) */
+  /** Ask the phone for raw (uncropped) frames, as the admin capture pages do */
   setPhoneFrameMode: (mode: FrameMode) => void
-  /** Send calibration to the phone (preview=true keeps phone in raw mode for live preview) */
-  sendCalibration: (corners: QuadCorners, columnCount: number, preview?: boolean) => void
-  /** Clear desktop calibration on phone (go back to auto-detection) */
-  clearCalibration: () => void
   /** Set phone's torch state */
   setRemoteTorch: (on: boolean) => void
   /** Get the persisted session ID (if any) */
@@ -140,7 +131,6 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
   const [isConnected, setIsConnected] = useState(false)
   const [isPhoneConnected, setIsPhoneConnected] = useState(false)
   const [latestFrame, setLatestFrame] = useState<RemoteCameraFrame | null>(null)
-  const [latestRawFrame, setLatestRawFrame] = useState<RemoteCameraFrame | null>(null)
   const [latestCroppedFrame, setLatestCroppedFrame] = useState<RemoteCameraFrame | null>(null)
   const [frameRate, setFrameRate] = useState(0)
   const [frameMode, setFrameMode] = useState<FrameMode>('raw')
@@ -262,9 +252,7 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
       frameTimestamps.current.push(Date.now())
       calculateFrameRate()
 
-      // Store in mode-specific state for dual-stream calibration support
       if (frame.mode === 'raw') {
-        setLatestRawFrame(frame)
         // Track video dimensions from raw frames
         if (frame.videoDimensions) {
           setVideoDimensions(frame.videoDimensions)
@@ -370,7 +358,6 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
     // Don't clear persisted session - unsubscribe is for temporary disconnect
     setIsPhoneConnected(false)
     setLatestFrame(null)
-    setLatestRawFrame(null)
     setLatestCroppedFrame(null)
     setFrameRate(0)
     setError(null)
@@ -396,7 +383,6 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
     persistSessionId(null)
     setIsPhoneConnected(false)
     setLatestFrame(null)
-    setLatestRawFrame(null)
     setLatestCroppedFrame(null)
     setFrameRate(0)
     setError(null)
@@ -409,9 +395,8 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
   }, [socket, persistSessionId])
 
   /**
-   * Set the phone's frame mode
-   * - raw: Phone sends uncropped frames (for calibration)
-   * - cropped: Phone applies calibration and sends cropped frames
+   * Set the phone's frame mode. 'raw' makes the phone send uncropped frames and stop cutting
+   * until its page reloads (the admin capture pages use it).
    */
   const setPhoneFrameMode = useCallback(
     (mode: FrameMode) => {
@@ -425,43 +410,6 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
     },
     [socket]
   )
-
-  /**
-   * Send calibration corners to the phone
-   * @param corners - The quad corners defining the crop region
-   * @param columnCount - Number of columns on the abacus
-   * @param preview - If true, phone stays in raw mode for live preview during calibration.
-   *                  If false (default), phone switches to cropped mode for practice.
-   */
-  const sendCalibration = useCallback(
-    (corners: QuadCorners, columnCount: number, preview?: boolean) => {
-      if (!socket || !currentSessionIdRef.current) return
-
-      socket.emit('remote-camera:set-calibration', {
-        sessionId: currentSessionIdRef.current,
-        corners,
-        columnCount,
-        preview,
-      })
-      // Only switch to cropped mode locally when not in preview mode
-      if (!preview) {
-        setFrameMode('cropped')
-      }
-    },
-    [socket]
-  )
-
-  /**
-   * Clear desktop calibration on phone
-   * This tells the phone to forget the desktop calibration and go back to auto-detection
-   */
-  const clearCalibration = useCallback(() => {
-    if (!socket || !currentSessionIdRef.current) return
-
-    socket.emit('remote-camera:clear-calibration', {
-      sessionId: currentSessionIdRef.current,
-    })
-  }, [socket])
 
   /**
    * Set phone's torch state
@@ -494,7 +442,6 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
   return {
     isPhoneConnected,
     latestFrame,
-    latestRawFrame,
     latestCroppedFrame,
     latestAbacusFrame: pickAbacusFrame(latestFrame, latestCroppedFrame),
     frameRate,
@@ -509,8 +456,6 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
     subscribe,
     unsubscribe,
     setPhoneFrameMode,
-    sendCalibration,
-    clearCalibration,
     setRemoteTorch,
     getPersistedSessionId,
     clearSession,

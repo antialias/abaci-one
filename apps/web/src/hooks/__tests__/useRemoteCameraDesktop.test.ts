@@ -311,9 +311,8 @@ describe('useRemoteCameraDesktop', () => {
 
         send(cropped(1))
         send(raw(2))
-        // The raw frame is still there for boundary training...
+        // The raw frame is the latest frame...
         expect(result.current.latestFrame?.imageData).toBe('desk-2')
-        expect(result.current.latestRawFrame?.imageData).toBe('desk-2')
         expect(result.current.phoneDetectedCorners).toEqual(corners)
         // ...but the abacus picture stays on the cropped one
         expect(result.current.latestAbacusFrame?.imageData).toBe('cropped-1')
@@ -420,59 +419,6 @@ describe('useRemoteCameraDesktop', () => {
 
       expect(result.current.isTorchOn).toBe(true)
       expect(result.current.isTorchAvailable).toBe(true)
-    })
-  })
-
-  describe('calibration commands', () => {
-    it('should emit calibration to phone', () => {
-      const { result } = renderHook(() => useRemoteCameraDesktop())
-
-      // Simulate connection and subscription
-      const connectHandler = mockSocket.on.mock.calls.find((call) => call[0] === 'connect')?.[1]
-      act(() => {
-        connectHandler()
-      })
-      act(() => {
-        result.current.subscribe('calibration-session')
-      })
-
-      const corners = {
-        topLeft: { x: 0, y: 0 },
-        topRight: { x: 100, y: 0 },
-        bottomLeft: { x: 0, y: 100 },
-        bottomRight: { x: 100, y: 100 },
-      }
-
-      act(() => {
-        result.current.sendCalibration(corners, 13)
-      })
-
-      expect(mockSocket.emit).toHaveBeenCalledWith('remote-camera:set-calibration', {
-        sessionId: 'calibration-session',
-        corners,
-        columnCount: 13,
-        preview: undefined,
-      })
-    })
-
-    it('should emit clear calibration to phone', () => {
-      const { result } = renderHook(() => useRemoteCameraDesktop())
-
-      const connectHandler = mockSocket.on.mock.calls.find((call) => call[0] === 'connect')?.[1]
-      act(() => {
-        connectHandler()
-      })
-      act(() => {
-        result.current.subscribe('clear-cal-session')
-      })
-
-      act(() => {
-        result.current.clearCalibration()
-      })
-
-      expect(mockSocket.emit).toHaveBeenCalledWith('remote-camera:clear-calibration', {
-        sessionId: 'clear-cal-session',
-      })
     })
   })
 

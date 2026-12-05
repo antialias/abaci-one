@@ -65,7 +65,7 @@ function getColumnLine(t: number, corners: QuadCorners): { top: Point; bottom: P
  * - Beam indicator line
  *
  * This component only handles the interactive overlay - control buttons
- * (Done, Cancel, Rotate) should be rendered separately via CalibrationControls.
+ * (Done, Cancel, Rotate) are rendered separately by the caller.
  */
 export function CalibrationQuadEditor({
   columnCount,

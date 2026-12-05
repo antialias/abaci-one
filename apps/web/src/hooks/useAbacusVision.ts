@@ -8,19 +8,13 @@ import {
   isArucoAvailable,
   loadAruco,
 } from '@/lib/vision/arucoDetection'
-import {
-  analyzeColumns,
-  analysesToDigits,
-  digitsToNumber as cvDigitsToNumber,
-} from '@/lib/vision/beadDetector'
-import { digitsToNumber, getMinConfidence, processVideoFrame } from '@/lib/vision/frameProcessor'
+import { digitsToNumber, processVideoFrame } from '@/lib/vision/frameProcessor'
 import type {
   CalibrationGrid,
   CalibrationMode,
   MarkerDetectionStatus,
   UseAbacusVisionReturn,
 } from '@/types/vision'
-import { useBoundaryDetector } from './useBoundaryDetector'
 import { useCameraCalibration } from './useCameraCalibration'
 import { useColumnClassifier } from './useColumnClassifier'
 import { useDeskViewCamera } from './useDeskViewCamera'
@@ -75,10 +69,6 @@ export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacus
   const calibration = useCameraCalibration()
   const stability = useFrameStability()
   const classifier = useColumnClassifier()
-  const boundaryDetector = useBoundaryDetector({
-    enabled: isEnabled && calibrationMode === 'marker-free',
-    columnCount,
-  })
 
   // Classifier state
   const [columnConfidences, setColumnConfidences] = useState<number[]>([])
@@ -93,7 +83,7 @@ export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacus
   // Track previous stable value to avoid duplicate callbacks
   const lastStableValueRef = useRef<number | null>(null)
 
-  // Throttle detection (CV is fast, 10fps is plenty)
+  // Throttle detection (10fps is plenty)
   const lastInferenceTimeRef = useRef<number>(0)
   const INFERENCE_INTERVAL_MS = 100 // 10fps
 
@@ -219,101 +209,6 @@ export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacus
     }
   }, [isEnabled, camera.videoStream, calibrationMode, columnCount])
 
-  // Marker-free calibration loop using boundary detector ML model
-  const markerFreeFrameRef = useRef<number | null>(null)
-  const markerFreeLastTimeRef = useRef<number>(0)
-  const MARKER_FREE_INTERVAL_MS = 200 // 5fps for inference
-
-  useEffect(() => {
-    if (!isEnabled || !camera.videoStream || calibrationMode !== 'marker-free') {
-      if (markerFreeFrameRef.current) {
-        cancelAnimationFrame(markerFreeFrameRef.current)
-        markerFreeFrameRef.current = null
-      }
-      return
-    }
-
-    // Check if boundary detector is ready
-    if (!boundaryDetector.isReady && !boundaryDetector.isLoading) {
-      boundaryDetector.preload()
-      return
-    }
-
-    if (!boundaryDetector.isReady) {
-      return // Still loading
-    }
-
-    // Get video element from stream
-    const videoElements = document.querySelectorAll('video')
-    let video: HTMLVideoElement | null = null
-    for (const el of videoElements) {
-      if (el.srcObject === camera.videoStream) {
-        video = el
-        break
-      }
-    }
-
-    if (!video) return
-
-    let running = true
-
-    const detectLoop = async () => {
-      if (!running || !video || video.readyState < 2) {
-        if (running) {
-          markerFreeFrameRef.current = requestAnimationFrame(detectLoop)
-        }
-        return
-      }
-
-      // Throttle inference
-      const now = performance.now()
-      if (now - markerFreeLastTimeRef.current < MARKER_FREE_INTERVAL_MS) {
-        markerFreeFrameRef.current = requestAnimationFrame(detectLoop)
-        return
-      }
-      markerFreeLastTimeRef.current = now
-
-      // Run boundary detection (updates internal state in hook)
-      await boundaryDetector.detectFromVideo(video)
-
-      // If we have stable corners, update calibration
-      if (boundaryDetector.detectedCorners && boundaryDetector.confidence > 0.7) {
-        const grid = boundaryDetector.createCalibrationGrid()
-        if (grid) {
-          calibrationRef.current.updateCalibration(grid)
-          if (!calibrationRef.current.isCalibrated) {
-            calibrationRef.current.finishCalibration()
-          }
-        }
-      }
-
-      if (running) {
-        markerFreeFrameRef.current = requestAnimationFrame(detectLoop)
-      }
-    }
-
-    detectLoop()
-
-    return () => {
-      running = false
-      if (markerFreeFrameRef.current) {
-        cancelAnimationFrame(markerFreeFrameRef.current)
-        markerFreeFrameRef.current = null
-      }
-    }
-  }, [
-    isEnabled,
-    camera.videoStream,
-    calibrationMode,
-    boundaryDetector.isReady,
-    boundaryDetector.isLoading,
-    boundaryDetector.detectFromVideo,
-    boundaryDetector.detectedCorners,
-    boundaryDetector.confidence,
-    boundaryDetector.createCalibrationGrid,
-    boundaryDetector.preload,
-  ])
-
   /**
    * Enable vision mode - start camera and detection
    */
@@ -379,10 +274,32 @@ export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacus
     calibration.resetCalibration()
   }, [calibration])
 
+  // What a read needs, as of the latest render. The read loop reads it through this ref, so the
+  // loop itself doesn't depend on objects (stability, classifier) that are new every render.
+  const readInputs = {
+    videoStream: camera.videoStream,
+    isCalibrated: calibration.isCalibrated,
+    calibration: calibration.calibration,
+    isHandDetected: stability.isHandDetected,
+    pushFrame: stability.pushFrame,
+    isModelLoaded: classifier.isModelLoaded,
+    classifyColumns: classifier.classifyColumns,
+  }
+  const readInputsRef = useRef(readInputs)
+  readInputsRef.current = readInputs
+  // One read at a time, across loop restarts
+  const isInferringRef = useRef(false)
+
   /**
-   * Process a video frame for detection using CV-based bead detection
+   * Read a video frame with the trained column reader, as practice's docked feed does.
+   * `isLive` says whether the loop that asked is still running; a late result for a stopped
+   * loop is dropped.
    */
-  const processFrame = useCallback(async () => {
+  const processFrame = useCallback(async (isLive: () => boolean) => {
+    const inputs = readInputsRef.current
+    // Nothing is read until the trained reader is loaded
+    if (!inputs.isModelLoaded || isInferringRef.current) return
+
     // Throttle inference for performance (10fps)
     const now = performance.now()
     if (now - lastInferenceTimeRef.current < INFERENCE_INTERVAL_MS) {
@@ -394,68 +311,40 @@ export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacus
     const videoElements = document.querySelectorAll('video')
     let video: HTMLVideoElement | null = null
     for (const el of videoElements) {
-      if (el.srcObject === camera.videoStream) {
+      if (el.srcObject === inputs.videoStream) {
         video = el
         break
       }
     }
 
     if (!video || video.readyState < 2) return
-    if (!calibration.isCalibrated || !calibration.calibration) return
+    if (!inputs.isCalibrated || !inputs.calibration) return
 
     // Check if hand is detected (motion) - pause classification during motion
-    if (stability.isHandDetected) return
+    if (inputs.isHandDetected) return
 
     // Process video frame into column strips
-    const columnImages = processVideoFrame(video, calibration.calibration)
+    const columnImages = processVideoFrame(video, inputs.calibration)
     if (columnImages.length === 0) return
 
-    // Use CV-based bead detection instead of ML
-    const analyses = analyzeColumns(columnImages)
-    const { digits, confidences, minConfidence } = analysesToDigits(analyses)
+    isInferringRef.current = true
+    try {
+      const results = await inputs.classifyColumns(columnImages)
+      if (!isLive() || !results || results.digits.length === 0) return
+      const { digits, confidences } = results
 
-    // Log analysis for debugging
-    console.log(
-      '[CV] Bead analysis:',
-      analyses.map((a) => ({
-        digit: a.digit,
-        conf: a.confidence.toFixed(2),
-        heaven: a.heavenActive ? '5' : '0',
-        earth: a.earthActiveCount,
-        bar: a.reckoningBarPosition.toFixed(2),
-      }))
-    )
+      // Update column confidences
+      setColumnConfidences(confidences)
 
-    // Update column confidences
-    setColumnConfidences(confidences)
-
-    // Convert digits to number
-    const detectedValue = cvDigitsToNumber(digits)
-
-    // Push to stability buffer
-    stability.pushFrame(detectedValue, minConfidence)
-  }, [camera.videoStream, calibration.isCalibrated, calibration.calibration, stability])
-
-  /**
-   * Detection loop
-   */
-  const runDetectionLoop = useCallback(() => {
-    if (!isEnabled || !calibration.isCalibrated || calibration.isCalibrating) {
-      return
+      // Push to stability buffer
+      readInputsRef.current.pushFrame(digitsToNumber(digits), Math.min(...confidences))
+    } finally {
+      isInferringRef.current = false
     }
+  }, [])
 
-    setIsDetecting(true)
-
-    // Process frame asynchronously, then continue loop
-    processFrame().finally(() => {
-      if (isEnabled && calibration.isCalibrated && !calibration.isCalibrating) {
-        animationFrameRef.current = requestAnimationFrame(runDetectionLoop)
-      }
-    })
-  }, [isEnabled, calibration.isCalibrated, calibration.isCalibrating, processFrame])
-
-  // Preload classifier when vision is enabled
-  // Model may not exist yet (not trained) - that's ok, vision still works in manual mode
+  // Preload classifier when vision is enabled. Without a served model nothing is read, but the
+  // camera and its calibration still work.
   useEffect(() => {
     if (
       isEnabled &&
@@ -477,38 +366,39 @@ export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacus
     }
   }, [isEnabled, classifier])
 
-  // Start/stop detection loop based on state
+  // Start/stop detection loop based on state. Each run of this effect owns one loop; its
+  // cleanup stops it, and every scheduled frame checks that before reading or rescheduling.
+  const shouldDetect =
+    isEnabled &&
+    calibration.isCalibrated &&
+    !calibration.isCalibrating &&
+    !!camera.videoStream &&
+    isClassifierReady
   useEffect(() => {
-    if (
-      isEnabled &&
-      calibration.isCalibrated &&
-      !calibration.isCalibrating &&
-      camera.videoStream &&
-      isClassifierReady
-    ) {
-      runDetectionLoop()
-    } else {
+    if (!shouldDetect) {
       setIsDetecting(false)
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current)
-        animationFrameRef.current = null
-      }
+      return
     }
+    setIsDetecting(true)
+
+    let running = true
+    const isLive = () => running
+    const tick = () => {
+      if (!running) return
+      processFrame(isLive).finally(() => {
+        if (running) animationFrameRef.current = requestAnimationFrame(tick)
+      })
+    }
+    tick()
 
     return () => {
+      running = false
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current)
         animationFrameRef.current = null
       }
     }
-  }, [
-    isEnabled,
-    calibration.isCalibrated,
-    calibration.isCalibrating,
-    camera.videoStream,
-    isClassifierReady,
-    runDetectionLoop,
-  ])
+  }, [shouldDetect, camera.videoStream, processFrame])
 
   // Notify when stable value changes
   useEffect(() => {
@@ -565,15 +455,6 @@ export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacus
     isCalibrating: calibration.isCalibrating,
     calibrationMode,
     markerDetection,
-
-    // Boundary detector state (marker-free mode)
-    boundaryDetector: {
-      isReady: boundaryDetector.isReady,
-      isLoading: boundaryDetector.isLoading,
-      isUnavailable: boundaryDetector.isUnavailable,
-      confidence: boundaryDetector.confidence,
-      consecutiveFrames: boundaryDetector.consecutiveFrames,
-    },
 
     // Stability state
     isHandDetected: stability.isHandDetected,

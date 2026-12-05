@@ -1178,12 +1178,7 @@ export function initializeSocketServer(httpServer: HTTPServer) {
 
         // Add frame to recording if active
         const recorder = VisionRecorder.getInstance()
-        const isRecordingActive = recorder.isRecording(data.sessionId)
-        console.log(
-          `[Socket] vision-frame received for session ${data.sessionId}, isRecording: ${isRecordingActive}`
-        )
-
-        if (isRecordingActive) {
+        if (recorder.isRecording(data.sessionId)) {
           const frame: VisionFrame = {
             sessionId: data.sessionId,
             imageData: data.imageData,
@@ -1192,7 +1187,6 @@ export function initializeSocketServer(httpServer: HTTPServer) {
             timestamp: data.timestamp,
           }
           const frameAdded = await recorder.addFrame(frame)
-          console.log(`[Socket] Frame added to recording: ${frameAdded}`)
 
           // Emit DVR buffer info to observers (throttled to once per second)
           if (frameAdded) {
@@ -1201,10 +1195,8 @@ export function initializeSocketServer(httpServer: HTTPServer) {
             const timeSinceLastEmit = now - lastEmit
             if (timeSinceLastEmit >= 1000) {
               const bufferInfo = recorder.getDvrBufferInfo(data.sessionId)
-              console.log(`[Socket] DVR buffer info for ${data.sessionId}:`, bufferInfo)
               if (bufferInfo) {
                 lastDvrBufferInfoEmit.set(data.sessionId, now)
-                console.log(`[Socket] Emitting vision-buffer-info to session:${data.sessionId}`)
                 socket.to(`session:${data.sessionId}`).emit('vision-buffer-info', {
                   sessionId: data.sessionId,
                   ...bufferInfo,
@@ -1471,7 +1463,7 @@ export function initializeSocketServer(httpServer: HTTPServer) {
         imageData: string // Base64 JPEG
         timestamp: number
         mode?: 'raw' | 'cropped'
-        cutBy?: 'markers' | 'finder'
+        cutBy?: string
         /** Cut on the slots at this column count (Gitea #68); passed on only with a valid columnsBy */
         columns?: number
         columnsBy?: 'counted' | 'setting'
@@ -1483,10 +1475,6 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           bottomRight: { x: number; y: number }
         } | null
       }) => {
-        // Log frame relay (only for raw mode to reduce spam)
-        if (mode === 'raw') {
-          console.log(`[SERVER] Relaying frame: mode=${mode}, hasCorners=${!!detectedCorners}`)
-        }
         // Forward frame to desktop (all other sockets in the room)
         socket.to(`remote-camera:${sessionId}`).emit('remote-camera:frame', {
           imageData,
@@ -1496,31 +1484,6 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           detectedCorners,
           cutBy: cutBy === 'finder' ? 'finder' : undefined,
           ...frameColumnFields(columns, columnsBy),
-        })
-      }
-    )
-
-    // Remote Camera: Phone sends calibration data to desktop
-    socket.on(
-      'remote-camera:calibration',
-      ({
-        sessionId,
-        corners,
-        columnCount,
-      }: {
-        sessionId: string
-        corners: {
-          topLeft: { x: number; y: number }
-          topRight: { x: number; y: number }
-          bottomRight: { x: number; y: number }
-          bottomLeft: { x: number; y: number }
-        }
-        columnCount: number
-      }) => {
-        // Forward calibration data to desktop
-        socket.to(`remote-camera:${sessionId}`).emit('remote-camera:calibration', {
-          corners,
-          columnCount,
         })
       }
     )
@@ -1536,46 +1499,6 @@ export function initializeSocketServer(httpServer: HTTPServer) {
         console.log(`🖥️ Desktop set remote camera mode to: ${mode}`)
       }
     )
-
-    // Remote Camera: Desktop sends calibration corners to phone
-    // When preview=true, phone stays in raw mode for live calibration preview
-    // When preview=false (default), phone switches to cropped mode for practice
-    socket.on(
-      'remote-camera:set-calibration',
-      ({
-        sessionId,
-        corners,
-        columnCount,
-        preview,
-      }: {
-        sessionId: string
-        corners: {
-          topLeft: { x: number; y: number }
-          topRight: { x: number; y: number }
-          bottomRight: { x: number; y: number }
-          bottomLeft: { x: number; y: number }
-        }
-        columnCount?: number
-        preview?: boolean
-      }) => {
-        // Forward calibration to phone (including columnCount and preview flag)
-        socket.to(`remote-camera:${sessionId}`).emit('remote-camera:set-calibration', {
-          corners,
-          columnCount,
-          preview,
-        })
-        console.log(
-          `🖥️ Desktop set remote camera calibration (columns: ${columnCount}, preview: ${preview ?? false})`
-        )
-      }
-    )
-
-    // Remote Camera: Desktop clears calibration (tell phone to go back to auto-detection)
-    socket.on('remote-camera:clear-calibration', ({ sessionId }: { sessionId: string }) => {
-      // Forward clear calibration to phone
-      socket.to(`remote-camera:${sessionId}`).emit('remote-camera:clear-calibration', {})
-      console.log(`🖥️ Desktop cleared remote camera calibration`)
-    })
 
     // Remote Camera: Desktop commands phone to toggle torch
     socket.on(

@@ -1,12 +1,10 @@
 /**
  * Which phone frame the docked feed shows, reads and sends to observers.
  *
- * The phone sends cut-out (cropped) abacus frames and, about five times a
- * second, full-desk (raw) frames kept only as boundary-training data. A raw
- * frame is not read as numbers, saved as column pictures or sent to
- * observers; it goes only to the boundary-training capture. When the phone
- * sends only raw frames (it has stopped cropping), the old abacus picture
- * must not stand in for a live one.
+ * The phone sends cut-out (cropped) abacus frames, and full-desk (raw)
+ * frames when it has nothing to cut at. A raw frame is not read as numbers or
+ * sent to observers. When the phone sends only raw frames (it has stopped
+ * cropping), the old abacus picture must not stand in for a live one.
  *
  * The hook is mocked, but its frame choice is the real pickAbacusFrame.
  */
@@ -28,9 +26,7 @@ type Frame = {
 const h = vi.hoisted(() => ({
   remote: {} as Record<string, unknown>,
   emitVisionFrame: vi.fn(),
-  maybeCapture: vi.fn(),
   processPhoneFrame: vi.fn(),
-  visionSourceRef: { current: null as unknown },
   // Stable across renders, as the real hooks' results are
   stability: {
     pushFrame: () => {},
@@ -65,7 +61,6 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     setVisionMirrorMode: vi.fn(),
     openVisionSetup: vi.fn(),
     emitVisionFrame: h.emitVisionFrame,
-    visionSourceRef: h.visionSourceRef,
   }),
 }))
 vi.mock('@/hooks/useRemoteCameraDesktop', async () => {
@@ -74,9 +69,6 @@ vi.mock('@/hooks/useRemoteCameraDesktop', async () => {
   )
   return { ...actual, useRemoteCameraDesktop: () => h.remote }
 })
-vi.mock('@/hooks/usePassiveBoundaryCapture', () => ({
-  usePassiveBoundaryCapture: () => ({ maybeCapture: h.maybeCapture }),
-}))
 vi.mock('@/hooks/useFrameStability', () => ({
   useFrameStability: () => h.stability,
 }))
@@ -134,7 +126,6 @@ function phoneSends(frame: Frame) {
   h.remote = {
     isPhoneConnected: true,
     latestFrame: frame,
-    latestRawFrame: frame.mode === 'raw' ? frame : null,
     latestCroppedFrame: latestCropped,
     latestAbacusFrame: pickAbacusFrame(frame, latestCropped),
     subscribe: h.subscribe,
@@ -172,7 +163,6 @@ describe('DockedVisionFeed: full-desk frames are not the abacus picture', () => 
     vi.clearAllMocks()
     latestCropped = null
     phoneFrameCuts()
-    h.visionSourceRef.current = null
     // Make the remote <img> look decoded, let time run past every throttle,
     // and stop the observer broadcast loop after its first pass.
     vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
@@ -197,8 +187,6 @@ describe('DockedVisionFeed: full-desk frames are not the abacus picture', () => 
     expect(readSrcs()).toEqual([src('abacus-1')])
     expect(sentData().length).toBeGreaterThan(0)
     expect(sentData()).not.toContain('desk-1')
-    // The boundary-training capture still gets the raw frame and its corners
-    expect(h.maybeCapture).toHaveBeenCalledWith('desk-1', corners, 640, 480)
   })
 
   it('with only raw frames, shows the desk but reads and broadcasts nothing', () => {
@@ -208,39 +196,14 @@ describe('DockedVisionFeed: full-desk frames are not the abacus picture', () => 
     expect(shownSrc()).toBe(src('desk-1'))
     expect(h.processPhoneFrame).not.toHaveBeenCalled()
     expect(h.emitVisionFrame).not.toHaveBeenCalled()
-    expect(h.visionSourceRef.current).toBeNull()
-    expect(h.maybeCapture).toHaveBeenCalledWith('desk-1', corners, 640, 480)
   })
 
-  it('points the column-picture source at the abacus image', () => {
-    const next = mount(cropped('abacus-0', 800))
-    next(cropped('abacus-1', 1000))
-
-    expect(h.visionSourceRef.current).toEqual({
-      type: 'image',
-      element: shownImg(),
-      trainable: true,
-    })
-  })
-
-  it("a frame cut at the frame finder's corners is read but never a training picture", () => {
+  it("a frame cut at the frame finder's corners is read like any other", () => {
     const next = mount({ ...cropped('abacus-0', 800), cutBy: 'finder' })
     next({ ...cropped('abacus-1', 1000), cutBy: 'finder' })
 
     expect(shownSrc()).toBe(src('abacus-1'))
     expect(readSrcs()).toEqual([src('abacus-1')])
-    expect(h.visionSourceRef.current).toEqual({
-      type: 'image',
-      element: shownImg(),
-      trainable: false,
-    })
-    // and back to a training picture once the markers cut it again
-    next(cropped('abacus-2', 1200))
-    expect(h.visionSourceRef.current).toEqual({
-      type: 'image',
-      element: shownImg(),
-      trainable: true,
-    })
   })
 
   it('a raw frame after a fresh cropped one keeps the same frame and reads nothing new', () => {
@@ -260,7 +223,6 @@ describe('DockedVisionFeed: full-desk frames are not the abacus picture', () => 
     const next = mount(cropped('abacus-0', 800))
     next(cropped('abacus-1', 1000))
     expect(shownSrc()).toBe(src('abacus-1'))
-    expect(h.visionSourceRef.current).not.toBeNull()
 
     // The phone stops cropping: raw frames every 200 ms
     for (let t = 1200; t <= 1000 + ABACUS_FRAME_MAX_LAG_MS; t += 200) {
@@ -275,8 +237,6 @@ describe('DockedVisionFeed: full-desk frames are not the abacus picture', () => 
     expect(shownSrc()).toBe(src('desk-late'))
     expect(h.processPhoneFrame).not.toHaveBeenCalled()
     expect(h.emitVisionFrame).not.toHaveBeenCalled()
-    expect(h.visionSourceRef.current).toBeNull()
-    expect(h.maybeCapture).toHaveBeenLastCalledWith('desk-late', corners, 640, 480)
 
     // Cropping resumes
     next(cropped('abacus-2', 2400))
@@ -284,11 +244,6 @@ describe('DockedVisionFeed: full-desk frames are not the abacus picture', () => 
     expect(shownSrc()).toBe(src('abacus-2'))
     expect(readSrcs()).toEqual([src('abacus-2')])
     expect(sentData()).toContain('abacus-2')
-    expect(h.visionSourceRef.current).toEqual({
-      type: 'image',
-      element: shownImg(),
-      trainable: true,
-    })
   })
 })
 
@@ -299,7 +254,6 @@ describe('DockedVisionFeed: frames cut on the slots (Gitea #68)', () => {
     vi.clearAllMocks()
     latestCropped = null
     phoneFrameCuts()
-    h.visionSourceRef.current = null
     vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
     vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(100)
     vi.spyOn(performance, 'now').mockImplementation(() => {
@@ -327,14 +281,6 @@ describe('DockedVisionFeed: frames cut on the slots (Gitea #68)', () => {
     expect(setting).toBe(5)
     expect(chip()?.textContent).toBe('7 cols · counted')
     expect(chip()?.getAttribute('data-columns-by')).toBe('counted')
-    // Training pictures are cut the same way as the frame is read
-    expect(h.visionSourceRef.current).toEqual({
-      type: 'image',
-      element: shownImg(),
-      trainable: true,
-      columns: 7,
-      columnsBy: 'counted',
-    })
   })
 
   it('reads a frame without a count (an older phone page) at the setting, as before, and shows no count', () => {
@@ -344,19 +290,13 @@ describe('DockedVisionFeed: frames cut on the slots (Gitea #68)', () => {
     expect(readSrcs()).toEqual([src('abacus-1')])
     expect(h.processPhoneFrame.mock.calls[0][1].columns).toBeUndefined()
     expect(chip()).toBeNull()
-    expect(h.visionSourceRef.current).toEqual({
-      type: 'image',
-      element: shownImg(),
-      trainable: true,
-    })
   })
 
-  it("a counted frame cut at the finder's corners is still never a training picture", () => {
+  it("a counted frame cut at the finder's corners shows its count", () => {
     const next = mount(cropped('abacus-0', 800))
     next({ ...cropped('abacus-1', 1000), cutBy: 'finder', columns: 12, columnsBy: 'counted' })
 
     expect(chip()?.textContent).toBe('12 cols · counted')
-    expect(h.visionSourceRef.current).toMatchObject({ trainable: false, columns: 12 })
   })
 
   it('takes the count away again when the phone sends frames without one', () => {
