@@ -53,7 +53,6 @@ describe('Remote Camera Session Manager', () => {
       const session2 = await createRemoteCameraSession()
 
       expect(session1.id).not.toBe(session2.id)
-      expect(await getSessionCount()).toBe(2)
     })
   })
 

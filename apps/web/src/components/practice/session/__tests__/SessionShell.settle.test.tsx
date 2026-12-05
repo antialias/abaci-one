@@ -12,8 +12,6 @@
  *   `verdict_corrected` row; an agreement changes nothing.
  * - The hold (G4) and drain-on-mount: a page opening over pending tries shows
  *   the item after them at once, or the hold line when the last is a held step.
- * - Vision training columns are captured at submit and sent only on a
- *   settled correct.
  *
  * Fake timers, as in `SessionShell.advance.test.tsx`.
  */
@@ -30,7 +28,6 @@ import type { RecordReply } from '../sessionKind'
 
 const h = vi.hoisted(() => ({
   vision: false,
-  capture: (() => null) as (n: number) => unknown[] | null,
 }))
 
 vi.mock('@/contexts/MyAbacusContext', () => ({
@@ -41,7 +38,6 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     dock: vi.fn(),
     setDockedValue: vi.fn(),
     visionConfig: { enabled: h.vision, remoteCameraSessionId: null },
-    captureTrainingColumns: h.capture,
     setVisionRemoteSession: vi.fn(),
   }),
 }))
@@ -381,47 +377,6 @@ describe('SessionShell — the reply settles the feedback (A23.5)', () => {
       detail: { shown: false, stored: true, slidBeforeReply: true },
     })
     s.page.unmount()
-  })
-
-  it('vision: the columns captured at submit are sent on a settled correct only', async () => {
-    h.vision = true
-    h.capture = vi.fn(() => [{ column: 0 }])
-    const fetchMock = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })))
-    const realFetch = global.fetch
-    global.fetch = fetchMock as unknown as typeof fetch
-    const collects = () =>
-      (fetchMock.mock.calls as unknown as Array<[string]>).filter(([url]) =>
-        String(url).includes('/api/vision-training/collect')
-      )
-    try {
-      // A shown right answer the server stores as wrong: captured, discarded
-      const before = inRetryRound()
-      const first = heldWrite()
-      const a = renderShell(before, first.promise)
-      await tick(0)
-      await submit(a.page, true)
-      expect(h.capture).toHaveBeenCalledTimes(1)
-      await act(async () => {
-        first.settle(replyOf(serverAfter(before, 1, false, 1), a.tryId(), false))
-      })
-      await tick(0)
-      expect(collects()).toHaveLength(0)
-      a.page.unmount()
-
-      // Stored correct: sent
-      const second = heldWrite()
-      const b = renderShell(before, second.promise)
-      await tick(0)
-      await submit(b.page, true)
-      await act(async () => {
-        second.settle(replyOf(serverAfter(before, 1, true, 1), b.tryId(), true))
-      })
-      await tick(0)
-      expect(collects()).toHaveLength(1)
-      b.page.unmount()
-    } finally {
-      global.fetch = realFetch
-    }
   })
 
   it('awaited: the answer shows after a settle to wrong only when no round is left (showAnswer)', async () => {

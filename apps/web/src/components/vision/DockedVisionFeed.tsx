@@ -9,7 +9,6 @@ import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
 import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { useColumnClassifier } from '@/hooks/useColumnClassifier'
 import { useDeskTrialLog } from '@/hooks/useDeskTrialLog'
-import { usePassiveBoundaryCapture } from '@/hooks/usePassiveBoundaryCapture'
 import type { FrameColumnsBy } from '@/lib/vision/frameColumns'
 import { digitsToNumber, processPhoneFrame, processVideoFrame } from '@/lib/vision/frameProcessor'
 import { VisionCameraFeed } from './VisionCameraFeed'
@@ -22,10 +21,6 @@ interface DockedVisionFeedProps {
   columnCount?: number
   /** Called when user wants to undock the abacus */
   onUndock?: () => void
-  /** Current practice session ID (for passive training data capture) */
-  practiceSessionId?: string
-  /** Current player/student ID (for passive training data capture) */
-  playerId?: string
 }
 
 /**
@@ -40,8 +35,6 @@ export function DockedVisionFeed({
   onValueDetected,
   columnCount = 5,
   onUndock,
-  practiceSessionId,
-  playerId,
 }: DockedVisionFeedProps) {
   const {
     visionConfig,
@@ -52,7 +45,6 @@ export function DockedVisionFeed({
     setVisionMirrorMode,
     openVisionSetup,
     emitVisionFrame,
-    visionSourceRef,
   } = useMyAbacus()
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -119,17 +111,6 @@ export function DockedVisionFeed({
     videoElement,
     columnCount,
     onCalibrationChange: setVisionCalibration,
-  })
-
-  // Passive boundary capture for training data collection
-  // Captures raw frames with detected corners during practice
-  // Rate: 200ms (5fps) to match phone sending rate - we need massive training data
-  const { maybeCapture: maybeCaptureForTraining } = usePassiveBoundaryCapture({
-    enabled: visionConfig.enabled && isRemoteCamera,
-    captureIntervalMs: 200, // Match phone rate - 5fps when markers visible
-    deviceId: 'passive-practice-remote',
-    sessionId: practiceSessionId,
-    playerId,
   })
 
   // Remote camera hook
@@ -208,42 +189,6 @@ export function DockedVisionFeed({
       videoRef.current.srcObject = videoStream
     }
   }, [videoStream])
-
-  // Register vision source for training data capture
-  // Note: We depend on remoteAbacusFrame because the <img> element only renders when we have a frame,
-  // so remoteImageRef.current is null until the first frame arrives
-  useEffect(() => {
-    if (isLocalCamera && videoRef.current && videoStream) {
-      visionSourceRef.current = { type: 'video', element: videoRef.current }
-    } else if (
-      isRemoteCamera &&
-      remoteImageRef.current &&
-      remoteIsPhoneConnected &&
-      remoteAbacusFrame
-    ) {
-      visionSourceRef.current = {
-        type: 'image',
-        element: remoteImageRef.current,
-        // A frame cut at the marker-free finder's corners may be cut wrong: never training data
-        trainable: remoteAbacusFrame.cutBy !== 'finder',
-        // Cut on its slots at this count (Gitea #68): training pictures take the same cut
-        columns: remoteAbacusFrame.columns,
-        columnsBy: remoteAbacusFrame.columnsBy,
-      }
-    }
-
-    return () => {
-      // Clear the source ref when this component unmounts
-      visionSourceRef.current = null
-    }
-  }, [
-    isLocalCamera,
-    isRemoteCamera,
-    videoStream,
-    remoteIsPhoneConnected,
-    remoteAbacusFrame,
-    visionSourceRef,
-  ])
 
   // Subscribe to remote camera session
   useEffect(() => {
@@ -402,35 +347,6 @@ export function DockedVisionFeed({
     setReadColumns,
   ])
   const triggerRemoteRead = useCropReadTrigger(readRemoteCrop)
-
-  // Passive boundary capture: save raw frames with detected corners for training
-  // This runs when the phone is in raw mode and sending marker detection data
-  useEffect(() => {
-    if (!isRemoteCamera || !remoteIsPhoneConnected || !remoteLatestFrame) {
-      return
-    }
-
-    // Only capture raw mode frames with detected corners
-    if (remoteLatestFrame.mode !== 'raw') {
-      return
-    }
-
-    const corners = remoteLatestFrame.detectedCorners
-    const dimensions = remoteLatestFrame.videoDimensions
-
-    if (!corners || !dimensions) {
-      return
-    }
-
-    // Attempt to capture this frame for boundary detector training
-    // The hook handles rate-limiting internally
-    maybeCaptureForTraining(
-      remoteLatestFrame.imageData,
-      corners,
-      dimensions.width,
-      dimensions.height
-    )
-  }, [isRemoteCamera, remoteIsPhoneConnected, remoteLatestFrame, maybeCaptureForTraining])
 
   // Local camera detection loop
   useEffect(() => {

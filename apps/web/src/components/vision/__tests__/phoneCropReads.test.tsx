@@ -17,7 +17,6 @@ const h = vi.hoisted(() => ({
   processImageFrame: vi.fn(),
   accepted: vi.fn(),
   noop: () => {},
-  visionSourceRef: { current: null },
   source: 'phone',
   video: null as unknown as HTMLVideoElement,
   localCalibration: {},
@@ -42,11 +41,7 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     setVisionMirrorMode: h.noop,
     openVisionSetup: h.noop,
     emitVisionFrame: h.noop,
-    visionSourceRef: h.visionSourceRef,
   }),
-}))
-vi.mock('@/hooks/usePassiveBoundaryCapture', () => ({
-  usePassiveBoundaryCapture: () => ({ maybeCapture: h.noop }),
 }))
 vi.mock('@/hooks/useMarkerDetection', () => ({
   useMarkerDetection: () => ({ markersFound: 0 }),
