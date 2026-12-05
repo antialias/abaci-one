@@ -456,8 +456,7 @@ export function DivideItemView({
         padding: { base: '0.5rem', md: '1rem' },
         // Tighter on a short screen, with the area's own gaps below (Gitea #51)
         '@media (max-height: 600px)': { gap: '0.25rem', padding: '0.25rem' },
-        maxWidth: '600px',
-        margin: '0 auto',
+        // The whole box the answer pad leaves (input step 3)
         height: '100%',
         overflow: 'hidden',
       })}
@@ -491,9 +490,13 @@ export function DivideItemView({
                 data-element="retry-indicator"
                 data-round={attempt.round}
                 className={css({
-                  padding: '0.25rem 0.75rem',
+                  // In the area's top-left corner (input step 3), beside the item
+                  position: 'absolute',
+                  top: '0.375rem',
+                  left: '0.375rem',
+                  padding: '0.125rem 0.5rem',
                   borderRadius: '20px',
-                  fontSize: '0.75rem',
+                  fontSize: { base: '0.625rem', md: '0.75rem' },
                   fontWeight: 'bold',
                   textTransform: 'uppercase',
                   backgroundColor: isDark ? 'red.900' : 'red.100',
@@ -516,7 +519,11 @@ export function DivideItemView({
                   // Picture 4: the line sits well clear of the problem (less so
                   // on a short screen, so Show me stays in view at 375 x 548)
                   marginBottom: { base: '1.25rem', md: '1.5rem' },
-                  '@media (max-height: 600px)': { marginBottom: '0.5rem' },
+                  '@media (max-height: 600px)': {
+                    marginBottom: 0,
+                    fontSize: '0.8125rem',
+                    lineHeight: 1.25,
+                  },
                   color: isDark ? 'gray.400' : 'gray.600',
                 })}
               >
@@ -634,6 +641,12 @@ export function DivideItemView({
                 className={css({
                   minWidth: '10.5rem',
                   padding: '0.75rem 2rem',
+                  // Smaller on a short screen (input step 3), in view at 375 x 548
+                  '@media (max-height: 600px)': {
+                    minWidth: '9rem',
+                    padding: '0.375rem 1.25rem',
+                    fontSize: '1.125rem',
+                  },
                   borderRadius: '999px',
                   border: '2px solid',
                   borderColor: isDark ? 'blue.400' : 'blue.500',

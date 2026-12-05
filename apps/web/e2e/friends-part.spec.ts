@@ -14,6 +14,7 @@
  */
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
 import { answerArithmetic } from './helpers/answerArithmetic'
+import { expectCardCentred } from './helpers/centred'
 import { toggleBrowse } from './helpers/sessionBar'
 
 const FLAG = 'practice_kinds.friends'
@@ -222,6 +223,17 @@ test.describe('Friends of 5 and 10 in a session (K9)', () => {
       for (let i = 0; i < 2; i++) {
         const again = await nextSentence(page)
         retried.push(again.itemId)
+        if (i === 0) {
+          // The retry badge sits in the card's corner, out of the flow: the
+          // sentence stays centred (A42), here and on a phone in Safari
+          await expect(page.locator('[data-element="retry-indicator"]')).toBeVisible()
+          await expectCardCentred(page, 'the retry round')
+          const size = page.viewportSize()!
+          await page.setViewportSize({ width: 390, height: 664 })
+          await expectCardCentred(page, 'the retry round at 390x664')
+          await shot(page, 'e2e-retry-390x664')
+          await page.setViewportSize(size)
+        }
         await typeDigit(page, request, ids, again.answer)
       }
       expect(new Set(retried)).toEqual(new Set([two.itemId, three.itemId]))

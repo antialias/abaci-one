@@ -1,11 +1,62 @@
 'use client'
 
 import { css } from '@styled/css'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useVisualDebugSafe } from '@/contexts/VisualDebugContext'
 import type { GenerationTrace } from '@/db/schema/session-plans'
 import { getBaseComplexity } from '@/utils/skillComplexity'
+
+/**
+ * A fitted problem's rows (input step 3): one per number and the answer's,
+ * and one more for the struck-through "Your answer" line under a settled
+ * wrong answer when the right one is shown
+ */
+export function verticalProblemRows(termCount: number, showsYourAnswer = false): number {
+  return termCount + 1 + (showsYourAnswer ? 1 : 0)
+}
+
+/**
+ * What a fitted problem spends besides its digits, px, kept in step with its
+ * css: its padding and border (12) and the line with its margins (10); the
+ * 2px gap after every row and before every cell
+ */
+export const VERTICAL_FIT_FIXED_PX = 22
+export const VERTICAL_FIT_GAP_PX = 2
+/** A row's height and a cell's width, in the digits' em */
+export const VERTICAL_FIT_ROW_EM = 1.1
+export const VERTICAL_FIT_CELL_EM = 0.85
+/** The floor and the cap of a fitted problem's digits, px */
+export const VERTICAL_FIT_MIN_PX = 16
+export const VERTICAL_FIT_MAX_PX = 32
+
+/**
+ * The digits' size, px, for a fitted problem of `rows` rows and `cols` cells
+ * a row (the sign's and the digits') in a box `boxW` × `boxH` px: as large
+ * as the box allows, between the floor and the cap. `VERTICAL_FIT_FONT_SIZE`
+ * is this rule in css, over the box's `cq` units
+ */
+export function verticalFitFontPx(boxW: number, boxH: number, rows: number, cols: number): number {
+  const byHeight =
+    (boxH - VERTICAL_FIT_FIXED_PX - rows * VERTICAL_FIT_GAP_PX) / (rows * VERTICAL_FIT_ROW_EM)
+  const byWidth =
+    (boxW - VERTICAL_FIT_FIXED_PX - cols * VERTICAL_FIT_GAP_PX) / (cols * VERTICAL_FIT_CELL_EM)
+  return Math.max(VERTICAL_FIT_MIN_PX, Math.min(VERTICAL_FIT_MAX_PX, byHeight, byWidth))
+}
+
+/**
+ * The least height of a fitted problem's box, px: the problem at the floor.
+ * A box this tall never clips the problem; a card too short for it scrolls
+ */
+export function verticalFitMinBoxPx(rows: number): number {
+  return Math.ceil(
+    rows * (VERTICAL_FIT_MIN_PX * VERTICAL_FIT_ROW_EM + VERTICAL_FIT_GAP_PX) + VERTICAL_FIT_FIXED_PX
+  )
+}
+
+/** `verticalFitFontPx` in css, over the nearest size container (`--vp-rows` and `--vp-cols` set on the problem) */
+export const VERTICAL_FIT_FONT_SIZE =
+  'clamp(16px, min(calc((100cqh - 22px - var(--vp-rows) * 2px) / (var(--vp-rows) * 1.1)), calc((100cqw - 22px - var(--vp-cols) * 2px) / (var(--vp-cols) * 0.85))), 32px)'
 
 interface VerticalProblemProps {
   /** Array of terms (positive for addition, negative for subtraction) */
@@ -49,6 +100,13 @@ interface VerticalProblemProps {
   complexityBudget?: number
   /** Index of detected prefix sum from vision (shows visual indicator on completed terms) */
   detectedPrefixIndex?: number
+  /**
+   * Size the digits from the box the problem sits in (input step 3): the
+   * nearest size container's height and width, between a 16px floor and the
+   * large size's 32px. Needs an ancestor with `container-type: size`; without
+   * one, `cqh` reads the viewport's
+   */
+  fit?: boolean
 }
 
 /**
@@ -80,6 +138,7 @@ export function VerticalProblem({
   generationTrace,
   complexityBudget,
   detectedPrefixIndex,
+  fit = false,
 }: VerticalProblemProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
@@ -116,7 +175,7 @@ export function VerticalProblem({
 
   const fontSize = size === 'large' ? '2rem' : '1.5rem'
   // The cells' size, set once on the problem (below) so a phone held sideways
-  // can take the normal size
+  // can take the normal size, and a fitted problem its box's
   const cellWidth = 'var(--vp-cell-width)'
   const cellHeight = 'var(--vp-cell-height)'
 
@@ -125,6 +184,18 @@ export function VerticalProblem({
       data-component="vertical-problem"
       data-status={isCompleted ? (isCorrect ? 'correct' : 'incorrect') : 'active'}
       data-correct-answer={correctAnswer}
+      data-fit={fit ? 'box' : undefined}
+      style={
+        fit
+          ? ({
+              '--vp-rows': verticalProblemRows(
+                terms.length,
+                isIncorrect && showCorrectAnswerOnIncorrect
+              ),
+              '--vp-cols': maxDigits + 1,
+            } as CSSProperties)
+          : undefined
+      }
       className={css({
         display: 'flex',
         flexDirection: 'column',
@@ -139,6 +210,19 @@ export function VerticalProblem({
           fontSize: '1.5rem',
           '--vp-cell-width': '1.4rem',
           '--vp-cell-height': '1.8rem',
+        },
+        // Fitted (input step 3): packed rows, and the digits as large as the
+        // box allows (VERTICAL_FIT_FONT_SIZE), sideways too
+        '&[data-fit="box"]': {
+          fontSize: VERTICAL_FIT_FONT_SIZE,
+          '--vp-cell-width': '0.85em',
+          '--vp-cell-height': '1.1em',
+          padding: '0.25rem 0.375rem',
+          '@media (orientation: landscape) and (max-height: 500px)': {
+            fontSize: VERTICAL_FIT_FONT_SIZE,
+            '--vp-cell-width': '0.85em',
+            '--vp-cell-height': '1.1em',
+          },
         },
         fontWeight: 'bold',
         gap: '2px',
@@ -415,7 +499,9 @@ export function VerticalProblem({
         data-element="answer-area-container"
         className={css({
           position: 'relative',
-          minHeight: '50px', // Ensure container has height for absolute positioning
+          // Ensure container has height for absolute positioning; a fitted
+          // problem's answer row is one row, as its numbers' are
+          minHeight: fit ? cellHeight : '50px',
         })}
       >
         {/* Help overlay layer - fades in when in help mode */}
