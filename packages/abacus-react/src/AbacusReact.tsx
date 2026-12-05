@@ -8,7 +8,10 @@ import * as Abacus3DUtils from "./Abacus3DUtils";
 import { AbacusAnimatedBead } from "./AbacusAnimatedBead";
 import { getDefaultAbacusConfig, useAbacusConfig } from "./AbacusContext";
 import { AbacusSVGRenderer } from "./AbacusSVGRenderer";
-import { BEAD_COLOR_PALETTES as COLOR_PALETTES, beadColorActive } from "./color";
+import {
+  BEAD_COLOR_PALETTES as COLOR_PALETTES,
+  beadColorActive,
+} from "./color";
 import {
   type CropPadding,
   calculateBeadPosition,
@@ -1341,55 +1344,56 @@ const Bead: React.FC<BeadProps> = ({
     [bead.type],
   );
 
-  // Directional gesture handler - only on client with gestures enabled
-  const bind =
-    enableGestures && !isServer
-      ? useDrag(
-          ({ event, movement: [, deltaY], first, active }) => {
-            if (first) {
-              event?.preventDefault();
-              gestureStateRef.current.isDragging = true;
+  // Directional gesture handler - only on client, switched by `enabled`
+  // (never called conditionally on `enableGestures`: turning gestures on or
+  // off on a mounted bead would break the hooks' order)
+  const bind = !isServer
+    ? useDrag(
+        ({ event, movement: [, deltaY], first, active }) => {
+          if (first) {
+            event?.preventDefault();
+            gestureStateRef.current.isDragging = true;
+            gestureStateRef.current.lastDirection = null;
+            gestureStateRef.current.hasGestureTriggered = false;
+            return;
+          }
+
+          // Only process during active drag, ignore drag end
+          if (!active || !gestureStateRef.current.isDragging) {
+            if (!active) {
+              const wasDragGesture =
+                gestureStateRef.current.hasGestureTriggered;
+              gestureStateRef.current.isDragging = false;
               gestureStateRef.current.lastDirection = null;
-              gestureStateRef.current.hasGestureTriggered = false;
-              return;
-            }
-
-            // Only process during active drag, ignore drag end
-            if (!active || !gestureStateRef.current.isDragging) {
-              if (!active) {
-                const wasDragGesture =
-                  gestureStateRef.current.hasGestureTriggered;
-                gestureStateRef.current.isDragging = false;
-                gestureStateRef.current.lastDirection = null;
-                if (wasDragGesture) {
-                  // Real drag happened — delay reset to prevent synthetic click after drag
-                  setTimeout(() => {
-                    gestureStateRef.current.hasGestureTriggered = false;
-                  }, 100);
-                }
-                // If no drag gesture, hasGestureTriggered is already false — click will pass through
+              if (wasDragGesture) {
+                // Real drag happened — delay reset to prevent synthetic click after drag
+                setTimeout(() => {
+                  gestureStateRef.current.hasGestureTriggered = false;
+                }, 100);
               }
-              return;
+              // If no drag gesture, hasGestureTriggered is already false — click will pass through
             }
+            return;
+          }
 
-            const currentDirection = getGestureDirection(deltaY);
+          const currentDirection = getGestureDirection(deltaY);
 
-            // Only trigger toggle on direction change or first significant movement
-            if (
-              currentDirection &&
-              currentDirection !== gestureStateRef.current.lastDirection
-            ) {
-              gestureStateRef.current.lastDirection = currentDirection;
-              gestureStateRef.current.hasGestureTriggered = true;
-              onGestureToggle?.(bead, currentDirection);
-            }
-          },
-          {
-            enabled: enableGestures,
-            preventDefault: true,
-          },
-        )
-      : () => ({});
+          // Only trigger toggle on direction change or first significant movement
+          if (
+            currentDirection &&
+            currentDirection !== gestureStateRef.current.lastDirection
+          ) {
+            gestureStateRef.current.lastDirection = currentDirection;
+            gestureStateRef.current.hasGestureTriggered = true;
+            onGestureToggle?.(bead, currentDirection);
+          }
+        },
+        {
+          enabled: enableGestures,
+          preventDefault: true,
+        },
+      )
+    : () => ({});
 
   React.useEffect(() => {
     if (enableAnimation) {

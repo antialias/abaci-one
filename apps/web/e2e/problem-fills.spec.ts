@@ -52,7 +52,7 @@ async function settle(page: Page) {
   )
 }
 
-/** The boxes of the card's tag and the item, and the floating button (none, A44) */
+/** The boxes of the card's tag, the item, the pad, and the floating button (none, A44) */
 async function boxes(page: Page, item: string) {
   return page.evaluate((itemSel) => {
     const box = (el: Element | null) => {
@@ -65,6 +65,7 @@ async function boxes(page: Page, item: string) {
       tag: box(area.querySelector('[data-element="purpose-retry-container"]')),
       item: box(area.querySelector(itemSel)),
       fab: box(document.querySelector('[data-component="my-abacus"][data-mode="button"]')),
+      pad: box(document.querySelector('[data-component="answer-pad"]')),
     }
   }, item)
 }
@@ -78,8 +79,8 @@ async function openSession(page: Page, redirectUrl: string) {
   await expect(page.locator('[data-component="answer-pad"]')).toBeVisible({ timeout: 20_000 })
 }
 
-/** The item off the tag, and no floating button, at each phone size */
-async function expectClear(page: Page, name: string, item: string, tag: boolean) {
+/** The item off the tag (and off the pad, when asked), and no floating button, at each phone size */
+async function expectClear(page: Page, name: string, item: string, tag: boolean, offPad = false) {
   for (const size of PHONES) {
     const label = `${name} ${size.width}x${size.height}`
     await page.setViewportSize(size)
@@ -88,6 +89,14 @@ async function expectClear(page: Page, name: string, item: string, tag: boolean)
     const m = await boxes(page, item)
     expect(m.item, `${label}: the item drawn`).not.toBeNull()
     expect(m.fab, `${label}: no floating abacus button`).toBeNull()
+    if (offPad) {
+      // The line fits itself to its region over the frames after a turn
+      await expect(async () => {
+        const now = await boxes(page, item)
+        expect(now.pad, `${label}: the pad drawn`).not.toBeNull()
+        expect(apart(now.item!, now.pad!), `${label}: the item off the pad`).toBe(true)
+      }).toPass({ timeout: 5_000 })
+    }
     if (tag) {
       expect(m.tag, `${label}: the tag drawn`).not.toBeNull()
       expect(apart(m.tag!, m.item!), `${label}: the tag off the item`).toBe(true)
@@ -239,7 +248,7 @@ test.describe('The problem fills the screen (A42)', () => {
       playerId = body.playerId
       await page.setViewportSize(PHONES[0])
       await openSession(page, body.redirectUrl)
-      await expectClear(page, 'times-tables', '[data-element="times-tables-line"]', false)
+      await expectClear(page, 'times-tables', '[data-element="times-tables-line"]', false, true)
     } finally {
       if (playerId) await request.delete(`/api/players/${playerId}`).catch(() => {})
       await setFlag(request, FLAG, before)

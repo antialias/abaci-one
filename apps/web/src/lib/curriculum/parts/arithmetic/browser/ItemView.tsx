@@ -150,6 +150,7 @@ export function ArithmeticItemView({
   slidePending,
   handle,
   hidden,
+  showing,
   banner,
   overlays,
   note,
@@ -798,7 +799,9 @@ export function ArithmeticItemView({
       ? null
       : {
           keys: 'full',
-          enabled: canAcceptInput && !isSubmitting,
+          // Not while the item is covered (a part transition, the end-early
+          // question): the beads would take taps meant for what covers it
+          enabled: showing && canAcceptInput && !isSubmitting,
           onDigit: handleDigitWithTimerReset,
           onBackspace: handleBackspace,
           onSubmit: handleSubmit,

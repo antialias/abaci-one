@@ -55,10 +55,14 @@ export type AnswerPadKeys =
  * view's answer. Offered by every kind but Visualize and Read the abacus.
  */
 export interface AnswerPadAbacus {
-  /** What the beads show: the answer as it stands (0 when there is none) */
+  /** What the beads show: the answer as it stands, or the kind's own number when there is none */
   value: number
-  /** The beads moved: the answer is now their number (0 clears it) */
+  /** The beads moved: the answer is now their number, 0 included */
   onChange(value: number): void
+  /** Nothing typed: ⌫ on the abacus face goes to the kind's own ⌫ */
+  empty: boolean
+  /** ⌫ on the abacus face with something typed: the answer is cleared */
+  onClear(): void
   /** Rods: the answer's width */
   columns: number
 }
@@ -145,8 +149,9 @@ function beadsLive(binding: AnswerPadBinding): binding is AnswerPadBinding & {
 
 /**
  * Calls the binding's handler for a pressed key, if the binding takes it. On
- * the abacus face ⌫ clears the beads and ✓ answers with them, Friends' too
- * (its keys face answers on the digit and has no ✓)
+ * the abacus face ⌫ clears the answer (with nothing typed it is the kind's
+ * own ⌫, as on the keys: Divide's steps back to the quotient) and ✓ answers
+ * with the beads, Friends' too (its keys face answers on the digit and has no ✓)
  */
 function pressOn(
   binding: AnswerPadBinding | null,
@@ -158,7 +163,9 @@ function pressOn(
     if (key === 'submit') {
       if (binding.keys !== 'none') binding.onSubmit()
     } else if (key === 'backspace') {
-      if (beadsLive(binding)) binding.abacus.onChange(0)
+      if (!beadsLive(binding)) return
+      if (!binding.abacus.empty) binding.abacus.onClear()
+      else if (binding.keys === 'full') binding.onBackspace()
     }
     return
   }
@@ -226,7 +233,10 @@ export function AnswerPadProvider({
       },
       moveBeads(value) {
         const binding = bindingRef.current
-        if (binding && beadsLive(binding)) binding.abacus.onChange(value)
+        // Only a move: the beads saying back the number they were given is not one
+        if (binding && beadsLive(binding) && value !== binding.abacus.value) {
+          binding.abacus.onChange(value)
+        }
       },
       visibility,
       face,
@@ -311,19 +321,23 @@ export function useAnswerPadFace(): {
 }
 
 /**
- * The abacus face over a typed answer: the beads show the number typed (0
- * for none) and moving them types their number, 0 clearing it. `columns`
- * is the answer's width; the pad adds a rod for a longer number typed.
+ * The abacus face over a typed answer: the beads show the number typed
+ * (`untyped`, 0 by default, while nothing is) and moving them types their
+ * number, 0 included; ⌫ clears it. `columns` is the answer's width; the pad
+ * adds a rod for a longer number typed.
  */
 export function typedAbacus(
   typed: string,
   setTyped: (typed: string) => void,
-  columns: number
+  columns: number,
+  untyped = 0
 ): AnswerPadAbacus {
   const value = Number(typed)
   return {
-    value: Number.isFinite(value) && value > 0 ? value : 0,
-    onChange: (next) => setTyped(next > 0 ? String(next) : ''),
+    value: typed !== '' && Number.isFinite(value) ? value : untyped,
+    onChange: (next) => setTyped(String(next)),
+    empty: typed === '',
+    onClear: () => setTyped(''),
     columns,
   }
 }

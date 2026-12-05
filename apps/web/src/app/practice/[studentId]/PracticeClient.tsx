@@ -1145,7 +1145,11 @@ export function PracticeClient({
                 minHeight: 0,
                 minWidth: 0,
                 position: 'relative',
-                // Its own layer, as when it was fixed: what is inside (overlays) stays under the bar
+                // Its own layer, as when it was fixed: what is inside (overlays)
+                // stays under the bar (z-index 90). Over the answer pad (A44):
+                // its overlays (the part transition, a pause, feedback) cover
+                // the whole pad, whose abacus face paints in the positioned layer
+                zIndex: 1,
                 isolation: 'isolate',
                 overflow: 'hidden', // Prevent scrolling during practice
               })} no-text-select`}

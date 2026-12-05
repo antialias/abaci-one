@@ -31,9 +31,11 @@
   --pad-swap: 36px;
   --pad-swap-gap: 4px;
 
-  /* Not positioned, and the swap button is in the flow: a positioned pad
-     would paint over the session's overlays (the part transition's
-     Continue) that sit in the region beside it */
+  /* Its own stacking context, under the problem's region (z-index 1 on the
+     session's <main>): the abacus face's layers (positioned, filtered) stay
+     inside the pad, and the region's overlays (the part transition's
+     Continue, a pause) cover the whole pad on either face */
+  isolation: isolate;
   flex: none;
   box-sizing: border-box;
   background: var(--pad-bg);

@@ -447,7 +447,10 @@ export function CountingItemView({
 
   // The answer pad (A40): the trail types on its digits and ✓; in the fix
   // stage only ✓ is live, and it is the tick. Its abacus face (A44): the
-  // beads are the trail's number, rods for the wider of the start and the landing
+  // beads are the trail's number, rods for the wider of the start and the
+  // landing; with nothing typed they hold where the kid is (the last
+  // check-in on the way, else the stretch's start), so a check-in does not
+  // send them back to 0 and a count down starts from its start
   const setTypedTo = useCallback((typed: string) => setTyped(() => typed), [setTyped])
   useAnswerPad(
     hidden
@@ -463,7 +466,8 @@ export function CountingItemView({
                 abacus: typedAbacus(
                   attempt.userAnswer,
                   setTypedTo,
-                  abacusColumnsOf(valueAt(run, attempt.item.from), expected)
+                  abacusColumnsOf(valueAt(run, attempt.item.from), expected),
+                  valueAt(run, attempt.here ?? (counted ?? attempt.item).from)
                 ),
               }
             : {}),

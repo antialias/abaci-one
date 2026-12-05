@@ -545,7 +545,7 @@ export function MyAbacus() {
                       dock.onValueChange(value)
                     }
                   }}
-                  onUndock={handleUndockClick}
+                  onUndock={dock.hideUndock ? undefined : handleUndockClick}
                 />
               ) : (
                 <AbacusReact

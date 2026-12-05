@@ -82,6 +82,7 @@ export function PacedItemView({
   slidePending,
   handle,
   hidden,
+  showing,
   banner,
   overlays,
   note,
@@ -222,7 +223,8 @@ export function PacedItemView({
   // The answer pad (A40): bound from the start of the item, its keys dimmed
   // while the terms flash or are spoken (a Watch again's too, A43) and live
   // once the sequence is done
-  const takesAnswer = answering && showInputArea && !isPaused && canAcceptInput && !isSubmitting
+  const takesAnswer =
+    showing && answering && showInputArea && !isPaused && canAcceptInput && !isSubmitting
   useAnswerPad(
     hidden
       ? null

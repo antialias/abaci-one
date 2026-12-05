@@ -354,7 +354,7 @@ export function MultiplyItemView({
       ? null
       : {
           keys: helpOpen ? 'none' : 'full',
-          enabled: canAcceptInput && !helpOpen && !isSubmitting,
+          enabled: showing && canAcceptInput && !helpOpen && !isSubmitting,
           onDigit: (d) => {
             touch()
             handleDigit(d)

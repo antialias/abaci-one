@@ -34,7 +34,6 @@ export async function helpLayout(page: Page) {
       close: box('[data-action="step-help-close"]'),
       back: box('[data-action="step-help-back"]'),
       next: box('[data-action="step-help-next"]'),
-      fab: box('[data-component="my-abacus"][data-mode="button"]'),
       keypad: box('[data-component="answer-pad"]'),
     }
   })

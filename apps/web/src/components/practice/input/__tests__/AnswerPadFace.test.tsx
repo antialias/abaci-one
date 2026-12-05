@@ -48,21 +48,28 @@ function TypedView({
   keys = 'full',
   columns = 2,
   onSubmit,
+  onBackspace,
   offers = true,
+  untyped,
 }: {
   keys?: AnswerPadBinding['keys']
   columns?: number
   onSubmit: (typed: string) => void
+  onBackspace?: () => void
   offers?: boolean
+  untyped?: number
 }) {
   const [typed, setTyped] = useState('')
   useAnswerPad({
     keys,
     enabled: true,
     onDigit: (d) => setTyped((t) => t + d),
-    onBackspace: () => setTyped((t) => t.slice(0, -1)),
+    onBackspace: () => {
+      onBackspace?.()
+      setTyped((t) => t.slice(0, -1))
+    },
     onSubmit: () => onSubmit(typed),
-    ...(offers ? { abacus: typedAbacus(typed, setTyped, columns) } : {}),
+    ...(offers ? { abacus: typedAbacus(typed, setTyped, columns, untyped) } : {}),
   })
   return <output data-testid="typed">{typed}</output>
 }
@@ -116,11 +123,43 @@ describe('the answer pad’s abacus face (A44)', () => {
   })
 
   it('⌫ clears the beads (and the answer), not one digit', () => {
-    renderView(<TypedView onSubmit={vi.fn()} />, memoryFace('abacus'))
+    const onBackspace = vi.fn()
+    renderView(<TypedView onSubmit={vi.fn()} onBackspace={onBackspace} />, memoryFace('abacus'))
     moveBeads(42)
     pressPadKey('backspace')
     expect(typed()).toBe('')
     expect(padAbacus()?.value).toBe('0')
+    expect(onBackspace).not.toHaveBeenCalled()
+  })
+
+  it('⌫ with nothing typed is the view’s own ⌫, as on the keys (Divide steps back)', () => {
+    const onBackspace = vi.fn()
+    renderView(<TypedView onSubmit={vi.fn()} onBackspace={onBackspace} />, memoryFace('abacus'))
+    pressPadKey('backspace')
+    expect(onBackspace).toHaveBeenCalledTimes(1)
+  })
+
+  it('beads moved down to 0 answer 0; untouched, nothing is typed and ✓ sends nothing typed', () => {
+    const onSubmit = vi.fn()
+    renderView(<TypedView onSubmit={onSubmit} />, memoryFace('abacus'))
+    pressPadKey('submit')
+    expect(onSubmit).toHaveBeenLastCalledWith('')
+    moveBeads(3)
+    moveBeads(0)
+    expect(typed()).toBe('0')
+    pressPadKey('submit')
+    expect(onSubmit).toHaveBeenLastCalledWith('0')
+  })
+
+  it('with nothing typed the beads show the view’s own number, and a move from it types', () => {
+    renderView(<TypedView untyped={55} onSubmit={vi.fn()} />, memoryFace('abacus'))
+    expect(padAbacus()?.value).toBe('55')
+    expect(typed()).toBe('')
+    moveBeads(54)
+    expect(typed()).toBe('54')
+    pressPadKey('backspace')
+    expect(typed()).toBe('')
+    expect(padAbacus()?.value).toBe('55')
   })
 
   it('keeps digits typed on the keys when swapping, and shows them on the beads', () => {
@@ -240,13 +279,18 @@ describe('the face store', () => {
 })
 
 describe('typedAbacus and abacusColumnsOf', () => {
-  it('maps the typed answer to beads and back; empty is 0', () => {
+  it('maps the typed answer to beads and back; 0 is typed as 0, only a clear empties it', () => {
     const set = vi.fn()
     expect(typedAbacus('', set, 2).value).toBe(0)
+    expect(typedAbacus('', set, 2).empty).toBe(true)
+    expect(typedAbacus('', set, 2, 55).value).toBe(55)
     expect(typedAbacus('07', set, 2).value).toBe(7)
+    expect(typedAbacus('0', set, 2).empty).toBe(false)
     typedAbacus('', set, 2).onChange(12)
     expect(set).toHaveBeenLastCalledWith('12')
     typedAbacus('12', set, 2).onChange(0)
+    expect(set).toHaveBeenLastCalledWith('0')
+    typedAbacus('12', set, 2).onClear()
     expect(set).toHaveBeenLastCalledWith('')
   })
 
