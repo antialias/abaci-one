@@ -40,6 +40,8 @@ import {
   getRemoteCameraSession,
   markPhoneConnected,
   markPhoneDisconnected,
+  renewRemoteCameraSessionOnFrame,
+  touchRemoteCameraSession,
 } from './lib/remote-camera/session-manager'
 import { incrementShareViewCount } from './lib/session-share'
 import { resolveSocketViewer } from './lib/socket-identity'
@@ -1432,6 +1434,9 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           return
         }
 
+        // The kid's screen joining is activity: the pairing lasts while it is used
+        await touchRemoteCameraSession(sessionId)
+
         await socket.join(`remote-camera:${sessionId}`)
         console.log(`🖥️ Desktop subscribed to remote camera session: ${sessionId}`)
 
@@ -1475,6 +1480,11 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           bottomRight: { x: number; y: number }
         } | null
       }) => {
+        // Frames are activity: renew the pairing, at most once a minute per session
+        renewRemoteCameraSessionOnFrame(sessionId).catch((error) => {
+          console.error('Error renewing remote camera session on a frame:', error)
+        })
+
         // Forward frame to desktop (all other sockets in the room)
         socket.to(`remote-camera:${sessionId}`).emit('remote-camera:frame', {
           imageData,
