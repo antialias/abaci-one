@@ -78,8 +78,6 @@ interface UseRemoteCameraDesktopReturn {
   isPhoneConnected: boolean
   /** Latest frame from the phone (regardless of mode) */
   latestFrame: RemoteCameraFrame | null
-  /** Latest raw (uncropped) frame - useful during calibration */
-  latestRawFrame: RemoteCameraFrame | null
   /** Latest cropped (rectified) frame - useful for preview during calibration */
   latestCroppedFrame: RemoteCameraFrame | null
   /**
@@ -133,7 +131,6 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
   const [isConnected, setIsConnected] = useState(false)
   const [isPhoneConnected, setIsPhoneConnected] = useState(false)
   const [latestFrame, setLatestFrame] = useState<RemoteCameraFrame | null>(null)
-  const [latestRawFrame, setLatestRawFrame] = useState<RemoteCameraFrame | null>(null)
   const [latestCroppedFrame, setLatestCroppedFrame] = useState<RemoteCameraFrame | null>(null)
   const [frameRate, setFrameRate] = useState(0)
   const [frameMode, setFrameMode] = useState<FrameMode>('raw')
@@ -255,9 +252,7 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
       frameTimestamps.current.push(Date.now())
       calculateFrameRate()
 
-      // Store in mode-specific state for dual-stream calibration support
       if (frame.mode === 'raw') {
-        setLatestRawFrame(frame)
         // Track video dimensions from raw frames
         if (frame.videoDimensions) {
           setVideoDimensions(frame.videoDimensions)
@@ -363,7 +358,6 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
     // Don't clear persisted session - unsubscribe is for temporary disconnect
     setIsPhoneConnected(false)
     setLatestFrame(null)
-    setLatestRawFrame(null)
     setLatestCroppedFrame(null)
     setFrameRate(0)
     setError(null)
@@ -389,7 +383,6 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
     persistSessionId(null)
     setIsPhoneConnected(false)
     setLatestFrame(null)
-    setLatestRawFrame(null)
     setLatestCroppedFrame(null)
     setFrameRate(0)
     setError(null)
@@ -449,7 +442,6 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
   return {
     isPhoneConnected,
     latestFrame,
-    latestRawFrame,
     latestCroppedFrame,
     latestAbacusFrame: pickAbacusFrame(latestFrame, latestCroppedFrame),
     frameRate,

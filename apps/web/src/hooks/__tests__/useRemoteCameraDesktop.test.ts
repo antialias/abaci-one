@@ -311,9 +311,8 @@ describe('useRemoteCameraDesktop', () => {
 
         send(cropped(1))
         send(raw(2))
-        // The raw frame is still there for boundary training...
+        // The raw frame is the latest frame...
         expect(result.current.latestFrame?.imageData).toBe('desk-2')
-        expect(result.current.latestRawFrame?.imageData).toBe('desk-2')
         expect(result.current.phoneDetectedCorners).toEqual(corners)
         // ...but the abacus picture stays on the cropped one
         expect(result.current.latestAbacusFrame?.imageData).toBe('cropped-1')

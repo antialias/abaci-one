@@ -274,12 +274,31 @@ export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacus
     calibration.resetCalibration()
   }, [calibration])
 
+  // What a read needs, as of the latest render. The read loop reads it through this ref, so the
+  // loop itself doesn't depend on objects (stability, classifier) that are new every render.
+  const readInputs = {
+    videoStream: camera.videoStream,
+    isCalibrated: calibration.isCalibrated,
+    calibration: calibration.calibration,
+    isHandDetected: stability.isHandDetected,
+    pushFrame: stability.pushFrame,
+    isModelLoaded: classifier.isModelLoaded,
+    classifyColumns: classifier.classifyColumns,
+  }
+  const readInputsRef = useRef(readInputs)
+  readInputsRef.current = readInputs
+  // One read at a time, across loop restarts
+  const isInferringRef = useRef(false)
+
   /**
-   * Read a video frame with the trained column reader, as practice's docked feed does
+   * Read a video frame with the trained column reader, as practice's docked feed does.
+   * `isLive` says whether the loop that asked is still running; a late result for a stopped
+   * loop is dropped.
    */
-  const processFrame = useCallback(async () => {
+  const processFrame = useCallback(async (isLive: () => boolean) => {
+    const inputs = readInputsRef.current
     // Nothing is read until the trained reader is loaded
-    if (!classifier.isModelLoaded) return
+    if (!inputs.isModelLoaded || isInferringRef.current) return
 
     // Throttle inference for performance (10fps)
     const now = performance.now()
@@ -292,57 +311,37 @@ export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacus
     const videoElements = document.querySelectorAll('video')
     let video: HTMLVideoElement | null = null
     for (const el of videoElements) {
-      if (el.srcObject === camera.videoStream) {
+      if (el.srcObject === inputs.videoStream) {
         video = el
         break
       }
     }
 
     if (!video || video.readyState < 2) return
-    if (!calibration.isCalibrated || !calibration.calibration) return
+    if (!inputs.isCalibrated || !inputs.calibration) return
 
     // Check if hand is detected (motion) - pause classification during motion
-    if (stability.isHandDetected) return
+    if (inputs.isHandDetected) return
 
     // Process video frame into column strips
-    const columnImages = processVideoFrame(video, calibration.calibration)
+    const columnImages = processVideoFrame(video, inputs.calibration)
     if (columnImages.length === 0) return
 
-    const results = await classifier.classifyColumns(columnImages)
-    if (!results || results.digits.length === 0) return
-    const { digits, confidences } = results
+    isInferringRef.current = true
+    try {
+      const results = await inputs.classifyColumns(columnImages)
+      if (!isLive() || !results || results.digits.length === 0) return
+      const { digits, confidences } = results
 
-    // Update column confidences
-    setColumnConfidences(confidences)
+      // Update column confidences
+      setColumnConfidences(confidences)
 
-    // Push to stability buffer
-    stability.pushFrame(digitsToNumber(digits), Math.min(...confidences))
-  }, [
-    camera.videoStream,
-    calibration.isCalibrated,
-    calibration.calibration,
-    stability,
-    classifier.isModelLoaded,
-    classifier.classifyColumns,
-  ])
-
-  /**
-   * Detection loop
-   */
-  const runDetectionLoop = useCallback(() => {
-    if (!isEnabled || !calibration.isCalibrated || calibration.isCalibrating) {
-      return
+      // Push to stability buffer
+      readInputsRef.current.pushFrame(digitsToNumber(digits), Math.min(...confidences))
+    } finally {
+      isInferringRef.current = false
     }
-
-    setIsDetecting(true)
-
-    // Process frame asynchronously, then continue loop
-    processFrame().finally(() => {
-      if (isEnabled && calibration.isCalibrated && !calibration.isCalibrating) {
-        animationFrameRef.current = requestAnimationFrame(runDetectionLoop)
-      }
-    })
-  }, [isEnabled, calibration.isCalibrated, calibration.isCalibrating, processFrame])
+  }, [])
 
   // Preload classifier when vision is enabled. Without a served model nothing is read, but the
   // camera and its calibration still work.
@@ -367,38 +366,39 @@ export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacus
     }
   }, [isEnabled, classifier])
 
-  // Start/stop detection loop based on state
+  // Start/stop detection loop based on state. Each run of this effect owns one loop; its
+  // cleanup stops it, and every scheduled frame checks that before reading or rescheduling.
+  const shouldDetect =
+    isEnabled &&
+    calibration.isCalibrated &&
+    !calibration.isCalibrating &&
+    !!camera.videoStream &&
+    isClassifierReady
   useEffect(() => {
-    if (
-      isEnabled &&
-      calibration.isCalibrated &&
-      !calibration.isCalibrating &&
-      camera.videoStream &&
-      isClassifierReady
-    ) {
-      runDetectionLoop()
-    } else {
+    if (!shouldDetect) {
       setIsDetecting(false)
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current)
-        animationFrameRef.current = null
-      }
+      return
     }
+    setIsDetecting(true)
+
+    let running = true
+    const isLive = () => running
+    const tick = () => {
+      if (!running) return
+      processFrame(isLive).finally(() => {
+        if (running) animationFrameRef.current = requestAnimationFrame(tick)
+      })
+    }
+    tick()
 
     return () => {
+      running = false
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current)
         animationFrameRef.current = null
       }
     }
-  }, [
-    isEnabled,
-    calibration.isCalibrated,
-    calibration.isCalibrating,
-    camera.videoStream,
-    isClassifierReady,
-    runDetectionLoop,
-  ])
+  }, [shouldDetect, camera.videoStream, processFrame])
 
   // Notify when stable value changes
   useEffect(() => {

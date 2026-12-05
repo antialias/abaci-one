@@ -114,6 +114,8 @@ async function step(visible: QuadCorners | null, ms = 120) {
     .map(([, frame]) => frame)
 }
 const croppedOf = (frames: { mode: string }[]) => frames.filter((f) => f.mode === 'cropped')
+const cropBy = () =>
+  document.querySelector('[data-element="crop-status"]')?.getAttribute('data-crop-by')
 
 function laptopSends(event: string, data: unknown) {
   const calls = h.socket.on.mock.calls.filter(([name]) => name === event)
@@ -229,5 +231,34 @@ describe('remote camera page', () => {
     expect(h.findRuns).toBe(runs)
     expect(h.grid).toBeNull()
     expect(screen.getByText('Sending the whole picture')).toBeTruthy()
+  })
+
+  it('stays raw when the request lands just before a frame, before React renders', async () => {
+    await openPage()
+    await findAbacus()
+    expect(cropBy()).toBe('finder')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const setMode = h.socket.on.mock.calls.filter(([name]) => name === 'remote-camera:set-mode')
+    h.socket.emit.mockClear()
+    h.rectify.mockClear()
+    clock += 120
+    const due = [...rafQueue.values()]
+    rafQueue.clear()
+    // The socket callback and the next video frame, with no render between them
+    setMode[setMode.length - 1][1]({ mode: 'raw' })
+    for (const cb of due) cb(clock)
+    const before = h.socket.emit.mock.calls
+      .filter(([event]) => event === 'remote-camera:frame')
+      .map(([, frame]) => frame)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const later = [await step(A), await step(A)]
+    const sent = [...before, ...later.flat()]
+    expect(croppedOf(sent)).toEqual([])
+    expect(h.rectify).not.toHaveBeenCalled()
+    // And it keeps sending the whole picture, rather than falling silent
+    for (const frames of later) expect(frames).toEqual([expect.objectContaining({ mode: 'raw' })])
+    expect(cropBy()).toBe('none')
   })
 })

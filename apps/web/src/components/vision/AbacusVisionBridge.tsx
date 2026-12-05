@@ -250,7 +250,6 @@ export function AbacusVisionBridge({
   const {
     isPhoneConnected: remoteIsPhoneConnected,
     latestFrame: remoteLatestFrame,
-    latestCroppedFrame: remoteLatestCroppedFrame,
     latestAbacusFrame: remoteLatestAbacusFrame,
     frameRate: remoteFrameRate,
     frameMode: remoteFrameMode,

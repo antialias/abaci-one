@@ -204,6 +204,16 @@ export function BoundaryDataCapture({ onSamplesCollected }: BoundaryDataCaptureP
         forceRawMode
       />
 
+      {cameraSource === 'phone' && (
+        <p
+          data-element="phone-no-corners"
+          className={css({ mt: 2, fontSize: 'xs', color: 'yellow.300' })}
+        >
+          The phone no longer sends marker corners, so nothing is captured from it. Use the desk
+          camera.
+        </p>
+      )}
+
       {/* Capture controls - show when camera is ready */}
       {canCapture && (
         <div className={css({ mt: 3 })}>

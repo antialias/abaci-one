@@ -126,7 +126,6 @@ function phoneSends(frame: Frame) {
   h.remote = {
     isPhoneConnected: true,
     latestFrame: frame,
-    latestRawFrame: frame.mode === 'raw' ? frame : null,
     latestCroppedFrame: latestCropped,
     latestAbacusFrame: pickAbacusFrame(frame, latestCropped),
     subscribe: h.subscribe,

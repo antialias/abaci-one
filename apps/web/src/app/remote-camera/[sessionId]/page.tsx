@@ -236,10 +236,19 @@ export default function RemoteCameraPage() {
     }
   }, [videoStream, sessionId])
 
+  // Whether the phone cuts at the finder's hold: the status line and the trial log
+  const cutBy = useCallback((by: 'finder' | null) => {
+    if (cropByRef.current === by) return
+    cropByRef.current = by
+    setCropBy(by)
+    trialLogRef.current?.line(cropSourceLine(by))
+  }, [])
+
   // Find the abacus and cut it out (always runs unless the laptop asked for raw frames)
   useEffect(() => {
     if (rawRequested) {
       setCalibration(null)
+      cutBy(null)
       return
     }
     if (!videoStream || !videoRef.current) return
@@ -248,13 +257,6 @@ export default function RemoteCameraPage() {
     frameCanvasRef.current ??= document.createElement('canvas')
     const frame = frameCanvasRef.current
     let animationId: number
-
-    const cutBy = (by: 'finder' | null) => {
-      if (cropByRef.current === by) return
-      cropByRef.current = by
-      setCropBy(by)
-      trialLogRef.current?.line(cropSourceLine(by))
-    }
 
     const showCount = () => setCountedColumns(countHoldRef.current.count?.count ?? null)
     const dropCount = () => {
@@ -347,6 +349,12 @@ export default function RemoteCameraPage() {
     }
 
     const lookLoop = () => {
+      // The laptop asked for raw frames: until this effect stops the loop on the next render,
+      // look at nothing and send nothing, so a held frame can't switch the phone back to cropped
+      if (rawRequestedRef.current) {
+        animationId = requestAnimationFrame(lookLoop)
+        return
+      }
       const grabStart = performance.now()
       const pixels = video.readyState >= 2 ? grab() : null
       if (pixels) {
@@ -435,7 +443,7 @@ export default function RemoteCameraPage() {
     return () => {
       if (animationId) cancelAnimationFrame(animationId)
     }
-  }, [videoStream, rawRequested, isSending, setFrameMode, sendAutoFrame])
+  }, [videoStream, rawRequested, isSending, setFrameMode, sendAutoFrame, cutBy])
 
   // Cleanup on unmount only (use refs to avoid stale closures)
   useEffect(() => {
