@@ -19,7 +19,7 @@ import {
   formatProblemExpression,
 } from './describe'
 import { arithmeticPresentationOf, arithmeticPresentations } from './presentations'
-import { isFlashPart } from './presentations/flash-anzan/presentation'
+import { FLASH_ANZAN, flashAgainOf, isFlashPart } from './presentations/flash-anzan/presentation'
 import { flashPayloadOf } from './presentations/flash-anzan/server'
 import { isListeningPart } from './presentations/listening/presentation'
 import { listeningPayloadOf } from './presentations/listening/server'
@@ -176,7 +176,11 @@ export const arithmeticKind: PartKind<
   describe(_part, t) {
     const problem = t.payload.problem as SlotResult['problem'] | undefined
     if (!problem || !Array.isArray(problem.terms)) return 'a problem'
-    return formatProblemExpression(problem.terms, problem.answer)
+    const line = formatProblemExpression(problem.terms, problem.answer)
+    // A Flash try that used Watch again says so (A43)
+    return t.payload.presentation === FLASH_ANZAN && flashAgainOf(t.payload) !== undefined
+      ? `${line} after watching again`
+      : line
   },
 
   // The song's story of a try (K5b): the problem the row answered, the kid's

@@ -55,6 +55,12 @@ export interface PacedItemViewProps extends ArithmeticItemViewProps {
   answerElement: string
   /** The root's own data attributes (the sequence's step) */
   dataAttributes?: Record<string, string | number | undefined>
+  /**
+   * Watch again (Flash, A43): a button left of the answer, once the sequence
+   * is done and while the item takes input; a tap plays the sequence again.
+   * Absent: no button (Listening)
+   */
+  again?: { onAgain: () => void }
 }
 
 function sameShown(a: FlashShown | undefined, b: FlashShown): boolean {
@@ -84,6 +90,7 @@ export function PacedItemView({
   cover,
   answerElement,
   dataAttributes,
+  again,
 }: PacedItemViewProps) {
   const [phase, setPhase] = state
   const { resolvedTheme } = useTheme()
@@ -209,13 +216,15 @@ export function PacedItemView({
   )
 
   // The answer pad (A40): bound from the start of the item, its keys dimmed
-  // while the terms flash or are spoken and live once the sequence is done
+  // while the terms flash or are spoken (a Watch again's too, A43) and live
+  // once the sequence is done
+  const takesAnswer = answering && showInputArea && !isPaused && canAcceptInput && !isSubmitting
   useAnswerPad(
     hidden
       ? null
       : {
           keys: 'full',
-          enabled: answering && showInputArea && !isPaused && canAcceptInput && !isSubmitting,
+          enabled: takesAnswer,
           onDigit: handleDigit,
           onBackspace: handleBackspace,
           onSubmit: handleSubmit,
@@ -438,13 +447,39 @@ export function PacedItemView({
             >
               {cover ??
                 (done ? (
-                  <PacedAnswerBox
-                    text={attempt.userAnswer}
-                    verdict={settled}
-                    focused={canAcceptInput}
-                    isDark={isDark}
-                    element={answerElement}
-                  />
+                  again ? (
+                    <div
+                      data-element="paced-answer-row"
+                      className={css({
+                        position: 'relative',
+                        display: 'flex',
+                        justifyContent: 'center',
+                      })}
+                    >
+                      <PacedAnswerBox
+                        text={attempt.userAnswer}
+                        verdict={settled}
+                        focused={canAcceptInput}
+                        isDark={isDark}
+                        element={answerElement}
+                      />
+                      {/* Watch again (A43), as Read the abacus's Again (A38.1): out
+                          of the row's flow, so nothing moves when it comes and goes,
+                          and on the answer's left, since the floating abacus button
+                          keeps the card's bottom right corner. A picture, no word */}
+                      {takesAnswer && phase.phase === 'inputting' && (
+                        <WatchAgainButton isDark={isDark} onClick={again.onAgain} />
+                      )}
+                    </div>
+                  ) : (
+                    <PacedAnswerBox
+                      text={attempt.userAnswer}
+                      verdict={settled}
+                      focused={canAcceptInput}
+                      isDark={isDark}
+                      element={answerElement}
+                    />
+                  )
                 ) : (
                   card
                 ))}
@@ -490,5 +525,54 @@ export function PacedItemView({
       {/* The shell's overlays: the pause modal, the round interlude */}
       {overlays}
     </div>
+  )
+}
+
+/** The Watch again button (A43): a replay arrow, no word, a 48 px target */
+function WatchAgainButton({ isDark, onClick }: { isDark: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-action="flash-again"
+      aria-label="Watch again"
+      onClick={onClick}
+      className={css({
+        position: 'absolute',
+        right: '100%',
+        top: '50%',
+        transform: 'translateY(-50%)',
+        marginRight: '0.5rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minWidth: '48px',
+        minHeight: '48px',
+        padding: '0.5rem',
+        borderRadius: '12px',
+        border: '2px solid',
+        borderColor: isDark ? 'blue.400' : 'blue.500',
+        backgroundColor: isDark ? 'blue.900' : 'blue.50',
+        color: isDark ? 'blue.100' : 'blue.700',
+        cursor: 'pointer',
+        _hover: { backgroundColor: isDark ? 'blue.800' : 'blue.100' },
+      })}
+    >
+      <svg
+        aria-hidden="true"
+        focusable="false"
+        width="28"
+        height="28"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {/* ↻: an open circle, clockwise, its arrowhead at the top */}
+        <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+        <path d="M20 4v5h-5" />
+      </svg>
+    </button>
   )
 }

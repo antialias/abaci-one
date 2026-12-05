@@ -5,12 +5,14 @@
  * each term for 80 % of its interval and a blank card for the last 20 %,
  * then done. It runs only while `showing` is true; if `showing` turns false
  * before it is done it stops, and when `showing` is true again it plays
- * again from its first term and counts a replay. A new `runKey` (another
- * try) starts it afresh. One timeout per step, cleared on cleanup: no
- * interval, no polling.
+ * again from its first term and counts a replay. Once it is done,
+ * `watchAgain` (the kid's Watch again, A43) plays the same terms again from
+ * the lead-in at the same pace and counts `again`, apart from `replays`. A
+ * new `runKey` (another try) starts it afresh. One timeout per step, cleared
+ * on cleanup: no interval, no polling.
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 /** The card stays blank this long before the first term */
 export const LEAD_IN_MS = 700
@@ -23,8 +25,10 @@ export interface FlashSequence {
   step: FlashStep
   /** The term on the card (`term`), or the one just shown (`gap`) */
   index: number
-  /** Times the flash started again from its first term */
+  /** Times the flash started again from its first term because it stopped (a pause, a cover) */
   replays: number
+  /** Times the kid asked to watch the flash again once it was done (A43) */
+  again: number
   /** When each term of this run appeared, ms after the run began */
   termsRevealedAtMs: number[]
   /** When the last term went blank (epoch ms): the answer's clock starts there */
@@ -45,6 +49,7 @@ function initial(key: string | undefined): State {
     step: 'idle',
     index: 0,
     replays: 0,
+    again: 0,
     termsRevealedAtMs: [],
     lastBlankAt: null,
     startedAt: 0,
@@ -94,7 +99,10 @@ export function useFlashSequence({
   termCount: number
   perTermMs: number
   showing: boolean
-}): FlashSequence {
+}): FlashSequence & {
+  /** Play the flash again from the lead-in; only once it is done (A43) */
+  watchAgain: () => void
+} {
   const [state, setState] = useState<State>(() => initial(runKey))
   // Another try: start afresh (adjusting state while rendering, not in an effect)
   const current = state.key === runKey ? state : initial(runKey)
@@ -136,11 +144,23 @@ export function useFlashSequence({
     return () => clearTimeout(timer)
   }, [key, step, current.index, showing, termCount, perTermMs])
 
+  // Watch again (A43): back to the start, as a stop does, but counted as the
+  // kid's own ask (not a replay); the effect above then runs the lead-in
+  const watchAgain = useCallback(() => {
+    setState((s) =>
+      s.key === key && s.step === 'done'
+        ? { ...s, step: 'idle', again: s.again + 1, interrupted: false }
+        : s
+    )
+  }, [key])
+
   return {
     step: current.step,
     index: current.index,
     replays: current.replays,
+    again: current.again,
     termsRevealedAtMs: current.termsRevealedAtMs,
     lastBlankAt: current.lastBlankAt,
+    watchAgain,
   }
 }
