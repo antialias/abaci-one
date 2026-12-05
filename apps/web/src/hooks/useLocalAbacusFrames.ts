@@ -33,7 +33,7 @@ import type { QuadCorners } from '@/types/vision'
 import type { RemoteCameraFrame } from './useRemoteCameraDesktop'
 
 export interface LocalAbacusFrames {
-  /** The camera's picture is live: a stream whose video track has not ended */
+  /** The camera's picture is live: a stream whose video track has not ended and is not muted */
   connected: boolean
   /** The newest frame; with only cuts made here, the same as latestAbacusFrame */
   latestFrame: RemoteCameraFrame | null
@@ -67,9 +67,8 @@ function sameOutline(a: FoundOutline | null, b: FoundOutline | null): boolean {
 }
 
 /**
- * Only a picture not grabbed before: while the video's time has not moved on (paused, or stalled
- * by the browser's power saving) there is no frame, so a still picture is not looked at again
- * and again as if the camera still saw it
+ * Only a picture not grabbed before: while the video's time has not moved on (paused or stalled)
+ * there is no frame, so a still picture is not looked at again and again as if it were new
  */
 function newFramesOnly(video: HTMLVideoElement, source: FrameSource): FrameSource {
   let lastTime: number | null = null
@@ -101,6 +100,9 @@ export function useLocalAbacusFrames(
   const [found, setFound] = useState<FoundOutline | null>(null)
   // The stream whose track ended: a new stream is connected from its first render
   const [endedStream, setEndedStream] = useState<MediaStream | null>(null)
+  // The stream whose track is muted (the camera gives no picture for now: the lid closed, the
+  // camera taken by another app); live again on unmute
+  const [mutedStream, setMutedStream] = useState<MediaStream | null>(null)
   const [trialLog, setTrialLog] = useState<TrialLog | null>(null)
   const [pipeline, setPipeline] = useState<PipelineChoice | null>(null)
   const [trial, setTrial] = useState<string | null>(null)
@@ -167,11 +169,12 @@ export function useLocalAbacusFrames(
     }
     play()
     const canvas = document.createElement('canvas')
-    // A paused video gives no new frames (videoFrameSource): what was found is no longer shown,
-    // and it plays again when the page is shown again
+    // A paused video gives no new frames (newFramesOnly): what was found is no longer shown, and
+    // it is asked to play again: once now when the page is visible, else when it is shown again
     const onPause = () => {
       setFrame(null)
       setFound(null)
+      if (document.visibilityState === 'visible') play()
     }
     video.addEventListener('pause', onPause)
     const onVisible = () => {
@@ -206,11 +209,15 @@ export function useLocalAbacusFrames(
       })
     }
 
+    // While the track is muted nothing is looked at, and nothing found is shown
+    let muted = false
     loop.start({
       source: newFramesOnly(video, videoFrameSource(video, canvas)),
       send: () => 'cut',
+      paused: () => muted,
       record: (result, grabMs) => recorder?.record(canvas, result, grabMs),
       apply: (result) => {
+        if (muted) return
         // The corners the frame is cut at (else the finder's hold), in the picture looked at
         const corners = result.cut?.corners ?? result.held
         const outline =
@@ -234,11 +241,26 @@ export function useLocalAbacusFrames(
     }
     if (track?.readyState === 'ended') onEnded()
     track?.addEventListener?.('ended', onEnded)
+    const onMute = () => {
+      muted = true
+      setFrame(null)
+      setFound(null)
+      setMutedStream(stream)
+    }
+    const onUnmute = () => {
+      muted = false
+      setMutedStream((now) => (now === stream ? null : now))
+    }
+    if (track?.muted) onMute()
+    track?.addEventListener?.('mute', onMute)
+    track?.addEventListener?.('unmute', onUnmute)
 
     return () => {
       open = false
       loop.stop()
       track?.removeEventListener?.('ended', onEnded)
+      track?.removeEventListener?.('mute', onMute)
+      track?.removeEventListener?.('unmute', onUnmute)
       video.removeEventListener('pause', onPause)
       document.removeEventListener('visibilitychange', onVisible)
       video.srcObject = null
@@ -251,7 +273,7 @@ export function useLocalAbacusFrames(
   }, [stream, pipelineLoop])
 
   return {
-    connected: stream !== null && endedStream !== stream,
+    connected: stream !== null && endedStream !== stream && mutedStream !== stream,
     latestFrame: frame,
     latestAbacusFrame: frame,
     pipeline: stream ? pipeline : null,

@@ -29,6 +29,7 @@ function setVisibility(state: DocumentVisibilityState) {
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(console, 'info').mockImplementation(() => {})
 })
 
 afterEach(() => {
@@ -163,6 +164,72 @@ describe('choosing the camera', () => {
     await act(() => result.current.requestCamera())
     expect(result.current.error).toBe('NotAllowedError')
     expect(result.current.videoStream).toBeNull()
+  })
+})
+
+describe('when a switch goes wrong, or two cameras could serve', () => {
+  it('keeps the first camera when Desk View will not open, and does not try it again', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    devices = installFakeMediaDevices([facetime, deskView])
+    devices.failFor.set('desk', { name: 'NotReadableError' })
+    const { result } = render()
+    await act(() => result.current.requestCamera())
+    expect(devices.calls).toEqual(['open:default', 'list', 'open:desk', 'open:facetime'])
+    expect(openId(result)).toBe('facetime')
+    expect(result.current.error).toBeNull()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0])).toContain('NotReadableError')
+
+    // The cameras change: Desk View is not tried again on this page
+    await act(async () => devices.setCameras([facetime, deskView]))
+    expect(devices.calls.filter((c) => c === 'open:desk')).toHaveLength(1)
+    expect(openId(result)).toBe('facetime')
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the person's pick when Desk View comes to stand in for it", async () => {
+    devices = installFakeMediaDevices([usb])
+    const { result } = render()
+    await act(() =>
+      result.current.requestCamera('facetime', { label: facetime.label, byHand: true })
+    )
+    expect(openId(result)).toBe('usb')
+    await act(async () => devices.setCameras([usb, deskView]))
+    expect(openId(result)).toBe('desk')
+    expect(result.current.preferred).toEqual({
+      deviceId: 'facetime',
+      label: facetime.label,
+      byHand: true,
+    })
+    // And it is the person's camera that opens when it comes back
+    await act(async () => devices.setCameras([usb, deskView, facetime]))
+    expect(openId(result)).toBe('facetime')
+  })
+
+  it('keeps the Desk View camera open when another Desk View camera is listed first', async () => {
+    const otherDesk = { deviceId: 'desk-2', label: 'iPad Desk View Camera' }
+    devices = installFakeMediaDevices([facetime, deskView])
+    const { result } = render()
+    await act(() => result.current.requestCamera())
+    expect(openId(result)).toBe('desk')
+    await act(async () => devices.setCameras([otherDesk, facetime, deskView]))
+    expect(openId(result)).toBe('desk')
+    expect(devices.calls.filter((c) => c.startsWith('open'))).toHaveLength(2)
+  })
+
+  it('says in the console which camera opened, for a trial', async () => {
+    devices = installFakeMediaDevices([facetime])
+    const { result } = render()
+    await act(() => result.current.requestCamera('facetime'))
+    expect(console.info).toHaveBeenCalledWith(
+      '[vision] camera',
+      expect.objectContaining({
+        chosen: 'facetime',
+        settingsDeviceId: 'facetime',
+        label: facetime.label,
+        byHand: true,
+      })
+    )
   })
 })
 

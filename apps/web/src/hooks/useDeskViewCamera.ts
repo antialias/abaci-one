@@ -72,19 +72,21 @@ export function isDeskViewDevice(device: Pick<MediaDeviceInfo, 'label'>): boolea
 
 /**
  * The camera that should be open, from the cameras listed (labels known) and the one asked for:
- * the asked-for camera (by id, else by label) when the person chose it; else a Desk View camera;
- * else the asked-for camera; else null (keep the one open, the default).
+ * the asked-for camera (by id, else by label) when the person chose it; else a Desk View camera
+ * (the one open, when it is one); else the asked-for camera; else null (keep the one open).
  */
 export function chooseCamera(
   devices: MediaDeviceInfo[],
-  wanted: { deviceId?: string | null; label?: string | null; byHand?: boolean }
+  wanted: { deviceId?: string | null; label?: string | null; byHand?: boolean },
+  openId?: string
 ): MediaDeviceInfo | null {
   const asked =
     (wanted.deviceId ? devices.find((d) => d.deviceId === wanted.deviceId) : undefined) ??
     (wanted.label ? devices.find((d) => d.label === wanted.label) : undefined) ??
     null
   if (asked && wanted.byHand) return asked
-  return devices.find(isDeskViewDevice) ?? asked
+  const deskViews = devices.filter(isDeskViewDevice)
+  return deskViews.find((d) => d.deviceId === openId) ?? deskViews[0] ?? asked
 }
 
 /**
@@ -157,6 +159,9 @@ export function useDeskViewCamera(): UseDeskViewCameraReturn {
   const wantRef = useRef<Want | null>(null)
   const preferredRef = useRef<CameraPick | null>(null)
   const openingRef = useRef(false)
+  // Cameras a switch to failed on this page: not switched to again (each change of the cameras
+  // would try them again, and fail again)
+  const failedRef = useRef(new Set<string>())
 
   /**
    * Enumerate available video input devices
@@ -267,11 +272,29 @@ export function useDeskViewCamera(): UseDeskViewCameraReturn {
           return
         }
 
-        // 3. Switch to the camera that should be open, if another is
-        const choice = want.facing ? null : chooseCamera(devices, want)
-        if (choice && choice.deviceId !== streamDeviceId(stream)) {
+        // 3. Switch to the camera that should be open, if another is (not one a switch failed
+        //    to before). A switch that fails opens the first camera again, to stand in.
+        const firstId = streamDeviceId(stream)
+        const choice = want.facing
+          ? null
+          : chooseCamera(
+              devices.filter((d) => !failedRef.current.has(d.deviceId)),
+              want,
+              firstId
+            )
+        if (choice && choice.deviceId !== firstId) {
           stopStream(stream)
-          stream = await getStream(choice.deviceId)
+          try {
+            stream = await getStream(choice.deviceId)
+          } catch (err) {
+            if (stale()) return
+            failedRef.current.add(choice.deviceId)
+            console.warn(
+              `[DeskViewCamera] "${choice.label}" did not open, so the first camera stays:`,
+              err instanceof Error ? `${err.name}: ${err.message}` : err
+            )
+            stream = await getStream(firstId)
+          }
           if (stale()) {
             stopStream(stream)
             return
@@ -311,6 +334,17 @@ export function useDeskViewCamera(): UseDeskViewCameraReturn {
 
         // Check torch availability
         const videoTrack = stream.getVideoTracks()[0]
+        const settings = videoTrack?.getSettings() ?? {}
+        // For a trial: whether the camera open is the one listed (getSettings' id, the list's)
+        console.info('[vision] camera', {
+          chosen: opened?.deviceId ?? null,
+          settingsDeviceId: settings.deviceId ?? null,
+          label: opened?.label ?? null,
+          width: settings.width ?? null,
+          height: settings.height ?? null,
+          frameRate: settings.frameRate ?? null,
+          byHand: pick?.byHand ?? want.byHand,
+        })
         if (videoTrack) {
           setIsTorchAvailable(checkTorchAvailability(videoTrack))
           setIsTorchOn(false)
@@ -402,10 +436,21 @@ export function useDeskViewCamera(): UseDeskViewCameraReturn {
       // come when they chose none
       const pick = preferredRef.current
       const byHand = pick?.byHand ?? want.byHand
-      const target = chooseCamera(devices, pick ? { ...pick, byHand } : want)
       const stream = streamRef.current
-      if (target && stream && target.deviceId !== streamDeviceId(stream)) {
-        open({ deviceId: target.deviceId, label: target.label, byHand })
+      const openId = stream ? streamDeviceId(stream) : undefined
+      const target = chooseCamera(
+        devices.filter((d) => !failedRef.current.has(d.deviceId)),
+        pick ? { ...pick, byHand } : want,
+        openId
+      )
+      if (target && stream && target.deviceId !== openId) {
+        // The person's pick is asked for again, as it is: a camera standing in for it (Desk View
+        // too) never takes its place
+        open(
+          byHand && pick
+            ? { deviceId: pick.deviceId, label: pick.label, byHand: true }
+            : { deviceId: target.deviceId, label: target.label, byHand: false }
+        )
       }
     }
 

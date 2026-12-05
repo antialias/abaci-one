@@ -33,6 +33,12 @@ const h = vi.hoisted(() => ({
   setVisionCamera: vi.fn(),
   /** Where the fake local-camera hook says the abacus was found */
   localFound: null as unknown,
+  /** The saved camera */
+  camera: { deviceId: 'desk-camera', label: undefined, byHand: undefined } as {
+    deviceId: string
+    label?: string
+    byHand?: boolean
+  },
 }))
 
 vi.mock('socket.io-client', () => ({ io: () => h.socket }))
@@ -42,7 +48,9 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
       enabled: true,
       activeCameraSource: h.source,
       remoteCameraSessionId: 'camera-session',
-      cameraDeviceId: 'desk-camera',
+      cameraDeviceId: h.camera.deviceId,
+      cameraLabel: h.camera.label,
+      cameraPickedByHand: h.camera.byHand,
       showMirrorMode: false,
     },
     setDockedValue: h.noop,
@@ -194,6 +202,7 @@ async function open(ui: React.ReactElement) {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.spyOn(console, 'log').mockImplementation(() => {})
+  vi.spyOn(console, 'info').mockImplementation(() => {})
   time = 1_000_000
   clock = 10_000
   h.hold = false
@@ -203,6 +212,7 @@ beforeEach(() => {
   h.localSends = null
   h.localStreams = []
   h.localFound = null
+  h.camera = { deviceId: 'desk-camera', label: undefined, byHand: undefined }
   h.modelLoaded = true
   localStorage.setItem('remote-camera-session-id', 'camera-session')
   h.processImageFrame.mockImplementation((img: HTMLImageElement, _grid, columnCount: number) =>
@@ -493,6 +503,31 @@ describe('docked feed: a remembered desk camera that is gone', () => {
     const feed = document.querySelector('[data-component="docked-vision-feed"]')
     expect(feed?.getAttribute('data-kid-state')).toBe('no-camera')
     expect(feed?.querySelector('[data-kid-state="no-camera"][role="img"]')).not.toBeNull()
+  })
+})
+
+describe('docked feed: a camera picked in the setup', () => {
+  it('opens it in the dock, which stays open under the setup', async () => {
+    const devices = deskCameras([
+      { deviceId: 'desk-camera', label: 'FaceTime HD Camera' },
+      { deviceId: 'usb', label: 'USB Camera' },
+    ])
+    const view = await open(places[0].ui(4))
+    await act(async () => {})
+    expect(h.localStreams.at(-1)).toBe(devices.streams.at(-1))
+    expect(devices.calls.filter((c) => c.startsWith('open'))).toEqual(['open:desk-camera'])
+
+    // The setup saves the camera picked there
+    h.camera = { deviceId: 'usb', label: 'USB Camera', byHand: true }
+    view.rerender(places[0].ui(4))
+    await act(async () => {})
+    expect(devices.calls.filter((c) => c.startsWith('open')).at(-1)).toBe('open:usb')
+    expect(h.localStreams.at(-1)).toBe(devices.streams.at(-1))
+
+    // Saving what is open already opens nothing again
+    view.rerender(places[0].ui(4))
+    await act(async () => {})
+    expect(devices.calls.filter((c) => c.startsWith('open'))).toHaveLength(2)
   })
 })
 

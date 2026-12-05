@@ -43,6 +43,7 @@ const selector = () =>
 
 describe("CameraCapture's camera", () => {
   it('opens Desk View by itself, lists it first, and keeps a camera picked by hand', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {})
     const devices = installFakeMediaDevices([
       { deviceId: 'facetime', label: 'FaceTime HD Camera' },
       { deviceId: 'desk', label: 'iPhone Desk View Camera' },

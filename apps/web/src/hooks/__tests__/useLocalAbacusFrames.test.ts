@@ -261,7 +261,7 @@ describe('useLocalAbacusFrames', () => {
     expect(sends).toHaveLength(1)
     expect(result.current.latestAbacusFrame?.imageData).toBe('abacus-1')
 
-    // Paused (power saving): the held number is not kept as if the camera still saw it
+    // Paused: the held number is not kept as if the camera still saw it
     const video = vi
       .mocked(HTMLMediaElement.prototype.play)
       .mock.instances.at(-1) as unknown as HTMLVideoElement
@@ -271,6 +271,47 @@ describe('useLocalAbacusFrames', () => {
     expect(result.current.latestAbacusFrame).toBeNull()
     expect(result.current.found).toBeNull()
     expect(result.current.connected).toBe(true)
+  })
+
+  it('asks a video paused while the page is visible to play again, once', async () => {
+    const { stream } = camera()
+    renderHook(() => useLocalAbacusFrames(stream, { createClient }))
+    await act(async () => {})
+    const play = vi.mocked(HTMLMediaElement.prototype.play)
+    expect(play).toHaveBeenCalledTimes(1)
+    const video = play.mock.instances.at(-1) as unknown as HTMLVideoElement
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    await act(async () => {
+      video.dispatchEvent(new Event('pause'))
+    })
+    expect(play).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows a muted camera asleep, looks at nothing while muted, and carries on when unmuted', async () => {
+    const { stream } = camera()
+    const track = stream.getVideoTracks()[0] as unknown as EventTarget & { muted: boolean }
+    const { result } = renderHook(() => useLocalAbacusFrames(stream, { createClient }))
+    await give(answer(cutFrame('abacus-1')))
+    expect(result.current.latestAbacusFrame?.imageData).toBe('abacus-1')
+
+    await act(async () => {
+      track.muted = true
+      track.dispatchEvent(new Event('mute'))
+    })
+    expect(result.current.connected).toBe(false)
+    expect(result.current.latestAbacusFrame).toBeNull()
+    expect(result.current.found).toBeNull()
+    await frame()
+    await frame()
+    expect(sends).toHaveLength(1)
+
+    await act(async () => {
+      track.muted = false
+      track.dispatchEvent(new Event('unmute'))
+    })
+    expect(result.current.connected).toBe(true)
+    await frame()
+    expect(sends).toHaveLength(2)
   })
 
   it('says when the video will not play', async () => {

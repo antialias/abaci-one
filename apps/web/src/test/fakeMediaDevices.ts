@@ -39,6 +39,8 @@ export class FakeMediaDevices extends EventTarget {
   streams: FakeStream[] = []
   /** When set, getUserMedia fails with this */
   failWith: { name: string } | null = null
+  /** Cameras that are listed but will not open, and the error each fails with */
+  failFor = new Map<string, { name: string }>()
 
   constructor(cameras: FakeCamera[]) {
     super()
@@ -75,6 +77,8 @@ export class FakeMediaDevices extends EventTarget {
         name: wanted ? 'OverconstrainedError' : 'NotFoundError',
       })
     }
+    const fails = this.failFor.get(camera.deviceId)
+    if (fails) throw Object.assign(new Error(fails.name), fails)
     this.granted = true
     const listeners = new Set<() => void>()
     const track: FakeTrack = {

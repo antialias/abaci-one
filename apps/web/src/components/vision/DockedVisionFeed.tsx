@@ -196,6 +196,23 @@ export function DockedVisionFeed({
     })
   }, [isLocalCamera, preferredDeskCamera, setVisionCamera])
 
+  // A camera picked elsewhere (the setup, open over the dock) is opened here too: when the saved
+  // camera changes to one other than the dock's own (by id, or by who chose it). The dock's own
+  // saves (a refreshed id, a camera chosen for the person) match it, so they reopen nothing.
+  const preferredDeskCameraRef = useRef(preferredDeskCamera)
+  preferredDeskCameraRef.current = preferredDeskCamera
+  const savedDeviceId = visionConfig.cameraDeviceId
+  const savedByHand = visionConfig.cameraPickedByHand ?? false
+  useEffect(() => {
+    const preferred = preferredDeskCameraRef.current
+    if (!isLocalCamera || !preferred || !savedDeviceId) return
+    if (preferred.deviceId === savedDeviceId && preferred.byHand === savedByHand) return
+    openDeskCamera(savedDeviceId, {
+      label: savedCameraRef.current.label,
+      byHand: savedByHand,
+    })
+  }, [isLocalCamera, savedDeviceId, savedByHand, openDeskCamera])
+
   // Until the camera's first picture: checking permission, or opening. A camera whose picture
   // stopped keeps its stream, so the dock shows it asleep, not loading.
   const localLoading =
