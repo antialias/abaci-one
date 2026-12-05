@@ -1178,12 +1178,7 @@ export function initializeSocketServer(httpServer: HTTPServer) {
 
         // Add frame to recording if active
         const recorder = VisionRecorder.getInstance()
-        const isRecordingActive = recorder.isRecording(data.sessionId)
-        console.log(
-          `[Socket] vision-frame received for session ${data.sessionId}, isRecording: ${isRecordingActive}`
-        )
-
-        if (isRecordingActive) {
+        if (recorder.isRecording(data.sessionId)) {
           const frame: VisionFrame = {
             sessionId: data.sessionId,
             imageData: data.imageData,
@@ -1192,7 +1187,6 @@ export function initializeSocketServer(httpServer: HTTPServer) {
             timestamp: data.timestamp,
           }
           const frameAdded = await recorder.addFrame(frame)
-          console.log(`[Socket] Frame added to recording: ${frameAdded}`)
 
           // Emit DVR buffer info to observers (throttled to once per second)
           if (frameAdded) {
@@ -1201,10 +1195,8 @@ export function initializeSocketServer(httpServer: HTTPServer) {
             const timeSinceLastEmit = now - lastEmit
             if (timeSinceLastEmit >= 1000) {
               const bufferInfo = recorder.getDvrBufferInfo(data.sessionId)
-              console.log(`[Socket] DVR buffer info for ${data.sessionId}:`, bufferInfo)
               if (bufferInfo) {
                 lastDvrBufferInfoEmit.set(data.sessionId, now)
-                console.log(`[Socket] Emitting vision-buffer-info to session:${data.sessionId}`)
                 socket.to(`session:${data.sessionId}`).emit('vision-buffer-info', {
                   sessionId: data.sessionId,
                   ...bufferInfo,
@@ -1483,10 +1475,6 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           bottomRight: { x: number; y: number }
         } | null
       }) => {
-        // Log frame relay (only for raw mode to reduce spam)
-        if (mode === 'raw') {
-          console.log(`[SERVER] Relaying frame: mode=${mode}, hasCorners=${!!detectedCorners}`)
-        }
         // Forward frame to desktop (all other sockets in the room)
         socket.to(`remote-camera:${sessionId}`).emit('remote-camera:frame', {
           imageData,

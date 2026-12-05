@@ -60,8 +60,7 @@ describe('ObserverVisionFeed', () => {
   })
 
   describe('detected value display (auto-detection disabled)', () => {
-    // ENABLE_AUTO_DETECTION is false, so the detection overlay is hidden.
-    // These tests verify the detection overlay elements are NOT rendered.
+    // The observer shows no reading: these tests verify it is NOT rendered.
 
     it('does not display detected value when auto-detection is disabled', () => {
       const frame = createMockFrame({ detectedValue: 456, confidence: 0.87 })
@@ -100,8 +99,7 @@ describe('ObserverVisionFeed', () => {
   })
 
   describe('live/stale indicator', () => {
-    // Note: Live/Stale TEXT is inside the detection overlay which is hidden
-    // when ENABLE_AUTO_DETECTION is false. But data attributes still work.
+    // The observer shows no Live/Stale text; the data attribute still says it.
 
     it('does not show Live/Stale text when auto-detection is disabled', () => {
       const now = Date.now()
@@ -160,7 +158,7 @@ describe('ObserverVisionFeed', () => {
   })
 
   describe('edge cases (auto-detection disabled)', () => {
-    // With ENABLE_AUTO_DETECTION=false, detection overlay values are hidden.
+    // The observer shows no reading.
     // These tests verify the component renders without errors for edge case data.
 
     it('renders without errors for very large detected values', () => {
