@@ -4,39 +4,27 @@ import { useParams } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { VisionCameraFeed } from '@/components/vision/VisionCameraFeed'
 import { usePhoneCamera } from '@/hooks/usePhoneCamera'
-import { type SlotCut, useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
+import { type FrameMode, useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
 import { useScreenWakeLock } from '@/hooks/useScreenWakeLock'
 import { PHONE_TOKEN_HEADER, phoneTokenFromHash } from '@/lib/remote-camera/phone-token'
-import {
-  type CountHold,
-  type Counted,
-  NO_COUNT,
-  startCount,
-  stepCount,
-  wantCount,
-} from '@/lib/vision/columnCountHold'
-import {
-  type LoadedColumnCounter,
-  loadColumnCounter,
-  runColumnCounter,
-} from '@/lib/vision/columnCounterNets'
-import { rgbaPixels } from '@/lib/vision/cvPort'
-import { expireHold, type HoldState, NO_HOLD, stepHold } from '@/lib/vision/frameFinderHold'
-import {
-  type LoadedFrameFinder,
-  loadFrameFinder,
-  runFrameFinder,
-} from '@/lib/vision/frameFinderNets'
+import { loadColumnCounter, runColumnCounter } from '@/lib/vision/columnCounterNets'
+import { loadFrameFinder, runFrameFinder } from '@/lib/vision/frameFinderNets'
 import { buildPhoneGrid } from '@/lib/vision/phoneGrid'
+import { createCanvasJpegEncoder } from '@/lib/vision/phoneJpeg'
+import {
+  createPhonePipeline,
+  type LookResult,
+  type PhonePipeline,
+  type SendWanted,
+} from '@/lib/vision/phonePipeline'
 import {
   cameraSettings,
   createPhoneTrialRecorder,
   cropSourceLine,
   finderRunLine,
 } from '@/lib/vision/phoneTrialLog'
-import { virtualQuad } from '@/lib/vision/sorobanCut'
 import { openTrialLog, TRIAL_LOG_ENABLED, type TrialLog } from '@/lib/vision/trialLog'
-import type { CalibrationGrid, QuadCorners } from '@/types/vision'
+import type { CalibrationGrid } from '@/types/vision'
 import { css } from '../../../../styled-system/css'
 
 type ConnectionStatus = 'connecting' | 'connected' | 'error' | 'expired'
@@ -95,7 +83,7 @@ export default function RemoteCameraPage() {
     stopSending,
     setFrameMode,
     emitTorchState,
-    sendAutoFrame,
+    sendEncodedFrame,
   } = useRemoteCameraPhone({
     onTorchRequest: setTorch,
     onDesktopSetMode: handleDesktopSetMode,
@@ -105,31 +93,25 @@ export default function RemoteCameraPage() {
   const [calibration, setCalibration] = useState<CalibrationGrid | null>(null)
   const [isVideoReady, setIsVideoReady] = useState(false)
 
-  // The frame finder (Gitea #62). It runs off the look loop, one run at a time, on the frame's
-  // pixels; its results go through the hold (frameFinderHold.ts), and the held corners are what
-  // the phone cuts at.
-  const finderRef = useRef<LoadedFrameFinder | null>(null)
-  const finderLoadingRef = useRef(false)
-  const finderBusyRef = useRef(false)
-  const holdRef = useRef<HoldState>(NO_HOLD)
+  // The look at each frame (phonePipeline.ts): the frame finder (Gitea #62) and its hold, the
+  // column counter (Gitea #68, #70) and its count hold, the cut and the JPEG. One per page, so
+  // the holds outlive the loop's restarts. One look at a time: the next frame is grabbed when the
+  // last look has answered.
+  const pipelineRef = useRef<PhonePipeline | null>(null)
+  const lookingRef = useRef<Promise<void> | null>(null)
+  // Each finder run's picture in the trial log (its `det` line), by the look it started on
+  const finderSrcRef = useRef(new Map<number, { t: number; frame?: string }>())
+  // The hook's frame mode, for the look loop: the whole desk goes from the look only once the
+  // frames are cropped (before that the hook's send loop sends it)
+  const frameModeRef = useRef<FrameMode>(frameMode)
+  useEffect(() => {
+    frameModeRef.current = frameMode
+  }, [frameMode])
   // Whether the phone cuts at the finder's hold, for the status line and the trial log
   // (written when it changes)
   const [cropBy, setCropBy] = useState<'finder' | null>(null)
   const cropByRef = useRef<'finder' | null>(null)
-
-  // The column counter (Gitea #68): counts the abacus's columns at the held quad. Like the
-  // finder it runs off the look loop, one run at a time, on the frame's pixels; its results go
-  // through the count hold (columnCountHold.ts). A held count is what the phone draws its grid
-  // at and straightens the frame at (the slot canvas), and travels with the frame. Without one
-  // the frame goes as the plain 300 × 400 cut and the laptop's setting stands.
-  // A held soroban count (Gitea #70) is cut on the virtual quad through its rods (sorobanCut.ts),
-  // which the phone draws and sends as the corners, so the laptop cuts it as a Studio abacus.
-  const counterRef = useRef<LoadedColumnCounter | null>(null)
-  const counterLoadingRef = useRef(false)
-  const counterBusyRef = useRef(false)
-  const countHoldRef = useRef<CountHold>(NO_COUNT)
-  // Bumped when the count is dropped, so a run started before that is ignored
-  const countEpochRef = useRef(0)
+  // The count the frames are cut at, shown under the picture
   const [countedColumns, setCountedColumns] = useState<number | null>(null)
   // Whether the frames going out now are counted (cut on the counter's slots): the laptop reads
   // only those, so the phone shows "found" only then, and "looking" before
@@ -280,15 +262,17 @@ export default function RemoteCameraPage() {
     const video = videoRef.current
     frameCanvasRef.current ??= document.createElement('canvas')
     const frame = frameCanvasRef.current
-    let animationId: number
-
-    const showCount = () => setCountedColumns(countHoldRef.current.count?.count ?? null)
-    const dropCount = () => {
-      if (countHoldRef.current === NO_COUNT) return
-      countHoldRef.current = NO_COUNT
-      countEpochRef.current++
-      showCount()
-    }
+    pipelineRef.current ??= createPhonePipeline({
+      loadFrameFinder,
+      runFrameFinder,
+      loadColumnCounter,
+      runColumnCounter,
+      encodeJpeg: createCanvasJpegEncoder(),
+      now: () => performance.now(),
+    })
+    const pipeline = pipelineRef.current
+    let stopped = false
+    let animationId = 0
 
     /** Draw the video's current picture into the frame canvas and return its pixels */
     const grab = (): ImageData | null => {
@@ -300,172 +284,94 @@ export default function RemoteCameraPage() {
       return ctx.getImageData(0, 0, frame.width, frame.height)
     }
 
-    /**
-     * Count the columns at this quad in this frame when a run is due, and say what to cut at:
-     * the held count's slot canvas and the corners to straighten it from (a soroban's virtual
-     * quad, else the quad itself), or nothing (the plain cut, at the laptop's setting).
-     */
-    const countAt = (
-      quad: QuadCorners,
-      pixels: ImageData
-    ): { slots: SlotCut; corners: QuadCorners } | undefined => {
-      // Loaded the first time it is wanted; its loader remembers a missing or failed counter for a
-      // while and loads again when asked after that (retryingLoader.ts)
-      if (!counterRef.current && !counterLoadingRef.current) {
-        counterLoadingRef.current = true
-        loadColumnCounter()
-          .then((counter) => {
-            counterRef.current = counter
-          })
-          .finally(() => {
-            counterLoadingRef.current = false
-          })
+    /** What one look made: the trial log, then (while this loop runs) the grid, state and frame */
+    const apply = (result: LookResult, grabMs: number) => {
+      // The frame canvas still holds the picture looked at: the next is grabbed after this
+      const logged = trialRecorderRef.current?.(frame, grabMs, {
+        finderOn: result.finderOn,
+        finderStarts: result.finderStarted,
+      })
+      const sources = finderSrcRef.current
+      if (logged && result.finderStarted) sources.set(result.look, logged)
+      for (const entry of result.log) {
+        if (entry.kind === 'line') {
+          trialLogRef.current?.line(entry.line)
+          continue
+        }
+        const { look, ...run } = entry.run
+        const src = sources.get(look)
+        sources.delete(look)
+        trialLogRef.current?.line(finderRunLine({ src: src ?? { t: Date.now() }, ...run }))
       }
-      const counter = counterRef.current
-      const now = performance.now()
-      if (counter && !counterBusyRef.current && wantCount(countHoldRef.current, quad, now)) {
-        counterBusyRef.current = true
-        countHoldRef.current = startCount(countHoldRef.current, now)
-        const epoch = countEpochRef.current
-        runColumnCounter(counter, rgbaPixels(pixels), quad)
-          .then((reading) => {
-            if (epoch !== countEpochRef.current) return
-            // A soroban is counted only when the served reader says how to cut one
-            const counted: Counted | null =
-              reading.count !== null &&
-              reading.kind !== null &&
-              (reading.kind === 'studio' || (counter.depth !== null && reading.row !== null))
-                ? { kind: reading.kind, count: reading.count, row: reading.row }
-                : null
-            countHoldRef.current = stepCount(countHoldRef.current, counted, quad)
-            showCount()
-            trialLogRef.current?.line({
-              ev: 'count',
-              model: counter.id,
-              ms: Math.round(performance.now() - now),
-              count: reading.count,
-              kind: reading.kind,
-              top: reading.top,
-              topKind: reading.topKind,
-              p: Number(reading.p.toFixed(4)),
-              peaks: reading.peaks,
-              held: countHoldRef.current.count?.count ?? null,
-              heldKind: countHoldRef.current.count?.kind ?? null,
-            })
-          })
-          .catch((err) => console.error('[PHONE] Column counter run failed:', err))
-          .finally(() => {
-            counterBusyRef.current = false
-          })
+      // A run starts only after the last one ended, whose line came by this look at the latest
+      if (result.finderStarted) {
+        for (const look of sources.keys()) if (look < result.look) sources.delete(look)
       }
-      const held = countHoldRef.current.count
-      if (held === null) return undefined
-      const slots: SlotCut = { pixels, columns: held.count, columnsBy: 'counted' }
-      if (held.kind === 'studio') return { slots, corners: quad }
-      const depth = counterRef.current?.depth
-      if (!depth || !held.row) return undefined
-      return { slots, corners: virtualQuad(quad, held.row, held.count, depth) }
+
+      // The loop was stopped while looking, or the laptop asked for raw frames: until the effect
+      // stops the loop on the next render, nothing is drawn or sent, so a held frame can't switch
+      // the phone back to cropped
+      if (stopped || rawRequestedRef.current) return
+      setCountedColumns(result.count)
+      if (result.cut) {
+        setFramesCounted(result.cut.counted)
+        setCalibration(buildPhoneGrid(result.cut.corners, result.cut.columns, result.cut.counted))
+        if (isSending) {
+          setFrameMode('cropped')
+          frameModeRef.current = 'cropped'
+        }
+        cutBy('finder')
+      } else {
+        setFramesCounted(false)
+        setCalibration(null)
+        cutBy(null)
+      }
+      if (result.frame) sendEncodedFrame(result.frame)
     }
 
     const lookLoop = () => {
+      if (stopped) return
       // The laptop asked for raw frames: until this effect stops the loop on the next render,
-      // look at nothing and send nothing, so a held frame can't switch the phone back to cropped
+      // look at nothing and send nothing
       if (rawRequestedRef.current) {
         animationId = requestAnimationFrame(lookLoop)
         return
       }
       const grabStart = performance.now()
       const pixels = video.readyState >= 2 ? grab() : null
-      if (pixels) {
-        // Loaded the first time it is wanted; its loader remembers a missing or failed finder for
-        // a while and loads again when asked after that (retryingLoader.ts)
-        if (!finderRef.current && !finderLoadingRef.current) {
-          finderLoadingRef.current = true
-          loadFrameFinder()
-            .then((finder) => {
-              finderRef.current = finder
-            })
-            .finally(() => {
-              finderLoadingRef.current = false
-            })
-        }
-        const finder = finderRef.current
-        const finderStarts = finder !== null && !finderBusyRef.current
-        const logged = trialRecorderRef.current?.(frame, performance.now() - grabStart, {
-          finderOn: finder !== null,
-          finderStarts,
-        })
-
-        // A finder run on this frame: the run finishes later, on these pixels
-        if (finderStarts) {
-          finderBusyRef.current = true
-          const takenAt = performance.now()
-          runFrameFinder(pixels)
-            .then((run) => {
-              if (!run) return
-              // Stamped when the result arrives, the clock the hold expires on, so a slow
-              // phone's back-to-back runs keep a hold alive
-              const step = stepHold(
-                holdRef.current,
-                { corners: run.found.corners, here: run.found.here, t: performance.now() },
-                run.finder.threshold
-              )
-              holdRef.current = step.state
-              trialLogRef.current?.line(
-                finderRunLine({
-                  src: logged ?? { t: Date.now() },
-                  model: run.finder.id,
-                  ms: performance.now() - takenAt,
-                  w: pixels.width,
-                  h: pixels.height,
-                  found: run.found,
-                  step,
-                })
-              )
-            })
-            .catch((err) => console.error('[PHONE] Frame finder run failed:', err))
-            .finally(() => {
-              finderBusyRef.current = false
-            })
-        }
-
-        // Cut at the finder's hold while it lasts: it follows the abacus and lets go after a
-        // while without it (frameFinderHold.ts). Without a hold the whole desk goes.
-        const expired = expireHold(holdRef.current, performance.now())
-        if (expired.dropped) {
-          holdRef.current = expired.state
-          trialLogRef.current?.line({ ev: 'finder-drop' })
-        }
-        const held = holdRef.current.held
-        if (held) {
-          const cut = countAt(held, pixels)
-          setFramesCounted(cut !== undefined)
-          setCalibration(
-            buildPhoneGrid(cut?.corners ?? held, cut?.slots.columns ?? null, cut !== undefined)
-          )
-          if (isSending) {
-            setFrameMode('cropped')
-            sendAutoFrame(frame, cut?.corners ?? held, 'finder', cut?.slots)
-          }
-          cutBy('finder')
-        } else {
-          dropCount()
-          setFramesCounted(false)
-          setCalibration(null)
-          if (isSending) sendAutoFrame(frame, null)
-          cutBy(null)
-        }
+      if (!pixels) {
+        animationId = requestAnimationFrame(lookLoop)
+        return
       }
-
-      animationId = requestAnimationFrame(lookLoop)
+      const grabMs = performance.now() - grabStart
+      const send: SendWanted = !isSending
+        ? 'none'
+        : frameModeRef.current === 'cropped'
+          ? 'any'
+          : 'cut'
+      // The next frame is grabbed once this look has answered. A look that fails, or a result
+      // that fails to apply, is logged and the loop goes on: `looking` always settles, so a
+      // restarted loop that waits on it starts too
+      const looking: Promise<void> = pipeline
+        .look(pixels, send)
+        .then((result) => apply(result, grabMs))
+        .catch((err) => console.error('[PHONE] Look failed:', err))
+      lookingRef.current = looking
+      looking.then(() => {
+        if (lookingRef.current === looking) lookingRef.current = null
+        if (!stopped) animationId = requestAnimationFrame(lookLoop)
+      })
     }
 
-    lookLoop()
+    // A look still running from before this effect ran again: the loop starts when it answers
+    if (lookingRef.current) lookingRef.current.then(lookLoop)
+    else lookLoop()
 
     return () => {
+      stopped = true
       if (animationId) cancelAnimationFrame(animationId)
     }
-  }, [videoStream, rawRequested, isSending, setFrameMode, sendAutoFrame, cutBy])
+  }, [videoStream, rawRequested, isSending, setFrameMode, sendEncodedFrame, cutBy])
 
   // Cleanup on unmount only (use refs to avoid stale closures)
   useEffect(() => {

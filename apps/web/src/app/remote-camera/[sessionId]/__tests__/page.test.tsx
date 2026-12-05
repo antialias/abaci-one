@@ -1,8 +1,8 @@
 /**
  * What the phone's camera page sends and draws, with the real
  * useRemoteCameraPhone and the real frame-finder hold. The camera, frame
- * finder, column counter, cropper and socket are fakes; step() plays one
- * video frame and lets the finder's run finish.
+ * finder, column counter, cutter and socket are fakes; step() plays one
+ * video frame and lets the look and the finder's run finish.
  */
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
@@ -27,7 +27,9 @@ const h = vi.hoisted(() => ({
   visible: null as unknown,
   grid: null as unknown,
   findRuns: 0,
-  rectify: vi.fn(),
+  /** The plain 300 × 400 cut, and the slot canvas */
+  cutQuad: vi.fn(),
+  cutSlotCanvas: vi.fn(),
   /** What each ask of the column counter's loader gives, in turn (null: none, or it failed) */
   counterLoads: [] as unknown[],
   counterAsks: 0,
@@ -53,11 +55,9 @@ vi.mock('@/hooks/usePhoneCamera', () => ({
     setTorch: h.noop,
   }),
 }))
-vi.mock('@/lib/vision/perspectiveTransform', () => ({
-  loadOpenCV: () => Promise.resolve(),
-  isOpenCVReady: () => true,
-  rectifyQuadrilateralToBase64: h.rectify,
-  warpSlotCanvasCv: () => ({ width: 4, height: 4, data: new Uint8ClampedArray(64) }),
+vi.mock('@/lib/vision/phoneCut', () => ({
+  cutQuad: h.cutQuad,
+  cutSlotCanvas: h.cutSlotCanvas,
 }))
 vi.mock('@/lib/vision/frameFinderNets', () => {
   const finder = { id: 'finder-test', threshold: 0.5, nets: {} }
@@ -109,17 +109,20 @@ const A = quad(110, 90, 420, 310)
 let rafQueue: Map<number, FrameRequestCallback>
 let clock: number
 
+/** Let every promise started so far finish (the look, the finder's run) */
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
 /** Play one video frame `ms` after the last one: every loop runs once, then the finder's run ends */
 async function step(visible: QuadCorners | null, ms = 120) {
   clock += ms
   h.visible = visible
   h.socket.emit.mockClear()
-  h.rectify.mockClear()
+  h.cutQuad.mockClear()
   const due = [...rafQueue.values()]
   rafQueue.clear()
   await act(async () => {
     for (const cb of due) cb(clock)
-    await Promise.resolve()
+    await settle()
   })
   return h.socket.emit.mock.calls
     .filter(([event]) => event === 'remote-camera:frame')
@@ -140,9 +143,9 @@ async function openPage() {
   render(<RemoteCameraPage />)
   act(() => h.socket.on.mock.calls.find(([name]) => name === 'connect')?.[1]())
   await waitFor(() => expect(screen.getByText(/^Streaming/)).toBeTruthy())
-  // Let the mocked OpenCV load settle
+  // Let the mocked model loads settle
   await act(async () => {
-    await Promise.resolve()
+    await settle()
   })
 }
 
@@ -174,7 +177,9 @@ describe('remote camera page', () => {
       p: 0.99,
       peaks: [],
     })
-    h.rectify.mockReturnValue('cut')
+    const picture = { width: 4, height: 4, data: new Uint8ClampedArray(64) }
+    h.cutQuad.mockReturnValue(picture)
+    h.cutSlotCanvas.mockReturnValue(picture)
     h.video = document.createElement('video')
     Object.defineProperties(h.video, {
       readyState: { value: 4 },
@@ -194,6 +199,11 @@ describe('remote camera page', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       drawImage: () => {},
       putImageData: () => {},
+      createImageData: (width: number, height: number) => ({
+        width,
+        height,
+        data: new Uint8ClampedArray(width * height * 4),
+      }),
       getImageData: (_x: number, _y: number, width: number, height: number) => ({
         width,
         height,
@@ -215,7 +225,7 @@ describe('remote camera page', () => {
     for (let i = 0; i < 3; i++) {
       const sent = await step(null)
       expect(croppedOf(sent)).toEqual([])
-      expect(h.rectify).not.toHaveBeenCalled()
+      expect(h.cutQuad).not.toHaveBeenCalled()
       for (const f of sent) {
         expect(f).toMatchObject({
           mode: 'raw',
@@ -233,9 +243,9 @@ describe('remote camera page', () => {
     await findAbacus()
     const sent = await step(A)
     expect(croppedOf(sent)).toEqual([expect.objectContaining({ cutBy: 'finder' })])
-    expect(h.rectify).toHaveBeenCalledTimes(1)
-    expect(h.rectify.mock.calls[0][1]).toEqual(A)
-    expect(h.rectify.mock.calls[0][2]).toMatchObject({ outputWidth: 300, outputHeight: 400 })
+    expect(h.cutQuad).toHaveBeenCalledTimes(1)
+    expect(h.cutQuad.mock.calls[0][0]).toMatchObject({ width: 1280, height: 720, channels: 4 })
+    expect(h.cutQuad.mock.calls[0][1]).toEqual(A)
     expect(h.grid).toMatchObject({ corners: A, columnDividers: [] })
     // Held, but no column counter: the laptop does not read these, so the phone does not say ✅
     expect(screen.getByText('Counting the columns')).toBeTruthy()
@@ -252,6 +262,7 @@ describe('remote camera page', () => {
     let sent: { mode: string; columns?: number; columnsBy?: string }[] = []
     for (let i = 0; i < 4; i++) sent = await step(A, 400)
     expect(h.runCounter).toHaveBeenCalled()
+    expect(h.cutSlotCanvas).toHaveBeenLastCalledWith(expect.anything(), A, 5)
     expect(croppedOf(sent)).toEqual([
       expect.objectContaining({ columns: 5, columnsBy: 'counted', cutBy: 'finder' }),
     ])
@@ -265,6 +276,21 @@ describe('remote camera page', () => {
     expect(croppedOf(await step(A, 120))).toHaveLength(1)
     expect(croppedOf(await step(A, 40))).toEqual([])
     expect(croppedOf(await step(A, 80))).toHaveLength(1)
+  })
+
+  it('goes on looking after a look fails to apply', async () => {
+    await openPage()
+    await findAbacus()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.socket.emit.mockImplementationOnce(() => {
+      throw new Error('socket gone')
+    })
+    await step(A)
+    expect(error).toHaveBeenCalledWith(
+      '[PHONE] Look failed:',
+      expect.objectContaining({ message: 'socket gone' })
+    )
+    for (let i = 0; i < 3; i++) expect(croppedOf(await step(A))).toHaveLength(1)
   })
 
   it('stops cutting and finding when the laptop asks for raw frames', async () => {
@@ -287,7 +313,7 @@ describe('remote camera page', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const setMode = h.socket.on.mock.calls.filter(([name]) => name === 'remote-camera:set-mode')
     h.socket.emit.mockClear()
-    h.rectify.mockClear()
+    h.cutQuad.mockClear()
     clock += 120
     const due = [...rafQueue.values()]
     rafQueue.clear()
@@ -298,12 +324,12 @@ describe('remote camera page', () => {
       .filter(([event]) => event === 'remote-camera:frame')
       .map(([, frame]) => frame)
     await act(async () => {
-      await Promise.resolve()
+      await settle()
     })
     const later = [await step(A), await step(A)]
     const sent = [...before, ...later.flat()]
     expect(croppedOf(sent)).toEqual([])
-    expect(h.rectify).not.toHaveBeenCalled()
+    expect(h.cutQuad).not.toHaveBeenCalled()
     // And it keeps sending the whole picture, rather than falling silent
     for (const frames of later) expect(frames).toEqual([expect.objectContaining({ mode: 'raw' })])
     expect(cropBy()).toBe('none')
@@ -352,6 +378,11 @@ describe('remote camera page: staying awake, and a denied camera', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       drawImage: () => {},
       putImageData: () => {},
+      createImageData: (width: number, height: number) => ({
+        width,
+        height,
+        data: new Uint8ClampedArray(width * height * 4),
+      }),
       getImageData: (_x: number, _y: number, width: number, height: number) => ({
         width,
         height,
