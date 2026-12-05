@@ -8,6 +8,7 @@ import { useAbacusFrames } from '@/hooks/useAbacusFrames'
 import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
 import { useColumnClassifier } from '@/hooks/useColumnClassifier'
 import { useDeskTrialLog } from '@/hooks/useDeskTrialLog'
+import { useDeskViewCamera } from '@/hooks/useDeskViewCamera'
 import {
   DEFAULT_ABACUS_COLUMNS,
   type FrameColumnsBy,
@@ -45,6 +46,7 @@ export function DockedVisionFeed({
     visionConfig,
     setDockedValue,
     setVisionEnabled,
+    setVisionCamera,
     setVisionCameraSource,
     setVisionRemoteSession,
     setVisionMirrorMode,
@@ -56,8 +58,7 @@ export function DockedVisionFeed({
   const lastBroadcastTimeRef = useRef<number>(0)
   const isInferringRef = useRef(false) // Prevent concurrent inference
 
-  const [videoStream, setVideoStream] = useState<MediaStream | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // The phone's connection (this computer's camera has its own, below)
   const [isLoading, setIsLoading] = useState(true)
   const [connectionTimedOut, setConnectionTimedOut] = useState(false)
   const [detectedValue, setDetectedValue] = useState<number | null>(null)
@@ -103,10 +104,24 @@ export function DockedVisionFeed({
   const isLocalCamera = visionConfig.activeCameraSource === 'local'
   const isRemoteCamera = visionConfig.activeCameraSource === 'phone'
 
+  // This computer's camera: the remembered one (by id, else by label), else a Desk View camera,
+  // else the default; opened again when its picture stops and the cameras change or the page is
+  // shown again (useDeskViewCamera). A camera that is gone never turns vision off.
+  const deskCamera = useDeskViewCamera()
+  const {
+    requestCamera: openDeskCamera,
+    stopCamera: stopDeskCamera,
+    reopen: reopenDeskCamera,
+  } = deskCamera
+  const videoStream = isLocalCamera ? deskCamera.videoStream : null
+  const error = isLocalCamera ? deskCamera.error : null
+
   // The frames read: the phone's over the socket, or this computer's camera's through the
   // pipeline here; one shape, one reading path
   const frames = useAbacusFrames(
-    isRemoteCamera ? { kind: 'phone' } : { kind: 'desk', stream: isLocalCamera ? videoStream : null }
+    isRemoteCamera
+      ? { kind: 'phone' }
+      : { kind: 'desk', stream: isLocalCamera ? videoStream : null }
   )
   const {
     isPhoneConnected: remoteIsPhoneConnected,
@@ -139,73 +154,51 @@ export function DockedVisionFeed({
   }, [visionConfig.enabled, isLocalCamera, deskCameraAllowed])
   const deskNeedsTap = isLocalCamera && deskCameraAllowed === false
 
-  // Start local camera when component mounts (only for local camera)
+  // The remembered camera, read when the camera opens (saving a refreshed id must not reopen it).
+  // Configs saved before it was recorded who chose the camera count as chosen for the person.
+  const savedCameraRef = useRef({
+    deviceId: visionConfig.cameraDeviceId,
+    label: visionConfig.cameraLabel ?? null,
+    byHand: visionConfig.cameraPickedByHand ?? false,
+  })
+  savedCameraRef.current = {
+    deviceId: visionConfig.cameraDeviceId,
+    label: visionConfig.cameraLabel ?? null,
+    byHand: visionConfig.cameraPickedByHand ?? false,
+  }
+
+  // Start local camera when component mounts (only for local camera), once allowed
   useEffect(() => {
-    if (!visionConfig.enabled || !isLocalCamera || !visionConfig.cameraDeviceId) {
+    if (!visionConfig.enabled || !isLocalCamera || !deskCameraAllowed) return
+    const saved = savedCameraRef.current
+    openDeskCamera(saved.deviceId ?? undefined, { label: saved.label, byHand: saved.byHand })
+    return () => stopDeskCamera()
+  }, [visionConfig.enabled, isLocalCamera, deskCameraAllowed, openDeskCamera, stopDeskCamera])
+
+  // Remember the camera: a new id found by its label, or the camera chosen for the person when
+  // they chose none
+  const preferredDeskCamera = deskCamera.preferred
+  useEffect(() => {
+    if (!isLocalCamera || !preferredDeskCamera) return
+    const saved = savedCameraRef.current
+    if (
+      saved.deviceId === preferredDeskCamera.deviceId &&
+      (saved.label ?? '') === preferredDeskCamera.label &&
+      saved.byHand === preferredDeskCamera.byHand
+    ) {
       return
     }
-    if (!deskCameraAllowed) {
-      // Waiting for the permission check, or for a tap
-      if (deskCameraAllowed === false) setIsLoading(false)
-      return
-    }
+    setVisionCamera(preferredDeskCamera.deviceId, {
+      label: preferredDeskCamera.label,
+      pickedByHand: preferredDeskCamera.byHand,
+    })
+  }, [isLocalCamera, preferredDeskCamera, setVisionCamera])
 
-    let cancelled = false
-    setIsLoading(true)
-    setError(null)
-
-    const startCamera = async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            deviceId: { exact: visionConfig.cameraDeviceId! },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-        })
-
-        if (cancelled) {
-          stream.getTracks().forEach((track) => track.stop())
-          return
-        }
-
-        setVideoStream(stream)
-        setIsLoading(false)
-      } catch (err) {
-        if (cancelled) return
-        console.error('[DockedVisionFeed] Failed to start camera:', err)
-        if (isCameraGone(err)) {
-          // The remembered camera is not there any more (unplugged, another laptop): turn vision
-          // off so the kid gets the on-screen abacus back rather than a broken camera box
-          setVisionEnabled(false)
-          return
-        }
-        setError('Failed to access camera')
-        setIsLoading(false)
-      }
-    }
-
-    startCamera()
-
-    return () => {
-      cancelled = true
-    }
-  }, [
-    visionConfig.enabled,
-    isLocalCamera,
-    visionConfig.cameraDeviceId,
-    deskCameraAllowed,
-    setVisionEnabled,
-  ])
-
-  // Stop camera when stream changes or component unmounts
-  useEffect(() => {
-    return () => {
-      if (videoStream) {
-        videoStream.getTracks().forEach((track) => track.stop())
-      }
-    }
-  }, [videoStream])
+  // Until the camera's first picture: checking permission, or opening. A camera whose picture
+  // stopped keeps its stream, so the dock shows it asleep, not loading.
+  const localLoading =
+    deskCameraAllowed === null ||
+    (deskCameraAllowed === true && videoStream === null && error === null)
 
   // Subscribe to remote camera session
   useEffect(() => {
@@ -440,9 +433,7 @@ export function DockedVisionFeed({
   const handleDisableVision = (e: React.MouseEvent) => {
     e.stopPropagation()
     setVisionEnabled(false)
-    if (videoStream) {
-      videoStream.getTracks().forEach((track) => track.stop())
-    }
+    stopDeskCamera()
   }
 
   if (error) {
@@ -541,7 +532,7 @@ export function DockedVisionFeed({
     )
   }
 
-  if (isLoading) {
+  if (isLocalCamera ? localLoading : isLoading) {
     return (
       <div
         data-component="docked-vision-feed"
@@ -866,11 +857,32 @@ export function DockedVisionFeed({
                   }
             )}
           >
-            <DockKidPicture
-              state={kidState}
-              camera={camera}
-              size={kidState === 'asleep' || kidState === 'waiting' ? 'big' : 'small'}
-            />
+            {isLocalCamera && kidState === 'asleep' ? (
+              // A tap opens the camera again (as do the cameras changing and the page coming back)
+              <button
+                type="button"
+                data-action="wake-desk-camera"
+                aria-label="Start the camera again"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  reopenDeskCamera()
+                }}
+                className={css({
+                  bg: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  pointerEvents: 'auto',
+                })}
+              >
+                <DockKidPicture state={kidState} camera={camera} size="big" />
+              </button>
+            ) : (
+              <DockKidPicture
+                state={kidState}
+                camera={camera}
+                size={kidState === 'asleep' || kidState === 'waiting' ? 'big' : 'small'}
+              />
+            )}
           </div>
         )}
       </div>
@@ -1192,15 +1204,4 @@ async function cameraPermissionGranted(): Promise<boolean> {
   } catch {
     return false
   }
-}
-
-/**
- * Whether getUserMedia failed because the asked-for camera is not there (unplugged, or the
- * remembered device id belongs to another machine), as opposed to a denial or a busy camera.
- */
-export function isCameraGone(err: unknown): boolean {
-  const name = (err as { name?: unknown } | null)?.name
-  return (
-    name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'DevicesNotFoundError'
-  )
 }

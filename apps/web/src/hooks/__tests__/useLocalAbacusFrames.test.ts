@@ -134,7 +134,28 @@ describe('useLocalAbacusFrames', () => {
       latestAbacusFrame: null,
       pipeline: null,
       trial: null,
+      found: null,
     })
+  })
+
+  it("says where the abacus was found, in the whole picture's pixels, until it is not", async () => {
+    const { stream } = camera()
+    const { result } = renderHook(() => useLocalAbacusFrames(stream, { createClient }))
+    await give(answer(cutFrame('abacus-1')))
+    expect(result.current.found).toEqual({
+      corners: answer(null, true).cut!.corners,
+      width: 64,
+      height: 48,
+    })
+    // The same corners again: the same object, so nothing redraws
+    const first = result.current.found
+    await frame()
+    await give(answer(null, true))
+    expect(result.current.found).toBe(first)
+
+    await frame()
+    await give(answer(null, false))
+    expect(result.current.found).toBeNull()
   })
 
   it('turns each cut into a socket-shaped frame, and clears it when nothing is held', async () => {

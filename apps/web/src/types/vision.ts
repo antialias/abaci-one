@@ -122,6 +122,7 @@ export const DEFAULT_STABILITY_CONFIG: FrameStabilityConfig = {
 }
 
 /**
- * Patterns to detect Desk View camera by device label
+ * Patterns to detect a Desk View camera by its label. Only Desk View: an iPhone used as a
+ * Continuity Camera is a camera like any other (it faces the person, not the desk).
  */
-export const DESK_VIEW_PATTERNS = ['desk view', 'continuity camera', 'iphone camera']
+export const DESK_VIEW_PATTERNS = ['desk view']

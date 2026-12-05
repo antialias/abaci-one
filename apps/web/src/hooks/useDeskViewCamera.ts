@@ -3,6 +3,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DESK_VIEW_PATTERNS } from '@/types/vision'
 
+/** A camera to open again: its id, its label (ids can change, labels don't), and who chose it */
+export interface CameraPick {
+  deviceId: string
+  label: string
+  /** Chosen by the person (the dropdown, flip), not for them (Desk View, the default) */
+  byHand: boolean
+}
+
+export interface RequestCameraOptions {
+  /** The remembered camera's label, found by when its id is gone (Safari can give new ids) */
+  label?: string | null
+  /**
+   * Whether the camera asked for was chosen by the person. Desk View wins only over a camera
+   * that was not. Default: true when a device id is given (the dropdown), false when not.
+   */
+  byHand?: boolean
+}
+
 export interface UseDeskViewCameraReturn {
   /** Whether camera is currently loading */
   isLoading: boolean
@@ -12,10 +30,15 @@ export interface UseDeskViewCameraReturn {
   videoStream: MediaStream | null
   /** Currently selected device */
   currentDevice: MediaDeviceInfo | null
-  /** All available video input devices */
+  /** All available video input devices, a Desk View camera first */
   availableDevices: MediaDeviceInfo[]
-  /** Whether Desk View camera was auto-detected */
+  /** Whether the open camera is a Desk View camera */
   isDeskViewDetected: boolean
+  /**
+   * The camera to remember: the one asked for (with its id brought up to date when it was found
+   * by its label), kept while another stands in for it; or the one chosen for the person
+   */
+  preferred: CameraPick | null
   /** Current facing mode */
   facingMode: 'user' | 'environment'
   /** Whether torch is currently on */
@@ -23,10 +46,16 @@ export interface UseDeskViewCameraReturn {
   /** Whether torch is available on current device */
   isTorchAvailable: boolean
 
-  /** Request camera access, optionally specifying device ID */
-  requestCamera: (deviceId?: string) => Promise<void>
+  /**
+   * Open a camera: the one asked for (by id, else by label), or the default when it is not
+   * there; then, with the cameras' labels known, switch to the camera that should be open
+   * (chooseCamera)
+   */
+  requestCamera: (deviceId?: string, options?: RequestCameraOptions) => Promise<void>
   /** Stop camera stream */
   stopCamera: () => void
+  /** Open the camera again if its picture stopped (a camera unplugged, the lid closed) */
+  reopen: () => void
   /** Refresh device list */
   enumerateDevices: () => Promise<MediaDeviceInfo[]>
   /** Flip between front and back camera */
@@ -35,11 +64,79 @@ export interface UseDeskViewCameraReturn {
   toggleTorch: () => Promise<void>
 }
 
+/** Whether a camera is a Desk View camera (by its label, known once a camera has been opened) */
+export function isDeskViewDevice(device: Pick<MediaDeviceInfo, 'label'>): boolean {
+  const label = device.label.toLowerCase()
+  return DESK_VIEW_PATTERNS.some((pattern) => label.includes(pattern))
+}
+
+/**
+ * The camera that should be open, from the cameras listed (labels known) and the one asked for:
+ * the asked-for camera (by id, else by label) when the person chose it; else a Desk View camera;
+ * else the asked-for camera; else null (keep the one open, the default).
+ */
+export function chooseCamera(
+  devices: MediaDeviceInfo[],
+  wanted: { deviceId?: string | null; label?: string | null; byHand?: boolean }
+): MediaDeviceInfo | null {
+  const asked =
+    (wanted.deviceId ? devices.find((d) => d.deviceId === wanted.deviceId) : undefined) ??
+    (wanted.label ? devices.find((d) => d.label === wanted.label) : undefined) ??
+    null
+  if (asked && wanted.byHand) return asked
+  return devices.find(isDeskViewDevice) ?? asked
+}
+
+/**
+ * Whether getUserMedia failed because the asked-for camera is not there (unplugged, or a device
+ * id from another machine or an older session), as opposed to a denial or a busy camera
+ */
+export function isCameraGone(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name
+  return (
+    name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'DevicesNotFoundError'
+  )
+}
+
+/** The id of the camera a stream came from */
+function streamDeviceId(stream: MediaStream): string | undefined {
+  return stream.getVideoTracks()[0]?.getSettings().deviceId
+}
+
+/** Whether a stream's picture has stopped (its camera unplugged or closed) */
+function hasEnded(stream: MediaStream | null): boolean {
+  const track = stream?.getVideoTracks()[0]
+  return !track || track.readyState === 'ended'
+}
+
+function stopStream(stream: MediaStream | null) {
+  if (!stream) return
+  for (const track of stream.getTracks()) track.stop()
+}
+
+/** A Desk View camera first, the rest as listed */
+function deskViewFirst(devices: MediaDeviceInfo[]): MediaDeviceInfo[] {
+  return [...devices.filter(isDeskViewDevice), ...devices.filter((d) => !isDeskViewDevice(d))]
+}
+
+/** What one open asks for */
+interface Want {
+  deviceId?: string
+  label?: string | null
+  byHand: boolean
+  /** Open by facing mode, as asked (flip): no switch after */
+  facing?: boolean
+}
+
 /**
  * Hook for managing camera access with Desk View auto-detection
  *
- * Prioritizes finding Apple's "Desk View" camera (via Continuity Camera),
- * but falls back to manual device selection if not available.
+ * The cameras' labels are hidden until a camera has been opened (Safari), so it opens first (the
+ * remembered camera, or the default) and lists after, then switches to the camera that should be
+ * open: the one the person chose, else a Desk View camera, else the remembered one.
+ *
+ * A camera whose picture stops (unplugged, the lid closed) is opened again when the cameras
+ * change, when the page is shown again, or on reopen(); no timers.
  */
 export function useDeskViewCamera(): UseDeskViewCameraReturn {
   const [isLoading, setIsLoading] = useState(false)
@@ -48,6 +145,7 @@ export function useDeskViewCamera(): UseDeskViewCameraReturn {
   const [currentDevice, setCurrentDevice] = useState<MediaDeviceInfo | null>(null)
   const [availableDevices, setAvailableDevices] = useState<MediaDeviceInfo[]>([])
   const [isDeskViewDetected, setIsDeskViewDetected] = useState(false)
+  const [preferred, setPreferred] = useState<CameraPick | null>(null)
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('environment')
   const [isTorchOn, setIsTorchOn] = useState(false)
   const [isTorchAvailable, setIsTorchAvailable] = useState(false)
@@ -55,6 +153,10 @@ export function useDeskViewCamera(): UseDeskViewCameraReturn {
   const streamRef = useRef<MediaStream | null>(null)
   const requestIdRef = useRef(0) // Track request ID to ignore stale completions
   const facingModeRef = useRef<'user' | 'environment'>('environment')
+  // A camera is wanted (opened and not stopped): what to open again when its picture stops
+  const wantRef = useRef<Want | null>(null)
+  const preferredRef = useRef<CameraPick | null>(null)
+  const openingRef = useRef(false)
 
   /**
    * Enumerate available video input devices
@@ -62,7 +164,7 @@ export function useDeskViewCamera(): UseDeskViewCameraReturn {
   const enumerateDevices = useCallback(async (): Promise<MediaDeviceInfo[]> => {
     try {
       const devices = await navigator.mediaDevices.enumerateDevices()
-      const videoInputs = devices.filter((d) => d.kind === 'videoinput')
+      const videoInputs = deskViewFirst(devices.filter((d) => d.kind === 'videoinput'))
       setAvailableDevices(videoInputs)
       return videoInputs
     } catch (err) {
@@ -70,29 +172,6 @@ export function useDeskViewCamera(): UseDeskViewCameraReturn {
       return []
     }
   }, [])
-
-  /**
-   * Check if a device label matches Desk View patterns
-   */
-  const isDeskViewDevice = useCallback((device: MediaDeviceInfo): boolean => {
-    const label = device.label.toLowerCase()
-    return DESK_VIEW_PATTERNS.some((pattern) => label.includes(pattern))
-  }, [])
-
-  /**
-   * Find Desk View camera from device list
-   */
-  const findDeskViewCamera = useCallback(
-    (devices: MediaDeviceInfo[]): MediaDeviceInfo | null => {
-      for (const device of devices) {
-        if (isDeskViewDevice(device)) {
-          return device
-        }
-      }
-      return null
-    },
-    [isDeskViewDevice]
-  )
 
   /**
    * Check if torch is available on a video track
@@ -123,94 +202,145 @@ export function useDeskViewCamera(): UseDeskViewCameraReturn {
     }
   }, [])
 
+  /** getUserMedia for one camera, or for the default (by facing mode) */
+  const getStream = useCallback(
+    (deviceId?: string): Promise<MediaStream> =>
+      navigator.mediaDevices.getUserMedia({
+        video: {
+          width: { ideal: 1920 },
+          height: { ideal: 1440 },
+          // Prefer widest angle lens (zoom: 1 = no zoom = widest)
+          // @ts-expect-error - zoom is valid but not in TS types
+          zoom: { ideal: 1 },
+          // Try to disable face-tracking auto-focus (not all cameras support this)
+          focusMode: 'continuous',
+          ...(deviceId
+            ? { deviceId: { exact: deviceId } }
+            : { facingMode: { ideal: facingModeRef.current } }),
+        },
+        audio: false,
+      }),
+    []
+  )
+
   /**
-   * Request camera access
+   * Open a camera (see requestCamera). `quiet`: a camera opened again after its picture stopped;
+   * when none will open, nothing is said (the caller still shows the camera asleep)
    */
-  const requestCamera = useCallback(
-    async (deviceId?: string): Promise<void> => {
+  const open = useCallback(
+    async (want: Want, quiet = false): Promise<void> => {
       const thisRequestId = ++requestIdRef.current
+      const stale = () => thisRequestId !== requestIdRef.current
+      wantRef.current = want
+      openingRef.current = true
       setIsLoading(true)
-      setError(null)
+      if (!quiet) setError(null)
 
       try {
         // Stop any existing stream
-        if (streamRef.current) {
-          for (const track of streamRef.current.getTracks()) {
-            track.stop()
+        stopStream(streamRef.current)
+        streamRef.current = null
+
+        // 1. Open: the camera asked for, or the default when it is not there. Until a camera is
+        //    open the cameras' labels are hidden (Safari), so this comes before the list.
+        let stream: MediaStream
+        if (want.deviceId) {
+          try {
+            stream = await getStream(want.deviceId)
+          } catch (err) {
+            if (!isCameraGone(err)) throw err
+            if (stale()) return
+            stream = await getStream()
           }
-          streamRef.current = null
+        } else {
+          stream = await getStream()
         }
-
-        const devices = await enumerateDevices()
-
-        // Check if this request is still the latest
-        if (thisRequestId !== requestIdRef.current) return
-
-        // If no deviceId specified, try to find Desk View
-        let targetDeviceId = deviceId
-        if (!targetDeviceId) {
-          const deskViewDevice = findDeskViewCamera(devices)
-          if (deskViewDevice) {
-            targetDeviceId = deskViewDevice.deviceId
-            setIsDeskViewDetected(true)
-          } else {
-            setIsDeskViewDetected(false)
-          }
-        }
-
-        const constraints: MediaStreamConstraints = {
-          video: {
-            width: { ideal: 1920 },
-            height: { ideal: 1440 },
-            // Prefer widest angle lens (zoom: 1 = no zoom = widest)
-            // @ts-expect-error - zoom is valid but not in TS types
-            zoom: { ideal: 1 },
-            // Try to disable face-tracking auto-focus (not all cameras support this)
-            focusMode: 'continuous',
-            ...(targetDeviceId
-              ? { deviceId: { exact: targetDeviceId } }
-              : { facingMode: { ideal: facingModeRef.current } }),
-          },
-          audio: false,
-        }
-
-        const stream = await navigator.mediaDevices.getUserMedia(constraints)
-
-        // Check again if this request is still the latest
-        if (thisRequestId !== requestIdRef.current) {
-          for (const track of stream.getTracks()) {
-            track.stop()
-          }
+        if (stale()) {
+          stopStream(stream)
           return
+        }
+
+        // 2. List, with labels now
+        const devices = await enumerateDevices()
+        if (stale()) {
+          stopStream(stream)
+          return
+        }
+
+        // 3. Switch to the camera that should be open, if another is
+        const choice = want.facing ? null : chooseCamera(devices, want)
+        if (choice && choice.deviceId !== streamDeviceId(stream)) {
+          stopStream(stream)
+          stream = await getStream(choice.deviceId)
+          if (stale()) {
+            stopStream(stream)
+            return
+          }
         }
 
         streamRef.current = stream
         setVideoStream(stream)
+        const opened = devices.find((d) => d.deviceId === streamDeviceId(stream)) ?? null
+        setCurrentDevice(opened)
+        setIsDeskViewDetected(opened !== null && isDeskViewDevice(opened))
 
-        // Find which device we got and check torch availability
+        // What to remember: the camera asked for by the person (its id brought up to date when
+        // found by its label; kept as asked while another stands in), else the one open
+        const asked =
+          want.byHand && !want.facing
+            ? ((want.deviceId ? devices.find((d) => d.deviceId === want.deviceId) : undefined) ??
+              (want.label ? devices.find((d) => d.label === want.label) : undefined))
+            : undefined
+        const pick: CameraPick | null = asked
+          ? { deviceId: asked.deviceId, label: asked.label, byHand: true }
+          : want.byHand && want.deviceId && !want.facing
+            ? { deviceId: want.deviceId, label: want.label ?? '', byHand: true }
+            : opened
+              ? { deviceId: opened.deviceId, label: opened.label, byHand: want.byHand }
+              : null
+        preferredRef.current = pick
+        setPreferred((prev) =>
+          prev &&
+          pick &&
+          prev.deviceId === pick.deviceId &&
+          prev.label === pick.label &&
+          prev.byHand === pick.byHand
+            ? prev
+            : pick
+        )
+
+        // Check torch availability
         const videoTrack = stream.getVideoTracks()[0]
         if (videoTrack) {
-          const settings = videoTrack.getSettings()
-          const matchingDevice = devices.find((d) => d.deviceId === settings.deviceId)
-          if (matchingDevice) {
-            setCurrentDevice(matchingDevice)
-            setIsDeskViewDetected(isDeskViewDevice(matchingDevice))
-          }
-
-          // Check torch availability
-          const torchAvailable = checkTorchAvailability(videoTrack)
-          setIsTorchAvailable(torchAvailable)
+          setIsTorchAvailable(checkTorchAvailability(videoTrack))
           setIsTorchOn(false)
         }
-
+        setError(null)
         setIsLoading(false)
       } catch (err) {
+        if (stale()) return
+        setIsLoading(false)
+        if (quiet) return
         console.error('[DeskViewCamera] Failed to access camera:', err)
         setError(err instanceof Error ? err.message : 'Failed to access camera')
-        setIsLoading(false)
+      } finally {
+        if (!stale()) openingRef.current = false
       }
     },
-    [enumerateDevices, findDeskViewCamera, isDeskViewDevice, checkTorchAvailability]
+    [enumerateDevices, getStream, checkTorchAvailability]
+  )
+
+  /**
+   * Request camera access
+   */
+  const requestCamera = useCallback(
+    (deviceId?: string, options: RequestCameraOptions = {}): Promise<void> =>
+      open({
+        deviceId,
+        label: options.label,
+        byHand: options.byHand ?? deviceId !== undefined,
+      }),
+    [open]
   )
 
   /**
@@ -218,47 +348,83 @@ export function useDeskViewCamera(): UseDeskViewCameraReturn {
    */
   const stopCamera = useCallback(() => {
     requestIdRef.current++
-
-    if (streamRef.current) {
-      for (const track of streamRef.current.getTracks()) {
-        track.stop()
-      }
-      streamRef.current = null
-    }
+    wantRef.current = null
+    openingRef.current = false
+    stopStream(streamRef.current)
+    streamRef.current = null
     setVideoStream(null)
     setCurrentDevice(null)
     setError(null)
+    setIsLoading(false)
     setIsTorchOn(false)
     setIsTorchAvailable(false)
   }, [])
 
+  /** The camera wanted, open again if its picture stopped */
+  const reopen = useCallback(() => {
+    const want = wantRef.current
+    if (!want || openingRef.current || !hasEnded(streamRef.current)) return
+    const pick = preferredRef.current
+    open(
+      pick && !want.facing
+        ? { deviceId: pick.deviceId, label: pick.label, byHand: pick.byHand }
+        : want,
+      true
+    )
+  }, [open])
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if (streamRef.current) {
-        for (const track of streamRef.current.getTracks()) {
-          track.stop()
-        }
-      }
+      wantRef.current = null
+      stopStream(streamRef.current)
     }
   }, [])
 
-  // Listen for device changes (e.g., iPhone connected/disconnected)
+  // The cameras changed (an iPhone or a USB camera came or went): list them again; open the
+  // camera again if its picture stopped; switch to the camera that should be open, if it came
   useEffect(() => {
     // Guard against SSR or unsupported environments
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices) {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.addEventListener) {
       return
     }
 
-    const handleDeviceChange = () => {
-      enumerateDevices()
+    const handleDeviceChange = async () => {
+      const devices = await enumerateDevices()
+      const want = wantRef.current
+      if (!want || openingRef.current) return
+      if (hasEnded(streamRef.current)) {
+        reopen()
+        return
+      }
+      if (want.facing) return
+      // The camera that should be open now: the person's camera come back, or a Desk View camera
+      // come when they chose none
+      const pick = preferredRef.current
+      const byHand = pick?.byHand ?? want.byHand
+      const target = chooseCamera(devices, pick ? { ...pick, byHand } : want)
+      const stream = streamRef.current
+      if (target && stream && target.deviceId !== streamDeviceId(stream)) {
+        open({ deviceId: target.deviceId, label: target.label, byHand })
+      }
     }
 
     navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange)
     return () => {
       navigator.mediaDevices.removeEventListener('devicechange', handleDeviceChange)
     }
-  }, [enumerateDevices])
+  }, [enumerateDevices, reopen, open])
+
+  // The page is shown again (a laptop woken, a tab come back to): open the camera again if its
+  // picture stopped meanwhile
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') reopen()
+    }
+    document.addEventListener('visibilitychange', handleVisible)
+    return () => document.removeEventListener('visibilitychange', handleVisible)
+  }, [reopen])
 
   /**
    * Flip between front and back camera
@@ -267,9 +433,9 @@ export function useDeskViewCamera(): UseDeskViewCameraReturn {
     const newFacingMode = facingMode === 'user' ? 'environment' : 'user'
     facingModeRef.current = newFacingMode
     setFacingMode(newFacingMode)
-    // Re-request camera with new facing mode (don't pass device ID to use facingMode)
-    await requestCamera()
-  }, [facingMode, requestCamera])
+    // Open by the new facing mode: the person's choice, so nothing switches after it
+    await open({ byHand: true, facing: true })
+  }, [facingMode, open])
 
   /**
    * Toggle torch on/off
@@ -294,11 +460,13 @@ export function useDeskViewCamera(): UseDeskViewCameraReturn {
     currentDevice,
     availableDevices,
     isDeskViewDetected,
+    preferred,
     facingMode,
     isTorchOn,
     isTorchAvailable,
     requestCamera,
     stopCamera,
+    reopen,
     enumerateDevices,
     flipCamera,
     toggleTorch,

@@ -24,6 +24,7 @@ import {
 } from '@/lib/vision/phonePipelineClient'
 import { cameraSettings, createLookTrialLog } from '@/lib/vision/phoneTrialLog'
 import { openTrialLog, TRIAL_LOG_ENABLED, type TrialLog } from '@/lib/vision/trialLog'
+import type { QuadCorners } from '@/types/vision'
 import type { RemoteCameraFrame } from './useRemoteCameraDesktop'
 
 export interface LocalAbacusFrames {
@@ -37,6 +38,22 @@ export interface LocalAbacusFrames {
   pipeline: PipelineChoice | null
   /** This stream's trial-log id (`desk-<time>`), for the reads' log too; null without a stream */
   trial: string | null
+  /** Where the abacus was found in the camera's whole picture, or null while it is not */
+  found: FoundOutline | null
+}
+
+/** The found abacus's corners, in the pixels of the camera's whole picture (width by height) */
+export interface FoundOutline {
+  corners: QuadCorners
+  width: number
+  height: number
+}
+
+function sameOutline(a: FoundOutline | null, b: FoundOutline | null): boolean {
+  if (a === null || b === null) return a === b
+  if (a.width !== b.width || a.height !== b.height) return false
+  const keys = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'] as const
+  return keys.every((k) => a.corners[k].x === b.corners[k].x && a.corners[k].y === b.corners[k].y)
 }
 
 export interface UseLocalAbacusFramesOptions {
@@ -54,6 +71,7 @@ export function useLocalAbacusFrames(
   const recorderRef = useRef<ReturnType<typeof createLookTrialLog> | null>(null)
 
   const [frame, setFrame] = useState<RemoteCameraFrame | null>(null)
+  const [found, setFound] = useState<FoundOutline | null>(null)
   const [ended, setEnded] = useState(false)
   const [pipeline, setPipeline] = useState<PipelineChoice | null>(null)
   const [trial, setTrial] = useState<string | null>(null)
@@ -90,6 +108,7 @@ export function useLocalAbacusFrames(
 
   useEffect(() => {
     setFrame(null)
+    setFound(null)
     setEnded(false)
     if (!stream) {
       setTrial(null)
@@ -139,8 +158,16 @@ export function useLocalAbacusFrames(
       send: () => 'cut',
       record: (result, grabMs) => recorderRef.current?.record(canvas, result, grabMs),
       apply: (result) => {
+        // The corners the frame is cut at (else the finder's hold), in the picture looked at
+        const corners = result.cut?.corners ?? result.held
+        const outline =
+          corners && canvas.width > 0
+            ? { corners, width: canvas.width, height: canvas.height }
+            : null
+        setFound((prev) => (sameOutline(prev, outline) ? prev : outline))
         if (!result.cut) setFrame(null)
-        else if (result.frame?.mode === 'cropped') setFrame({ ...result.frame, timestamp: Date.now() })
+        else if (result.frame?.mode === 'cropped')
+          setFrame({ ...result.frame, timestamp: Date.now() })
       },
     })
 
@@ -149,6 +176,7 @@ export function useLocalAbacusFrames(
     const onEnded = () => {
       loop.stop()
       setFrame(null)
+      setFound(null)
       setEnded(true)
     }
     if (track?.readyState === 'ended') onEnded()
@@ -172,5 +200,6 @@ export function useLocalAbacusFrames(
     latestAbacusFrame: frame,
     pipeline: stream ? pipeline : null,
     trial,
+    found: stream ? found : null,
   }
 }

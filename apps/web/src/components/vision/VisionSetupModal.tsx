@@ -75,7 +75,10 @@ export function VisionSetupModal() {
           onConfigurationChange={(config) => {
             // Save configuration to context as it changes
             if (config.cameraDeviceId !== undefined) {
-              setVisionCamera(config.cameraDeviceId)
+              setVisionCamera(config.cameraDeviceId, {
+                label: config.cameraLabel,
+                pickedByHand: config.cameraPickedByHand,
+              })
             }
             if (config.remoteCameraSessionId !== undefined) {
               setVisionRemoteSession(config.remoteCameraSessionId)
@@ -96,6 +99,11 @@ export function VisionSetupModal() {
           onToggleVision={handleToggleVision}
           onClearSettings={handleClearSettings}
           dragConstraintRef={constraintRef}
+          savedCamera={{
+            deviceId: visionConfig.cameraDeviceId,
+            label: visionConfig.cameraLabel,
+            byHand: visionConfig.cameraPickedByHand,
+          }}
         />
       </div>
     </div>
