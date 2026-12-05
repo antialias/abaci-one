@@ -336,18 +336,19 @@ test.describe('The practice shell (Gitea #51)', () => {
       const pad = page.locator(PAD_RIGHT)
       await expect(pad).toBeVisible()
 
-      // The mood box, the bar's rightmost, is the bar and not the pad
+      // The finish time, next to the bar's rightmost, is the bar and not the pad
+      await expect(page.locator('[data-element="session-eta"]')).toBeVisible({ timeout: 20_000 })
       const hit = await page.evaluate((padSelector) => {
         const bar = document.querySelector('[data-component="practice-sub-nav"]')!
-        const mood = document
-          .querySelector('[data-element="session-mood-indicator"]')!
+        const eta = document
+          .querySelector('[data-element="session-eta"]')!
           .getBoundingClientRect()
         const pad = document.querySelector(padSelector)!
-        const el = document.elementFromPoint(mood.left + mood.width / 2, mood.top + mood.height / 2)
+        const el = document.elementFromPoint(eta.left + eta.width / 2, eta.top + eta.height / 2)
         return { inBar: !!el && bar.contains(el), inPad: !!el && pad.contains(el) }
       }, PAD_RIGHT)
-      expect(hit.inPad, 'the mood box is not under the pad').toBe(false)
-      expect(hit.inBar, 'the mood box is the bar').toBe(true)
+      expect(hit.inPad, 'the finish time is not under the pad').toBe(false)
+      expect(hit.inBar, 'the finish time is the bar').toBe(true)
       const atInput = await shellLayout(page)
       expect(
         Math.abs(atInput.shellRight - 667),

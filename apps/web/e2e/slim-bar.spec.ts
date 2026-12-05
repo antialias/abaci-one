@@ -1,7 +1,7 @@
 /**
  * The live session's one slim bar (plan of record A41), at the sheet's sizes:
  * no site header, the shell at the top, one row in the sheet's order (the
- * kid's picture, ⏸ ▾, the dots, the mood face, ≡) at the sheet's height (52
+ * kid's picture, ⏸ ▾, the dots, the finish time (A45), ≡) at the sheet's height (52
  * on a phone upright, 46 sideways, 64 on a tablet), every icon button with an
  * aria-label, the kid's mark in the dots' window; the session controls' menu
  * and the site's menu open with the sheet's entries. Photographs each size and
@@ -43,9 +43,7 @@ function barLayout(page: Page) {
         .map((el) => el.getAttribute('data-element') ?? el.tagName.toLowerCase()),
       unlabelled: Array.from(row.querySelectorAll('button'))
         .filter(
-          (b) =>
-            b.dataset.element !== 'session-mood-indicator' &&
-            !b.closest('[data-component="session-progress-indicator"]')
+          (b) => !b.closest('[data-component="session-progress-indicator"]')
         )
         .filter((b) => !b.getAttribute('aria-label'))
         .map((b) => b.outerHTML.slice(0, 80)),
@@ -83,7 +81,7 @@ test.describe('The slim bar (A41)', () => {
         timeout: 20_000,
       })
       await expect(session).toHaveAttribute('data-phase', 'inputting', { timeout: 20_000 })
-      await expect(page.locator('[data-element="session-mood-indicator"]')).toBeVisible({
+      await expect(page.locator('[data-element="session-eta"]')).toBeVisible({
         timeout: 20_000,
       })
 
@@ -100,7 +98,7 @@ test.describe('The slim bar (A41)', () => {
             'student-avatar',
             'session-controls',
             'progress-indicator',
-            'session-mood-indicator',
+            'session-eta',
             'site-menu-trigger',
           ])
           expect(m.unlabelled, `${label}: icon buttons without an aria-label`).toEqual([])
