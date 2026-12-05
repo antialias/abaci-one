@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
     emit: vi.fn(),
     disconnect: vi.fn(),
   },
-  stream: {},
+  stream: { getVideoTracks: () => [] } as object,
   noop: () => {},
   /** The camera hook's state (each test may change it) */
   camera: { isLoading: false, error: null as string | null, isPermissionDenied: false },
@@ -611,7 +611,7 @@ describe('remote camera page: the phone token from the QR', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.spyOn(console, 'log').mockImplementation(() => {})
-    h.stream = {}
+    h.stream = { getVideoTracks: () => [] }
     h.camera = { isLoading: false, error: null, isPermissionDenied: false }
     h.video = document.createElement('video')
     Object.defineProperties(h.video, {
