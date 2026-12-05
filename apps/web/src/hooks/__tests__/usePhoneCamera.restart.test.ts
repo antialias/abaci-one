@@ -9,6 +9,7 @@ import { isStreamDead, usePhoneCamera } from '../usePhoneCamera'
 
 class FakeTrack extends EventTarget {
   readyState: 'live' | 'ended' = 'live'
+  muted = false
   stop = vi.fn(() => {
     this.readyState = 'ended'
   })
@@ -71,6 +72,13 @@ describe('isStreamDead', () => {
     stream.track.readyState = 'ended'
     expect(isStreamDead(stream)).toBe(true)
   })
+
+  it('counts a muted live track as dead only when asked to (on the page being shown)', () => {
+    const stream = fakeStream()
+    stream.track.muted = true
+    expect(isStreamDead(stream)).toBe(false)
+    expect(isStreamDead(stream, true)).toBe(true)
+  })
 })
 
 describe('usePhoneCamera restarts a dead camera', () => {
@@ -100,6 +108,25 @@ describe('usePhoneCamera restarts a dead camera', () => {
       setVisibility('visible')
     })
     expect(getUserMedia).toHaveBeenCalledTimes(2)
+  })
+
+  it('when iOS muted the track while hidden: on the page being shown, the old one stopped', async () => {
+    const { result } = await started()
+    const first = result.current.stream as unknown as { track: FakeTrack }
+
+    await act(async () => {
+      setVisibility('hidden')
+      first.track.muted = true
+      first.track.dispatchEvent(new Event('mute'))
+    })
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      setVisibility('visible')
+    })
+    expect(getUserMedia).toHaveBeenCalledTimes(2)
+    expect(first.track.stop).toHaveBeenCalled()
+    expect(result.current.stream).not.toBe(first)
   })
 
   it('not when the page is shown and the camera is still live', async () => {

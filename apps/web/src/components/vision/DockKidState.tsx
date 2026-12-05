@@ -8,24 +8,47 @@ import { css } from '../../../styled-system/css'
  *
  * - waiting: no phone yet (or the phone is there but has sent no picture)
  * - asleep: the phone was there and has gone (its screen slept, or it lost the connection)
- * - no-model: there is no reader to read the beads with
+ * - loading: the reader is still loading (a neutral wait, shown on every page load)
+ * - no-model: there is no reader to read the beads with (it is known to be none or unavailable)
  * - looking: pictures arrive, but the abacus or its columns are not found yet
  * - reading: the beads are being read
  * - tap: the desk camera waits for a tap before it asks for the camera
  */
-export type DockKidState = 'waiting' | 'asleep' | 'no-model' | 'looking' | 'reading' | 'tap'
+export type DockKidState =
+  | 'waiting'
+  | 'asleep'
+  | 'loading'
+  | 'no-model'
+  | 'looking'
+  | 'reading'
+  | 'tap'
+
+/**
+ * Where the reader (the bead classifier) stands: loaded; known to be none or unavailable (the
+ * last ask failed); or neither yet, still loading or not asked.
+ */
+export type ReaderState = 'loaded' | 'none' | 'loading'
+
+export function readerState(classifier: {
+  isModelLoaded: boolean
+  isModelUnavailable?: boolean
+}): ReaderState {
+  if (classifier.isModelLoaded) return 'loaded'
+  return classifier.isModelUnavailable ? 'none' : 'loading'
+}
 
 /** The phone path's state. A phone frame is read only once its columns are counted. */
 export function phoneDockState(input: {
   phoneConnected: boolean
   hasPicture: boolean
-  modelLoaded: boolean
+  reader: ReaderState
   hasAbacusFrame: boolean
   counted: boolean
 }): DockKidState {
   if (!input.phoneConnected) return 'asleep'
   if (!input.hasPicture) return 'waiting'
-  if (!input.modelLoaded) return 'no-model'
+  if (input.reader === 'none') return 'no-model'
+  if (input.reader === 'loading') return 'loading'
   if (!input.hasAbacusFrame || !input.counted) return 'looking'
   return 'reading'
 }
@@ -33,11 +56,12 @@ export function phoneDockState(input: {
 /** The desk camera's state. */
 export function deskDockState(input: {
   needsTap: boolean
-  modelLoaded: boolean
+  reader: ReaderState
   calibrated: boolean
 }): DockKidState {
   if (input.needsTap) return 'tap'
-  if (!input.modelLoaded) return 'no-model'
+  if (input.reader === 'none') return 'no-model'
+  if (input.reader === 'loading') return 'loading'
   if (!input.calibrated) return 'looking'
   return 'reading'
 }
@@ -45,6 +69,7 @@ export function deskDockState(input: {
 const PICTURES: Record<DockKidState, { icon: string; caption: string }> = {
   waiting: { icon: '📱', caption: 'Waiting for the phone' },
   asleep: { icon: '📱💤', caption: 'Phone asleep: wake it' },
+  loading: { icon: '⏳', caption: 'Getting ready' },
   'no-model': { icon: '🧮🚫', caption: 'No reader' },
   looking: { icon: '🔍🧮', caption: 'Looking for the abacus' },
   reading: { icon: '👀', caption: 'Reading' },
@@ -82,7 +107,8 @@ export function DockKidPicture({
         className={css({
           fontSize: size === 'big' ? '3xl' : 'md',
           lineHeight: 1,
-          animation: state === 'waiting' || state === 'looking' ? 'pulse' : undefined,
+          animation:
+            state === 'waiting' || state === 'looking' || state === 'loading' ? 'pulse' : undefined,
         })}
       >
         {picture.icon}

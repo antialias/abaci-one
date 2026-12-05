@@ -4,12 +4,19 @@
  */
 import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { DockKidPicture, type DockKidState, deskDockState, phoneDockState } from '../DockKidState'
+import {
+  DockKidPicture,
+  type DockKidState,
+  deskDockState,
+  phoneDockState,
+  type ReaderState,
+  readerState,
+} from '../DockKidState'
 
 const phone = {
   phoneConnected: true,
   hasPicture: true,
-  modelLoaded: true,
+  reader: 'loaded' as ReaderState,
   hasAbacusFrame: true,
   counted: true,
 }
@@ -19,7 +26,8 @@ describe('phoneDockState', () => {
     [{}, 'reading'],
     [{ counted: false }, 'looking'],
     [{ hasAbacusFrame: false, counted: false }, 'looking'],
-    [{ modelLoaded: false }, 'no-model'],
+    [{ reader: 'none' }, 'no-model'],
+    [{ reader: 'loading' }, 'loading'],
     [{ hasPicture: false, hasAbacusFrame: false }, 'waiting'],
     [{ phoneConnected: false }, 'asleep'],
   ])('%o is %s', (change, state) => {
@@ -28,13 +36,21 @@ describe('phoneDockState', () => {
 })
 
 describe('deskDockState', () => {
-  it('waits for a tap, then has no model, looks, reads', () => {
-    expect(deskDockState({ needsTap: true, modelLoaded: true, calibrated: true })).toBe('tap')
-    expect(deskDockState({ needsTap: false, modelLoaded: false, calibrated: true })).toBe(
-      'no-model'
-    )
-    expect(deskDockState({ needsTap: false, modelLoaded: true, calibrated: false })).toBe('looking')
-    expect(deskDockState({ needsTap: false, modelLoaded: true, calibrated: true })).toBe('reading')
+  it('waits for a tap, then loads or has no model, looks, reads', () => {
+    expect(deskDockState({ needsTap: true, reader: 'loaded', calibrated: true })).toBe('tap')
+    expect(deskDockState({ needsTap: false, reader: 'loading', calibrated: true })).toBe('loading')
+    expect(deskDockState({ needsTap: false, reader: 'none', calibrated: true })).toBe('no-model')
+    expect(deskDockState({ needsTap: false, reader: 'loaded', calibrated: false })).toBe('looking')
+    expect(deskDockState({ needsTap: false, reader: 'loaded', calibrated: true })).toBe('reading')
+  })
+})
+
+describe('readerState', () => {
+  it('is "none" only when the reader is known to be none or unavailable', () => {
+    expect(readerState({ isModelLoaded: true, isModelUnavailable: false })).toBe('loaded')
+    expect(readerState({ isModelLoaded: false, isModelUnavailable: false })).toBe('loading')
+    expect(readerState({ isModelLoaded: false })).toBe('loading')
+    expect(readerState({ isModelLoaded: false, isModelUnavailable: true })).toBe('none')
   })
 })
 
@@ -42,6 +58,7 @@ describe('DockKidPicture', () => {
   it.each<DockKidState>([
     'waiting',
     'asleep',
+    'loading',
     'no-model',
     'looking',
     'reading',

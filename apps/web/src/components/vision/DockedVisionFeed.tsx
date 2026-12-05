@@ -15,7 +15,7 @@ import {
   isCountedFrame,
 } from '@/lib/vision/frameColumns'
 import { digitsToNumber, processPhoneFrame, processVideoFrame } from '@/lib/vision/frameProcessor'
-import { DockKidPicture, deskDockState, phoneDockState } from './DockKidState'
+import { DockKidPicture, deskDockState, phoneDockState, readerState } from './DockKidState'
 import { VisionCameraFeed } from './VisionCameraFeed'
 import { css } from '../../../styled-system/css'
 
@@ -47,6 +47,7 @@ export function DockedVisionFeed({
     setVisionEnabled,
     setVisionCalibration,
     setVisionCameraSource,
+    setVisionRemoteSession,
     setVisionMirrorMode,
     openVisionSetup,
     emitVisionFrame,
@@ -125,6 +126,7 @@ export function DockedVisionFeed({
     latestAbacusFrame: remoteAbacusFrame,
     subscribe: remoteSubscribe,
     unsubscribe: remoteUnsubscribe,
+    expiredSessionId: remoteExpiredSessionId,
   } = useRemoteCameraDesktop()
   const { read: trialRead, stable: trialStable } = useDeskTrialLog(
     isRemoteCamera ? visionConfig.remoteCameraSessionId : null
@@ -188,6 +190,12 @@ export function DockedVisionFeed({
       } catch (err) {
         if (cancelled) return
         console.error('[DockedVisionFeed] Failed to start camera:', err)
+        if (isCameraGone(err)) {
+          // The remembered camera is not there any more (unplugged, another laptop): turn vision
+          // off so the kid gets the on-screen abacus back rather than a broken camera box
+          setVisionEnabled(false)
+          return
+        }
         setError('Failed to access camera')
         setIsLoading(false)
       }
@@ -198,7 +206,13 @@ export function DockedVisionFeed({
     return () => {
       cancelled = true
     }
-  }, [visionConfig.enabled, isLocalCamera, visionConfig.cameraDeviceId, deskCameraAllowed])
+  }, [
+    visionConfig.enabled,
+    isLocalCamera,
+    visionConfig.cameraDeviceId,
+    deskCameraAllowed,
+    setVisionEnabled,
+  ])
 
   // Stop camera when stream changes or component unmounts
   useEffect(() => {
@@ -235,6 +249,15 @@ export function DockedVisionFeed({
     remoteSubscribe,
     remoteUnsubscribe,
   ])
+
+  // The server says the pairing is gone (expired or invalid): forget it, so setup is incomplete,
+  // this dock goes away and the kid gets the on-screen abacus back. A grown-up pairs again from
+  // setup.
+  useEffect(() => {
+    if (remoteExpiredSessionId && remoteExpiredSessionId === visionConfig.remoteCameraSessionId) {
+      setVisionRemoteSession(null)
+    }
+  }, [remoteExpiredSessionId, visionConfig.remoteCameraSessionId, setVisionRemoteSession])
 
   // Update loading state when remote camera connects
   useEffect(() => {
@@ -515,18 +538,20 @@ export function DockedVisionFeed({
     emitVisionFrame,
   ])
 
-  // What the kid sees the camera doing (a picture each; see DockKidState)
+  // What the kid sees the camera doing (a picture each; see DockKidState). "No reader" only once
+  // the reader is known to be none or unavailable, not while it loads.
+  const reader = readerState(classifier)
   const kidState = isRemoteCamera
     ? phoneDockState({
         phoneConnected: remoteIsPhoneConnected,
         hasPicture: remoteShownFrame !== null,
-        modelLoaded: isModelLoaded,
+        reader,
         hasAbacusFrame: remoteAbacusFrame !== null,
         counted: remoteAbacusFrame !== null && isCountedFrame(remoteAbacusFrame),
       })
     : deskDockState({
         needsTap: deskNeedsTap,
-        modelLoaded: isModelLoaded,
+        reader,
         calibrated: visionConfig.calibration !== null,
       })
 
@@ -1016,9 +1041,9 @@ export function DockedVisionFeed({
             minWidth: 0,
           })}
         >
-          {classifier.isLoading ? (
-            <span className={css({ fontSize: 'xs', color: 'yellow.400' })}>⏳</span>
-          ) : !classifier.isModelLoaded ? (
+          {reader === 'loading' ? (
+            <DockKidPicture state="loading" size="small" />
+          ) : reader === 'none' ? (
             <DockKidPicture state="no-model" size="small" />
           ) : (
             <>
@@ -1310,4 +1335,15 @@ async function cameraPermissionGranted(): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/**
+ * Whether getUserMedia failed because the asked-for camera is not there (unplugged, or the
+ * remembered device id belongs to another machine), as opposed to a denial or a busy camera.
+ */
+export function isCameraGone(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name
+  return (
+    name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'DevicesNotFoundError'
+  )
 }

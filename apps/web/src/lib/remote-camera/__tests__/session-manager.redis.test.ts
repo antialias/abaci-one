@@ -15,6 +15,21 @@ const redis = {
     return 'OK'
   }),
   del: vi.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
+  /** The compare-and-set script: write only if the key still holds what was read */
+  eval: vi.fn(
+    async (
+      _script: string,
+      _keys: number,
+      key: string,
+      expected: string,
+      ttl: string,
+      next: string
+    ) => {
+      if (store.get(key)?.value !== expected) return 0
+      store.set(key, { value: next, ttl: Number(ttl) })
+      return 1
+    }
+  ),
 }
 
 vi.mock('../../redis', () => ({ getRedisClient: () => redis }))
@@ -58,13 +73,51 @@ describe('remote camera sessions on Redis', () => {
     const t0 = new Date('2026-12-05T10:00:00Z').getTime()
     vi.setSystemTime(t0)
     const session = await createRemoteCameraSession()
-    redis.setex.mockClear()
+    redis.eval.mockClear()
 
     for (let i = 0; i < 50; i++) {
       vi.setSystemTime(t0 + i * 100) // 10 fps for 5 s
       await renewRemoteCameraSessionOnFrame(session.id)
     }
-    expect(redis.setex).toHaveBeenCalledTimes(1)
+    expect(redis.eval).toHaveBeenCalledTimes(1)
+  })
+
+  it('a frame renewal does not write "connected" back over a disconnect made meanwhile', async () => {
+    const t0 = new Date('2026-12-05T10:00:00Z').getTime()
+    vi.setSystemTime(t0)
+    const session = await createRemoteCameraSession()
+    await markPhoneConnected(session.id, 'phone-socket')
+
+    // The renewal reads the session; before it writes, the phone disconnects
+    const read = redis.get.getMockImplementation()!
+    redis.get.mockImplementationOnce(async (k: string) => {
+      const before = await read(k)
+      await markPhoneDisconnected(session.id, 'phone-socket')
+      return before
+    })
+    vi.setSystemTime(t0 + 5 * 60 * 1000)
+    expect(await renewRemoteCameraSessionOnFrame(session.id)).toBe(false) // skipped
+    const stored = await getRemoteCameraSession(session.id)
+    expect(stored?.phoneConnected).toBe(false)
+  })
+
+  it('a disconnect that lost a race is done again on the session as it is now', async () => {
+    const t0 = new Date('2026-12-05T10:00:00Z').getTime()
+    vi.setSystemTime(t0)
+    const session = await createRemoteCameraSession()
+    await markPhoneConnected(session.id, 'phone-socket')
+    resetFrameRenewals()
+
+    // The disconnect reads; a frame's renewal writes before it does
+    const read = redis.get.getMockImplementation()!
+    redis.get.mockImplementationOnce(async (k: string) => {
+      const before = await read(k)
+      vi.setSystemTime(t0 + 1000)
+      await renewRemoteCameraSessionOnFrame(session.id)
+      return before
+    })
+    expect(await markPhoneDisconnected(session.id, 'phone-socket')).toBe('marked')
+    expect((await getRemoteCameraSession(session.id))?.phoneConnected).toBe(false)
   })
 
   it('a disconnect keeps the remaining TTL', async () => {

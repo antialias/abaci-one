@@ -110,7 +110,7 @@ describe('Remote Camera Session Manager', () => {
 
       const result = await markPhoneDisconnected(session.id)
 
-      expect(result).toBe(true)
+      expect(result).toBe('marked')
       const updated = await getRemoteCameraSession(session.id)
       expect(updated?.phoneConnected).toBe(false)
     })
@@ -147,7 +147,22 @@ describe('Remote Camera Session Manager', () => {
 
     it('should return false for non-existent session', async () => {
       expect(await markPhoneConnected('non-existent')).toBe(false)
-      expect(await markPhoneDisconnected('non-existent')).toBe(false)
+      expect(await markPhoneDisconnected('non-existent')).toBe('gone')
+    })
+
+    it("only the phone's current socket marks it gone: an old socket's late disconnect does not", async () => {
+      const session = await createRemoteCameraSession()
+      await markPhoneConnected(session.id, 'old-socket')
+      await markPhoneConnected(session.id, 'new-socket')
+
+      expect(await markPhoneDisconnected(session.id, 'old-socket')).toBe('other-socket')
+      let stored = await getRemoteCameraSession(session.id)
+      expect(stored).toMatchObject({ phoneConnected: true, phoneSocketId: 'new-socket' })
+
+      expect(await markPhoneDisconnected(session.id, 'new-socket')).toBe('marked')
+      stored = await getRemoteCameraSession(session.id)
+      expect(stored?.phoneConnected).toBe(false)
+      expect(stored?.phoneSocketId).toBeUndefined()
     })
   })
   describe('sliding expiry', () => {

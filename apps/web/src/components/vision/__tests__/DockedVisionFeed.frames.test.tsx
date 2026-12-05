@@ -37,6 +37,7 @@ const h = vi.hoisted(() => ({
   },
   classifier: {
     isModelLoaded: true,
+    isModelUnavailable: false,
     preload: () => {},
     classifyColumns: () => Promise.resolve(null),
   },
@@ -346,6 +347,7 @@ describe('DockedVisionFeed: what the kid sees, without words', () => {
 
   afterEach(() => {
     h.classifier.isModelLoaded = true
+    h.classifier.isModelUnavailable = false
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -372,9 +374,18 @@ describe('DockedVisionFeed: what the kid sees, without words', () => {
 
   it('no reader: the no-model picture', () => {
     h.classifier.isModelLoaded = false
+    h.classifier.isModelUnavailable = true
     const next = mount(cropped('abacus-0', 800))
     next(cropped('abacus-1', 1000))
     expect(kidState()).toBe('no-model')
     expect(h.processPhoneFrame).not.toHaveBeenCalled()
+  })
+
+  it('the reader still loading: a neutral wait, not the no-reader picture', () => {
+    h.classifier.isModelLoaded = false
+    const next = mount(cropped('abacus-0', 800))
+    next(cropped('abacus-1', 1000))
+    expect(kidState()).toBe('loading')
+    expect(document.querySelector('[data-kid-state="no-model"]')).toBeNull()
   })
 })

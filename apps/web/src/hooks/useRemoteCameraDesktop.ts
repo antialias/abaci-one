@@ -103,6 +103,12 @@ interface UseRemoteCameraDesktopReturn {
   error: string | null
   /** Current session ID (null if not subscribed) */
   currentSessionId: string | null
+  /**
+   * The last session the server said is invalid or expired (null: none). The pairing is gone:
+   * whoever keeps that session id (the vision config) should forget it, so setup is incomplete
+   * and a grown-up pairs again.
+   */
+  expiredSessionId: string | null
   /** Whether actively trying to reconnect */
   isReconnecting: boolean
   /** Subscribe to receive frames for a session */
@@ -144,6 +150,7 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
   const [error, setError] = useState<string | null>(null)
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null)
   const [isReconnecting, setIsReconnecting] = useState(false)
+  const [expiredSessionId, setExpiredSessionId] = useState<string | null>(null)
 
   // Refs for values needed in callbacks
   const currentSessionIdRef = useRef<string | null>(null)
@@ -276,6 +283,7 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
       // If session is invalid/expired, clear the persisted session
       if (errorMsg.includes('Invalid') || errorMsg.includes('expired')) {
         console.log('[RemoteCameraDesktop] Session invalid, clearing persisted session')
+        if (currentSessionIdRef.current) setExpiredSessionId(currentSessionIdRef.current)
         persistSessionId(null)
         setCurrentSessionId(null)
         currentSessionIdRef.current = null
@@ -452,6 +460,7 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
     isTorchAvailable,
     error,
     currentSessionId,
+    expiredSessionId,
     isReconnecting,
     subscribe,
     unsubscribe,

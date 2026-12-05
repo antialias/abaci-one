@@ -23,7 +23,10 @@ import type { SessionPart, SessionPlan } from '@/db/schema/session-plans'
 import { createRoom } from '@/lib/arcade/room-manager'
 import { addRoomMember } from '@/lib/arcade/room-membership'
 import { createGuestToken, GUEST_COOKIE_NAME } from '@/lib/guest-token'
-import { createRemoteCameraSession } from '@/lib/remote-camera/session-manager'
+import {
+  createRemoteCameraSession,
+  getRemoteCameraSession,
+} from '@/lib/remote-camera/session-manager'
 import { createSessionShare } from '@/lib/session-share'
 import { VisionRecorder } from '@/lib/vision/recording'
 import { fixtureParts } from './fixtures/session-report'
@@ -605,6 +608,92 @@ describe('PR 2: the rooms and relays that had no check', () => {
       }
       kid.emit('vision-frame', visionFrame)
       expect(await relayed).toEqual(visionFrame)
+    })
+  })
+
+  describe('the remote-camera pairing', () => {
+    const phoneCookie = async () => `${GUEST_COOKIE_NAME}=${await createGuestToken('phone-sid')}`
+    const frame = (sessionId: string, imageData: string) => ({
+      sessionId,
+      imageData,
+      timestamp: Date.now(),
+      mode: 'cropped',
+    })
+
+    it('a phone that left (its screen hidden) and joins again is back in the room, connected', async () => {
+      const camera = await createRemoteCameraSession()
+      const kid = await client(await cookieFor('parent-a'))
+      kid.emit('remote-camera:subscribe', { sessionId: camera.id })
+      await joined(kid, `remote-camera:${camera.id}`)
+      const phone = await client(await phoneCookie())
+      const connected = next(kid, 'remote-camera:connected', 5000)
+      phone.emit('remote-camera:join', { sessionId: camera.id })
+      expect(await connected).toMatchObject({ phoneConnected: true })
+
+      const gone = next(kid, 'remote-camera:disconnected', 5000)
+      phone.emit('remote-camera:leave', { sessionId: camera.id })
+      expect(await gone).toMatchObject({ phoneConnected: false })
+      expect((await roomsOf(phone)).has(`remote-camera:${camera.id}`)).toBe(false)
+      expect((await getRemoteCameraSession(camera.id))?.phoneConnected).toBe(false)
+
+      const back = next(kid, 'remote-camera:connected', 5000)
+      phone.emit('remote-camera:join', { sessionId: camera.id })
+      expect(await back).toMatchObject({ phoneConnected: true })
+      await joined(phone, `remote-camera:${camera.id}`)
+      expect((await getRemoteCameraSession(camera.id))?.phoneConnected).toBe(true)
+      const relayed = next(kid, 'remote-camera:frame', 5000)
+      phone.emit('remote-camera:frame', frame(camera.id, 'data:image/jpeg;base64,BACK'))
+      expect(await relayed).toMatchObject({ imageData: 'data:image/jpeg;base64,BACK' })
+    })
+
+    it("the kid's screen subscribing renews the pairing's expiry", async () => {
+      const camera = await createRemoteCameraSession()
+      // In memory (no Redis here) the stored session is this object: bring its end close
+      const stored = (await getRemoteCameraSession(camera.id))!
+      const soon = Date.now() + 60 * 60 * 1000
+      stored.expiresAt = new Date(soon).toISOString()
+
+      const kid = await client(await cookieFor('parent-a'))
+      kid.emit('remote-camera:subscribe', { sessionId: camera.id })
+      await joined(kid, `remote-camera:${camera.id}`)
+      const renewed = await getRemoteCameraSession(camera.id)
+      expect(new Date(renewed!.expiresAt).getTime()).toBeGreaterThan(soon + 22 * 60 * 60 * 1000)
+    })
+
+    it('an old socket of the phone closing late does not mark the streaming phone gone', async () => {
+      const camera = await createRemoteCameraSession()
+      const kid = await client(await cookieFor('parent-a'))
+      kid.emit('remote-camera:subscribe', { sessionId: camera.id })
+      await joined(kid, `remote-camera:${camera.id}`)
+      const gone = collect(kid, 'remote-camera:disconnected')
+
+      const oldPhone = await client(await phoneCookie())
+      oldPhone.emit('remote-camera:join', { sessionId: camera.id })
+      await joined(oldPhone, `remote-camera:${camera.id}`)
+      // The phone reconnects on a new socket before the old one is closed
+      const newPhone = await client(await phoneCookie())
+      newPhone.emit('remote-camera:join', { sessionId: camera.id })
+      await joined(newPhone, `remote-camera:${camera.id}`)
+
+      const oldId = oldPhone.id
+      oldPhone.disconnect()
+      // Gone from the server (its disconnect handled), then a round trip on the others
+      await vi.waitFor(
+        async () => expect((await roomsOf({ id: oldId } as typeof oldPhone)).size).toBe(0),
+        { timeout: 5000 }
+      )
+      await settled(kid)
+      expect(gone).toEqual([])
+      expect((await getRemoteCameraSession(camera.id))?.phoneConnected).toBe(true)
+      const relayed = next(kid, 'remote-camera:frame', 5000)
+      newPhone.emit('remote-camera:frame', frame(camera.id, 'data:image/jpeg;base64,LIVE'))
+      expect(await relayed).toMatchObject({ imageData: 'data:image/jpeg;base64,LIVE' })
+
+      // The current socket's own leave still marks it gone
+      const left = next(kid, 'remote-camera:disconnected', 5000)
+      newPhone.emit('remote-camera:leave', { sessionId: camera.id })
+      expect(await left).toMatchObject({ phoneConnected: false })
+      expect(gone).toHaveLength(1)
     })
   })
 

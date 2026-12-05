@@ -23,6 +23,8 @@ const h = vi.hoisted(() => ({
   processVideoFrame: vi.fn(),
   /** Whether the trained column reader is loaded */
   modelLoaded: true,
+  setVisionEnabled: vi.fn(),
+  setVisionRemoteSession: vi.fn(),
 }))
 
 vi.mock('socket.io-client', () => ({ io: () => h.socket }))
@@ -37,7 +39,8 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
       showMirrorMode: false,
     },
     setDockedValue: h.noop,
-    setVisionEnabled: h.noop,
+    setVisionEnabled: h.setVisionEnabled,
+    setVisionRemoteSession: h.setVisionRemoteSession,
     setVisionCalibration: h.noop,
     setVisionCameraSource: h.noop,
     setVisionMirrorMode: h.noop,
@@ -415,5 +418,60 @@ describe('setup screen without a trained reader', () => {
     for (let i = 0; i < 3; i++) await send(crop(572))
     expect(reads()).toBe(0)
     expect(acceptedValues()).toEqual([])
+  })
+})
+
+describe('docked feed: a pairing that is gone', () => {
+  it('forgets the session when the server says it is invalid or expired', async () => {
+    await open(places[0].ui(4))
+    await act(async () => {
+      emitToLaptop('remote-camera:error', { error: 'Invalid or expired session' })
+    })
+    // Setup is then incomplete: the dock goes away and the on-screen abacus comes back
+    expect(h.setVisionRemoteSession).toHaveBeenCalledWith(null)
+    expect(h.setVisionEnabled).not.toHaveBeenCalled()
+  })
+
+  it('keeps the session on any other error', async () => {
+    await open(places[0].ui(4))
+    await act(async () => {
+      emitToLaptop('remote-camera:error', { error: 'Failed to subscribe' })
+    })
+    expect(h.setVisionRemoteSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('docked feed: a remembered desk camera that is gone', () => {
+  function deskCamera(error: { name: string }) {
+    h.source = 'local'
+    h.processVideoFrame.mockImplementation(() => [])
+    const getUserMedia = vi.fn(async () => {
+      throw Object.assign(new Error(error.name), error)
+    })
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      mediaDevices: { getUserMedia },
+      permissions: { query: async () => ({ state: 'granted' }) },
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    return getUserMedia
+  }
+
+  it.each([
+    'NotFoundError',
+    'OverconstrainedError',
+  ])('turns vision off on %s, so the kid gets the abacus back', async (name) => {
+    const getUserMedia = deskCamera({ name })
+    await open(places[0].ui(4))
+    await act(async () => {})
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
+    expect(h.setVisionEnabled).toHaveBeenCalledWith(false)
+  })
+
+  it('leaves vision on for a camera that is there but busy', async () => {
+    deskCamera({ name: 'NotReadableError' })
+    await open(places[0].ui(4))
+    await act(async () => {})
+    expect(h.setVisionEnabled).not.toHaveBeenCalled()
   })
 })

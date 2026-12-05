@@ -41,11 +41,19 @@ export interface UsePhoneCameraReturn {
   setTorch: (on: boolean) => Promise<void>
 }
 
-/** True when there is no stream or its video track has ended (the phone slept, the OS took it) */
-export function isStreamDead(stream: MediaStream | null): boolean {
+/**
+ * True when there is no stream or its video track has ended (the phone slept, the OS took it).
+ * With `mutedIsDead`, a muted track counts too: iOS may mute the camera's track while the page is
+ * hidden rather than end it, and a track still muted once the page is shown again gives no
+ * pictures. (Asked only when the page is shown, never on a timer.)
+ */
+export function isStreamDead(stream: MediaStream | null, mutedIsDead = false): boolean {
   if (!stream) return true
   const tracks = stream.getVideoTracks()
-  return tracks.length === 0 || tracks.every((track) => track.readyState === 'ended')
+  return (
+    tracks.length === 0 ||
+    tracks.every((track) => track.readyState === 'ended' || (mutedIsDead && track.muted))
+  )
 }
 
 /**
@@ -140,9 +148,10 @@ export function usePhoneCamera(options: UsePhoneCameraOptions = {}): UsePhoneCam
       setError(null)
 
       try {
-        // Stop any existing stream
-        if (stream) {
-          stream.getTracks().forEach((track) => track.stop())
+        // Stop any existing stream (the ref: a restart may come from an event between renders)
+        const previous = streamRef.current ?? stream
+        if (previous) {
+          previous.getTracks().forEach((track) => track.stop())
         }
 
         // Request camera with specified facing mode
@@ -261,15 +270,19 @@ export function usePhoneCamera(options: UsePhoneCameraOptions = {}): UsePhoneCam
 
   /**
    * Bring the camera back when its track is dead and the page is shown: after the phone slept or
-   * another app took the camera. Never after a permission denial (that waits for start()).
+   * another app took the camera. Never after a permission denial (that waits for start()). On the
+   * page being shown, a muted track counts as dead too (`mutedIsDead`).
    */
-  const restartIfDead = useCallback(() => {
-    if (!isMountedRef.current || !wantedRef.current) return
-    if (loadingRef.current || deniedRef.current) return
-    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
-    if (!isStreamDead(streamRef.current)) return
-    void startCamera(facingModeRef.current)
-  }, [startCamera])
+  const restartIfDead = useCallback(
+    (mutedIsDead = false) => {
+      if (!isMountedRef.current || !wantedRef.current) return
+      if (loadingRef.current || deniedRef.current) return
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      if (!isStreamDead(streamRef.current, mutedIsDead)) return
+      void startCamera(facingModeRef.current)
+    },
+    [startCamera]
+  )
   const restartIfDeadRef = useRef(restartIfDead)
   useEffect(() => {
     restartIfDeadRef.current = restartIfDead
@@ -285,10 +298,11 @@ export function usePhoneCamera(options: UsePhoneCameraOptions = {}): UsePhoneCam
     return () => track.removeEventListener('ended', onEnded)
   }, [stream])
 
-  // The page shown again (the phone woke, the tab came back): restart a dead camera
+  // The page shown again (the phone woke, the tab came back): restart a dead camera, or one whose
+  // track iOS left muted
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') restartIfDeadRef.current()
+      if (document.visibilityState === 'visible') restartIfDeadRef.current(true)
     }
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)

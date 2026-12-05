@@ -23,6 +23,7 @@ import {
 } from './columnCounter'
 import type { Pixels } from './cvPort'
 import { loadSorobanDepth, type SorobanDepth } from './sorobanCut'
+import { createRetryingLoader } from './retryingLoader'
 import { loadTensorFlowWebgl } from './tensorflowWebgl'
 
 type Tensor = import('@tensorflow/tfjs').Tensor
@@ -38,25 +39,16 @@ export interface LoadedColumnCounter {
 
 const activeModel = createActiveModelSource('column-counter')
 
-let loaded: LoadedColumnCounter | null = null
-let loading: Promise<LoadedColumnCounter | null> | null = null
-/** No counter is served, or it can't run here (remembered for the life of the page) */
-let none = false
-
 async function load(): Promise<LoadedColumnCounter | null> {
   const lookup = await activeModel.lookup()
-  if (lookup.kind === 'none') {
-    none = true
-    return null
-  }
-  if (lookup.kind === 'unavailable') return null // asked again (at most every 30 s) when next wanted
+  if (lookup.kind !== 'active') return null // none served, or the store can't be reached
   const { model } = lookup
   // counter.json: a missing one is c1; one this page can't run is no counter
   let specResponse: Response
   try {
     specResponse = await fetch(model.fileUrl('counter.json'))
   } catch {
-    return null // asked again (at most every 30 s) when next wanted
+    return null
   }
   let spec = COUNTER_C1
   if (specResponse.ok) {
@@ -66,12 +58,11 @@ async function load(): Promise<LoadedColumnCounter | null> {
         '[ColumnCounter] The served counter names classes this page cannot read:',
         model.id
       )
-      none = true
       return null
     }
     spec = parsed
   } else if (specResponse.status !== 404) {
-    return null // asked again (at most every 30 s) when next wanted
+    return null
   }
   const reader = await loadSorobanDepth()
   if (!reader) return null // the reader's folder could not be asked: asked again later
@@ -88,7 +79,6 @@ async function load(): Promise<LoadedColumnCounter | null> {
       shape
     )
     graph.dispose()
-    none = true
     return null
   }
   console.log(`[ColumnCounter] ${model.id} loaded in ${Math.round(performance.now() - started)} ms`)
@@ -114,35 +104,29 @@ async function load(): Promise<LoadedColumnCounter | null> {
       model.id
     )
     graph.dispose()
-    none = true
     return null
   }
   return { id: model.id, net, spec, depth }
 }
 
+const loader = createRetryingLoader<LoadedColumnCounter>(load, (error) => {
+  console.error('[ColumnCounter] Could not load the counter; asked again later:', error)
+})
+
 /**
  * The served counter, loaded once; null while none is served or it could not be loaded. "None
- * served", an unusable model and a failed load are remembered for the page's life; a store that
- * can't be reached is asked again (at most every 30 s) when next wanted.
+ * served", an unusable model, a store that can't be reached and a failed load (no WebGL, a
+ * network blip) are each remembered for RETRY_AFTER_FAILURE_MS, and the next ask after that
+ * loads again (retryingLoader.ts), so a counter that failed once comes back without a page load.
  */
-export async function loadColumnCounter(): Promise<LoadedColumnCounter | null> {
-  if (loaded) return loaded
-  if (none) return null
-  loading ??= load()
-    .then((counter) => {
-      loaded = counter
-      return counter
-    })
-    .catch((error) => {
-      // Not tried again on this page: the page goes on without counting (the laptop's setting)
-      console.error('[ColumnCounter] Could not load the counter; going on without it:', error)
-      none = true
-      return null
-    })
-    .finally(() => {
-      loading = null
-    })
-  return loading
+export function loadColumnCounter(): Promise<LoadedColumnCounter | null> {
+  return loader.get()
+}
+
+/** Forget the loaded counter and any failure (tests) */
+export function resetColumnCounterForTests() {
+  loader.reset()
+  activeModel.reset()
 }
 
 /** Count the columns at these corners in one picture (RGBA) with a loaded counter */

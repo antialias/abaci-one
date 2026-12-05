@@ -1400,8 +1400,9 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           return
         }
 
-        // Mark phone as connected
-        await markPhoneConnected(sessionId)
+        // Mark phone as connected, on this socket: from now on only this socket's leave or
+        // disconnect marks it gone (an older socket of the same phone may close late)
+        await markPhoneConnected(sessionId, socket.id)
 
         // Join the session room
         await socket.join(`remote-camera:${sessionId}`)
@@ -1545,10 +1546,10 @@ export function initializeSocketServer(httpServer: HTTPServer) {
       try {
         await socket.leave(`remote-camera:${sessionId}`)
 
-        // If this was the phone, mark as disconnected
+        // If this was the phone, mark as disconnected (if it is still the phone's current socket)
         if (socket.data.remoteCameraSessionId === sessionId) {
-          await markPhoneDisconnected(sessionId)
           socket.data.remoteCameraSessionId = undefined
+          if ((await markPhoneDisconnected(sessionId, socket.id)) === 'other-socket') return
 
           console.log(`📱 Phone left remote camera session: ${sessionId}`)
 
@@ -1644,12 +1645,22 @@ export function initializeSocketServer(httpServer: HTTPServer) {
       // Handle remote camera cleanup on disconnect
       const remoteCameraSessionId = socket.data.remoteCameraSessionId as string | undefined
       if (remoteCameraSessionId) {
-        // Fire-and-forget async cleanup (don't block disconnect handling)
-        void markPhoneDisconnected(remoteCameraSessionId)
-        io!.to(`remote-camera:${remoteCameraSessionId}`).emit('remote-camera:disconnected', {
-          phoneConnected: false,
-        })
-        console.log(`📱 Phone disconnected from remote camera session: ${remoteCameraSessionId}`)
+        // Fire-and-forget async cleanup (don't block disconnect handling). Only the phone's
+        // current socket marks it gone: a late disconnect of an older socket of the same phone
+        // must not show a streaming phone as asleep.
+        markPhoneDisconnected(remoteCameraSessionId, socket.id)
+          .then((result) => {
+            if (result === 'other-socket') return
+            io!.to(`remote-camera:${remoteCameraSessionId}`).emit('remote-camera:disconnected', {
+              phoneConnected: false,
+            })
+            console.log(
+              `📱 Phone disconnected from remote camera session: ${remoteCameraSessionId}`
+            )
+          })
+          .catch((error) => {
+            console.error('Error marking the remote camera phone disconnected:', error)
+          })
       }
       // Don't delete session on disconnect - it persists across devices
     })
