@@ -2,7 +2,8 @@
  * What the phone's camera page sends and draws, with the real
  * useRemoteCameraPhone and the real frame-finder hold. The camera, frame
  * finder, column counter, cutter and socket are fakes; step() plays one
- * video frame and lets the look and the finder's run finish.
+ * video frame and lets the look and the finder's run finish. The pipeline
+ * client is a fake that says it chose the worker and looks in the page.
  */
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
@@ -34,6 +35,16 @@ const h = vi.hoisted(() => ({
   counterLoads: [] as unknown[],
   counterAsks: 0,
   runCounter: vi.fn(),
+  /** The fake pipeline client: where it says the look runs, its fallback hook, its closes */
+  choice: { pipeline: 'worker', reason: 'ready' } as {
+    pipeline: 'worker' | 'page'
+    reason: string
+  },
+  onFallback: undefined as undefined | ((c: { pipeline: 'page'; reason: string }) => void),
+  clients: 0,
+  closes: 0,
+  /** The trial log's lines */
+  logLines: [] as Record<string, unknown>[],
 }))
 
 vi.mock('next/navigation', () => ({ useParams: () => ({ sessionId: 'camera-session' }) }))
@@ -73,6 +84,34 @@ vi.mock('@/lib/vision/frameFinderNets', () => {
     },
   }
 })
+vi.mock('@/lib/vision/phonePipelineClient', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/vision/phonePipelineClient')>()
+  return {
+    ...real,
+    createPhonePipelineClient: (options: { onFallback?: typeof h.onFallback } = {}) => {
+      h.clients += 1
+      h.onFallback = options.onFallback
+      const page = real.createPagePhonePipeline()
+      return {
+        chosen: Promise.resolve(h.choice),
+        look: page.look,
+        close: () => {
+          h.closes += 1
+        },
+      }
+    },
+  }
+})
+vi.mock('@/lib/vision/trialLog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/vision/trialLog')>()),
+  TRIAL_LOG_ENABLED: true,
+  openTrialLog: () => ({
+    line: (l: Record<string, unknown>) => h.logLines.push(l),
+    frame: () => {},
+    close: () => {},
+  }),
+  canvasToJpegBase64: async () => 'picture',
+}))
 vi.mock('@/lib/vision/columnCounterNets', () => ({
   loadColumnCounter: async () => {
     h.counterAsks += 1
@@ -162,12 +201,17 @@ describe('remote camera page', () => {
     clock = 10_000
     let nextId = 1
     h.visible = null
-    h.stream = {}
+    h.stream = { getVideoTracks: () => [] }
     h.camera = { isLoading: false, error: null, isPermissionDenied: false }
     h.grid = null
     h.findRuns = 0
     h.counterLoads = []
     h.counterAsks = 0
+    h.choice = { pipeline: 'worker', reason: 'ready' }
+    h.onFallback = undefined
+    h.clients = 0
+    h.closes = 0
+    h.logLines = []
     h.runCounter.mockResolvedValue({
       count: 5,
       kind: 'studio',
@@ -306,6 +350,44 @@ describe('remote camera page', () => {
     expect(screen.getByText('Sending the whole picture')).toBeTruthy()
   })
 
+  it('starts the trial log with where the look runs, and logs a worker that fails later', async () => {
+    await openPage()
+    expect(h.logLines[0]).toMatchObject({
+      ev: 'start',
+      pipeline: 'worker',
+      pipelineReason: 'ready',
+    })
+    await findAbacus()
+    expect(h.logLines.some((l) => l.ev === 'det')).toBe(true)
+    expect(h.logLines.some((l) => l.ev === 'finder')).toBe(true)
+    act(() => h.onFallback?.({ pipeline: 'page', reason: 'worker error: lost' }))
+    expect(h.logLines.at(-1)).toEqual({
+      ev: 'pipeline',
+      pipeline: 'page',
+      reason: 'worker error: lost',
+    })
+    // The page goes on looking, through the same client
+    expect(croppedOf(await step(A))).toHaveLength(1)
+    expect(h.clients).toBe(1)
+  })
+
+  it('logs a look in the page and why, and closes the pipeline with the page', async () => {
+    h.choice = { pipeline: 'page', reason: 'no OffscreenCanvas' }
+    const { unmount } = render(<RemoteCameraPage />)
+    act(() => h.socket.on.mock.calls.find(([name]) => name === 'connect')?.[1]())
+    await act(async () => {
+      await settle()
+    })
+    expect(h.logLines[0]).toMatchObject({
+      ev: 'start',
+      pipeline: 'page',
+      pipelineReason: 'no OffscreenCanvas',
+    })
+    unmount()
+    expect(h.closes).toBe(1)
+    expect(h.logLines.at(-1)).toMatchObject({ ev: 'stop' })
+  })
+
   it('stays raw when the request lands just before a frame, before React renders', async () => {
     await openPage()
     await findAbacus()
@@ -351,7 +433,7 @@ describe('remote camera page: staying awake, and a denied camera', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     visibility = 'visible'
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
-    h.stream = {}
+    h.stream = { getVideoTracks: () => [] }
     h.camera = { isLoading: false, error: null, isPermissionDenied: false }
     h.video = document.createElement('video')
     Object.defineProperties(h.video, {

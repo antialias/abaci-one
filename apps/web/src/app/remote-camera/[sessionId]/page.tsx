@@ -7,16 +7,12 @@ import { usePhoneCamera } from '@/hooks/usePhoneCamera'
 import { type FrameMode, useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
 import { useScreenWakeLock } from '@/hooks/useScreenWakeLock'
 import { PHONE_TOKEN_HEADER, phoneTokenFromHash } from '@/lib/remote-camera/phone-token'
-import { loadColumnCounter, runColumnCounter } from '@/lib/vision/columnCounterNets'
-import { loadFrameFinder, runFrameFinder } from '@/lib/vision/frameFinderNets'
 import { buildPhoneGrid } from '@/lib/vision/phoneGrid'
-import { createCanvasJpegEncoder } from '@/lib/vision/phoneJpeg'
+import type { LookResult, SendWanted } from '@/lib/vision/phonePipeline'
 import {
-  createPhonePipeline,
-  type LookResult,
-  type PhonePipeline,
-  type SendWanted,
-} from '@/lib/vision/phonePipeline'
+  createPhonePipelineClient,
+  type PhonePipelineClient,
+} from '@/lib/vision/phonePipelineClient'
 import {
   cameraSettings,
   createPhoneTrialRecorder,
@@ -94,10 +90,10 @@ export default function RemoteCameraPage() {
   const [isVideoReady, setIsVideoReady] = useState(false)
 
   // The look at each frame (phonePipeline.ts): the frame finder (Gitea #62) and its hold, the
-  // column counter (Gitea #68, #70) and its count hold, the cut and the JPEG. One per page, so
-  // the holds outlive the loop's restarts. One look at a time: the next frame is grabbed when the
-  // last look has answered.
-  const pipelineRef = useRef<PhonePipeline | null>(null)
+  // column counter (Gitea #68, #70) and its count hold, the cut and the JPEG, in a worker when the
+  // browser can (phonePipelineClient.ts). One per page, so the holds outlive the loop's restarts.
+  // One look at a time: the next frame is grabbed when the last look has answered.
+  const pipelineRef = useRef<PhonePipelineClient | null>(null)
   const lookingRef = useRef<Promise<void> | null>(null)
   // Each finder run's picture in the trial log (its `det` line), by the look it started on
   const finderSrcRef = useRef(new Map<number, { t: number; frame?: string }>())
@@ -222,24 +218,53 @@ export default function RemoteCameraPage() {
   // Camera trial log (local servers only): one log per camera stream
   const trialLogRef = useRef<TrialLog | null>(null)
   const trialRecorderRef = useRef<ReturnType<typeof createPhoneTrialRecorder> | null>(null)
+
+  /** The page's pipeline, made when first wanted; a worker that fails later is logged */
+  const pipelineClient = useCallback((): PhonePipelineClient => {
+    pipelineRef.current ??= createPhonePipelineClient({
+      onFallback: ({ pipeline, reason }) =>
+        trialLogRef.current?.line({ ev: 'pipeline', pipeline, reason }),
+    })
+    return pipelineRef.current
+  }, [])
+
+  // The worker (and its models) go with the page
+  useEffect(
+    () => () => {
+      pipelineRef.current?.close()
+      pipelineRef.current = null
+    },
+    []
+  )
+
   useEffect(() => {
     if (!TRIAL_LOG_ENABLED || !videoStream) return
     const log = openTrialLog(sessionId, 'phone')
-    log.line({
-      ev: 'start',
-      camera: cameraSettings(videoStream),
-      screen: { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio },
-      ua: navigator.userAgent,
+    let started = false
+    let open = true
+    // The log starts once the pipeline knows where it runs; no look answers before that
+    pipelineClient().chosen.then(({ pipeline, reason }) => {
+      if (!open) return
+      started = true
+      log.line({
+        ev: 'start',
+        camera: cameraSettings(videoStream),
+        screen: { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio },
+        ua: navigator.userAgent,
+        pipeline,
+        pipelineReason: reason,
+      })
+      trialLogRef.current = log
+      trialRecorderRef.current = createPhoneTrialRecorder(log)
     })
-    trialLogRef.current = log
-    trialRecorderRef.current = createPhoneTrialRecorder(log)
     return () => {
+      open = false
       trialLogRef.current = null
       trialRecorderRef.current = null
-      log.line({ ev: 'stop' })
+      if (started) log.line({ ev: 'stop' })
       log.close()
     }
-  }, [videoStream, sessionId])
+  }, [videoStream, sessionId, pipelineClient])
 
   // Whether the phone cuts at the finder's hold: the status line and the trial log
   const cutBy = useCallback((by: 'finder' | null) => {
@@ -262,15 +287,7 @@ export default function RemoteCameraPage() {
     const video = videoRef.current
     frameCanvasRef.current ??= document.createElement('canvas')
     const frame = frameCanvasRef.current
-    pipelineRef.current ??= createPhonePipeline({
-      loadFrameFinder,
-      runFrameFinder,
-      loadColumnCounter,
-      runColumnCounter,
-      encodeJpeg: createCanvasJpegEncoder(),
-      now: () => performance.now(),
-    })
-    const pipeline = pipelineRef.current
+    const pipeline = pipelineClient()
     let stopped = false
     let animationId = 0
 
@@ -349,9 +366,10 @@ export default function RemoteCameraPage() {
         : frameModeRef.current === 'cropped'
           ? 'any'
           : 'cut'
-      // The next frame is grabbed once this look has answered. A look that fails, or a result
-      // that fails to apply, is logged and the loop goes on: `looking` always settles, so a
-      // restarted loop that waits on it starts too
+      // The next frame is grabbed once this look has answered. In a worker the pixels are moved
+      // there; the frame canvas keeps the picture for the trial log. A look that fails, or a
+      // result that fails to apply, is logged and the loop goes on: `looking` always settles, so
+      // a restarted loop that waits on it starts too
       const looking: Promise<void> = pipeline
         .look(pixels, send)
         .then((result) => apply(result, grabMs))
@@ -371,7 +389,7 @@ export default function RemoteCameraPage() {
       stopped = true
       if (animationId) cancelAnimationFrame(animationId)
     }
-  }, [videoStream, rawRequested, isSending, setFrameMode, sendEncodedFrame, cutBy])
+  }, [videoStream, rawRequested, isSending, setFrameMode, sendEncodedFrame, cutBy, pipelineClient])
 
   // Cleanup on unmount only (use refs to avoid stale closures)
   useEffect(() => {
