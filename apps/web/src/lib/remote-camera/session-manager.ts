@@ -3,7 +3,7 @@
  *
  * Manages sessions for phone-to-desktop camera streaming.
  * Uses Redis when REDIS_URL is set (production), falls back to in-memory (dev).
- * Sessions have a 60-minute TTL but are renewed on activity.
+ * Sessions have a 60-minute TTL, renewed when the phone joins.
  */
 
 import { createId } from '@paralleldrive/cuid2'
@@ -15,16 +15,6 @@ export interface RemoteCameraSession {
   expiresAt: string
   lastActivityAt: string
   phoneConnected: boolean
-  /** Calibration data sent from desktop (persists for reconnects) */
-  calibration?: {
-    corners: {
-      topLeft: { x: number; y: number }
-      topRight: { x: number; y: number }
-      bottomLeft: { x: number; y: number }
-      bottomRight: { x: number; y: number }
-    }
-    columnCount?: number
-  }
 }
 
 // In-memory session storage (fallback when Redis not available)
@@ -89,116 +79,6 @@ export async function createRemoteCameraSession(): Promise<RemoteCameraSession> 
   }
 
   return session
-}
-
-/**
- * Get or create a session by ID
- * If the session exists and isn't expired, returns it (renewed)
- * If the session doesn't exist, creates a new one with the given ID
- */
-export async function getOrCreateSession(sessionId: string): Promise<RemoteCameraSession> {
-  const existing = await getRemoteCameraSession(sessionId)
-
-  if (existing) {
-    // Renew TTL on access
-    await renewSessionTTL(sessionId)
-    return existing
-  }
-
-  // Create new session with provided ID
-  const now = new Date()
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS)
-
-  const session: RemoteCameraSession = {
-    id: sessionId,
-    createdAt: now.toISOString(),
-    expiresAt: expiresAt.toISOString(),
-    lastActivityAt: now.toISOString(),
-    phoneConnected: false,
-  }
-
-  const redis = getRedisClient()
-  if (redis) {
-    await redis.setex(REDIS_KEY_PREFIX + session.id, SESSION_TTL_SECONDS, JSON.stringify(session))
-  } else {
-    getMemorySessions().set(session.id, session)
-  }
-
-  return session
-}
-
-/**
- * Renew session TTL (call on activity to keep session alive)
- */
-export async function renewSessionTTL(sessionId: string): Promise<boolean> {
-  const redis = getRedisClient()
-
-  if (redis) {
-    const data = await redis.get(REDIS_KEY_PREFIX + sessionId)
-    if (!data) return false
-
-    const session: RemoteCameraSession = JSON.parse(data)
-    const now = new Date()
-    session.expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString()
-    session.lastActivityAt = now.toISOString()
-
-    await redis.setex(REDIS_KEY_PREFIX + sessionId, SESSION_TTL_SECONDS, JSON.stringify(session))
-    return true
-  }
-
-  const sessions = getMemorySessions()
-  const session = sessions.get(sessionId)
-  if (!session) return false
-
-  const now = new Date()
-  session.expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString()
-  session.lastActivityAt = now.toISOString()
-  return true
-}
-
-/**
- * Store calibration data in session (persists for reconnects)
- */
-export async function setSessionCalibration(
-  sessionId: string,
-  calibration: RemoteCameraSession['calibration']
-): Promise<boolean> {
-  const redis = getRedisClient()
-
-  if (redis) {
-    const data = await redis.get(REDIS_KEY_PREFIX + sessionId)
-    if (!data) return false
-
-    const session: RemoteCameraSession = JSON.parse(data)
-    session.calibration = calibration
-    const now = new Date()
-    session.expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString()
-    session.lastActivityAt = now.toISOString()
-
-    await redis.setex(REDIS_KEY_PREFIX + sessionId, SESSION_TTL_SECONDS, JSON.stringify(session))
-    return true
-  }
-
-  const sessions = getMemorySessions()
-  const session = sessions.get(sessionId)
-  if (!session) return false
-
-  session.calibration = calibration
-  const now = new Date()
-  session.expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString()
-  session.lastActivityAt = now.toISOString()
-  return true
-}
-
-/**
- * Get calibration data from session
- */
-export async function getSessionCalibration(
-  sessionId: string
-): Promise<RemoteCameraSession['calibration'] | null> {
-  const session = await getRemoteCameraSession(sessionId)
-  if (!session) return null
-  return session.calibration || null
 }
 
 /**
@@ -287,32 +167,4 @@ export async function markPhoneDisconnected(sessionId: string): Promise<boolean>
 
   session.phoneConnected = false
   return true
-}
-
-/**
- * Delete a session
- */
-export async function deleteRemoteCameraSession(sessionId: string): Promise<boolean> {
-  const redis = getRedisClient()
-
-  if (redis) {
-    const result = await redis.del(REDIS_KEY_PREFIX + sessionId)
-    return result > 0
-  }
-
-  return getMemorySessions().delete(sessionId)
-}
-
-/**
- * Get session count (for debugging)
- */
-export async function getSessionCount(): Promise<number> {
-  const redis = getRedisClient()
-
-  if (redis) {
-    const keys = await redis.keys(REDIS_KEY_PREFIX + '*')
-    return keys.length
-  }
-
-  return getMemorySessions().size
 }

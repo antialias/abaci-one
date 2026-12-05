@@ -3,9 +3,7 @@
 import {
   Bug,
   Cable,
-  Camera,
   CreditCard,
-  Eye,
   Gamepad2,
   GraduationCap,
   Image,
@@ -118,29 +116,6 @@ const DEBUG_SECTIONS: DebugSection[] = [
         title: 'Guard Test',
         description: 'Test route guards and authentication',
         icon: <TestTube size={20} />,
-      },
-    ],
-  },
-  {
-    title: 'Vision Training',
-    links: [
-      {
-        href: '/vision-training/quad-test',
-        title: 'Quad Test',
-        description: 'Test quadrilateral detection',
-        icon: <Camera size={20} />,
-      },
-      {
-        href: '/vision-training/loader-test',
-        title: 'Loader Test',
-        description: 'Test TensorFlow model loading',
-        icon: <Eye size={20} />,
-      },
-      {
-        href: '/vision-training/loader-test-v5',
-        title: 'Loader Test V5',
-        description: 'Latest loader implementation test',
-        icon: <Eye size={20} />,
       },
     ],
   },

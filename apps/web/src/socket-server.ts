@@ -1500,31 +1500,6 @@ export function initializeSocketServer(httpServer: HTTPServer) {
       }
     )
 
-    // Remote Camera: Phone sends calibration data to desktop
-    socket.on(
-      'remote-camera:calibration',
-      ({
-        sessionId,
-        corners,
-        columnCount,
-      }: {
-        sessionId: string
-        corners: {
-          topLeft: { x: number; y: number }
-          topRight: { x: number; y: number }
-          bottomRight: { x: number; y: number }
-          bottomLeft: { x: number; y: number }
-        }
-        columnCount: number
-      }) => {
-        // Forward calibration data to desktop
-        socket.to(`remote-camera:${sessionId}`).emit('remote-camera:calibration', {
-          corners,
-          columnCount,
-        })
-      }
-    )
-
     // Remote Camera: Desktop sets frame mode (raw = uncropped, cropped = use calibration)
     socket.on(
       'remote-camera:set-mode',
