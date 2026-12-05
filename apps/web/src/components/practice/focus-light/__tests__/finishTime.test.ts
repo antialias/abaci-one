@@ -7,9 +7,9 @@ import {
   nextShownFinish,
   partsLeftOf,
   perProblemMsOf,
-  retriesOwedOf,
   roundToMinute,
 } from '../finishTime'
+import { retriesOwedOf } from '@/lib/curriculum/parts/cursor/retry-rounds'
 import type { LightTry } from '../lightOf'
 
 const t = (presentation: string, responseTimeMs: number): LightTry => ({

@@ -106,29 +106,6 @@ export function nextShownFinish(shown: number | null, estimate: number): number 
 }
 
 /**
- * The retries a part already owes, from its retry-rounds state (the shared
- * cursor's stored fields): the wrong tries queued for the next round, and
- * the running round's items not yet answered, the one on screen included.
- * Items a do-over redeemed are skipped, as the cursor skips them. A part
- * without that state owes none.
- */
-export function retriesOwedOf(state: unknown): number {
-  const retry = (state as { retry?: unknown } | null | undefined)?.retry as
-    | {
-        pendingRetries?: { originalSlotIndex: number }[]
-        currentEpochItems?: { originalSlotIndex: number }[]
-        currentRetryIndex?: number
-        redeemedSlots?: number[]
-      }
-    | undefined
-  if (!retry || typeof retry !== 'object') return 0
-  const redeemed = new Set(retry.redeemedSlots ?? [])
-  const open = (queue: { originalSlotIndex: number }[] | undefined, from: number) =>
-    (queue ?? []).slice(Math.max(0, from)).filter((q) => !redeemed.has(q.originalSlotIndex)).length
-  return open(retry.currentEpochItems, retry.currentRetryIndex ?? 0) + open(retry.pendingRetries, 0)
-}
-
-/**
  * The parts with work left, from the session report (each part's planned
  * items less the ones attempted) and the retries each owes, from the part
  * the kid is in.

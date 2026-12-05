@@ -31,7 +31,11 @@ import { css } from '../../../../styled-system/css'
 import { BrowseModeView } from '../BrowseModeView'
 import { presentationOfPart, stallTestMsOf, type TryTiming } from '../focus-light/lightOf'
 import { RewardSparkle } from '../focus-light/RewardSparkle'
-import { type FocusLightState, useFocusLight } from '../focus-light/useFocusLight'
+import {
+  answerInProgressOf,
+  type FocusLightState,
+  useFocusLight,
+} from '../focus-light/useFocusLight'
 import { useAnswerPadBinding } from '../input/answerPadBinding'
 import { SessionPausedModal } from '../SessionPausedModal'
 import {
@@ -889,12 +893,14 @@ function KindSession({
   const answerInProgress = useMemo(
     () =>
       attempt
-        ? kind.broadcastOf(plan.parts, attempt, {
-            phase: 'problem',
-            isCorrect: null,
-            startedAt: attempt.startTime,
-            item: { partIndex: 0, itemId: '', doOver: false, round: 0 },
-          }).studentAnswer
+        ? answerInProgressOf(
+            kind.broadcastOf(plan.parts, attempt, {
+              phase: 'problem',
+              isCorrect: null,
+              startedAt: attempt.startTime,
+              item: { partIndex: 0, itemId: '', doOver: false, round: 0 },
+            })
+          )
         : null,
     [attempt, plan.parts, kind]
   )

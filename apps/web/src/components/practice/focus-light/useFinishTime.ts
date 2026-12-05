@@ -12,13 +12,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { TRANSITION_COUNTDOWN_MS } from '@/components/practice/PartTransitionScreen'
 import { partStateOf } from '@/db/schema/session-plan-normalize'
 import type { SessionPlan } from '@/db/schema/session-plans'
+import { retriesOwedOf } from '@/lib/curriculum/parts/cursor/retry-rounds'
 import type { SessionReport } from '@/lib/curriculum/session-report'
 import {
   breaksAheadMsOf,
   finishTimeOf,
   nextShownFinish,
   partsLeftOf,
-  retriesOwedOf,
 } from './finishTime'
 import { lightTriesOf } from './lightOf'
 

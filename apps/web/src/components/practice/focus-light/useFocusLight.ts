@@ -43,6 +43,16 @@ export interface FocusLightState {
   helpOpen: boolean
 }
 
+/**
+ * The answer in progress, from the observer broadcast a kind makes: every
+ * kind fills that field, and it changes however the answer was set (a key, a
+ * tap, the camera reader, the remote control). The stall cue counts any
+ * change of it as input. Read here, not in the kind-blind shell.
+ */
+export function answerInProgressOf(broadcast: { studentAnswer?: string } | null): string | null {
+  return broadcast?.studentAnswer ?? null
+}
+
 /** The sparkle under the answer: where, and which (a new key each right answer) */
 export interface Sparkle {
   key: number
