@@ -101,97 +101,6 @@ export interface FrameClassificationResult {
 }
 
 /**
- * Calibration mode options
- * - "auto": Uses ArUco markers for automatic corner detection
- * - "manual": User drags corner handles manually
- */
-export type CalibrationMode = 'auto' | 'manual'
-
-/**
- * ArUco marker detection status
- */
-export interface MarkerDetectionStatus {
-  /** Whether ArUco detection is available */
-  isAvailable: boolean
-  /** Whether all 4 markers are currently detected */
-  allMarkersFound: boolean
-  /** Number of markers currently detected (0-4) */
-  markersFound: number
-  /** Which marker IDs are currently detected */
-  detectedIds: number[]
-}
-
-/**
- * State returned by useAbacusVision hook
- */
-export interface AbacusVisionState {
-  // Vision state
-  isEnabled: boolean
-  isCalibrated: boolean
-  isDetecting: boolean
-  currentDetectedValue: number | null
-  confidence: number
-  columnConfidences: number[]
-
-  // Classifier state
-  isClassifierLoading: boolean
-  isClassifierReady: boolean
-  classifierError: string | null
-
-  // Camera state
-  isCameraLoading: boolean
-  videoStream: MediaStream | null
-  cameraError: string | null
-  selectedDeviceId: string | null
-  availableDevices: MediaDeviceInfo[]
-  isDeskViewDetected: boolean
-  facingMode: 'user' | 'environment'
-  isTorchOn: boolean
-  isTorchAvailable: boolean
-
-  // Calibration state
-  calibrationGrid: CalibrationGrid | null
-  isCalibrating: boolean
-  calibrationMode: CalibrationMode
-  markerDetection: MarkerDetectionStatus
-
-  // Stability state
-  isHandDetected: boolean
-  consecutiveFrames: number
-}
-
-/**
- * Actions returned by useAbacusVision hook
- */
-export interface AbacusVisionActions {
-  /** Start the camera and vision processing */
-  enable: () => Promise<void>
-  /** Stop the camera and vision processing */
-  disable: () => void
-  /** Enter manual calibration mode */
-  startCalibration: () => void
-  /** Save calibration and exit calibration mode */
-  finishCalibration: (grid: CalibrationGrid) => void
-  /** Cancel calibration without saving */
-  cancelCalibration: () => void
-  /** Select a specific camera device */
-  selectCamera: (deviceId: string) => void
-  /** Clear saved calibration */
-  resetCalibration: () => void
-  /** Set calibration mode (auto uses ArUco markers, manual uses drag handles) */
-  setCalibrationMode: (mode: CalibrationMode) => void
-  /** Flip between front and back camera */
-  flipCamera: () => Promise<void>
-  /** Toggle torch on/off */
-  toggleTorch: () => Promise<void>
-}
-
-/**
- * Combined state and actions from useAbacusVision
- */
-export type UseAbacusVisionReturn = AbacusVisionState & AbacusVisionActions
-
-/**
  * Configuration for frame stability detection
  */
 export interface FrameStabilityConfig {
@@ -216,8 +125,3 @@ export const DEFAULT_STABILITY_CONFIG: FrameStabilityConfig = {
  * Patterns to detect Desk View camera by device label
  */
 export const DESK_VIEW_PATTERNS = ['desk view', 'continuity camera', 'iphone camera']
-
-/**
- * localStorage key for calibration data
- */
-export const CALIBRATION_STORAGE_KEY = 'abacus-vision-calibration'

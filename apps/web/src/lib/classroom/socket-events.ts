@@ -360,6 +360,10 @@ export interface VisionFrameEvent {
   confidence: number
   /** Timestamp when frame was captured */
   timestamp: number
+  /** Which camera: the phone, or the computer's own (desk) camera; absent from older pages */
+  source?: 'phone' | 'desk'
+  /** Where the desk camera's pipeline ran (the phone's runs on the phone); absent from older pages */
+  pipeline?: 'worker' | 'page'
 }
 
 /**

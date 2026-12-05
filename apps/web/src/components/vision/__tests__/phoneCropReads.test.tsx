@@ -3,9 +3,11 @@
  * practice's docked feed and the camera setup screen. The frame hook, the
  * stability hook and both components are real; the socket, the classifier
  * and the picture decoding are fakes. A crop's fake picture is its number.
+ *
+ * This computer's own camera gives crops of the same shape (useLocalAbacusFrames, a fake here
+ * that the test feeds), read through the same path.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { useLayoutEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -18,9 +20,11 @@ const h = vi.hoisted(() => ({
   accepted: vi.fn(),
   noop: () => {},
   source: 'phone',
-  video: null as unknown as HTMLVideoElement,
-  localCalibration: {},
-  processVideoFrame: vi.fn(),
+  /** Feeds a crop to the fake local-camera hook */
+  localSends: null as null | ((frame: unknown) => void),
+  /** The streams the fake local-camera hook was given */
+  localStreams: [] as unknown[],
+  emitVisionFrame: vi.fn(),
   /** Whether the trained column reader is loaded */
   modelLoaded: true,
   setVisionEnabled: vi.fn(),
@@ -35,22 +39,55 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
       activeCameraSource: h.source,
       remoteCameraSessionId: 'camera-session',
       cameraDeviceId: 'desk-camera',
-      calibration: h.source === 'local' ? h.localCalibration : null,
       showMirrorMode: false,
     },
     setDockedValue: h.noop,
     setVisionEnabled: h.setVisionEnabled,
     setVisionRemoteSession: h.setVisionRemoteSession,
-    setVisionCalibration: h.noop,
     setVisionCameraSource: h.noop,
     setVisionMirrorMode: h.noop,
     openVisionSetup: h.noop,
-    emitVisionFrame: h.noop,
+    emitVisionFrame: h.emitVisionFrame,
   }),
 }))
-vi.mock('@/hooks/useMarkerDetection', () => ({
-  useMarkerDetection: () => ({ markersFound: 0 }),
-}))
+vi.mock('@/hooks/useLocalAbacusFrames', async () => {
+  const { useEffect, useState } = await import('react')
+  return {
+    useLocalAbacusFrames: (stream: MediaStream | null) => {
+      const [frame, setFrame] = useState<unknown>(null)
+      useEffect(() => {
+        h.localStreams.push(stream)
+        h.localSends = setFrame
+      }, [stream])
+      return {
+        connected: stream !== null,
+        latestFrame: stream ? frame : null,
+        latestAbacusFrame: stream ? frame : null,
+        pipeline: stream ? { pipeline: 'worker', reason: 'test' } : null,
+        trial: stream ? 'desk-1' : null,
+      }
+    },
+  }
+})
+vi.mock('@/hooks/useDeskViewCamera', () => {
+  const camera = {
+    isLoading: false,
+    error: null,
+    videoStream: null,
+    currentDevice: null,
+    availableDevices: [],
+    isDeskViewDetected: false,
+    facingMode: 'environment',
+    isTorchOn: false,
+    isTorchAvailable: false,
+    requestCamera: async () => {},
+    stopCamera: () => {},
+    enumerateDevices: async () => [],
+    flipCamera: async () => {},
+    toggleTorch: async () => {},
+  }
+  return { useDeskViewCamera: () => camera }
+})
 const classifyColumns = (columns: { digit: number }[]) => {
   const digits = columns.map((c) => c.digit)
   const result = { digits, confidences: digits.map(() => 0.95) }
@@ -70,37 +107,11 @@ vi.mock('@/lib/vision/frameProcessor', () => ({
     count: frame.columns ?? setting,
     by: frame.columns === undefined ? 'setting' : 'counted',
   }),
-  processVideoFrame: h.processVideoFrame,
   digitsToNumber: (digits: number[]) => Number(digits.join('')),
 }))
-vi.mock('@/lib/vision/perspectiveTransform', () => ({
-  isOpenCVReady: () => true,
-  loadOpenCV: () => Promise.resolve(),
-  rectifyQuadrilateral: () => true,
-}))
-vi.mock('@/hooks/useAbacusVision', () => {
-  const vision = {
-    availableDevices: [],
-    markerDetection: { markersFound: 0, allMarkersFound: false },
-    calibrationGrid: null,
-    cameraError: null,
-    videoStream: null,
-    selectedDeviceId: null,
-    enable: () => {},
-    disable: () => {},
-    setCalibrationMode: () => {},
-  }
-  return { useAbacusVision: () => vision }
-})
 vi.mock('@soroban/abacus-react', () => ({ AbacusReact: () => null }))
-vi.mock('../VisionCameraFeed', () => ({
-  VisionCameraFeed: ({ videoRef }: { videoRef?: (el: HTMLVideoElement) => void }) => {
-    useLayoutEffect(() => videoRef?.(h.video))
-    return null
-  },
-}))
+vi.mock('../VisionCameraFeed', () => ({ VisionCameraFeed: () => null }))
 vi.mock('../RemoteCameraQRCode', () => ({ RemoteCameraQRCode: () => null }))
-vi.mock('../CalibrationQuadEditor', () => ({ CalibrationQuadEditor: () => null }))
 vi.mock('../VisionStatusIndicator', () => ({ VisionStatusIndicator: () => null }))
 
 import { AbacusVisionBridge } from '../AbacusVisionBridge'
@@ -191,6 +202,8 @@ beforeEach(() => {
   h.release = []
   h.decoded = true
   h.source = 'phone'
+  h.localSends = null
+  h.localStreams = []
   h.modelLoaded = true
   localStorage.setItem('remote-camera-session-id', 'camera-session')
   h.processImageFrame.mockImplementation((img: HTMLImageElement, _grid, columnCount: number) =>
@@ -265,7 +278,7 @@ describe.each(cases)('$name, $columnCount columns', ({ ui, columnCount, value })
 
     await send(desk())
     await send(longPause())
-    expect(screen.getByAltText<HTMLImageElement>(/camera view/).src).toContain('desk')
+    expect(screen.getByAltText<HTMLImageElement>(/camera view/i).src).toContain('desk')
     await act(async () => view.rerender(ui(columnCount)))
     for (let i = 0; i < 4; i++) await send(crop(value))
     expect(reads()).toBe(7)
@@ -278,7 +291,7 @@ describe.each(cases)('$name, $columnCount columns', ({ ui, columnCount, value })
     await send(crop(value))
     expect(reads()).toBe(0)
     h.decoded = true
-    const img = screen.getByAltText(/camera view/)
+    const img = screen.getByAltText(/camera view/i)
     await act(async () => {
       fireEvent.load(img)
     })
@@ -337,45 +350,37 @@ describe('docked feed: the local camera', () => {
   it.each([
     { columnCount: 3, value: 572 },
     { columnCount: 8, value: 70935128 },
-  ])('reads as usual while a phone still streams ($columnCount columns)', async ({
+  ])("reads the desk camera's crops as it reads the phone's, while a phone still streams ($columnCount columns)", async ({
     columnCount,
     value,
   }) => {
     h.source = 'local'
     const track = { stop: h.noop }
+    const stream = { getTracks: () => [track] }
     vi.stubGlobal('navigator', {
       ...navigator,
-      mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) },
+      mediaDevices: { getUserMedia: async () => stream },
       // Granted before: the desk camera starts by itself
       permissions: { query: async () => ({ state: 'granted' }) },
     })
-    h.video = document.createElement('video')
-    Object.defineProperty(h.video, 'readyState', { value: 4 })
-    Object.defineProperty(h.video, 'srcObject', { value: null, writable: true })
-    h.processVideoFrame.mockImplementation(() =>
-      String(value)
-        .split('')
-        .map((digit) => ({ digit: Number(digit) }))
-    )
-    // Each video frame runs the waiting callbacks once
-    let callbacks: FrameRequestCallback[] = []
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => callbacks.push(cb))
-    const videoFrame = () =>
-      act(async () => {
-        const due = callbacks
-        callbacks = []
-        clock += 200
-        for (const cb of due) cb(clock)
-      })
 
     await open(places[0].ui(columnCount))
-    for (let i = 0; i < 5; i++) {
+    // The camera's stream goes to the local frames, as it opens
+    expect(h.localStreams.at(-1)).toBe(stream)
+    for (let i = 0; i < 3; i++) {
+      // The phone's crops are not this camera's: never read
       await send(crop(1), desk())
-      await videoFrame()
+      clock += 1000
+      await act(async () => {
+        h.localSends!(crop(value))
+      })
     }
-    expect(h.processVideoFrame.mock.calls.length).toBeGreaterThanOrEqual(3)
-    expect(reads()).toBe(0)
+    expect(reads()).toBe(3)
     expect(acceptedValues()).toEqual([value])
+    // Observers are told the frames are the desk camera's, and where its pipeline ran
+    expect(h.emitVisionFrame).toHaveBeenCalledWith(
+      expect.objectContaining({ imageData: String(value), source: 'desk', pipeline: 'worker' })
+    )
   })
 })
 
@@ -386,7 +391,6 @@ describe('docked feed: the desk camera after a page load', () => {
     'unsupported',
   ])('with permission %s, asks for the camera only after a tap', async (state) => {
     h.source = 'local'
-    h.processVideoFrame.mockImplementation(() => [])
     const getUserMedia = vi.fn(async () => ({ getTracks: () => [] }))
     vi.stubGlobal('navigator', {
       ...navigator,
@@ -444,7 +448,6 @@ describe('docked feed: a pairing that is gone', () => {
 describe('docked feed: a remembered desk camera that is gone', () => {
   function deskCamera(error: { name: string }) {
     h.source = 'local'
-    h.processVideoFrame.mockImplementation(() => [])
     const getUserMedia = vi.fn(async () => {
       throw Object.assign(new Error(error.name), error)
     })
@@ -468,10 +471,13 @@ describe('docked feed: a remembered desk camera that is gone', () => {
     expect(h.setVisionEnabled).toHaveBeenCalledWith(false)
   })
 
-  it('leaves vision on for a camera that is there but busy', async () => {
+  it('leaves vision on for a camera that is there but busy, and shows the no-camera picture', async () => {
     deskCamera({ name: 'NotReadableError' })
     await open(places[0].ui(4))
     await act(async () => {})
     expect(h.setVisionEnabled).not.toHaveBeenCalled()
+    const feed = document.querySelector('[data-component="docked-vision-feed"]')
+    expect(feed?.getAttribute('data-kid-state')).toBe('no-camera')
+    expect(feed?.querySelector('[data-kid-state="no-camera"][role="img"]')).not.toBeNull()
   })
 })

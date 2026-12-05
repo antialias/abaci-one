@@ -2,6 +2,15 @@
 
 **READ THIS before creating or modifying any component that uses abacus vision/camera.**
 
+## Reading the abacus (practice dock and setup)
+
+The practice dock (`DockedVisionFeed`) and the setup modal (`AbacusVisionBridge`) read numbers
+through `useAbacusFrames(source)`: the phone's frames over the socket, or this computer's own
+camera through `useLocalAbacusFrames`, which runs the phone's pipeline (frame finder, column
+counter, slot cut) here. Both give `RemoteCameraFrame`s, read by one path. There is no marker
+calibration on either; the marker wiring below is for `CameraCapture` (worksheet capture and the
+training tools) only.
+
 ## The Pattern That Works
 
 When using `CameraCapture` for local camera with marker detection:
@@ -80,8 +89,8 @@ Before saying a vision component is "done":
 
 1. **Forgetting `showRectifiedView`** - Markers detect but view stays raw
 2. **Forgetting `onCalibrationChange`** - Can't use calibration for inference
-3. **Using `processImageFrame` expecting perspective correction** - It only does ROI extraction, not perspective transform. Use `processVideoFrame` for video with perspective correction.
-4. **Creating a new component instead of using CameraCapture** - CameraCapture handles all the wiring. If you bypass it, you need to replicate all the wiring manually (see DockedVisionFeed for an example).
+3. **Using `processImageFrame` expecting perspective correction** - It only does ROI extraction, not perspective transform. Rectify first (VisionCameraFeed's rectified view), or read a frame the pipeline cut out.
+4. **Creating a new component instead of using CameraCapture** - CameraCapture handles all the wiring. If you bypass it, you need to replicate all the wiring manually (Pattern 2 below).
 
 ## Two Valid Patterns
 
@@ -91,7 +100,7 @@ CameraCapture handles marker detection internally. Just pass the right props.
 
 ### Pattern 2: Direct VisionCameraFeed + useMarkerDetection
 
-If you need more control (like DockedVisionFeed), you must:
+If you need more control, you must:
 
 1. Call `useMarkerDetection` yourself with `videoElement` state
 2. Pass a `videoRef` callback that updates `videoElement` state

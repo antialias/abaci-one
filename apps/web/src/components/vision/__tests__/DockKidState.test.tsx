@@ -7,41 +7,36 @@ import { describe, expect, it } from 'vitest'
 import {
   DockKidPicture,
   type DockKidState,
-  deskDockState,
-  phoneDockState,
+  dockKidState,
   type ReaderState,
   readerState,
 } from '../DockKidState'
 
-const phone = {
-  phoneConnected: true,
+const on = {
+  needsTap: false,
+  cameraFailed: false,
+  connected: true,
   hasPicture: true,
   reader: 'loaded' as ReaderState,
   hasAbacusFrame: true,
   counted: true,
 }
 
-describe('phoneDockState', () => {
-  it.each<[Partial<typeof phone>, DockKidState]>([
+describe('dockKidState (the phone and the desk camera alike)', () => {
+  it.each<[Partial<typeof on>, DockKidState]>([
     [{}, 'reading'],
     [{ counted: false }, 'looking'],
     [{ hasAbacusFrame: false, counted: false }, 'looking'],
     [{ reader: 'none' }, 'no-model'],
     [{ reader: 'loading' }, 'loading'],
     [{ hasPicture: false, hasAbacusFrame: false }, 'waiting'],
-    [{ phoneConnected: false }, 'asleep'],
+    [{ connected: false }, 'asleep'],
+    [{ connected: false, hasPicture: false }, 'asleep'],
+    [{ cameraFailed: true, connected: false, hasPicture: false }, 'no-camera'],
+    [{ needsTap: true, connected: false, hasPicture: false }, 'tap'],
+    [{ needsTap: true, cameraFailed: true }, 'tap'],
   ])('%o is %s', (change, state) => {
-    expect(phoneDockState({ ...phone, ...change })).toBe(state)
-  })
-})
-
-describe('deskDockState', () => {
-  it('waits for a tap, then loads or has no model, looks, reads', () => {
-    expect(deskDockState({ needsTap: true, reader: 'loaded', calibrated: true })).toBe('tap')
-    expect(deskDockState({ needsTap: false, reader: 'loading', calibrated: true })).toBe('loading')
-    expect(deskDockState({ needsTap: false, reader: 'none', calibrated: true })).toBe('no-model')
-    expect(deskDockState({ needsTap: false, reader: 'loaded', calibrated: false })).toBe('looking')
-    expect(deskDockState({ needsTap: false, reader: 'loaded', calibrated: true })).toBe('reading')
+    expect(dockKidState({ ...on, ...change })).toBe(state)
   })
 })
 
@@ -63,15 +58,26 @@ describe('DockKidPicture', () => {
     'looking',
     'reading',
     'tap',
+    'no-camera',
   ])('%s is a picture with a label, and its words are small', (state) => {
-    const { container } = render(<DockKidPicture state={state} />)
-    const picture = container.querySelector('[data-kid-state]')!
-    expect(picture.getAttribute('data-kid-state')).toBe(state)
-    expect(picture.getAttribute('role')).toBe('img')
-    expect(picture.getAttribute('aria-label')).toBeTruthy()
-    // The first thing shown is an emoji picture, not a word
-    const icon = picture.firstElementChild!.textContent!
-    expect(icon).toMatch(/\p{Extended_Pictographic}/u)
-    expect(icon).not.toMatch(/[A-Za-z]/)
+    for (const camera of ['phone', 'desk'] as const) {
+      const { container, unmount } = render(<DockKidPicture state={state} camera={camera} />)
+      const picture = container.querySelector('[data-kid-state]')!
+      expect(picture.getAttribute('data-kid-state')).toBe(state)
+      expect(picture.getAttribute('role')).toBe('img')
+      expect(picture.getAttribute('aria-label')).toBeTruthy()
+      // The first thing shown is an emoji picture, not a word
+      const icon = picture.firstElementChild!.textContent!
+      expect(icon).toMatch(/\p{Extended_Pictographic}/u)
+      expect(icon).not.toMatch(/[A-Za-z]/)
+      unmount()
+    }
+  })
+
+  it('shows a camera, not a phone, for the desk camera asleep', () => {
+    const { container } = render(<DockKidPicture state="asleep" camera="desk" />)
+    const icon = container.querySelector('[data-kid-state]')!.firstElementChild!.textContent!
+    expect(icon).toContain('📷')
+    expect(icon).not.toContain('📱')
   })
 })

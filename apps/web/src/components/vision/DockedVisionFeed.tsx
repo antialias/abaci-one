@@ -4,9 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AbacusReact } from '@soroban/abacus-react'
 import { useMyAbacus } from '@/contexts/MyAbacusContext'
 import { useFrameStability } from '@/hooks/useFrameStability'
-import { useMarkerDetection } from '@/hooks/useMarkerDetection'
+import { useAbacusFrames } from '@/hooks/useAbacusFrames'
 import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
-import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { useColumnClassifier } from '@/hooks/useColumnClassifier'
 import { useDeskTrialLog } from '@/hooks/useDeskTrialLog'
 import {
@@ -14,8 +13,8 @@ import {
   type FrameColumnsBy,
   isCountedFrame,
 } from '@/lib/vision/frameColumns'
-import { digitsToNumber, processPhoneFrame, processVideoFrame } from '@/lib/vision/frameProcessor'
-import { DockKidPicture, deskDockState, phoneDockState, readerState } from './DockKidState'
+import { digitsToNumber, processPhoneFrame } from '@/lib/vision/frameProcessor'
+import { DockKidPicture, dockKidState, readerState } from './DockKidState'
 import { VisionCameraFeed } from './VisionCameraFeed'
 import { css } from '../../../styled-system/css'
 
@@ -32,9 +31,10 @@ interface DockedVisionFeedProps {
  * Renders the processed camera feed in place of the docked abacus
  *
  * When vision is enabled in MyAbacusContext, this component:
- * - For local camera: Opens the saved camera, applies calibration, runs detection
- * - For remote camera: Receives frames from phone, runs detection
- * - Shows the video feed with detection overlay
+ * - For the local camera: opens the saved camera; the pipeline on this computer finds the abacus
+ *   and cuts it out (useLocalAbacusFrames), as the phone does
+ * - For the remote camera: receives the phone's cut frames
+ * - Reads both kinds of frame through one path, and shows the feed with the kid's picture states
  */
 export function DockedVisionFeed({
   onValueDetected,
@@ -45,7 +45,6 @@ export function DockedVisionFeed({
     visionConfig,
     setDockedValue,
     setVisionEnabled,
-    setVisionCalibration,
     setVisionCameraSource,
     setVisionRemoteSession,
     setVisionMirrorMode,
@@ -53,11 +52,7 @@ export function DockedVisionFeed({
     emitVisionFrame,
   } = useMyAbacus()
 
-  const videoRef = useRef<HTMLVideoElement | null>(null)
-  const remoteImageRef = useRef<HTMLImageElement>(null)
-  const rectifiedCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const animationFrameRef = useRef<number | null>(null)
-  const lastInferenceTimeRef = useRef<number>(0)
+  const frameImageRef = useRef<HTMLImageElement>(null)
   const lastBroadcastTimeRef = useRef<number>(0)
   const isInferringRef = useRef(false) // Prevent concurrent inference
 
@@ -89,9 +84,6 @@ export function DockedVisionFeed({
   // Track if user has dismissed the hint or engaged with mirror mode
   const hintDismissedRef = useRef(false)
 
-  // Track video element in state for marker detection hook
-  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null)
-
   // ML column classifier hook
   const classifier = useColumnClassifier()
 
@@ -111,33 +103,25 @@ export function DockedVisionFeed({
   const isLocalCamera = visionConfig.activeCameraSource === 'local'
   const isRemoteCamera = visionConfig.activeCameraSource === 'phone'
 
-  // ArUco marker detection using shared hook
-  const { markersFound } = useMarkerDetection({
-    enabled: visionConfig.enabled && isLocalCamera && videoStream !== null,
-    videoElement,
-    columnCount,
-    onCalibrationChange: setVisionCalibration,
-  })
-
-  // Remote camera hook
+  // The frames read: the phone's over the socket, or this computer's camera's through the
+  // pipeline here; one shape, one reading path
+  const frames = useAbacusFrames(
+    isRemoteCamera ? { kind: 'phone' } : { kind: 'desk', stream: isLocalCamera ? videoStream : null }
+  )
   const {
     isPhoneConnected: remoteIsPhoneConnected,
-    latestFrame: remoteLatestFrame,
-    latestAbacusFrame: remoteAbacusFrame,
     subscribe: remoteSubscribe,
     unsubscribe: remoteUnsubscribe,
     expiredSessionId: remoteExpiredSessionId,
-  } = useRemoteCameraDesktop()
+  } = frames.remote
   const { read: trialRead, stable: trialStable } = useDeskTrialLog(
-    isRemoteCamera ? visionConfig.remoteCameraSessionId : null
+    isRemoteCamera ? visionConfig.remoteCameraSessionId : isLocalCamera ? frames.trial : null
   )
-  // The picture shown: the abacus frame, or the full-desk frame only until the
-  // first abacus frame arrives (so it can be aimed). Reading, column pictures
-  // and observers use remoteAbacusFrame alone; raw frames go only to the
-  // boundary-training capture below.
-  const remoteShownFrame = remoteAbacusFrame ?? remoteLatestFrame
-
-  const INFERENCE_INTERVAL_MS = 100 // 10fps
+  // The picture shown: the abacus frame, or the phone's full-desk frame only until the first
+  // abacus frame arrives (so it can be aimed; the desk camera shows its own video then). Reading,
+  // column pictures and observers use the abacus frame alone.
+  const abacusFrame = frames.latestAbacusFrame
+  const shownFrame = abacusFrame ?? frames.latestFrame
 
   // The desk camera starts by itself only when camera permission is already granted, so a page
   // load (vision is remembered on) never brings up a permission prompt; otherwise it waits for a
@@ -223,13 +207,6 @@ export function DockedVisionFeed({
     }
   }, [videoStream])
 
-  // Attach stream to video element
-  useEffect(() => {
-    if (videoRef.current && videoStream) {
-      videoRef.current.srcObject = videoStream
-    }
-  }, [videoStream])
-
   // Subscribe to remote camera session
   useEffect(() => {
     if (!visionConfig.enabled || !isRemoteCamera || !visionConfig.remoteCameraSessionId) {
@@ -280,53 +257,9 @@ export function DockedVisionFeed({
     return () => clearTimeout(timeoutId)
   }, [isRemoteCamera, isLoading, remoteIsPhoneConnected])
 
-  // Process local camera frames for detection
-  const processLocalFrame = useCallback(async () => {
-    // Skip detection while the model is not ready
-    if (!classifier.isModelLoaded) return
-    if (isInferringRef.current) return // Skip if already inferring
-
-    const now = performance.now()
-    if (now - lastInferenceTimeRef.current < INFERENCE_INTERVAL_MS) {
-      return
-    }
-    lastInferenceTimeRef.current = now
-
-    const video = videoRef.current
-    if (!video || video.readyState < 2) return
-    if (!visionConfig.calibration) return
-
-    isInferringRef.current = true
-
-    try {
-      // Process video frame into column strips
-      const columnImages = processVideoFrame(video, visionConfig.calibration)
-      if (columnImages.length === 0) return
-
-      // Use ML-based digit classification
-      const results = await classifier.classifyColumns(columnImages)
-      if (!results || results.digits.length === 0) return
-
-      // Extract digits and minimum confidence
-      const { digits, confidences } = results
-      const minConfidence = Math.min(...confidences)
-
-      // Store column digits for AbacusMirror display
-      setColumnDigits(digits)
-
-      // Convert to number
-      const value = digitsToNumber(digits)
-
-      // Push to stability buffer
-      stability.pushFrame(value, minConfidence)
-    } finally {
-      isInferringRef.current = false
-    }
-  }, [visionConfig.calibration, stability, classifier])
-
-  // Read the phone's crop as a number. Each crop is read
-  // once, and the phone sends at most about 10 a second, so no rate limit here.
-  const readRemoteCrop = useCallback(() => {
+  // Read the abacus frame (the phone's, or this computer's camera's) as a number. Each frame is
+  // read once, and frames come at most about 10 a second, so no rate limit here.
+  const readCrop = useCallback(() => {
     // Skip detection while the model is not ready. A frame is the lazy moment to ask again
     // for a model that was unavailable (preload answers from memory within its retry interval)
     if (!isModelLoaded) {
@@ -334,28 +267,28 @@ export function DockedVisionFeed({
       return
     }
 
-    if (!isRemoteCamera || !remoteIsPhoneConnected || !remoteAbacusFrame) {
+    if (!frames.connected || !abacusFrame) {
       return
     }
 
-    const image = remoteImageRef.current
+    const image = frameImageRef.current
     if (!image || !image.complete || image.naturalWidth === 0) {
       return
     }
 
     // One column count: the phone's counter's. Until it has a settled count the frame carries
     // none, and nothing is read (no even split at the setting); the feed shows it is looking.
-    if (!isCountedFrame(remoteAbacusFrame)) {
+    if (!isCountedFrame(abacusFrame)) {
       setReadColumns(null)
       return
     }
 
     // Prevent concurrent inference
     if (isInferringRef.current) return
-    if (!claimFrame(remoteAbacusFrame)) return
+    if (!claimFrame(abacusFrame)) return
 
-    // Phone sends pre-cropped frames, cut on its slots at the counted column count
-    const cut = processPhoneFrame(image, remoteAbacusFrame, columnCount)
+    // Frames come cut on their slots at the counted column count
+    const cut = processPhoneFrame(image, abacusFrame, columnCount)
     setReadColumns({ count: cut.count, by: cut.by })
     const columnImages = cut.columns
     if (columnImages.length === 0) return
@@ -373,7 +306,7 @@ export function DockedVisionFeed({
         trialRead({
           view: 'docked',
           reader: 'model',
-          frame: remoteAbacusFrame,
+          frame: abacusFrame,
           columns: cut.count,
           digits,
           confidences,
@@ -392,9 +325,8 @@ export function DockedVisionFeed({
         isInferringRef.current = false
       })
   }, [
-    isRemoteCamera,
-    remoteIsPhoneConnected,
-    remoteAbacusFrame,
+    frames.connected,
+    abacusFrame,
     columnCount,
     isModelLoaded,
     preloadModel,
@@ -404,44 +336,7 @@ export function DockedVisionFeed({
     trialRead,
     setReadColumns,
   ])
-  const triggerRemoteRead = useCropReadTrigger(readRemoteCrop)
-
-  // Local camera detection loop
-  useEffect(() => {
-    // Skip the detection loop while the model is not loaded
-    if (!classifier.isModelLoaded) return
-
-    if (!visionConfig.enabled || !isLocalCamera || !videoStream || !visionConfig.calibration) {
-      return
-    }
-
-    let running = true
-
-    const loop = () => {
-      if (!running) return
-
-      // processLocalFrame is async but we don't await - it handles concurrency internally
-      processLocalFrame()
-      animationFrameRef.current = requestAnimationFrame(loop)
-    }
-
-    loop()
-
-    return () => {
-      running = false
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current)
-        animationFrameRef.current = null
-      }
-    }
-  }, [
-    visionConfig.enabled,
-    isLocalCamera,
-    videoStream,
-    visionConfig.calibration,
-    processLocalFrame,
-    classifier.isModelLoaded,
-  ])
+  const triggerRead = useCropReadTrigger(readCrop)
 
   // Handle stable value changes
   useEffect(() => {
@@ -497,25 +392,14 @@ export function DockedVisionFeed({
       if (now - lastBroadcastTimeRef.current >= BROADCAST_INTERVAL_MS) {
         lastBroadcastTimeRef.current = now
 
-        // Capture from rectified canvas (local camera) or remote image
-        let imageData: string | null = null
-
-        if (isLocalCamera && rectifiedCanvasRef.current) {
-          const canvas = rectifiedCanvasRef.current
-          if (canvas.width > 0 && canvas.height > 0) {
-            // Convert canvas to JPEG (quality 0.7 for bandwidth)
-            imageData = canvas.toDataURL('image/jpeg', 0.7).replace('data:image/jpeg;base64,', '')
-          }
-        } else if (isRemoteCamera && remoteAbacusFrame) {
-          // Remote camera already sends base64 JPEG
-          imageData = remoteAbacusFrame.imageData
-        }
-
-        if (imageData) {
+        // The abacus frame, from either camera, is already a base64 JPEG
+        if (abacusFrame) {
           emitVisionFrame({
-            imageData,
+            imageData: abacusFrame.imageData,
             detectedValue,
             confidence,
+            source: frames.source,
+            ...(frames.pipeline ? { pipeline: frames.pipeline.pipeline } : {}),
           })
         }
       }
@@ -530,9 +414,9 @@ export function DockedVisionFeed({
     }
   }, [
     visionConfig.enabled,
-    isLocalCamera,
-    isRemoteCamera,
-    remoteAbacusFrame,
+    abacusFrame,
+    frames.source,
+    frames.pipeline,
     detectedValue,
     confidence,
     emitVisionFrame,
@@ -541,19 +425,17 @@ export function DockedVisionFeed({
   // What the kid sees the camera doing (a picture each; see DockKidState). "No reader" only once
   // the reader is known to be none or unavailable, not while it loads.
   const reader = readerState(classifier)
-  const kidState = isRemoteCamera
-    ? phoneDockState({
-        phoneConnected: remoteIsPhoneConnected,
-        hasPicture: remoteShownFrame !== null,
-        reader,
-        hasAbacusFrame: remoteAbacusFrame !== null,
-        counted: remoteAbacusFrame !== null && isCountedFrame(remoteAbacusFrame),
-      })
-    : deskDockState({
-        needsTap: deskNeedsTap,
-        reader,
-        calibrated: visionConfig.calibration !== null,
-      })
+  const camera = isRemoteCamera ? 'phone' : 'desk'
+  const kidState = dockKidState({
+    needsTap: deskNeedsTap,
+    cameraFailed: error !== null,
+    connected: frames.connected,
+    // The desk camera's own video is its picture until the abacus is cut out
+    hasPicture: shownFrame !== null || (isLocalCamera && videoStream !== null),
+    reader,
+    hasAbacusFrame: abacusFrame !== null,
+    counted: abacusFrame !== null && isCountedFrame(abacusFrame),
+  })
 
   const handleDisableVision = (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -564,41 +446,40 @@ export function DockedVisionFeed({
   }
 
   if (error) {
+    // The camera would not open: a picture for the kid, the off switch for a grown-up
     return (
       <div
         data-component="docked-vision-feed"
         data-status="error"
+        data-kid-state="no-camera"
+        title={error}
         className={css({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
           gap: 2,
-          p: 4,
-          bg: 'red.900/30',
+          p: 3,
+          bg: 'gray.800/50',
           borderRadius: 'lg',
-          color: 'red.400',
-          textAlign: 'center',
+          color: 'gray.300',
         })}
       >
-        <span className={css({ fontSize: 'xl' })}>⚠️</span>
-        <span className={css({ fontSize: 'sm' })}>{error}</span>
+        <DockKidPicture state="no-camera" camera="desk" />
         <button
           type="button"
           onClick={handleDisableVision}
           className={css({
-            mt: 2,
-            px: 3,
-            py: 1,
-            bg: 'gray.700',
-            color: 'white',
-            borderRadius: 'md',
-            fontSize: 'xs',
+            px: 2,
+            py: 0.5,
+            bg: 'transparent',
+            color: 'gray.500',
+            fontSize: '10px',
             border: 'none',
             cursor: 'pointer',
           })}
         >
-          Disable Vision
+          Turn off camera
         </button>
       </div>
     )
@@ -907,66 +788,38 @@ export function DockedVisionFeed({
                 bg: 'black',
               })}
             >
-              {isLocalCamera && (
-                <VisionCameraFeed
-                  videoStream={videoStream}
-                  calibration={visionConfig.calibration}
-                  showRectifiedView={true}
-                  videoRef={(el) => {
-                    videoRef.current = el
-                    setVideoElement(el)
-                  }}
-                  rectifiedCanvasRef={(el) => {
-                    rectifiedCanvasRef.current = el
-                  }}
-                />
-              )}
-              {isRemoteCamera && remoteShownFrame && (
+              {shownFrame ? (
                 <img
                   // A new element when the first abacus frame replaces the desk view,
                   // so nothing reads a desk picture still held by the old one
-                  key={remoteAbacusFrame ? 'abacus' : 'desk'}
-                  ref={remoteImageRef}
-                  src={`data:image/jpeg;base64,${remoteShownFrame.imageData}`}
-                  onLoad={triggerRemoteRead}
-                  alt="Phone camera view"
+                  key={abacusFrame ? 'abacus' : 'desk'}
+                  ref={frameImageRef}
+                  src={`data:image/jpeg;base64,${shownFrame.imageData}`}
+                  onLoad={triggerRead}
+                  alt="Camera view"
                   // A frame cut on its slots (Gitea #68) grows with the count (up to 1388 × 410
                   // at 21): shown whole. Other frames are cropped to fill, as before.
                   className={
-                    remoteShownFrame.columns !== undefined
+                    shownFrame.columns !== undefined
                       ? css({ width: '100%', height: '100%', objectFit: 'contain' })
                       : css({ width: '100%', height: '100%', objectFit: 'cover' })
                   }
                 />
+              ) : (
+                isLocalCamera && <VisionCameraFeed videoStream={videoStream} />
               )}
             </div>
           </div>
         ) : (
           <>
-            {/* Rectified video feed - local camera */}
-            {isLocalCamera && (
-              <VisionCameraFeed
-                videoStream={videoStream}
-                calibration={visionConfig.calibration}
-                showRectifiedView={true}
-                videoRef={(el) => {
-                  videoRef.current = el
-                  setVideoElement(el) // Update state so marker detection hook can react
-                }}
-                rectifiedCanvasRef={(el) => {
-                  rectifiedCanvasRef.current = el
-                }}
-              />
-            )}
-
-            {/* Remote camera feed */}
-            {isRemoteCamera && remoteShownFrame && (
+            {/* The abacus frame, from either camera (or the phone's desk view to aim it) */}
+            {shownFrame && (
               <img
-                key={remoteAbacusFrame ? 'abacus' : 'desk'}
-                ref={remoteImageRef}
-                src={`data:image/jpeg;base64,${remoteShownFrame.imageData}`}
-                onLoad={triggerRemoteRead}
-                alt="Phone camera view"
+                key={abacusFrame ? 'abacus' : 'desk'}
+                ref={frameImageRef}
+                src={`data:image/jpeg;base64,${shownFrame.imageData}`}
+                onLoad={triggerRead}
+                alt="Camera view"
                 className={css({
                   width: '100%',
                   height: 'auto',
@@ -975,8 +828,11 @@ export function DockedVisionFeed({
               />
             )}
 
+            {/* The desk camera's own video, to aim it, until the abacus is cut out */}
+            {isLocalCamera && !shownFrame && <VisionCameraFeed videoStream={videoStream} />}
+
             {/* No picture from the phone yet: room for the waiting picture */}
-            {isRemoteCamera && !remoteShownFrame && (
+            {isRemoteCamera && !shownFrame && (
               <div className={css({ width: '100%', aspectRatio: '2/1' })} />
             )}
           </>
@@ -1012,6 +868,7 @@ export function DockedVisionFeed({
           >
             <DockKidPicture
               state={kidState}
+              camera={camera}
               size={kidState === 'asleep' || kidState === 'waiting' ? 'big' : 'small'}
             />
           </div>
@@ -1059,7 +916,7 @@ export function DockedVisionFeed({
                 {detectedValue !== null ? detectedValue : '---'}
               </span>
               {/* Columns read: counted by the phone from the picture, or the setting */}
-              {isRemoteCamera && readColumns && (
+              {readColumns && (
                 <span
                   data-element="column-count"
                   data-columns={readColumns.count}

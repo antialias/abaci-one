@@ -3,18 +3,15 @@
 import { motion, useDragControls } from 'framer-motion'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useAbacusVision } from '@/hooks/useAbacusVision'
+import { useAbacusFrames } from '@/hooks/useAbacusFrames'
 import { useColumnClassifier } from '@/hooks/useColumnClassifier'
 import { useDeskTrialLog } from '@/hooks/useDeskTrialLog'
+import { useDeskViewCamera } from '@/hooks/useDeskViewCamera'
 import { useFrameStability } from '@/hooks/useFrameStability'
 import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
-import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { processPhoneFrame } from '@/lib/vision/frameProcessor'
-import { isOpenCVReady, loadOpenCV, rectifyQuadrilateral } from '@/lib/vision/perspectiveTransform'
-import type { CalibrationGrid, Point, QuadCorners, ROI } from '@/types/vision'
 import { DEFAULT_STABILITY_CONFIG } from '@/types/vision'
 import { css } from '../../../styled-system/css'
-import { CalibrationQuadEditor } from './CalibrationQuadEditor'
 import { RemoteCameraQRCode } from './RemoteCameraQRCode'
 import { VisionCameraFeed } from './VisionCameraFeed'
 import { VisionStatusIndicator } from './VisionStatusIndicator'
@@ -27,8 +24,6 @@ type CameraSource = 'local' | 'phone'
 export interface VisionConfigurationChange {
   /** Camera device ID (for local camera) */
   cameraDeviceId?: string | null
-  /** Calibration grid */
-  calibration?: import('@/types/vision').CalibrationGrid | null
   /** Remote camera session ID (for phone camera) */
   remoteCameraSessionId?: string | null
   /** Active camera source (tracks which camera is in use) */
@@ -44,7 +39,7 @@ export interface AbacusVisionBridgeProps {
   onClose: () => void
   /** Called on error */
   onError?: (error: string) => void
-  /** Called when configuration changes (camera, calibration, or remote session) */
+  /** Called when configuration changes (camera or remote session) */
   onConfigurationChange?: (config: VisionConfigurationChange) => void
   /** Initial camera source to show (defaults to 'local', but should be 'phone' if remote session is active) */
   initialCameraSource?: CameraSource
@@ -63,126 +58,6 @@ export interface AbacusVisionBridgeProps {
 }
 
 // ============================================================================
-// Calibration Helper Functions
-// ============================================================================
-
-/**
- * Get default corners for a video of given dimensions
- * Creates a slightly trapezoidal shape (wider at bottom for typical desk perspective)
- */
-function getDefaultCorners(videoWidth: number, videoHeight: number): QuadCorners {
-  const topMargin = 0.15
-  const bottomMargin = 0.2
-  const sideMargin = 0.15
-  const topInset = 0.03
-  return {
-    topLeft: {
-      x: videoWidth * (sideMargin + topInset),
-      y: videoHeight * topMargin,
-    },
-    topRight: {
-      x: videoWidth * (1 - sideMargin - topInset),
-      y: videoHeight * topMargin,
-    },
-    bottomLeft: {
-      x: videoWidth * sideMargin,
-      y: videoHeight * (1 - bottomMargin),
-    },
-    bottomRight: {
-      x: videoWidth * (1 - sideMargin),
-      y: videoHeight * (1 - bottomMargin),
-    },
-  }
-}
-
-/**
- * Get default column dividers (evenly spaced)
- */
-function getDefaultDividers(columnCount: number): number[] {
-  const dividers: number[] = []
-  for (let i = 1; i < columnCount; i++) {
-    dividers.push(i / columnCount)
-  }
-  return dividers
-}
-
-/**
- * Rotate corners 90° in the given direction
- */
-function rotateCorners(corners: QuadCorners, direction: 'left' | 'right'): QuadCorners {
-  if (direction === 'right') {
-    // Rotate 90° clockwise: TL→TR, TR→BR, BR→BL, BL→TL
-    return {
-      topLeft: corners.bottomLeft,
-      topRight: corners.topLeft,
-      bottomRight: corners.topRight,
-      bottomLeft: corners.bottomRight,
-    }
-  } else {
-    // Rotate 90° counter-clockwise: TL→BL, BL→BR, BR→TR, TR→TL
-    return {
-      topLeft: corners.topRight,
-      topRight: corners.bottomRight,
-      bottomRight: corners.bottomLeft,
-      bottomLeft: corners.topLeft,
-    }
-  }
-}
-
-/**
- * Convert QuadCorners to legacy ROI format (bounding box)
- */
-function cornersToROI(corners: QuadCorners): ROI {
-  const minX = Math.min(corners.topLeft.x, corners.bottomLeft.x)
-  const maxX = Math.max(corners.topRight.x, corners.bottomRight.x)
-  const minY = Math.min(corners.topLeft.y, corners.topRight.y)
-  const maxY = Math.max(corners.bottomLeft.y, corners.bottomRight.y)
-  return {
-    x: minX,
-    y: minY,
-    width: maxX - minX,
-    height: maxY - minY,
-  }
-}
-
-// ============================================================================
-// Rotation Animation Helpers
-// ============================================================================
-
-/** Animation duration for rotation in milliseconds */
-const ROTATION_DURATION_MS = 300
-
-/** State for tracking a rotation animation */
-interface RotationAnimation {
-  startCorners: QuadCorners
-  endCorners: QuadCorners
-  startTime: number
-}
-
-/** Easing function: easeOutCubic for smooth deceleration */
-function easeOutCubic(t: number): number {
-  return 1 - (1 - t) ** 3
-}
-
-/** Interpolate between two points */
-function lerpPoint(a: Point, b: Point, t: number): Point {
-  return {
-    x: a.x + (b.x - a.x) * t,
-    y: a.y + (b.y - a.y) * t,
-  }
-}
-
-/** Interpolate between two sets of corners */
-function lerpCorners(a: QuadCorners, b: QuadCorners, t: number): QuadCorners {
-  return {
-    topLeft: lerpPoint(a.topLeft, b.topLeft, t),
-    topRight: lerpPoint(a.topRight, b.topRight, t),
-    bottomLeft: lerpPoint(a.bottomLeft, b.bottomLeft, t),
-    bottomRight: lerpPoint(a.bottomRight, b.bottomRight, t),
-  }
-}
-
-// ============================================================================
 // Component
 // ============================================================================
 
@@ -191,9 +66,11 @@ function lerpCorners(a: QuadCorners, b: QuadCorners, t: number): QuadCorners {
  *
  * Provides:
  * - Camera feed with Desk View auto-detection
- * - Interactive calibration UI
  * - Real-time detection status
  * - Stable value output to control digital abacus
+ *
+ * Both cameras are read through one path (useAbacusFrames): the phone cuts the abacus out on the
+ * phone, and this computer's camera is cut out here by the same pipeline. Nothing is calibrated.
  */
 export function AbacusVisionBridge({
   columnCount,
@@ -209,27 +86,8 @@ export function AbacusVisionBridge({
   onClearSettings,
   dragConstraintRef,
 }: AbacusVisionBridgeProps): ReactNode {
-  const [videoDimensions, setVideoDimensions] = useState<{
-    width: number
-    height: number
-    containerWidth: number
-    containerHeight: number
-  } | null>(null)
-
   const containerRef = useRef<HTMLDivElement>(null)
-  const cameraFeedContainerRef = useRef<HTMLDivElement>(null)
-  const remoteImageRef = useRef<HTMLImageElement>(null)
-  const videoRef = useRef<HTMLVideoElement | null>(null)
-  const previewCanvasRef = useRef<HTMLCanvasElement>(null)
-  // Local calibration editing state (managed here, passed to CalibrationQuadEditor)
-  const [localEditingCorners, setLocalEditingCorners] = useState<QuadCorners | null>(null)
-  const [localEditingDividers, setLocalEditingDividers] = useState<number[] | null>(null)
-  // Local rotation animation state
-  const [localRotationAnimation, setLocalRotationAnimation] = useState<RotationAnimation | null>(
-    null
-  )
-
-  const [opencvReady, setOpencvReady] = useState(false)
+  const frameImageRef = useRef<HTMLImageElement>(null)
 
   // Camera source selection
   const [cameraSource, setCameraSource] = useState<CameraSource>(initialCameraSource)
@@ -241,61 +99,57 @@ export function AbacusVisionBridge({
   // Crop settings expansion state
   const [isCropSettingsExpanded, setIsCropSettingsExpanded] = useState(false)
 
-  const vision = useAbacusVision({
-    columnCount,
-    onValueDetected,
-  })
+  // This computer's camera (the dropdown, Desk View, flip and torch)
+  const camera = useDeskViewCamera()
+  const { requestCamera, stopCamera } = camera
+  const selectedDeviceId = camera.currentDevice?.deviceId ?? null
 
-  // Remote camera hook - destructure to get stable function references
+  // The frames read, from either camera, in one shape
+  const frames = useAbacusFrames(
+    cameraSource === 'phone' ? { kind: 'phone' } : { kind: 'desk', stream: camera.videoStream }
+  )
   const {
-    isPhoneConnected: remoteIsPhoneConnected,
-    latestFrame: remoteLatestFrame,
-    latestAbacusFrame: remoteLatestAbacusFrame,
     frameRate: remoteFrameRate,
     frameMode: remoteFrameMode,
     isTorchOn: remoteIsTorchOn,
     isTorchAvailable: remoteIsTorchAvailable,
-    error: remoteError,
-    currentSessionId: remoteCurrentSessionId,
+    isPhoneConnected: remoteIsPhoneConnected,
     isReconnecting: remoteIsReconnecting,
     subscribe: remoteSubscribe,
     unsubscribe: remoteUnsubscribe,
     setRemoteTorch,
     getPersistedSessionId: remoteGetPersistedSessionId,
     clearSession: remoteClearSession,
-  } = useRemoteCameraDesktop()
-  // The frame numbers are read from. The phone crops, so a raw (full-desk)
-  // frame is not read, and with no live cropped frame nothing is read.
-  const remoteReadFrame = remoteLatestAbacusFrame
-  // Shown: the frame read, or the desk until one arrives
-  const remoteViewFrame = remoteReadFrame ?? remoteLatestFrame
+  } = frames.remote
+  // The frame numbers are read from: the abacus cut out. A raw (full-desk) frame is not read,
+  // and with no live cut frame nothing is read.
+  const readFrame = frames.latestAbacusFrame
+  // Shown: the frame read, or the phone's desk until one arrives
+  const viewFrame = readFrame ?? frames.latestFrame
 
-  // Stability tracking for remote frames (a new object each render; pushFrame is stable)
-  const remoteStability = useFrameStability()
-  const { pushFrame: remotePushFrame } = remoteStability
+  // Stability over the reads (a new object each render; pushFrame is stable)
+  const stability = useFrameStability()
+  const { pushFrame, reset: resetStability } = stability
   const claimFrame = useClaimFrame()
 
-  // The phone's frames are read by the trained column reader, as the docked
-  // feed reads them; with no trained reader served nothing is read.
+  // Frames are read by the trained column reader, as the docked feed reads them; with no
+  // trained reader served nothing is read.
   const {
     isModelLoaded,
     classifyColumns,
     preload: preloadClassifier,
   } = useColumnClassifier()
   useEffect(() => {
-    if (cameraSource === 'phone') preloadClassifier()
-  }, [cameraSource, preloadClassifier])
+    preloadClassifier()
+  }, [preloadClassifier])
   const isInferringRef = useRef(false)
-  const { read: trialRead, stable: trialStable } = useDeskTrialLog(
-    cameraSource === 'phone' ? remoteCurrentSessionId : null
-  )
+  const { read: trialRead, stable: trialStable } = useDeskTrialLog(frames.trial)
 
-  // Track last stable value for remote camera to avoid duplicate callbacks
-  const lastRemoteStableValueRef = useRef<number | null>(null)
+  // Track last stable value to avoid duplicate callbacks
+  const lastStableValueRef = useRef<number | null>(null)
 
   // Track last reported configuration to avoid redundant callbacks
   const lastReportedCameraRef = useRef<string | null>(null)
-  const lastReportedCalibrationRef = useRef<CalibrationGrid | null>(null)
   const lastReportedRemoteSessionRef = useRef<string | null>(null)
 
   // Initialize remote camera session from localStorage on mount
@@ -314,14 +168,17 @@ export function AbacusVisionBridge({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remoteGetPersistedSessionId]) // onConfigurationChange is intentionally omitted - only run on mount
 
-  // Handle switching to phone camera
+  // Handle switching camera source
   const handleCameraSourceChange = useCallback(
     (source: CameraSource) => {
       setCameraSource(source)
+      // A value seen by one camera says nothing about the other's
+      resetStability()
+      lastStableValueRef.current = null
       if (source === 'phone') {
         // Stop local camera
-        vision.disable()
-        // Set active camera source to phone and clear local camera config
+        stopCamera()
+        // Set active camera source to phone
         // (but keep local config in storage for when we switch back)
         onConfigurationChange?.({ activeCameraSource: 'phone' })
         // Check for persisted session and reuse it
@@ -337,14 +194,13 @@ export function AbacusVisionBridge({
         // If no persisted session, RemoteCameraQRCode will create one
       } else {
         // Switching to local camera
-        // Set active camera source to local
         // The remote session still persists in localStorage (via useRemoteCameraDesktop) for when we switch back
         setRemoteCameraSessionId(null)
         onConfigurationChange?.({ activeCameraSource: 'local' })
-        vision.enable()
+        requestCamera()
       }
     },
-    [vision, onConfigurationChange, remoteGetPersistedSessionId]
+    [stopCamera, requestCamera, resetStability, onConfigurationChange, remoteGetPersistedSessionId]
   )
 
   // Handle starting a fresh session (clear persisted and create new)
@@ -369,46 +225,34 @@ export function AbacusVisionBridge({
   // Start camera on mount (only for local source)
   useEffect(() => {
     if (cameraSource === 'local') {
-      vision.enable()
+      requestCamera()
     }
-    return () => vision.disable()
+    return () => stopCamera()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []) // Only run on mount/unmount - vision functions are stable
+  }, []) // Only run on mount/unmount - camera functions are stable
 
   // Report errors
   useEffect(() => {
-    if (vision.cameraError && onError) {
-      onError(vision.cameraError)
+    if (camera.error && onError) {
+      onError(camera.error)
     }
-  }, [vision.cameraError, onError])
+  }, [camera.error, onError])
 
   // Notify about local camera device changes and ensure activeCameraSource is set
   useEffect(() => {
     if (
       cameraSource === 'local' &&
-      vision.selectedDeviceId &&
-      vision.selectedDeviceId !== lastReportedCameraRef.current
+      selectedDeviceId &&
+      selectedDeviceId !== lastReportedCameraRef.current
     ) {
-      lastReportedCameraRef.current = vision.selectedDeviceId
+      lastReportedCameraRef.current = selectedDeviceId
       // Set both the camera device ID and the active camera source
       onConfigurationChange?.({
-        cameraDeviceId: vision.selectedDeviceId,
+        cameraDeviceId: selectedDeviceId,
         activeCameraSource: 'local',
       })
     }
-  }, [cameraSource, vision.selectedDeviceId, onConfigurationChange])
-
-  // Notify about local calibration changes
-  useEffect(() => {
-    if (
-      cameraSource === 'local' &&
-      vision.calibrationGrid &&
-      vision.calibrationGrid !== lastReportedCalibrationRef.current
-    ) {
-      lastReportedCalibrationRef.current = vision.calibrationGrid
-      onConfigurationChange?.({ calibration: vision.calibrationGrid })
-    }
-  }, [cameraSource, vision.calibrationGrid, onConfigurationChange])
+  }, [cameraSource, selectedDeviceId, onConfigurationChange])
 
   // Notify about remote camera session changes
   // Reset the lastReportedRemoteSessionRef when switching away from phone camera
@@ -427,16 +271,15 @@ export function AbacusVisionBridge({
     }
   }, [cameraSource, remoteCameraSessionId, onConfigurationChange])
 
-  // Read the phone's frame through the CV pipeline. Each frame is read once,
-  // and the phone sends at most about 10 a second, so no rate limit here.
-  const readRemoteFrame = useCallback(() => {
-    // Only process when using phone camera and connected
-    if (cameraSource !== 'phone' || !remoteIsPhoneConnected || !remoteReadFrame) {
+  // Read the abacus frame (either camera's). Each frame is read once, and frames come at most
+  // about 10 a second, so no rate limit here.
+  const readCutFrame = useCallback(() => {
+    if (!frames.connected || !readFrame) {
       return
     }
 
     // Get image element
-    const image = remoteImageRef.current
+    const image = frameImageRef.current
     if (!image || !image.complete || image.naturalWidth === 0) {
       return
     }
@@ -444,11 +287,11 @@ export function AbacusVisionBridge({
     // Nothing is read until the trained reader is loaded
     if (!isModelLoaded) return
     if (isInferringRef.current) return
-    if (!claimFrame(remoteReadFrame)) return
-    const frame = remoteReadFrame
+    if (!claimFrame(readFrame)) return
+    const frame = readFrame
 
-    // The phone has already cropped the frame. One that carries a column count is cut on its
-    // slots at that count (Gitea #68); otherwise split evenly at the setting.
+    // The frame is already cut out. One that carries a column count is cut on its slots at that
+    // count (Gitea #68); otherwise split evenly at the setting.
     const cut = processPhoneFrame(image, frame, columnCount)
     const columnImages = cut.columns
     if (columnImages.length === 0) return
@@ -460,232 +303,82 @@ export function AbacusVisionBridge({
         const { digits, confidences } = results
         trialRead({ view: 'setup', reader: 'model', frame, columns: cut.count, digits, confidences })
         const detectedValue = digits.reduce((acc, d) => acc * 10 + d, 0)
-        remotePushFrame(detectedValue, Math.min(...confidences))
+        pushFrame(detectedValue, Math.min(...confidences))
       })
       .finally(() => {
         isInferringRef.current = false
       })
   }, [
-    cameraSource,
-    remoteIsPhoneConnected,
-    remoteReadFrame,
+    frames.connected,
+    readFrame,
     columnCount,
     claimFrame,
-    remotePushFrame,
+    pushFrame,
     isModelLoaded,
     classifyColumns,
     trialRead,
   ])
-  const triggerRemoteRead = useCropReadTrigger(readRemoteFrame)
+  const triggerRead = useCropReadTrigger(readCutFrame)
 
-  // Notify when remote stable value changes
+  // Notify when the stable value changes
   useEffect(() => {
-    if (
-      cameraSource === 'phone' &&
-      remoteStability.stableValue !== null &&
-      remoteStability.stableValue !== lastRemoteStableValueRef.current
-    ) {
-      lastRemoteStableValueRef.current = remoteStability.stableValue
-      trialStable('setup', remoteStability.stableValue)
-      onValueDetected(remoteStability.stableValue)
+    if (stability.stableValue !== null && stability.stableValue !== lastStableValueRef.current) {
+      lastStableValueRef.current = stability.stableValue
+      trialStable('setup', stability.stableValue)
+      onValueDetected(stability.stableValue)
     }
-  }, [cameraSource, remoteStability.stableValue, onValueDetected, trialStable])
-
-  // Load OpenCV when calibrating the local camera
-  useEffect(() => {
-    if (vision.isCalibrating && !opencvReady) {
-      loadOpenCV()
-        .then(() => setOpencvReady(true))
-        .catch((err) => console.error('Failed to load OpenCV:', err))
-    }
-  }, [vision.isCalibrating, opencvReady])
-
-  // Render preview when calibrating (local camera only)
-  useEffect(() => {
-    if (
-      !vision.isCalibrating ||
-      !localEditingCorners ||
-      !videoRef.current ||
-      !previewCanvasRef.current
-    ) {
-      return
-    }
-
-    let running = true
-    const video = videoRef.current
-    const canvas = previewCanvasRef.current
-
-    const drawPreview = () => {
-      if (!running || video.readyState < 2) {
-        if (running) requestAnimationFrame(drawPreview)
-        return
-      }
-
-      if (opencvReady && isOpenCVReady()) {
-        rectifyQuadrilateral(video, localEditingCorners, canvas, {
-          outputWidth: 200,
-          outputHeight: 133,
-        })
-      }
-
-      requestAnimationFrame(drawPreview)
-    }
-
-    drawPreview()
-    return () => {
-      running = false
-    }
-  }, [vision.isCalibrating, localEditingCorners, opencvReady])
-
-  // Handle video ready - get dimensions
-  const handleVideoReady = useCallback(
-    (width: number, height: number) => {
-      const feedContainer = cameraFeedContainerRef.current
-      if (!feedContainer) return
-
-      const rect = feedContainer.getBoundingClientRect()
-      setVideoDimensions({
-        width,
-        height,
-        containerWidth: rect.width,
-        containerHeight: rect.height,
-      })
-
-      // Initialize calibration with default grid if not already calibrated
-      if (!vision.isCalibrated) {
-        // Will start calibration on user action
-      }
-    },
-    [vision.isCalibrated]
-  )
-
-  // Update container dimensions when container resizes (e.g., when entering/exiting calibration mode)
-  useEffect(() => {
-    const feedContainer = cameraFeedContainerRef.current
-    if (!feedContainer || !videoDimensions) return
-
-    const resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const { width, height } = entry.contentRect
-        // Only update if dimensions actually changed
-        if (
-          width !== videoDimensions.containerWidth ||
-          height !== videoDimensions.containerHeight
-        ) {
-          setVideoDimensions((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  containerWidth: width,
-                  containerHeight: height,
-                }
-              : null
-          )
-        }
-      }
-    })
-
-    resizeObserver.observe(feedContainer)
-    return () => resizeObserver.disconnect()
-  }, [videoDimensions?.containerWidth, videoDimensions?.containerHeight])
-
-  // Initialize local editing state when calibration starts
-  useEffect(() => {
-    if (vision.isCalibrating && videoDimensions) {
-      if (vision.calibrationGrid?.corners) {
-        setLocalEditingCorners(vision.calibrationGrid.corners)
-        setLocalEditingDividers(
-          vision.calibrationGrid.columnDividers ?? getDefaultDividers(columnCount)
-        )
-      } else {
-        setLocalEditingCorners(getDefaultCorners(videoDimensions.width, videoDimensions.height))
-        setLocalEditingDividers(getDefaultDividers(columnCount))
-      }
-    } else if (!vision.isCalibrating) {
-      setLocalEditingCorners(null)
-      setLocalEditingDividers(null)
-    }
-  }, [vision.isCalibrating, vision.calibrationGrid, videoDimensions, columnCount])
-
-  // Handle calibration complete (build grid from editing state)
-  const handleLocalCalibrationComplete = useCallback(() => {
-    if (!localEditingCorners || !localEditingDividers) return
-
-    const grid: CalibrationGrid = {
-      roi: cornersToROI(localEditingCorners),
-      corners: localEditingCorners,
-      columnCount,
-      columnDividers: localEditingDividers,
-      rotation: 0,
-    }
-    vision.finishCalibration(grid)
-    setLocalEditingCorners(null)
-    setLocalEditingDividers(null)
-  }, [localEditingCorners, localEditingDividers, columnCount, vision])
-
-  // Rotate local calibration corners (with animation)
-  const handleLocalRotate = useCallback(
-    (direction: 'left' | 'right') => {
-      // Don't start a new animation if one is already in progress
-      if (localRotationAnimation || !localEditingCorners) return
-
-      const endCorners = rotateCorners(localEditingCorners, direction)
-      setLocalRotationAnimation({
-        startCorners: localEditingCorners,
-        endCorners,
-        startTime: performance.now(),
-      })
-    },
-    [localRotationAnimation, localEditingCorners]
-  )
-
-  // Animate local rotation
-  useEffect(() => {
-    if (!localRotationAnimation) return
-
-    let animationId: number
-
-    const animate = () => {
-      const elapsed = performance.now() - localRotationAnimation.startTime
-      const progress = Math.min(elapsed / ROTATION_DURATION_MS, 1)
-      const easedProgress = easeOutCubic(progress)
-
-      const interpolatedCorners = lerpCorners(
-        localRotationAnimation.startCorners,
-        localRotationAnimation.endCorners,
-        easedProgress
-      )
-
-      setLocalEditingCorners(interpolatedCorners)
-
-      if (progress < 1) {
-        animationId = requestAnimationFrame(animate)
-      } else {
-        // Animation complete - ensure we're exactly at the end position
-        setLocalEditingCorners(localRotationAnimation.endCorners)
-        setLocalRotationAnimation(null)
-      }
-    }
-
-    animationId = requestAnimationFrame(animate)
-
-    return () => {
-      if (animationId) {
-        cancelAnimationFrame(animationId)
-      }
-    }
-  }, [localRotationAnimation])
+  }, [stability.stableValue, onValueDetected, trialStable])
 
   // Camera selector
   const handleCameraSelect = useCallback(
     (e: React.ChangeEvent<HTMLSelectElement>) => {
-      vision.selectCamera(e.target.value)
+      requestCamera(e.target.value)
     },
-    [vision]
+    [requestCamera]
   )
 
-  // Determine if any calibration is active
-  const isCalibrating = vision.isCalibrating
+  // The abacus is cut out: the phone says its frames are cropped; here, a cut frame is on
+  const isCropping = cameraSource === 'local' ? readFrame !== null : remoteFrameMode === 'cropped'
+
+  // The picture read (or the phone's desk, to aim it): one element, so the read sees what is shown
+  const frameImage = (alt: string) =>
+    viewFrame && (
+      <img
+        // A new element when the view switches between the desk and the abacus, so nothing
+        // reads a picture the old one still holds
+        key={viewFrame === readFrame ? 'read' : 'view'}
+        ref={frameImageRef}
+        src={`data:image/jpeg;base64,${viewFrame.imageData}`}
+        onLoad={triggerRead}
+        alt={alt}
+        className={css({
+          maxWidth: '100%',
+          maxHeight: '100%',
+          objectFit: 'contain',
+          display: 'block',
+        })}
+      />
+    )
+
+  const statusIndicator = (
+    <div
+      className={css({
+        position: 'absolute',
+        top: 2,
+        left: 2,
+      })}
+    >
+      <VisionStatusIndicator
+        isCalibrated
+        isDetecting={frames.latestFrame !== null}
+        confidence={stability.currentConfidence}
+        handDetected={stability.isHandDetected}
+        detectedValue={stability.stableValue}
+        consecutiveFrames={stability.consecutiveFrames}
+        minFrames={DEFAULT_STABILITY_CONFIG.minConsecutiveFrames}
+      />
+    </div>
+  )
 
   // Drag controls allow dragging from header even during calibration
   const dragControls = useDragControls()
@@ -730,11 +423,9 @@ export function AbacusVisionBridge({
         })}
       >
         <div className={css({ display: 'flex', alignItems: 'center', gap: 2 })}>
-          <span className={css({ fontSize: 'lg' })}>{isCalibrating ? '✂️' : '📷'}</span>
-          <span className={css({ color: 'white', fontWeight: 'medium' })}>
-            {isCalibrating ? 'Adjust Crop Region' : 'Abacus Vision'}
-          </span>
-          {!isCalibrating && vision.isDeskViewDetected && (
+          <span className={css({ fontSize: 'lg' })}>📷</span>
+          <span className={css({ color: 'white', fontWeight: 'medium' })}>Abacus Vision</span>
+          {cameraSource === 'local' && camera.isDeskViewDetected && (
             <span
               className={css({
                 px: 2,
@@ -749,43 +440,37 @@ export function AbacusVisionBridge({
             </span>
           )}
         </div>
-        {/* Show close button only when not calibrating (Cancel is in overlay) */}
-        {!isCalibrating && (
-          <button
-            type="button"
-            onClick={onClose}
-            className={css({
-              width: '32px',
-              height: '32px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              bg: 'gray.700',
-              color: 'white',
-              border: 'none',
-              borderRadius: 'full',
-              cursor: 'pointer',
-              fontSize: 'lg',
-              _hover: { bg: 'gray.600' },
-            })}
-            aria-label="Close"
-          >
-            ×
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={onClose}
+          className={css({
+            width: '32px',
+            height: '32px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            bg: 'gray.700',
+            color: 'white',
+            border: 'none',
+            borderRadius: 'full',
+            cursor: 'pointer',
+            fontSize: 'lg',
+            _hover: { bg: 'gray.600' },
+          })}
+          aria-label="Close"
+        >
+          ×
+        </button>
       </div>
 
       {/* Camera feed - HERO ELEMENT */}
       <div
-        ref={cameraFeedContainerRef}
         data-element="camera-feed-container"
-        data-calibrating={isCalibrating ? 'true' : 'false'}
         className={css({
           position: 'relative',
           // Fixed aspect ratio container - content inside uses object-fit: contain
           aspectRatio: '4/3',
-          // Expand height during calibration for easier corner dragging
-          maxHeight: isCalibrating ? 'min(60vh, 450px)' : 'min(40vh, 300px)',
+          maxHeight: 'min(40vh, 300px)',
           borderRadius: 'lg',
           overflow: 'hidden',
           bg: 'gray.800',
@@ -794,164 +479,130 @@ export function AbacusVisionBridge({
       >
         {cameraSource === 'local' ? (
           <>
-            <VisionCameraFeed
-              videoStream={vision.videoStream}
-              isLoading={vision.isCameraLoading}
-              calibration={vision.calibrationGrid}
-              showCalibrationGrid={!vision.isCalibrating && !vision.isCalibrated}
-              showRectifiedView={vision.isCalibrated && !vision.isCalibrating}
-              videoRef={(el) => {
-                videoRef.current = el
-              }}
-              onVideoReady={handleVideoReady}
-            >
-              {/* Calibration quad editor when calibrating (SVG + handles only) */}
-              {vision.isCalibrating &&
-                videoDimensions &&
-                localEditingCorners &&
-                localEditingDividers && (
-                  <CalibrationQuadEditor
-                    columnCount={columnCount}
-                    videoWidth={videoDimensions.width}
-                    videoHeight={videoDimensions.height}
-                    containerWidth={videoDimensions.containerWidth}
-                    containerHeight={videoDimensions.containerHeight}
-                    corners={localEditingCorners}
-                    columnDividers={localEditingDividers}
-                    onCornersChange={(corners) => {
-                      setLocalEditingCorners(corners)
-                    }}
-                    onDividersChange={setLocalEditingDividers}
-                  />
-                )}
-            </VisionCameraFeed>
-
-            {/* Status indicator */}
-            {vision.isEnabled && !vision.isCalibrating && (
+            {/* The abacus cut out, once it is; the camera's own video until then, to aim it */}
+            {readFrame ? (
               <div
+                data-element="local-cut-frame"
                 className={css({
                   position: 'absolute',
-                  top: 2,
-                  left: 2,
-                })}
-              >
-                <VisionStatusIndicator
-                  isCalibrated={vision.isCalibrated}
-                  isDetecting={vision.isDetecting}
-                  confidence={vision.confidence}
-                  handDetected={vision.isHandDetected}
-                  detectedValue={vision.currentDetectedValue}
-                  consecutiveFrames={vision.consecutiveFrames}
-                  minFrames={DEFAULT_STABILITY_CONFIG.minConsecutiveFrames}
-                />
-              </div>
-            )}
-
-            {/* Toolbar docked to feed - local camera */}
-            {!vision.isCalibrating && (
-              <div
-                data-element="feed-toolbar"
-                className={css({
-                  position: 'absolute',
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
+                  inset: 0,
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 2,
-                  p: 2,
-                  bg: 'rgba(0, 0, 0, 0.6)',
-                  backdropFilter: 'blur(4px)',
+                  justifyContent: 'center',
                 })}
               >
-                {/* Camera selector - compact */}
-                {vision.availableDevices.length > 0 && (
-                  <select
-                    data-element="camera-selector"
-                    value={vision.selectedDeviceId ?? ''}
-                    onChange={handleCameraSelect}
+                {frameImage('Camera view')}
+              </div>
+            ) : (
+              <VisionCameraFeed videoStream={camera.videoStream} isLoading={camera.isLoading} />
+            )}
+
+            {/* Status indicator */}
+            {camera.videoStream && statusIndicator}
+
+            {/* Toolbar docked to feed - local camera */}
+            <div
+              data-element="feed-toolbar"
+              className={css({
+                position: 'absolute',
+                bottom: 0,
+                left: 0,
+                right: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 2,
+                p: 2,
+                bg: 'rgba(0, 0, 0, 0.6)',
+                backdropFilter: 'blur(4px)',
+              })}
+            >
+              {/* Camera selector - compact */}
+              {camera.availableDevices.length > 0 && (
+                <select
+                  data-element="camera-selector"
+                  value={selectedDeviceId ?? ''}
+                  onChange={handleCameraSelect}
+                  className={css({
+                    flex: 1,
+                    py: 1.5,
+                    px: 2,
+                    bg: 'rgba(255, 255, 255, 0.1)',
+                    color: 'white',
+                    border: '1px solid',
+                    borderColor: 'rgba(255, 255, 255, 0.2)',
+                    borderRadius: 'md',
+                    fontSize: 'xs',
+                    maxWidth: '180px',
+                    cursor: 'pointer',
+                  })}
+                >
+                  {camera.availableDevices.map((device) => (
+                    <option key={device.deviceId} value={device.deviceId}>
+                      {device.label || `Camera ${device.deviceId.slice(0, 8)}`}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {/* Toolbar buttons */}
+              <div className={css({ display: 'flex', gap: 1 })}>
+                {/* Flip camera */}
+                {camera.availableDevices.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => camera.flipCamera()}
+                    data-action="flip-camera"
                     className={css({
-                      flex: 1,
-                      py: 1.5,
-                      px: 2,
-                      bg: 'rgba(255, 255, 255, 0.1)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '36px',
+                      height: '36px',
+                      bg: 'rgba(255, 255, 255, 0.15)',
                       color: 'white',
-                      border: '1px solid',
-                      borderColor: 'rgba(255, 255, 255, 0.2)',
+                      border: 'none',
                       borderRadius: 'md',
-                      fontSize: 'xs',
-                      maxWidth: '180px',
                       cursor: 'pointer',
+                      fontSize: 'md',
+                      _hover: { bg: 'rgba(255, 255, 255, 0.25)' },
                     })}
+                    title={`Switch to ${camera.facingMode === 'environment' ? 'front' : 'back'} camera`}
                   >
-                    {vision.availableDevices.map((device) => (
-                      <option key={device.deviceId} value={device.deviceId}>
-                        {device.label || `Camera ${device.deviceId.slice(0, 8)}`}
-                      </option>
-                    ))}
-                  </select>
+                    🔄
+                  </button>
                 )}
 
-                {/* Toolbar buttons */}
-                <div className={css({ display: 'flex', gap: 1 })}>
-                  {/* Flip camera */}
-                  {vision.availableDevices.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => vision.flipCamera()}
-                      data-action="flip-camera"
-                      className={css({
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        width: '36px',
-                        height: '36px',
-                        bg: 'rgba(255, 255, 255, 0.15)',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: 'md',
-                        cursor: 'pointer',
-                        fontSize: 'md',
-                        _hover: { bg: 'rgba(255, 255, 255, 0.25)' },
-                      })}
-                      title={`Switch to ${vision.facingMode === 'environment' ? 'front' : 'back'} camera`}
-                    >
-                      🔄
-                    </button>
-                  )}
-
-                  {/* Torch toggle */}
-                  {vision.isTorchAvailable && (
-                    <button
-                      type="button"
-                      onClick={() => vision.toggleTorch()}
-                      data-action="toggle-torch"
-                      data-status={vision.isTorchOn ? 'on' : 'off'}
-                      className={css({
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        width: '36px',
-                        height: '36px',
-                        bg: vision.isTorchOn ? 'yellow.600' : 'rgba(255, 255, 255, 0.15)',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: 'md',
-                        cursor: 'pointer',
-                        fontSize: 'md',
-                        _hover: {
-                          bg: vision.isTorchOn ? 'yellow.500' : 'rgba(255, 255, 255, 0.25)',
-                        },
-                      })}
-                      title={vision.isTorchOn ? 'Turn off flash' : 'Turn on flash'}
-                    >
-                      {vision.isTorchOn ? '🔦' : '💡'}
-                    </button>
-                  )}
-                </div>
+                {/* Torch toggle */}
+                {camera.isTorchAvailable && (
+                  <button
+                    type="button"
+                    onClick={() => camera.toggleTorch()}
+                    data-action="toggle-torch"
+                    data-status={camera.isTorchOn ? 'on' : 'off'}
+                    className={css({
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '36px',
+                      height: '36px',
+                      bg: camera.isTorchOn ? 'yellow.600' : 'rgba(255, 255, 255, 0.15)',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: 'md',
+                      cursor: 'pointer',
+                      fontSize: 'md',
+                      _hover: {
+                        bg: camera.isTorchOn ? 'yellow.500' : 'rgba(255, 255, 255, 0.25)',
+                      },
+                    })}
+                    title={camera.isTorchOn ? 'Turn off flash' : 'Turn on flash'}
+                  >
+                    {camera.isTorchOn ? '🔦' : '💡'}
+                  </button>
+                )}
               </div>
-            )}
+            </div>
           </>
         ) : (
           /* Phone camera feed */
@@ -1080,61 +731,25 @@ export function AbacusVisionBridge({
                   justifyContent: 'center',
                 })}
               >
-                {(() => {
-                  const frameToShow = remoteViewFrame
-                  if (frameToShow) {
-                    return (
-                      <img
-                        // A new element when the view switches between the desk and
-                        // the abacus, so nothing reads a picture the old one still holds
-                        key={frameToShow === remoteReadFrame ? 'read' : 'view'}
-                        ref={remoteImageRef}
-                        src={`data:image/jpeg;base64,${frameToShow.imageData}`}
-                        onLoad={triggerRemoteRead}
-                        alt="Remote camera view"
-                        className={css({
-                          maxWidth: '100%',
-                          maxHeight: '100%',
-                          objectFit: 'contain',
-                          display: 'block',
-                        })}
-                      />
-                    )
-                  }
-                  return (
-                    <div
-                      className={css({
-                        width: '100%',
-                        height: '100%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'gray.400',
-                      })}
-                    >
-                      Waiting for frames...
-                    </div>
-                  )
-                })()}
+                {viewFrame ? (
+                  frameImage('Remote camera view')
+                ) : (
+                  <div
+                    className={css({
+                      width: '100%',
+                      height: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'gray.400',
+                    })}
+                  >
+                    Waiting for frames...
+                  </div>
+                )}
 
                 {/* Detection status indicator */}
-                <div
-                  className={css({
-                    position: 'absolute',
-                    top: 2,
-                    left: 2,
-                  })}
-                >
-                  <VisionStatusIndicator
-                    isCalibrated
-                    isDetecting={remoteLatestFrame !== null}
-                    confidence={remoteStability.currentConfidence}
-                    handDetected={remoteStability.isHandDetected}
-                    detectedValue={remoteStability.stableValue}
-                    consecutiveFrames={remoteStability.consecutiveFrames}
-                    minFrames={DEFAULT_STABILITY_CONFIG.minConsecutiveFrames}
-                  />
-                </div>
+                {statusIndicator}
 
                 {/* Toolbar docked to feed - phone camera */}
                 <div
@@ -1212,235 +827,81 @@ export function AbacusVisionBridge({
         )}
       </div>
 
-      {/* Calibration controls area (local camera) */}
-      {cameraSource === 'local' && vision.isCalibrating && (
-        <div
-          data-element="calibration-preview"
+      {/* Camera source selector - segmented tabs */}
+      <div
+        data-element="source-selector"
+        className={css({
+          display: 'flex',
+          gap: 0,
+          bg: 'gray.800',
+          borderRadius: 'lg',
+          p: 1,
+        })}
+      >
+        <button
+          type="button"
+          data-source="local"
+          data-active={cameraSource === 'local' ? 'true' : 'false'}
+          onClick={() => handleCameraSourceChange('local')}
           className={css({
+            flex: 1,
             display: 'flex',
-            flexDirection: 'column',
-            gap: 3,
-            p: 3,
-            bg: 'gray.800',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 2,
+            py: 2,
+            px: 3,
+            bg: cameraSource === 'local' ? 'gray.700' : 'transparent',
+            color: cameraSource === 'local' ? 'white' : 'gray.400',
+            border: 'none',
             borderRadius: 'md',
+            cursor: 'pointer',
+            fontSize: 'sm',
+            fontWeight: cameraSource === 'local' ? 'medium' : 'normal',
+            transition: 'all 0.15s',
+            _hover: {
+              color: 'white',
+              bg: cameraSource === 'local' ? 'gray.700' : 'gray.750',
+            },
           })}
         >
-          {/* Instructions and preview row */}
-          <div
-            className={css({
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 3,
-            })}
-          >
-            {/* Preview canvas */}
-            <div className={css({ flexShrink: 0 })}>
-              <canvas
-                ref={previewCanvasRef}
-                className={css({
-                  borderRadius: 'sm',
-                  border: '1px solid',
-                  borderColor: 'gray.600',
-                  bg: 'gray.900',
-                })}
-                width={120}
-                height={80}
-              />
-            </div>
-
-            {/* Instructions */}
-            <div
-              data-element="calibration-instructions"
-              className={css({
-                fontSize: 'xs',
-                color: 'gray.400',
-                lineHeight: 1.5,
-              })}
-            >
-              <p>Drag inside to move. Drag corners to resize.</p>
-              <p className={css({ color: 'yellow.400' })}>Yellow lines = column dividers</p>
-            </div>
-          </div>
-
-          {/* Control buttons row */}
-          <div
-            data-element="calibration-controls"
-            className={css({
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 2,
-            })}
-          >
-            {/* Rotate buttons */}
-            <div className={css({ display: 'flex', gap: 1 })}>
-              <button
-                type="button"
-                onClick={() => handleLocalRotate('left')}
-                data-action="rotate-left"
-                className={css({
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '36px',
-                  height: '36px',
-                  bg: 'gray.700',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: 'md',
-                  cursor: 'pointer',
-                  fontSize: 'md',
-                  _hover: { bg: 'gray.600' },
-                })}
-                title="Rotate left 90°"
-              >
-                ↶
-              </button>
-              <button
-                type="button"
-                onClick={() => handleLocalRotate('right')}
-                data-action="rotate-right"
-                className={css({
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '36px',
-                  height: '36px',
-                  bg: 'gray.700',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: 'md',
-                  cursor: 'pointer',
-                  fontSize: 'md',
-                  _hover: { bg: 'gray.600' },
-                })}
-                title="Rotate right 90°"
-              >
-                ↷
-              </button>
-            </div>
-
-            {/* Cancel / Done buttons */}
-            <div className={css({ display: 'flex', gap: 2 })}>
-              <button
-                type="button"
-                onClick={vision.cancelCalibration}
-                data-action="cancel-calibration"
-                className={css({
-                  px: 3,
-                  py: 2,
-                  bg: 'gray.700',
-                  color: 'gray.300',
-                  border: 'none',
-                  borderRadius: 'md',
-                  fontSize: 'sm',
-                  cursor: 'pointer',
-                  _hover: { bg: 'gray.600' },
-                })}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleLocalCalibrationComplete}
-                data-action="complete-calibration"
-                className={css({
-                  px: 3,
-                  py: 2,
-                  bg: 'green.600',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: 'md',
-                  fontSize: 'sm',
-                  fontWeight: 'medium',
-                  cursor: 'pointer',
-                  _hover: { bg: 'green.500' },
-                })}
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Camera source selector - segmented tabs (hidden during calibration) */}
-      {!isCalibrating && (
-        <div
-          data-element="source-selector"
+          <span>💻</span>
+          <span>This Device</span>
+        </button>
+        <button
+          type="button"
+          data-source="phone"
+          data-active={cameraSource === 'phone' ? 'true' : 'false'}
+          onClick={() => handleCameraSourceChange('phone')}
           className={css({
+            flex: 1,
             display: 'flex',
-            gap: 0,
-            bg: 'gray.800',
-            borderRadius: 'lg',
-            p: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 2,
+            py: 2,
+            px: 3,
+            bg: cameraSource === 'phone' ? 'gray.700' : 'transparent',
+            color: cameraSource === 'phone' ? 'white' : 'gray.400',
+            border: 'none',
+            borderRadius: 'md',
+            cursor: 'pointer',
+            fontSize: 'sm',
+            fontWeight: cameraSource === 'phone' ? 'medium' : 'normal',
+            transition: 'all 0.15s',
+            _hover: {
+              color: 'white',
+              bg: cameraSource === 'phone' ? 'gray.700' : 'gray.750',
+            },
           })}
         >
-          <button
-            type="button"
-            data-source="local"
-            data-active={cameraSource === 'local' ? 'true' : 'false'}
-            onClick={() => handleCameraSourceChange('local')}
-            className={css({
-              flex: 1,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 2,
-              py: 2,
-              px: 3,
-              bg: cameraSource === 'local' ? 'gray.700' : 'transparent',
-              color: cameraSource === 'local' ? 'white' : 'gray.400',
-              border: 'none',
-              borderRadius: 'md',
-              cursor: 'pointer',
-              fontSize: 'sm',
-              fontWeight: cameraSource === 'local' ? 'medium' : 'normal',
-              transition: 'all 0.15s',
-              _hover: {
-                color: 'white',
-                bg: cameraSource === 'local' ? 'gray.700' : 'gray.750',
-              },
-            })}
-          >
-            <span>💻</span>
-            <span>This Device</span>
-          </button>
-          <button
-            type="button"
-            data-source="phone"
-            data-active={cameraSource === 'phone' ? 'true' : 'false'}
-            onClick={() => handleCameraSourceChange('phone')}
-            className={css({
-              flex: 1,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 2,
-              py: 2,
-              px: 3,
-              bg: cameraSource === 'phone' ? 'gray.700' : 'transparent',
-              color: cameraSource === 'phone' ? 'white' : 'gray.400',
-              border: 'none',
-              borderRadius: 'md',
-              cursor: 'pointer',
-              fontSize: 'sm',
-              fontWeight: cameraSource === 'phone' ? 'medium' : 'normal',
-              transition: 'all 0.15s',
-              _hover: {
-                color: 'white',
-                bg: cameraSource === 'phone' ? 'gray.700' : 'gray.750',
-              },
-            })}
-          >
-            <span>📱</span>
-            <span>Phone Camera</span>
-          </button>
-        </div>
-      )}
+          <span>📱</span>
+          <span>Phone Camera</span>
+        </button>
+      </div>
 
-      {/* Crop settings - collapsible (hidden during calibration and when phone not connected) */}
-      {!isCalibrating && (cameraSource === 'local' || remoteIsPhoneConnected) && (
+      {/* Crop settings - collapsible (hidden when phone not connected) */}
+      {(cameraSource === 'local' || remoteIsPhoneConnected) && (
         <div
           data-element="crop-settings"
           className={css({
@@ -1486,31 +947,14 @@ export function AbacusVisionBridge({
               <span className={css({ fontSize: 'sm', fontWeight: 'medium' })}>Crop</span>
               <span className={css({ color: 'gray.400', fontSize: 'sm' })}>·</span>
               {/* Status summary */}
-              {cameraSource === 'local' && vision.isCalibrated ? (
-                <span className={css({ color: 'blue.300', fontSize: 'sm' })}>Manual</span>
-              ) : (
-                <span
-                  className={css({
-                    color:
-                      cameraSource === 'local'
-                        ? vision.markerDetection.allMarkersFound
-                          ? 'green.300'
-                          : 'yellow.300'
-                        : remoteFrameMode === 'cropped'
-                          ? 'green.300'
-                          : 'yellow.300',
-                    fontSize: 'sm',
-                  })}
-                >
-                  {cameraSource === 'local'
-                    ? vision.markerDetection.allMarkersFound
-                      ? 'Auto'
-                      : `${vision.markerDetection.markersFound}/4 markers`
-                    : remoteFrameMode === 'cropped'
-                      ? 'Auto'
-                      : 'Looking...'}
-                </span>
-              )}
+              <span
+                className={css({
+                  color: isCropping ? 'green.300' : 'yellow.300',
+                  fontSize: 'sm',
+                })}
+              >
+                {isCropping ? 'Auto' : 'Looking...'}
+              </span>
             </div>
           </button>
 
@@ -1528,176 +972,31 @@ export function AbacusVisionBridge({
                 borderColor: 'gray.700',
               })}
             >
-              {/* Manual crop indicator (if set) */}
-              {cameraSource === 'local' && vision.isCalibrated && (
-                <div
+              {/* Auto crop status */}
+              <div
+                className={css({
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 2,
+                  pt: 2,
+                })}
+              >
+                <span
                   className={css({
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    pt: 2,
+                    width: '8px',
+                    height: '8px',
+                    borderRadius: 'full',
+                    bg: isCropping ? 'green.400' : 'yellow.400',
                   })}
-                >
-                  <div
-                    className={css({
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 2,
-                    })}
-                  >
-                    <span
-                      className={css({
-                        width: '8px',
-                        height: '8px',
-                        borderRadius: 'full',
-                        bg: 'blue.400',
-                      })}
-                    />
-                    <span className={css({ color: 'white', fontSize: 'sm' })}>
-                      Using manual crop region
-                    </span>
-                  </div>
-                  <div className={css({ display: 'flex', gap: 2 })}>
-                    <button
-                      type="button"
-                      data-action="adjust-crop"
-                      onClick={() => vision.startCalibration()}
-                      className={css({
-                        px: 2,
-                        py: 1,
-                        fontSize: 'xs',
-                        bg: 'blue.600',
-                        color: 'white',
-                        border: '1px solid',
-                        borderColor: 'blue.500',
-                        borderRadius: 'md',
-                        cursor: 'pointer',
-                        _hover: { bg: 'blue.500' },
-                      })}
-                    >
-                      Adjust
-                    </button>
-                    <button
-                      type="button"
-                      data-action="reset-to-auto"
-                      onClick={() => vision.resetCalibration()}
-                      className={css({
-                        px: 2,
-                        py: 1,
-                        fontSize: 'xs',
-                        bg: 'transparent',
-                        color: 'gray.400',
-                        border: '1px solid',
-                        borderColor: 'gray.600',
-                        borderRadius: 'md',
-                        cursor: 'pointer',
-                        _hover: { borderColor: 'gray.500', color: 'gray.300' },
-                      })}
-                    >
-                      Reset to auto
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Auto crop status (when no manual crop) */}
-              {!(cameraSource === 'local' && vision.isCalibrated) && (
-                <>
-                  <div
-                    className={css({
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      pt: 2,
-                    })}
-                  >
-                    <div
-                      className={css({
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 2,
-                      })}
-                    >
-                      <span
-                        className={css({
-                          width: '8px',
-                          height: '8px',
-                          borderRadius: 'full',
-                          bg:
-                            cameraSource === 'local'
-                              ? vision.markerDetection.allMarkersFound
-                                ? 'green.400'
-                                : 'yellow.400'
-                              : remoteFrameMode === 'cropped'
-                                ? 'green.400'
-                                : 'yellow.400',
-                        })}
-                      />
-                      <span className={css({ color: 'white', fontSize: 'sm' })}>
-                        {cameraSource === 'local'
-                          ? vision.markerDetection.allMarkersFound
-                            ? 'Auto-crop using markers'
-                            : `Looking for markers (${vision.markerDetection.markersFound}/4 found)`
-                          : remoteFrameMode === 'cropped'
-                            ? 'Phone auto-cropping'
-                            : 'Looking for the abacus...'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Get markers link (the desk camera reads printed markers) */}
-                  {cameraSource === 'local' && (
-                    <div
-                      className={css({
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 3,
-                      })}
-                    >
-                      <a
-                        href="/create/abacus"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={css({
-                          color: 'blue.300',
-                          fontSize: 'sm',
-                          textDecoration: 'underline',
-                          _hover: { color: 'blue.200' },
-                        })}
-                      >
-                        Print markers →
-                      </a>
-                    </div>
-                  )}
-
-                  {/* Manual crop button */}
-                  {cameraSource === 'local' && !vision.isCalibrating && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        vision.setCalibrationMode('manual')
-                        vision.startCalibration()
-                      }}
-                      disabled={!vision.videoStream}
-                      className={css({
-                        px: 3,
-                        py: 1.5,
-                        fontSize: 'sm',
-                        bg: 'transparent',
-                        color: 'gray.300',
-                        border: '1px solid',
-                        borderColor: 'gray.600',
-                        borderRadius: 'md',
-                        cursor: 'pointer',
-                        _hover: { borderColor: 'gray.500', bg: 'gray.700' },
-                        _disabled: { opacity: 0.5, cursor: 'not-allowed' },
-                      })}
-                    >
-                      Set crop manually instead
-                    </button>
-                  )}
-                </>
-              )}
+                />
+                <span className={css({ color: 'white', fontSize: 'sm' })}>
+                  {!isCropping
+                    ? 'Looking for the abacus...'
+                    : cameraSource === 'local'
+                      ? 'Auto-cropping'
+                      : 'Phone auto-cropping'}
+                </span>
+              </div>
 
               {/* Troubleshooting - clear all settings */}
               {showVisionControls && isVisionSetupComplete && (
@@ -1733,7 +1032,7 @@ export function AbacusVisionBridge({
       )}
 
       {/* Error display */}
-      {cameraSource === 'local' && vision.cameraError && (
+      {cameraSource === 'local' && camera.error && (
         <div
           className={css({
             p: 3,
@@ -1743,12 +1042,12 @@ export function AbacusVisionBridge({
             fontSize: 'sm',
           })}
         >
-          {vision.cameraError}
+          {camera.error}
         </div>
       )}
 
-      {/* Vision control buttons (when embedded in modal, hidden during calibration) */}
-      {showVisionControls && !isCalibrating && (
+      {/* Vision control buttons (when embedded in modal) */}
+      {showVisionControls && (
         <div
           data-element="vision-controls"
           className={css({

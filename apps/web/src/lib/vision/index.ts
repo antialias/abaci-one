@@ -19,7 +19,6 @@ export {
   sliceIntoColumns,
   toGrayscale,
   resizeImageData,
-  processVideoFrame,
   calculateFrameDiff,
   digitsToNumber,
   getMinConfidence,

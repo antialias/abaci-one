@@ -10,7 +10,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import type { CalibrationGrid } from '@/types/vision'
 
 /**
  * Camera source type for vision
@@ -25,8 +24,6 @@ export interface VisionConfig {
   enabled: boolean
   /** Selected camera device ID */
   cameraDeviceId: string | null
-  /** Saved calibration grid for cropping */
-  calibration: CalibrationGrid | null
   /** Remote phone camera session ID (for phone-as-camera mode) */
   remoteCameraSessionId: string | null
   /** Currently active camera source - tracks which camera is in use */
@@ -38,7 +35,6 @@ export interface VisionConfig {
 const DEFAULT_VISION_CONFIG: VisionConfig = {
   enabled: false,
   cameraDeviceId: null,
-  calibration: null,
   remoteCameraSessionId: null,
   activeCameraSource: null,
 }
@@ -53,7 +49,9 @@ function loadVisionConfig(): VisionConfig {
   try {
     const stored = localStorage.getItem(VISION_CONFIG_STORAGE_KEY)
     if (stored) {
-      const parsed = JSON.parse(stored)
+      // A config saved by an older page may hold a `calibration` grid: marker calibration is
+      // gone (both cameras find the abacus themselves), so it is read and dropped
+      const { calibration: _calibration, ...parsed } = JSON.parse(stored)
       // Infer activeCameraSource if not set but we have camera config
       // This handles configs saved before activeCameraSource was added
       let activeCameraSource = parsed.activeCameraSource ?? null
@@ -154,6 +152,10 @@ export interface VisionFrameData {
   detectedValue: number | null
   /** Detection confidence (0-1) */
   confidence: number
+  /** Which camera the frame came from: the phone, or the computer's own (desk) camera */
+  source?: 'phone' | 'desk'
+  /** Where the desk camera's pipeline ran (the phone's runs on the phone) */
+  pipeline?: 'worker' | 'page'
 }
 
 /**
@@ -239,8 +241,6 @@ interface MyAbacusContextValue {
   setVisionEnabled: (enabled: boolean) => void
   /** Set the selected camera device ID */
   setVisionCamera: (deviceId: string | null) => void
-  /** Set the calibration grid */
-  setVisionCalibration: (calibration: CalibrationGrid | null) => void
   /** Set the remote camera session ID */
   setVisionRemoteSession: (sessionId: string | null) => void
   /** Set the active camera source */
@@ -404,14 +404,6 @@ export function MyAbacusProvider({ children }: { children: React.ReactNode }) {
     })
   }, [])
 
-  const setVisionCalibration = useCallback((calibration: CalibrationGrid | null) => {
-    setVisionConfig((prev) => {
-      const updated = { ...prev, calibration }
-      saveVisionConfig(updated)
-      return updated
-    })
-  }, [])
-
   const setVisionRemoteSession = useCallback((sessionId: string | null) => {
     setVisionConfig((prev) => {
       const updated = { ...prev, remoteCameraSessionId: sessionId }
@@ -489,7 +481,6 @@ export function MyAbacusProvider({ children }: { children: React.ReactNode }) {
         isVisionSetupComplete,
         setVisionEnabled,
         setVisionCamera,
-        setVisionCalibration,
         setVisionRemoteSession,
         setVisionCameraSource,
         setVisionMirrorMode,

@@ -1,29 +1,13 @@
 /**
  * Frame Processor for Abacus Vision
  *
- * Handles slicing video frames into column strips based on calibration grid.
- * Uses perspective transform when available for accurate column extraction.
+ * Slices pictures (an image, or a frame already cut out at the abacus) into column strips.
  */
 
 import type { CalibrationGrid, ColumnMargins, ROI } from '@/types/vision'
 import { rgbaPixels } from './cvPort'
 import type { FrameColumnsBy } from './frameColumns'
-import { isOpenCVReady, rectifyQuadrilateral } from './perspectiveTransform'
 import { COLUMN_H, COLUMN_W, cutSlotColumns } from './slotCut'
-
-/**
- * Default margins to apply when slicing columns.
- * These account for the typical frame/border area around abacus columns.
- *
- * Based on typical soroban layouts where ArUco markers are at frame corners
- * but the actual bead columns are inset from the frame edges.
- */
-export const DEFAULT_COLUMN_MARGINS: ColumnMargins = {
-  left: 0.06, // 6% trim from left edge
-  right: 0.06, // 6% trim from right edge
-  top: 0.02, // 2% trim from top (small since reckoning bar is usually inside)
-  bottom: 0.02, // 2% trim from bottom
-}
 
 /**
  * Extract the Region of Interest from a video frame
@@ -65,9 +49,9 @@ export function sliceIntoColumns(
   ctx.putImageData(roiImageData, 0, 0)
 
   // Apply margins to get the effective column area
-  // Margins are fractions of width/height to trim from each edge
-  // Use default margins if none specified (common for ArUco auto-calibration)
-  const effectiveMargins = margins ?? DEFAULT_COLUMN_MARGINS
+  // Margins are fractions of width/height to trim from each edge. A grid with none (one drawn by
+  // hand in the training tools) trims the frame border a soroban usually has round its columns.
+  const effectiveMargins = margins ?? { left: 0.06, right: 0.06, top: 0.02, bottom: 0.02 }
   const leftMargin = effectiveMargins.left
   const rightMargin = effectiveMargins.right
   const topMargin = effectiveMargins.top
@@ -161,77 +145,6 @@ export function resizeImageData(
   dstCtx.drawImage(srcCanvas, 0, 0, targetWidth, targetHeight)
 
   return dstCtx.getImageData(0, 0, targetWidth, targetHeight)
-}
-
-/**
- * Process a video frame for classification using perspective-correct extraction
- *
- * Uses OpenCV perspective transform when available to handle camera angle.
- * Falls back to bounding box extraction if OpenCV not loaded.
- *
- * @param video - Video element with camera feed
- * @param calibration - Calibration grid (should have corners for perspective correction)
- * @param columnWidth - Target column width for model input
- * @param columnHeight - Target column height for model input
- * @returns Array of preprocessed column ImageData ready for classification
- */
-export function processVideoFrame(
-  video: HTMLVideoElement,
-  calibration: CalibrationGrid,
-  columnWidth: number = 64,
-  columnHeight: number = 128
-): ImageData[] {
-  let roiData: ImageData
-
-  // Try perspective transform if corners available and OpenCV ready
-  if (calibration.corners && isOpenCVReady()) {
-    const rectifiedCanvas = document.createElement('canvas')
-    const success = rectifyQuadrilateral(video, calibration.corners, rectifiedCanvas, {
-      // Output size: use consistent dimensions for ML training
-      // Width based on number of columns, height for proper aspect ratio
-      outputWidth: calibration.columnCount * columnWidth,
-      outputHeight: columnHeight,
-      rotate180: true, // Desk View camera needs rotation
-    })
-
-    if (success) {
-      const ctx = rectifiedCanvas.getContext('2d')!
-      roiData = ctx.getImageData(0, 0, rectifiedCanvas.width, rectifiedCanvas.height)
-    } else {
-      // Fall back to bounding box method
-      roiData = extractROIFromVideo(video, calibration.roi)
-    }
-  } else {
-    // No corners or OpenCV not ready - use bounding box
-    roiData = extractROIFromVideo(video, calibration.roi)
-  }
-
-  // Slice into columns using equal divisions (perspective already corrected)
-  const syntheticCalibration: CalibrationGrid = {
-    ...calibration,
-    roi: { x: 0, y: 0, width: roiData.width, height: roiData.height },
-  }
-  const columns = sliceIntoColumns(roiData, syntheticCalibration)
-
-  // Preprocess each column
-  return columns.map((col) => {
-    // Convert to grayscale
-    const gray = toGrayscale(col)
-    // Resize to model input size
-    return resizeImageData(gray, columnWidth, columnHeight)
-  })
-}
-
-/**
- * Helper to extract ROI from video using bounding box (legacy method)
- */
-function extractROIFromVideo(video: HTMLVideoElement, roi: ROI): ImageData {
-  const canvas = document.createElement('canvas')
-  canvas.width = video.videoWidth
-  canvas.height = video.videoHeight
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-  ctx.drawImage(video, 0, 0)
-  return extractROI(ctx, roi)
 }
 
 /**

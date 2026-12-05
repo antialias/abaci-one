@@ -52,12 +52,10 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
       activeCameraSource: 'phone',
       remoteCameraSessionId: 'camera-session',
       cameraDeviceId: null,
-      calibration: null,
       showMirrorMode: false,
     },
     setDockedValue: vi.fn(),
     setVisionEnabled: vi.fn(),
-    setVisionCalibration: vi.fn(),
     setVisionCameraSource: vi.fn(),
     setVisionMirrorMode: vi.fn(),
     openVisionSetup: vi.fn(),
@@ -73,15 +71,20 @@ vi.mock('@/hooks/useRemoteCameraDesktop', async () => {
 vi.mock('@/hooks/useFrameStability', () => ({
   useFrameStability: () => h.stability,
 }))
-vi.mock('@/hooks/useMarkerDetection', () => ({
-  useMarkerDetection: () => ({ markersFound: 0 }),
+vi.mock('@/hooks/useLocalAbacusFrames', () => ({
+  useLocalAbacusFrames: () => ({
+    connected: false,
+    latestFrame: null,
+    latestAbacusFrame: null,
+    pipeline: null,
+    trial: null,
+  }),
 }))
 vi.mock('@/hooks/useColumnClassifier', () => ({
   useColumnClassifier: () => h.classifier,
 }))
 vi.mock('@/lib/vision/frameProcessor', () => ({
   processPhoneFrame: h.processPhoneFrame,
-  processVideoFrame: vi.fn(() => []),
   digitsToNumber: vi.fn(() => 0),
 }))
 vi.mock('@soroban/abacus-react', () => ({ AbacusReact: () => null }))
@@ -162,7 +165,7 @@ function mount(first: Frame) {
 
 const kidState = () =>
   document.querySelector('[data-component="docked-vision-feed"]')?.getAttribute('data-kid-state')
-const shownImg = () => screen.getByAltText('Phone camera view') as HTMLImageElement
+const shownImg = () => screen.getByAltText('Camera view') as HTMLImageElement
 const shownSrc = () => shownImg().src
 const readSrcs = () => h.processPhoneFrame.mock.calls.map(([img]) => (img as HTMLImageElement).src)
 const sentData = () => h.emitVisionFrame.mock.calls.map(([f]) => f.imageData as string)
