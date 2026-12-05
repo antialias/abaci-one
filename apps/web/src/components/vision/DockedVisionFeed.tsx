@@ -98,7 +98,7 @@ export function DockedVisionFeed({
   const stability = useFrameStability()
   // `stability` and `classifier` are new objects each render; these are stable
   const { pushFrame } = stability
-  const { isModelLoaded, classifyColumns } = classifier
+  const { isModelLoaded, classifyColumns, preload: preloadModel } = classifier
   const claimFrame = useClaimFrame()
 
   // Determine camera source from explicit activeCameraSource field
@@ -278,8 +278,12 @@ export function DockedVisionFeed({
   // Read the phone's crop as a number. Each crop is read
   // once, and the phone sends at most about 10 a second, so no rate limit here.
   const readRemoteCrop = useCallback(() => {
-    // Skip detection while the model is not ready
-    if (!isModelLoaded) return
+    // Skip detection while the model is not ready. A frame is the lazy moment to ask again
+    // for a model that was unavailable (preload answers from memory within its retry interval)
+    if (!isModelLoaded) {
+      void preloadModel()
+      return
+    }
 
     if (!isRemoteCamera || !remoteIsPhoneConnected || !remoteAbacusFrame) {
       return
@@ -340,6 +344,7 @@ export function DockedVisionFeed({
     remoteAbacusFrame,
     columnCount,
     isModelLoaded,
+    preloadModel,
     classifyColumns,
     claimFrame,
     pushFrame,

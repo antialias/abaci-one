@@ -247,12 +247,46 @@ describe('reading the pointer on NFS', () => {
     spy.mockImplementation(real)
   })
 
-  it('answers none after a second failure', async () => {
+  it('answers none when the pointer is still not there the second time', async () => {
+    makeModel('column-classifier', 'm1')
+    await activateModel(cc('m1'))
+    vi.spyOn(fsPromises, 'readFile').mockImplementation(async () => {
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    })
+    expect(await readActiveModel('column-classifier')).toBeNull()
+  })
+
+  it('throws (not "none") when ESTALE persists', async () => {
     makeModel('column-classifier', 'm1')
     await activateModel(cc('m1'))
     vi.spyOn(fsPromises, 'readFile').mockImplementation(async () => {
       throw Object.assign(new Error('ESTALE'), { code: 'ESTALE' })
     })
+    await expect(readActiveModel('column-classifier')).rejects.toMatchObject({ code: 'ESTALE' })
+  })
+
+  it.each(['EIO', 'EACCES', 'EMFILE'])(
+    'throws (not "none") when reading the pointer fails with %s',
+    async (code) => {
+      makeModel('column-classifier', 'm1')
+      await activateModel(cc('m1'))
+      const spy = vi.spyOn(fsPromises, 'readFile').mockImplementationOnce(async () => {
+        throw Object.assign(new Error(code), { code })
+      })
+      await expect(readActiveModel('column-classifier')).rejects.toMatchObject({ code })
+      expect(spy).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('throws (not "none") when checking the model folder fails transiently', async () => {
+    makeModel('column-classifier', 'm1')
+    await activateModel(cc('m1'))
+    vi.spyOn(fsPromises, 'stat').mockImplementationOnce(async () => {
+      throw Object.assign(new Error('EIO'), { code: 'EIO' })
+    })
+    await expect(readActiveModel('column-classifier')).rejects.toMatchObject({ code: 'EIO' })
+    // and a pointer naming a folder that is really gone is still "none"
+    writeFileSync(pointerPath(), '{"id":"gone","activatedAt":"2026-11-29T00:00:00Z"}')
     expect(await readActiveModel('column-classifier')).toBeNull()
   })
 })

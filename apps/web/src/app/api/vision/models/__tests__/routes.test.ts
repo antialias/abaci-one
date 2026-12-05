@@ -63,6 +63,19 @@ describe('GET /api/vision/models/[type]/active', () => {
     expect(await res.json()).toEqual({ id: 'm1', activatedAt: pointer.activatedAt })
   })
 
+  it('503s, uncached, when the store cannot be read (not 404: devices ask again)', async () => {
+    const { activateModel } = await import('@/lib/vision/modelStore')
+    await activateModel({ type: 'column-classifier', id: 'm1' })
+    const { promises } = await import('fs')
+    vi.spyOn(promises, 'readFile').mockRejectedValueOnce(
+      Object.assign(new Error('EIO'), { code: 'EIO' })
+    )
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await get(active, { type: 'column-classifier' })
+    expect(res.status).toBe(503)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+  })
+
   it('404s for an unknown type', async () => {
     const res = await get(active, { type: 'abacus-column-classifier' })
     expect(res.status).toBe(404)

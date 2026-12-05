@@ -109,15 +109,16 @@ export async function lookupActiveModel(
   }
 }
 
-/** After a failed lookup, the next one waits at least this long. */
+/** After a failed lookup, or an answer of "none", the next one waits at least this long. */
 export const RETRY_AFTER_FAILURE_MS = 30_000
 
 export interface ActiveModelSource {
   /**
-   * What the server says, remembered: "none" is kept for the life of the page
-   * (as a missing model always was); "unavailable" is answered from memory,
-   * without a request, until RETRY_AFTER_FAILURE_MS have passed. No timers:
-   * the clock is read when a caller asks.
+   * What the server says, remembered for a while: "none" and "unavailable"
+   * are each answered from memory, without a request, until
+   * RETRY_AFTER_FAILURE_MS have passed; the next caller after that asks
+   * again (a model published mid-session is found without a page load). No
+   * timers: the clock is read when a caller asks.
    */
   lookup(): Promise<ActiveModelLookup>
   /** Forget everything (resetModelState). */
@@ -129,22 +130,18 @@ export function createActiveModelSource(
   options: LookupOptions & { now?: () => number } = {}
 ): ActiveModelSource {
   const now = options.now ?? (() => Date.now())
-  let none = false
-  let failedAt: number | null = null
+  let remembered: { kind: 'none' | 'unavailable'; at: number } | null = null
   return {
     async lookup() {
-      if (none) return { kind: 'none' }
-      if (failedAt !== null && now() - failedAt < RETRY_AFTER_FAILURE_MS) {
-        return { kind: 'unavailable' }
+      if (remembered !== null && now() - remembered.at < RETRY_AFTER_FAILURE_MS) {
+        return { kind: remembered.kind }
       }
       const result = await lookupActiveModel(type, options)
-      if (result.kind === 'none') none = true
-      failedAt = result.kind === 'unavailable' ? now() : null
+      remembered = result.kind === 'active' ? null : { kind: result.kind, at: now() }
       return result
     },
     reset() {
-      none = false
-      failedAt = null
+      remembered = null
     },
   }
 }

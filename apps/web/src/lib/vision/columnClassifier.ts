@@ -5,7 +5,7 @@
  * Follows the lazy-loading pattern from useDocumentDetection.ts.
  */
 
-import { activeModelUrl, createActiveModelSource } from './activeModel'
+import { activeModelUrl, createActiveModelSource, RETRY_AFTER_FAILURE_MS } from './activeModel'
 import { loadTensorFlowWebgl } from './tensorflowWebgl'
 
 // TensorFlow.js types (dynamically imported)
@@ -18,7 +18,7 @@ type SupportedModel = LayersModel | GraphModel
 
 // Model configuration: the served model is resolved by id (see activeModel.ts)
 const MODEL_TYPE = 'column-classifier'
-/** Which model is served: "none" is remembered, a failure is asked again after 30 s */
+/** Which model is served: "none" and a failure are each asked again after 30 s */
 const activeModel = createActiveModelSource(MODEL_TYPE)
 const INPUT_WIDTH = 64
 const INPUT_HEIGHT = 128
@@ -29,12 +29,23 @@ const NUM_EARTH_CLASSES = 5 // Earth beads: 0-4
 // Cached model and TensorFlow instance
 let modelInstance: SupportedModel | null = null
 let modelLoadPromise: Promise<SupportedModel | null> | null = null
-let modelCheckFailed = false // Track if model doesn't exist
+/** When the model was last found missing or unloadable; asked again RETRY_AFTER_FAILURE_MS later */
+let modelCheckFailedAt: number | null = null
 let isGraphModel = false // Track model type for inference
 let loadedModelId: string | null = null // Which published model is loaded (for the trial log)
 
 /** TensorFlow.js with the WebGL backend, loaded once for every vision model */
 const loadTensorFlow: () => Promise<TFLite> = loadTensorFlowWebgl
+
+/** No model (or none this page can load): remembered, then asked again after a while */
+function markModelCheckFailed(): void {
+  modelCheckFailedAt = Date.now()
+  modelLoadPromise = null
+}
+
+function modelCheckFailedRecently(): boolean {
+  return modelCheckFailedAt !== null && Date.now() - modelCheckFailedAt < RETRY_AFTER_FAILURE_MS
+}
 
 /**
  * Lazy load the classification model
@@ -42,7 +53,7 @@ const loadTensorFlow: () => Promise<TFLite> = loadTensorFlowWebgl
  */
 async function loadModel(): Promise<SupportedModel | null> {
   if (modelInstance) return modelInstance
-  if (modelCheckFailed) return null
+  if (modelCheckFailedRecently()) return null
 
   // Prevent multiple simultaneous loads
   if (modelLoadPromise) return modelLoadPromise
@@ -57,7 +68,7 @@ async function loadModel(): Promise<SupportedModel | null> {
       return null
     }
     if (lookup.kind === 'none') {
-      modelCheckFailed = true
+      markModelCheckFailed()
       console.warn(
         '[ColumnClassifier] Model not found at',
         activeModelUrl(MODEL_TYPE),
@@ -85,13 +96,12 @@ async function loadModel(): Promise<SupportedModel | null> {
         // Verify this is a two-head model for LayersModel
         if ((model as LayersModel).outputs.length !== 2) {
           console.error('[ColumnClassifier] Model has wrong architecture, expected 2 outputs')
-          modelCheckFailed = true
+          markModelCheckFailed()
           return null
         }
       } catch (err) {
         console.error('[ColumnClassifier] Failed to load model:', err)
-        modelLoadPromise = null
-        modelCheckFailed = true
+        markModelCheckFailed()
         return null
       }
     }
@@ -324,8 +334,13 @@ export function getLoadedModelId(): string | null {
   return modelInstance ? loadedModelId : null
 }
 
+/**
+ * True while the model is known to be missing or unloadable. Lazy: once
+ * RETRY_AFTER_FAILURE_MS have passed this turns false, and the next load asks
+ * the server again. No timers.
+ */
 export function isModelUnavailable(): boolean {
-  return modelCheckFailed
+  return modelCheckFailedRecently()
 }
 
 /**
@@ -358,7 +373,7 @@ export function resetModelState(): void {
   }
   modelInstance = null
   modelLoadPromise = null
-  modelCheckFailed = false
+  modelCheckFailedAt = null
   activeModel.reset()
 }
 

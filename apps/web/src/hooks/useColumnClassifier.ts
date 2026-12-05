@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { RETRY_AFTER_FAILURE_MS } from '@/lib/vision/activeModel'
 import type { ClassificationResult, BeadPositionResult } from '@/lib/vision/columnClassifier'
 
 export interface UseColumnClassifierReturn {
@@ -8,7 +9,7 @@ export interface UseColumnClassifierReturn {
   isModelLoaded: boolean
   /** Whether the model is currently loading */
   isLoading: boolean
-  /** Whether the model is unavailable (doesn't exist / failed to load) */
+  /** Whether the model was unavailable at the last ask (doesn't exist / failed to load); asked again after RETRY_AFTER_FAILURE_MS */
   isModelUnavailable: boolean
   /** Error message if model failed to load */
   error: string | null
@@ -71,15 +72,25 @@ export function useColumnClassifier(): UseColumnClassifierReturn {
     return classifier
   }, [])
 
+  // When the model was last found unavailable: preload asks again once
+  // RETRY_AFTER_FAILURE_MS have passed (lazily, when next called; no timers)
+  const unavailableAtRef = useRef<number | null>(null)
+  const loadingRef = useRef(false)
+  const loadedRef = useRef(false)
+
   /**
    * Preload the model
-   * Returns true if model loaded successfully, false if unavailable
+   * Returns true if model loaded successfully, false if unavailable. After a
+   * failure it answers false without asking until RETRY_AFTER_FAILURE_MS have
+   * passed; the next call after that asks again.
    */
   const preload = useCallback(async (): Promise<boolean> => {
-    if (isModelLoaded) return true
-    if (isModelUnavailable) return false
-    if (isLoading) return false
+    if (loadedRef.current) return true
+    if (loadingRef.current) return false
+    const failedAt = unavailableAtRef.current
+    if (failedAt !== null && Date.now() - failedAt < RETRY_AFTER_FAILURE_MS) return false
 
+    loadingRef.current = true
     setIsLoading(true)
     setError(null)
 
@@ -88,22 +99,27 @@ export function useColumnClassifier(): UseColumnClassifierReturn {
       const success = await classifier.preloadModel()
 
       if (success) {
+        loadedRef.current = true
+        unavailableAtRef.current = null
         setIsModelLoaded(true)
+        setIsModelUnavailable(false)
         return true
-      } else {
-        setIsModelUnavailable(true)
-        return false
       }
+      unavailableAtRef.current = Date.now()
+      setIsModelUnavailable(true)
+      return false
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load model'
       setError(message)
+      unavailableAtRef.current = Date.now()
       setIsModelUnavailable(true)
       console.error('[useColumnClassifier] Model loading failed:', err)
       return false
     } finally {
+      loadingRef.current = false
       setIsLoading(false)
     }
-  }, [isModelLoaded, isModelUnavailable, isLoading, loadClassifier])
+  }, [loadClassifier])
 
   /**
    * Classify a single column
@@ -115,7 +131,8 @@ export function useColumnClassifier(): UseColumnClassifierReturn {
 
         // Auto-load model if not loaded
         if (!classifier.isModelLoaded()) {
-          await classifier.preloadModel()
+          if (!(await classifier.preloadModel())) return null
+          loadedRef.current = true
           setIsModelLoaded(true)
         }
 
@@ -146,7 +163,8 @@ export function useColumnClassifier(): UseColumnClassifierReturn {
 
         // Auto-load model if not loaded
         if (!classifier.isModelLoaded()) {
-          await classifier.preloadModel()
+          if (!(await classifier.preloadModel())) return null
+          loadedRef.current = true
           setIsModelLoaded(true)
         }
 
@@ -174,6 +192,7 @@ export function useColumnClassifier(): UseColumnClassifierReturn {
   const dispose = useCallback(() => {
     if (classifierRef.current) {
       classifierRef.current.disposeModel()
+      loadedRef.current = false
       setIsModelLoaded(false)
     }
   }, [])
@@ -184,6 +203,8 @@ export function useColumnClassifier(): UseColumnClassifierReturn {
   const reset = useCallback(async (): Promise<void> => {
     const classifier = await loadClassifier()
     classifier.resetModelState()
+    loadedRef.current = false
+    unavailableAtRef.current = null
     setIsModelLoaded(false)
     setIsModelUnavailable(false)
     setError(null)
