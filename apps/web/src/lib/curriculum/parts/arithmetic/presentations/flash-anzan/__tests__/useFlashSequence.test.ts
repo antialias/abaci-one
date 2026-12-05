@@ -106,6 +106,46 @@ describe('useFlashSequence', () => {
     expect(result.current).toMatchObject({ step: 'done', replays: 1 })
   })
 
+  it('Watch again (A43) plays the same terms again from the lead-in and counts `again`, not `replays`', () => {
+    const { result, rerender } = render(true)
+    // Not while the flash runs
+    advance(LEAD_IN_MS + 100)
+    act(() => result.current.watchAgain())
+    expect(result.current).toMatchObject({ step: 'term', index: 0, again: 0 })
+    advance(3 * PER)
+    expect(result.current.step).toBe('done')
+    const firstEnd = result.current.lastBlankAt
+
+    act(() => result.current.watchAgain())
+    expect(result.current).toMatchObject({ step: 'lead', again: 1, replays: 0, lastBlankAt: null })
+    advance(LEAD_IN_MS)
+    expect(result.current).toMatchObject({ step: 'term', index: 0 })
+    // The same pace: each term 80 %, then 20 % blank
+    advance(800)
+    expect(result.current).toMatchObject({ step: 'gap', index: 0 })
+    advance(200)
+    expect(result.current).toMatchObject({ step: 'term', index: 1 })
+    advance(2 * PER)
+    expect(result.current.step).toBe('done')
+    expect(result.current.termsRevealedAtMs).toEqual([700, 1700, 2700])
+    expect(result.current.lastBlankAt).toBeGreaterThan(firstEnd ?? 0)
+
+    // A pause mid-replay restarts from the first term and counts a replay
+    act(() => result.current.watchAgain())
+    advance(LEAD_IN_MS + 100)
+    rerender({ showing: false, runKey: 'try-1' })
+    expect(result.current.step).toBe('idle')
+    rerender({ showing: true, runKey: 'try-1' })
+    expect(result.current).toMatchObject({ step: 'lead', again: 2, replays: 1 })
+    advance(LEAD_IN_MS + 3 * PER)
+    expect(result.current).toMatchObject({ step: 'done', again: 2, replays: 1 })
+    expect(vi.getTimerCount()).toBe(0)
+
+    // Another try counts afresh
+    rerender({ showing: true, runKey: 'try-2' })
+    expect(result.current).toMatchObject({ step: 'lead', again: 0, replays: 0 })
+  })
+
   it('another try starts afresh', () => {
     const { result, rerender } = render(true)
     advance(LEAD_IN_MS + 3 * PER)

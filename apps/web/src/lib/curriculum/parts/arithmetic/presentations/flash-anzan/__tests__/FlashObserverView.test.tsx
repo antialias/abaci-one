@@ -53,6 +53,33 @@ describe("the watcher's Flash card", () => {
     expect(view.textContent).not.toContain('12')
     expect(view.textContent).not.toContain('30')
   })
+
+  it('Watch again (A43): after the answer box, the card runs the terms again, the typed digits unseen as on the kid screen', () => {
+    const { container, rerender } = render(
+      <FlashObserverView
+        state={state({
+          studentAnswer: '4',
+          presentationState: { term: null, done: true, replays: 0 },
+        })}
+        presentation="flash_anzan"
+        isDark={false}
+      />
+    )
+    expect(container.querySelector('[data-element="flash-answer"]')?.textContent).toContain('4')
+    rerender(
+      <FlashObserverView
+        state={state({
+          studentAnswer: '4',
+          presentationState: { term: 0, done: false, replays: 0 },
+        })}
+        presentation="flash_anzan"
+        isDark={false}
+      />
+    )
+    expect(container.querySelector('[data-element="flash-answer"]')).toBeNull()
+    expect(container.querySelector('[data-element="flash-term"]')?.textContent).toContain('12')
+    expect(container.querySelector('[data-component]')?.getAttribute('data-flash')).toBe('running')
+  })
 })
 
 describe("a Flash item's broadcasts carry its card state", () => {

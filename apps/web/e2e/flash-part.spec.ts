@@ -18,6 +18,8 @@ import { type APIRequestContext, expect, type Page, test } from '@playwright/tes
 import { answerArithmetic } from './helpers/answerArithmetic'
 
 const FLAG = 'practice_kinds.flash_anzan'
+/** Where Watch again's screenshots go, when set */
+const SHOTS = process.env.FLASH_SHOTS_DIR
 
 interface Slot {
   problem: { terms: number[]; answer: number }
@@ -42,6 +44,7 @@ interface Result {
     pacing?: { perTermMs: number }
     termsRevealedAtMs?: number[]
     replays?: number
+    again?: number
   }
 }
 interface Plan {
@@ -428,6 +431,120 @@ test.describe('Flash in a session (K8)', () => {
     expect(tries.map((t) => [t.payload?.level, t.payload?.replays])).toEqual([
       [3, 0],
       [3, 0],
+    ])
+  })
+
+  test('Watch again (A43): ↻ once the flash is done replays it; digits stay; the try stores again: 1 and is right', async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await watchFlash(page)
+    const created = await request.post('/api/debug/practice-session', {
+      data: { preset: 'flash-no-game', playerId },
+    })
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const { sessionId, redirectUrl } = await created.json()
+    const plan = await getPlan(request, playerId, sessionId)
+    const slots = plan.parts[1].slots ?? []
+
+    await page.goto(redirectUrl)
+    await page.waitForLoadState('networkidle')
+    for (let i = 0; i < (plan.parts[0].slots?.length ?? 0); i++) {
+      await answerArithmetic(page, request, playerId, sessionId)
+    }
+    const transition = page.locator('[data-component="part-transition-screen"]')
+    await expect(transition).toBeVisible({ timeout: 15000 })
+    await expect(transition).toBeHidden({ timeout: 20000 })
+    const notice = page.locator('[data-component="abacus-notice-screen"]')
+    if (await notice.isVisible())
+      await page.locator('[data-action="continue-abacus-notice"]').click()
+
+    const session = page.locator(
+      '[data-component="active-session"][data-presentation="flash_anzan"]'
+    )
+    const watchAgain = session.locator('[data-action="flash-again"]')
+    // Not during the flash
+    await expect(session).toHaveAttribute('data-flash', /lead|term|gap/, { timeout: 15000 })
+    await expect(watchAgain).toHaveCount(0)
+    await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
+
+    // Once it is done: ↻, a picture and no word, left of the answer, 48 px each way
+    await expect(watchAgain).toBeVisible()
+    await expect(watchAgain).toHaveAttribute('aria-label', 'Watch again')
+    expect(((await watchAgain.textContent()) ?? '').trim()).toBe('')
+    const answer = session.locator(
+      '[data-element="problem-container"] [data-element="flash-answer"]'
+    )
+    const [a, box] = [await watchAgain.boundingBox(), await answer.boundingBox()]
+    expect(a && box).toBeTruthy()
+    expect(Math.min(a!.width, a!.height)).toBeGreaterThanOrEqual(48)
+    expect(a!.x + a!.width).toBeLessThanOrEqual(box!.x)
+    expect(a!.x).toBeGreaterThanOrEqual(0)
+    const floating = page.locator('[data-component="my-abacus"]')
+    for (let i = 0; i < (await floating.count()); i++) {
+      const f = await floating.nth(i).boundingBox()
+      if (!f) continue
+      const apart =
+        a!.x + a!.width <= f.x ||
+        f.x + f.width <= a!.x ||
+        a!.y + a!.height <= f.y ||
+        f.y + f.height <= a!.y
+      expect(apart, `↻ ${JSON.stringify(a)} under ${JSON.stringify(f)}`).toBe(true)
+    }
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/flash-again-390x844.png` })
+
+    // A digit typed, then ↻: the same terms play again from the lead-in
+    const value = slots[0].problem.answer
+    const typed = String(value)
+    await expect(async () => {
+      if (((await answer.textContent()) ?? '').trim() === '') await page.keyboard.press(typed[0])
+      await expect(answer).toHaveText(typed[0], { timeout: 1000 })
+    }).toPass({ timeout: 10000 })
+    const before = (await seenSoFar(page)).length
+    await watchAgain.click()
+    await expect(session).toHaveAttribute('data-again', '1')
+    await expect(watchAgain).toHaveCount(0)
+    await expect(session).not.toHaveAttribute('data-flash', 'done')
+    await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
+    const replay = (await seenSoFar(page)).slice(before)
+    expect(replay.find((e) => e.flash !== 'done')?.flash).toMatch(/idle|lead/)
+    expect(termsShown(replay, 0)).toEqual(slots[0].problem.terms.map(formatTerm))
+    // The digit typed before stays; ↻ is back
+    await expect(answer).toHaveText(typed[0])
+    await expect(watchAgain).toBeVisible()
+    for (const digit of typed.slice(1)) await page.keyboard.press(digit)
+    await expect(answer).toHaveText(typed)
+    await page.keyboard.press('Enter')
+    await expect(
+      session.locator('[data-element="flash-answer"][data-verdict="correct"]').first()
+    ).toBeVisible({ timeout: 15000 })
+
+    // The second item at a tablet's size: ↻ is there; no tap
+    await page.setViewportSize({ width: 820, height: 1180 })
+    await expect(session).toHaveAttribute('data-again', '0', { timeout: 15000 })
+    await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
+    await expect(watchAgain).toBeVisible()
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/flash-again-820x1180.png` })
+    const second = String(slots[1].problem.answer)
+    await expect(async () => {
+      if (((await answer.textContent()) ?? '').trim() === '') await page.keyboard.press(second[0])
+      await expect(answer).toHaveText(second[0], { timeout: 1000 })
+    }).toPass({ timeout: 10000 })
+    for (const digit of second.slice(1)) await page.keyboard.press(digit)
+    await expect(answer).toHaveText(second)
+    await page.keyboard.press('Enter')
+    await expect(page.locator('[data-component="practice-summary-page"]')).toBeVisible({
+      timeout: 30_000,
+    })
+
+    // The stored tries: the first carries again: 1 and is still right
+    const tries = (await getPlan(request, playerId, sessionId)).results.filter(
+      (r) => r.partNumber === 2
+    )
+    expect(tries.map((t) => [t.isCorrect, t.payload?.again, t.payload?.replays])).toEqual([
+      [true, 1, 0],
+      [true, undefined, 0],
     ])
   })
 })
