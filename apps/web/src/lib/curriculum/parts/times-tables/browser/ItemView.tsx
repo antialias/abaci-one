@@ -39,6 +39,7 @@ import {
 import { timesTablesLevel } from '../levels'
 import { TimesTablesLine } from './Line'
 import type { TimesTablesAttempt, TimesTablesOutgoing, TimesTablesTryItem } from './types'
+import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
 
 /** TT4 (= C56) */
 export const TIME_UP = "Time's up."
@@ -517,6 +518,7 @@ export function TimesTablesItemView({
                 gap: { base: '1.75rem', md: '2rem' },
               })}
             >
+              <FocusLightLayers />
               <TimesTablesLine
                 fact={attempt.item}
                 answer={attempt.userAnswer}

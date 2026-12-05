@@ -59,6 +59,7 @@ import {
 import { Trail, type TrailState } from './Trail'
 import type { CountingAttempt, CountingOutgoing, CountingTryItem, StretchStage } from './types'
 import { grownLineWords, heldLineWords } from './words'
+import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
 
 /** The widest value any level reaches (5,050), with room */
 const MAX_DIGITS = 5
@@ -719,6 +720,7 @@ export function CountingItemView({
                 justifyContent: 'center',
               }}
             >
+              <FocusLightLayers />
               {trailEl}
             </animated.div>
           </animated.div>

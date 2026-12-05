@@ -33,6 +33,7 @@ import { friendsLevel } from '../levels'
 import { FriendsSentence } from './Sentence'
 import type { FriendsAttempt, FriendsOutgoing, FriendsTryItem } from './types'
 import { useItemClock } from '@/components/practice/session/useItemClock'
+import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
 
 /** C56 */
 export const TIME_UP = "Time's up."
@@ -479,6 +480,7 @@ export function FriendsItemView({
                 gap: '1rem',
               })}
             >
+              <FocusLightLayers />
               <FriendsSentence
                 fact={attempt.item}
                 gap={attempt.userAnswer}
