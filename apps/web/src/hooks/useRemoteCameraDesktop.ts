@@ -278,10 +278,12 @@ export function useRemoteCameraDesktop(): UseRemoteCameraDesktopReturn {
       }
     }
 
-    const handleError = ({ error: errorMsg }: { error: string }) => {
+    const handleError = ({ error: errorMsg, code }: { error: string; code?: string }) => {
       console.log('[RemoteCameraDesktop] Error event:', errorMsg)
-      // If session is invalid/expired, clear the persisted session
-      if (errorMsg.includes('Invalid') || errorMsg.includes('expired')) {
+      // If session is invalid/expired, or this screen may not use it (a refusal: its maker was
+      // another viewer, say a guest cookie since reissued), clear the persisted session: the QR
+      // shows again for a new pairing
+      if (code === 'refused' || errorMsg.includes('Invalid') || errorMsg.includes('expired')) {
         console.log('[RemoteCameraDesktop] Session invalid, clearing persisted session')
         if (currentSessionIdRef.current) setExpiredSessionId(currentSessionIdRef.current)
         persistSessionId(null)

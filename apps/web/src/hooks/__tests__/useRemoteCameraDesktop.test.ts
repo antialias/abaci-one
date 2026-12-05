@@ -404,6 +404,20 @@ describe('useRemoteCameraDesktop', () => {
       expect(localStorageMock.removeItem).toHaveBeenCalledWith('remote-camera-session-id')
     })
 
+    it('a refusal (this screen may not use the pairing) forgets it, whatever its words', () => {
+      const { result } = renderHook(() => useRemoteCameraDesktop())
+
+      const errorHandler = mockSocket.on.mock.calls.find(
+        (call) => call[0] === 'remote-camera:error'
+      )?.[1]
+      act(() => {
+        errorHandler({ error: 'Not yours', code: 'refused' })
+      })
+
+      expect(result.current.error).toBe('Not yours')
+      expect(localStorageMock.removeItem).toHaveBeenCalledWith('remote-camera-session-id')
+    })
+
     it('should handle torch state events', () => {
       const { result } = renderHook(() => useRemoteCameraDesktop())
 

@@ -1028,8 +1028,8 @@ export function AbacusVisionBridge({
                   existingSessionId={remoteCameraSessionId}
                   size={120}
                   compact
+                  showUrl
                 />
-                <CompactUrlCopy sessionId={remoteCameraSessionId} />
                 <div
                   className={css({
                     display: 'flex',
@@ -1808,77 +1808,6 @@ export function AbacusVisionBridge({
         </div>
       )}
     </motion.div>
-  )
-}
-
-/**
- * Compact URL display with copy button for phone camera connection
- */
-function CompactUrlCopy({ sessionId }: { sessionId: string }) {
-  const [copied, setCopied] = useState(false)
-
-  // Construct the phone URL
-  const getPhoneUrl = (): string => {
-    if (typeof window === 'undefined') return ''
-    const lanHost = process.env.NEXT_PUBLIC_LAN_HOST
-    let baseUrl: string
-    if (lanHost) {
-      baseUrl = lanHost.startsWith('http') ? lanHost : `https://${lanHost}`
-    } else {
-      baseUrl = window.location.origin
-    }
-    return `${baseUrl}/remote-camera/${sessionId}`
-  }
-
-  const url = getPhoneUrl()
-  // Show shortened URL for display
-  const shortUrl = url.replace(/^https?:\/\//, '').slice(0, 30) + '...'
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch (err) {
-      console.error('Failed to copy URL:', err)
-    }
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={handleCopy}
-      data-action="copy-phone-url"
-      className={css({
-        display: 'flex',
-        alignItems: 'center',
-        gap: 1.5,
-        px: 2,
-        py: 1,
-        bg: copied ? 'green.700' : 'gray.700',
-        border: 'none',
-        borderRadius: 'md',
-        cursor: 'pointer',
-        transition: 'background-color 0.2s',
-        _hover: { bg: copied ? 'green.600' : 'gray.600' },
-      })}
-      title={url}
-    >
-      <span
-        className={css({
-          fontSize: '10px',
-          color: 'gray.300',
-          fontFamily: 'mono',
-          maxWidth: '180px',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-        })}
-      >
-        {shortUrl}
-      </span>
-      <span className={css({ fontSize: 'xs', color: 'white' })}>{copied ? '✓' : '📋'}</span>
-    </button>
   )
 }
 

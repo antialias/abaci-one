@@ -14,6 +14,8 @@ export interface RemoteCameraQRCodeProps {
   existingSessionId?: string | null
   /** Compact mode - just the QR code, no instructions or URL */
   compact?: boolean
+  /** In compact mode, also a small copy button for the phone's URL */
+  showUrl?: boolean
 }
 
 /**
@@ -31,6 +33,7 @@ export function RemoteCameraQRCode({
   size = 200,
   existingSessionId,
   compact = false,
+  showUrl = false,
 }: RemoteCameraQRCodeProps) {
   const {
     session,
@@ -184,16 +187,19 @@ export function RemoteCameraQRCode({
   // Compact mode - just the QR code in a minimal container
   if (compact) {
     return (
-      <div
-        className={css({
-          bg: 'white',
-          p: 2,
-          borderRadius: 'lg',
-        })}
-        data-component="remote-camera-qr-compact"
-      >
-        <AbacusQRCode value={phoneUrl} size={size} />
-      </div>
+      <>
+        <div
+          className={css({
+            bg: 'white',
+            p: 2,
+            borderRadius: 'lg',
+          })}
+          data-component="remote-camera-qr-compact"
+        >
+          <AbacusQRCode value={phoneUrl} size={size} />
+        </div>
+        {showUrl && <CompactUrlCopy url={phoneUrl} />}
+      </>
     )
   }
 
@@ -297,5 +303,63 @@ function UrlWithCopyButton({ url }: { url: string }) {
         {copied ? '✓' : '📋'}
       </button>
     </div>
+  )
+}
+
+/**
+ * Compact URL display with copy button for phone camera connection: the same URL as the QR,
+ * its phone token included
+ */
+function CompactUrlCopy({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false)
+
+  // Show shortened URL for display
+  const shortUrl = url.replace(/^https?:\/\//, '').slice(0, 30) + '...'
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch (err) {
+      console.error('Failed to copy URL:', err)
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      data-action="copy-phone-url"
+      className={css({
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1.5,
+        px: 2,
+        py: 1,
+        bg: copied ? 'green.700' : 'gray.700',
+        border: 'none',
+        borderRadius: 'md',
+        cursor: 'pointer',
+        transition: 'background-color 0.2s',
+        _hover: { bg: copied ? 'green.600' : 'gray.600' },
+      })}
+      title={url}
+    >
+      <span
+        className={css({
+          fontSize: '10px',
+          color: 'gray.300',
+          fontFamily: 'mono',
+          maxWidth: '180px',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        })}
+      >
+        {shortUrl}
+      </span>
+      <span className={css({ fontSize: 'xs', color: 'white' })}>{copied ? '✓' : '📋'}</span>
+    </button>
   )
 }

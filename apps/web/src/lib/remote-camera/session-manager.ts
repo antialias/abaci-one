@@ -10,8 +10,14 @@
  * On Redis every change is written only if the session is still as it was read
  * (a compare-and-set script), so two writers can't undo each other: a frame's
  * renewal can't write "phone connected" back over a disconnect.
+ *
+ * Who may use a pairing (camera-room-access.ts): the viewer that made it
+ * (`createdBy`) or an admin watches and steers it; the phone joins with the
+ * pairing's `phoneToken`, which the kid's screen puts in the QR's fragment.
+ * The token is never logged.
  */
 
+import { randomBytes } from 'node:crypto'
 import { createId } from '@paralleldrive/cuid2'
 import { getRedisClient } from '../redis'
 
@@ -27,6 +33,19 @@ export interface RemoteCameraSession {
    * the phone gone. Absent on sessions from before this field.
    */
   phoneSocketId?: string
+  /**
+   * The user id (a user's or a guest's) of the viewer that made the pairing:
+   * only it, or an admin, may watch and steer it. A pairing from before this
+   * field is adopted by its first signed-in or guest subscriber.
+   */
+  createdBy?: string
+  /**
+   * The phone's capability: the phone joins only with it. Kept here, not as a
+   * hash, because the kid's screen that made the pairing asks for it again to
+   * show the QR after a reload. Never logged. Absent on pairings from before
+   * this field: their phone joins without one.
+   */
+  phoneToken?: string
 }
 
 // In-memory session storage (fallback when Redis not available)
@@ -69,10 +88,21 @@ function cleanupExpiredMemorySessions(): void {
   }
 }
 
+/** A new phone token: 32 random bytes, URL-safe (it travels in the QR's fragment). */
+function newPhoneToken(): string {
+  return randomBytes(32).toString('base64url')
+}
+
 /**
- * Create a new remote camera session
+ * Create a new remote camera session, made by `createdBy` (the creating
+ * viewer's user id; absent when the request had no viewer, and then the first
+ * subscriber adopts it). It always carries a new phone token.
  */
-export async function createRemoteCameraSession(): Promise<RemoteCameraSession> {
+export async function createRemoteCameraSession({
+  createdBy,
+}: {
+  createdBy?: string
+} = {}): Promise<RemoteCameraSession> {
   const now = new Date()
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS)
 
@@ -82,6 +112,8 @@ export async function createRemoteCameraSession(): Promise<RemoteCameraSession> 
     expiresAt: expiresAt.toISOString(),
     lastActivityAt: now.toISOString(),
     phoneConnected: false,
+    ...(createdBy ? { createdBy } : {}),
+    phoneToken: newPhoneToken(),
   }
 
   const redis = getRedisClient()
@@ -305,4 +337,38 @@ export async function markPhoneDisconnected(
   )
   if (written) return 'marked'
   return otherSocket ? 'other-socket' : 'gone'
+}
+
+/**
+ * A subscriber takes a pairing that names no maker (one from before
+ * `createdBy`): it becomes the maker. Answers, decided on the session as it is
+ * at the write:
+ * - 'adopted': it was nobody's and is now this viewer's
+ * - 'owner': it was this viewer's already
+ * - 'other': another viewer made or adopted it first
+ * - 'gone': the session is gone or expired, or kept changing under the write
+ * Not activity by itself: the subscribe renews it.
+ */
+export async function adoptRemoteCameraSession(
+  sessionId: string,
+  viewerId: string
+): Promise<'adopted' | 'owner' | 'other' | 'gone'> {
+  // Why the last attempt wrote nothing, when it found a maker
+  let maker = null as 'owner' | 'other' | null
+  const written = await updateSession(
+    sessionId,
+    (session) => {
+      maker = null
+      if (session.createdBy) {
+        maker = session.createdBy === viewerId ? 'owner' : 'other'
+        return false
+      }
+      session.createdBy = viewerId
+      return true
+    },
+    false,
+    'retry'
+  )
+  if (written) return 'adopted'
+  return maker ?? 'gone'
 }

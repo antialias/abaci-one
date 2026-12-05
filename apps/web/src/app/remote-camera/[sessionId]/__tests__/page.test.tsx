@@ -422,3 +422,90 @@ describe('remote camera page: staying awake, and a denied camera', () => {
     await waitFor(() => expect(h.startCamera).toHaveBeenCalledTimes(1))
   })
 })
+
+describe('remote camera page: the phone token from the QR', () => {
+  type FetchAnswer = { ok: boolean; status: number; json: () => Promise<unknown> }
+  let fetchMock: ReturnType<typeof vi.fn<[string, RequestInit?], Promise<FetchAnswer>>>
+  const joins = () =>
+    h.socket.emit.mock.calls.filter(([event]) => event === 'remote-camera:join').map((c) => c[1])
+  const socketConnects = () =>
+    act(() => {
+      const calls = h.socket.on.mock.calls.filter(([name]) => name === 'connect')
+      calls[calls.length - 1][1]()
+    })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    h.stream = {}
+    h.camera = { isLoading: false, error: null, isPermissionDenied: false }
+    h.video = document.createElement('video')
+    Object.defineProperties(h.video, {
+      readyState: { value: 4 },
+      videoWidth: { value: 1280 },
+      videoHeight: { value: 720 },
+    })
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    fetchMock = vi.fn<[string, RequestInit?], Promise<FetchAnswer>>(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: () => {},
+      putImageData: () => {},
+      getImageData: (_x: number, _y: number, width: number, height: number) => ({
+        width,
+        height,
+        data: new Uint8ClampedArray(4),
+      }),
+    } as unknown as null)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/jpeg;base64,desk'
+    )
+    window.history.replaceState(null, '', '/remote-camera/camera-session#tok-abc')
+  })
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('checks the pairing with the token in a header, never in the URL, and joins with it', async () => {
+    await openPage()
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/remote-camera?sessionId=camera-session')
+    expect(url).not.toContain('tok-abc')
+    expect(init?.headers).toEqual({ 'x-remote-camera-token': 'tok-abc' })
+    expect(joins()).toEqual([{ sessionId: 'camera-session', phoneToken: 'tok-abc' }])
+  })
+
+  it('a pairing check that says "not this phone" (403) shows the scan-again state, and never joins', async () => {
+    fetchMock.mockImplementation(async () => ({
+      ok: false,
+      status: 403,
+      json: async () => ({ error: 'Invalid or expired session' }),
+    }))
+    render(<RemoteCameraPage />)
+    socketConnects()
+
+    await waitFor(() => expect(screen.getByText('Session Expired')).toBeTruthy())
+    expect(screen.getByText('⏰')).toBeTruthy()
+    expect(joins()).toEqual([])
+  })
+
+  it('a refused join shows the scan-again state, and the socket does not join again', async () => {
+    await openPage()
+
+    laptopSends('remote-camera:error', { error: 'Invalid or expired session', code: 'refused' })
+    await waitFor(() => expect(screen.getByText('Session Expired')).toBeTruthy())
+
+    h.socket.emit.mockClear()
+    socketConnects()
+    expect(joins()).toEqual([])
+  })
+})
