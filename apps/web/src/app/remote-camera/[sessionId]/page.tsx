@@ -7,8 +7,9 @@ import { usePhoneCamera } from '@/hooks/usePhoneCamera'
 import { type FrameMode, useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
 import { useScreenWakeLock } from '@/hooks/useScreenWakeLock'
 import { PHONE_TOKEN_HEADER, phoneTokenFromHash } from '@/lib/remote-camera/phone-token'
+import { createLookLoop, type LookLoop, videoFrameSource } from '@/lib/vision/lookLoop'
 import { buildPhoneGrid } from '@/lib/vision/phoneGrid'
-import type { LookResult, SendWanted } from '@/lib/vision/phonePipeline'
+import type { LookResult } from '@/lib/vision/phonePipeline'
 import {
   createPhonePipelineClient,
   type PhonePipelineClient,
@@ -92,12 +93,10 @@ export default function RemoteCameraPage() {
   // The look at each frame (phonePipeline.ts): the frame finder (Gitea #62) and its hold, the
   // column counter (Gitea #68, #70) and its count hold, the cut and the JPEG, in a worker when the
   // browser can (phonePipelineClient.ts). One per page, so the holds outlive the loop's restarts.
-  // One look at a time: the next frame is grabbed when the last look has answered.
   const pipelineRef = useRef<PhonePipelineClient | null>(null)
-  const lookingRef = useRef<Promise<void> | null>(null)
-  // When the next frame is worth grabbing (phonePipeline.ts's nextInMs and wake): woken by a run
-  // or a load ending, or at `dueAt` (this page's clock). Checked on the loop's animation frames.
-  const nextLookRef = useRef({ woken: true, dueAt: 0 })
+  // The look loop (lookLoop.ts): one look at a time, a frame grabbed only when a look will use it
+  // (the pipeline's nextInMs and wake). One per pipeline, so its pacing outlives its restarts.
+  const lookLoopRef = useRef<LookLoop | null>(null)
   // Each finder run's picture in the trial log (its `det` line), by the look it started on
   const finderSrcRef = useRef(new Map<number, { t: number; frame?: string }>())
   // The hook's frame mode, for the look loop: the whole desk goes from the look only once the
@@ -229,21 +228,29 @@ export default function RemoteCameraPage() {
         // The page's pipeline numbers its looks from 1 again
         finderSrcRef.current.clear()
         // The worker's wakes are gone with it: the page's pipeline looks on the next frame
-        nextLookRef.current.woken = true
+        lookLoopRef.current?.wake()
         trialLogRef.current?.line({ ev: 'pipeline', pipeline, reason })
       },
-      onWake: () => {
-        nextLookRef.current.woken = true
-      },
+      onWake: () => lookLoopRef.current?.wake(),
     })
     return pipelineRef.current
   }, [])
 
-  // The worker (and its models) go with the page
+  /** The page's look loop, on the page's pipeline */
+  const lookLoop = useCallback((): LookLoop => {
+    lookLoopRef.current ??= createLookLoop({
+      client: pipelineClient(),
+      onLookFailed: (err) => console.error('[PHONE] Look failed:', err),
+    })
+    return lookLoopRef.current
+  }, [pipelineClient])
+
+  // The worker (and its models) go with the page, and the loop on it
   useEffect(
     () => () => {
       pipelineRef.current?.close()
       pipelineRef.current = null
+      lookLoopRef.current = null
     },
     []
   )
@@ -295,25 +302,12 @@ export default function RemoteCameraPage() {
     }
     if (!videoStream || !videoRef.current) return
 
-    const video = videoRef.current
     frameCanvasRef.current ??= document.createElement('canvas')
     const frame = frameCanvasRef.current
-    const pipeline = pipelineClient()
-    let stopped = false
-    let animationId = 0
+    const loop = lookLoop()
 
-    /** Draw the video's current picture into the frame canvas and return its pixels */
-    const grab = (): ImageData | null => {
-      frame.width = video.videoWidth
-      frame.height = video.videoHeight
-      const ctx = frame.getContext('2d', { willReadFrequently: true })
-      if (!ctx || frame.width === 0 || frame.height === 0) return null
-      ctx.drawImage(video, 0, 0)
-      return ctx.getImageData(0, 0, frame.width, frame.height)
-    }
-
-    /** What one look made: the trial log, then (while this loop runs) the grid, state and frame */
-    const apply = (result: LookResult, grabMs: number) => {
+    /** The trial log for one look, even one that answers after the loop stopped */
+    const record = (result: LookResult, grabMs: number) => {
       // The frame canvas still holds the picture looked at: the next is grabbed after this
       const logged = trialRecorderRef.current?.(frame, grabMs, {
         finderOn: result.finderOn,
@@ -335,11 +329,13 @@ export default function RemoteCameraPage() {
       if (result.finderStarted) {
         for (const look of sources.keys()) if (look < result.look) sources.delete(look)
       }
+    }
 
-      // The loop was stopped while looking, or the laptop asked for raw frames: until the effect
-      // stops the loop on the next render, nothing is drawn or sent, so a held frame can't switch
-      // the phone back to cropped
-      if (stopped || rawRequestedRef.current) return
+    /** What one look made, while this loop runs: the grid, state and frame */
+    const apply = (result: LookResult) => {
+      // The laptop asked for raw frames: until the effect stops the loop on the next render,
+      // nothing is drawn or sent, so a held frame can't switch the phone back to cropped
+      if (rawRequestedRef.current) return
       setCountedColumns(result.count)
       if (result.cut) {
         setFramesCounted(result.cut.counted)
@@ -357,73 +353,18 @@ export default function RemoteCameraPage() {
       if (result.frame) sendEncodedFrame(result.frame)
     }
 
-    const lookLoop = () => {
-      if (stopped) return
+    loop.start({
+      source: videoFrameSource(videoRef.current, frame),
+      send: () => (!isSending ? 'none' : frameModeRef.current === 'cropped' ? 'any' : 'cut'),
       // The laptop asked for raw frames: until this effect stops the loop on the next render,
       // look at nothing and send nothing
-      if (rawRequestedRef.current) {
-        animationId = requestAnimationFrame(lookLoop)
-        return
-      }
-      // Grab only a frame a look will use: the finder is free, or a frame, a count or the hold's
-      // end is due
-      const next = nextLookRef.current
-      if (!next.woken && performance.now() < next.dueAt) {
-        animationId = requestAnimationFrame(lookLoop)
-        return
-      }
-      const grabStart = performance.now()
-      const pixels = video.readyState >= 2 ? grab() : null
-      if (!pixels) {
-        animationId = requestAnimationFrame(lookLoop)
-        return
-      }
-      const grabMs = performance.now() - grabStart
-      // A wake from here on is for the next look
-      next.woken = false
-      const send: SendWanted = !isSending
-        ? 'none'
-        : frameModeRef.current === 'cropped'
-          ? 'any'
-          : 'cut'
-      // The next frame is grabbed once this look has answered. In a worker the pixels are moved
-      // there; the frame canvas keeps the picture for the trial log. A look that fails, or a
-      // result that fails to apply, is logged and the loop goes on: `looking` always settles, so
-      // a restarted loop that waits on it starts too
-      const looking: Promise<void> = pipeline
-        .look(pixels, send)
-        .then((result) => {
-          next.dueAt =
-            result.nextInMs === null
-              ? Number.POSITIVE_INFINITY
-              : performance.now() + result.nextInMs
-          apply(result, grabMs)
-        })
-        .catch((err) => {
-          // Look again on the next frame: a failed look may leave no due time and no wake coming
-          // (a stopped loop asks for no next frame, so a closed pipeline still ends it)
-          next.woken = true
-          // A look the page's own leaving cut short (the pipeline closed) is no failure
-          if (!stopped) console.error('[PHONE] Look failed:', err)
-        })
-      lookingRef.current = looking
-      looking.then(() => {
-        if (lookingRef.current === looking) lookingRef.current = null
-        if (!stopped) animationId = requestAnimationFrame(lookLoop)
-      })
-    }
+      paused: () => rawRequestedRef.current,
+      record,
+      apply,
+    })
 
-    // A new loop looks at once
-    nextLookRef.current.woken = true
-    // A look still running from before this effect ran again: the loop starts when it answers
-    if (lookingRef.current) lookingRef.current.then(lookLoop)
-    else lookLoop()
-
-    return () => {
-      stopped = true
-      if (animationId) cancelAnimationFrame(animationId)
-    }
-  }, [videoStream, rawRequested, isSending, setFrameMode, sendEncodedFrame, cutBy, pipelineClient])
+    return () => loop.stop()
+  }, [videoStream, rawRequested, isSending, setFrameMode, sendEncodedFrame, cutBy, lookLoop])
 
   // Cleanup on unmount only (use refs to avoid stale closures)
   useEffect(() => {
