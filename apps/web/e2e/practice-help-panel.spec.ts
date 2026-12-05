@@ -42,8 +42,6 @@ interface Size {
   touch: boolean
 }
 
-const UPRIGHT_PHONE = (s: Size) => s.touch && s.width < 600 && s.height > s.width
-
 const SIZES: Size[] = [
   { width: 390, height: 844, touch: true },
   { width: 375, height: 548, touch: true },
@@ -238,18 +236,9 @@ async function checkHelp(page: Page, size: Size, abacus = false) {
     })
     .toMatch(/^(hidden|inside)$/)
 
-  // (6) An upright phone, scrolled to the end: the floating abacus button
-  // is clear of the panel's text
-  if (UPRIGHT_PHONE(size)) {
-    const fab = page.locator('[data-component="my-abacus"]')
-    await expect(fab).toBeVisible()
-    await expect
-      .poll(async () => {
-        const f = await fab.boundingBox()
-        return (await layout(page)).blocks.some((b) => meets(f, b))
-      })
-      .toBe(false)
-  }
+  // (6) No floating abacus button over the panel's text: the session's
+  // screen has none (A44: the abacus is the answer pad's)
+  await expect(page.locator('[data-component="my-abacus"][data-mode="button"]')).toHaveCount(0)
 
   // (7) The bubble keeps off the panel and its ✕ (A41)
   const atEnd = await expectBubbleRule(page, 'scrolled to the end')

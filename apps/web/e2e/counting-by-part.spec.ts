@@ -120,9 +120,9 @@ async function throughBreak(page: Page) {
 }
 
 /**
- * Waits until the floating abacus button has stopped moving (it slides
- * 0.6 s when the answer pad comes and goes): its animations that end finished
- * and its box the same on two animation frames in a row
+ * Waits until any abacus on the page has stopped moving (the pad's, A44,
+ * as the pad comes and goes): its animations that end finished and its box
+ * the same on two animation frames in a row
  */
 async function abacusAtRest(page: Page) {
   await page.evaluate(async () => {
@@ -481,11 +481,10 @@ for (const view of [
 /**
  * The photographs (A39 D13): every state of the trail at each size the
  * owner named, light, and one set dark, saved to COUNTING_SHOTS_DIR (only
- * when it is set). Each checks what must hold at every size: nothing of the
- * trail's picture or tick under the floating abacus button, and the answer
- * box and the tick reachable (the card scrolls from its true top).
+ * when it is set). Each checks what must hold at every size: no floating
+ * abacus button (A44: the abacus is the pad's), and the answer box and the
+ * tick reachable (the card scrolls from its true top).
  */
-type Box = { x: number; y: number; width: number; height: number }
 
 const SIZES = [
   { name: '390x844', width: 390, height: 844, touch: true, dark: false },
@@ -522,15 +521,15 @@ for (const size of SIZES) {
         else await page.keyboard.press('Enter')
       }
       const s = counting(page)
-      /** Nothing under the floating abacus button; the box and the tick reachable */
+      /** No floating abacus button; the box and the tick reachable */
       const fits = async (name: string) => {
         const card = s.locator('[data-section="problem-area"]')
-        const fab = page.locator('[data-component="my-abacus"]').first()
-        const clear = (a: Box, f: Box) =>
-          a.x + a.width <= f.x ||
-          f.x + f.width <= a.x ||
-          a.y + a.height <= f.y ||
-          f.y + f.height <= a.y
+        expect
+          .soft(
+            await page.locator('[data-component="my-abacus"][data-mode="button"]').count(),
+            `${name}: no floating abacus button`
+          )
+          .toBe(0)
         // The answer box: on screen with the card at its top
         await card.evaluate((el) => el.scrollTo({ top: 0 }))
         const answer = await s.locator('[data-element="counting-answer"]').first().boundingBox()
@@ -541,9 +540,8 @@ for (const size of SIZES) {
             .soft(answer.y + answer.height, `${name}: the answer box on screen`)
             .toBeLessThanOrEqual(size.height)
         }
-        // The picture and the tick: on screen and clear of the button with the card scrolled to its end
+        // The picture and the tick: on screen with the card scrolled to its end
         await card.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
-        const f = await fab.boundingBox()
         for (const sel of ['[data-element="counting-picture"]', '[data-action="counting-set"]']) {
           const el = s.locator(sel).first()
           if ((await el.count()) === 0) continue
@@ -553,7 +551,6 @@ for (const size of SIZES) {
           expect
             .soft(box.y + box.height, `${name}: ${sel} on screen`)
             .toBeLessThanOrEqual(size.height)
-          if (f) expect.soft(clear(box, f), `${name}: ${sel} clear of the abacus button`).toBe(true)
         }
         await card.evaluate((el) => el.scrollTo({ top: 0 }))
       }

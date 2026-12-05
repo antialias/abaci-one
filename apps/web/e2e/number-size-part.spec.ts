@@ -305,13 +305,15 @@ test.describe('Number size in a session (N9.3)', () => {
         await page.waitForLoadState('networkidle')
         await ready()
         await shot('abacus-item')
-        // The dock abacus: the floating abacus docks into the item when tapped
-        await page.locator('[data-component="my-abacus"][data-dockable="true"]').click()
-        await expect(page.locator('[data-action="undock-abacus"]')).toBeVisible({
-          timeout: 15000,
-        })
+        // The pad's abacus face (A44): its corner button swaps the keys for
+        // the abacus, and back
+        await page.locator('[data-action="swap-answer-pad-face"][data-to="abacus"]').click()
+        await expect(
+          page.locator('[data-element="answer-pad-abacus"] [data-component="my-abacus"]')
+        ).toBeVisible({ timeout: 15000 })
         await shot('dock')
-        // The first prefix sum typed asks for help (the docked abacus steps aside)
+        await page.locator('[data-action="swap-answer-pad-face"][data-to="keys"]').click()
+        // The first prefix sum typed asks for help
         await type('345')
         await expect(page.locator('[data-component="practice-help-overlay"]')).toBeVisible({
           timeout: 15000,

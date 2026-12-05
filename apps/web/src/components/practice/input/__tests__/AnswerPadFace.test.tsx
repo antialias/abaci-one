@@ -23,7 +23,15 @@ import {
   createAnswerPadFaceStore,
 } from '../answerPadFace'
 import { moveBeads, padAbacus, swapButton, swapPadFace } from './abacusDockStub'
-import { answerPad, memoryFace, memoryStorage, memoryVisibility, padFace, padKey, pressPadKey } from './testPad'
+import {
+  answerPad,
+  memoryFace,
+  memoryStorage,
+  memoryVisibility,
+  padFace,
+  padKey,
+  pressPadKey,
+} from './testPad'
 
 vi.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
 vi.mock('@/components/practice/input/AbacusDock', async () => ({
@@ -195,7 +203,10 @@ describe('the answer pad’s abacus face (A44)', () => {
     expect(storage.getItem(ANSWER_PAD_FACE_STORAGE_KEY)).toBe('abacus')
     page.unmount()
 
-    renderView(<TypedView onSubmit={vi.fn()} />, createAnswerPadFaceStore(() => storage))
+    renderView(
+      <TypedView onSubmit={vi.fn()} />,
+      createAnswerPadFaceStore(() => storage)
+    )
     expect(padFace()).toBe('abacus')
     swapPadFace()
     expect(storage.getItem(ANSWER_PAD_FACE_STORAGE_KEY)).toBeNull()
@@ -204,9 +215,9 @@ describe('the answer pad’s abacus face (A44)', () => {
 
 describe('the face store', () => {
   it('reads anything but "abacus" as the keys, and survives a storage that throws', () => {
-    expect(createAnswerPadFaceStore(() => memoryStorage({ [ANSWER_PAD_FACE_STORAGE_KEY]: 'x' })).get()).toBe(
-      'keys'
-    )
+    expect(
+      createAnswerPadFaceStore(() => memoryStorage({ [ANSWER_PAD_FACE_STORAGE_KEY]: 'x' })).get()
+    ).toBe('keys')
     const broken = {
       getItem: () => {
         throw new Error('denied')

@@ -14,10 +14,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  moveBeads,
-  swapButton,
-} from '@/components/practice/input/__tests__/abacusDockStub'
+import { moveBeads, swapButton } from '@/components/practice/input/__tests__/abacusDockStub'
 import {
   memoryFace,
   memoryVisibility,
@@ -51,8 +48,7 @@ vi.mock('@/hooks/useSessionPlan', () => ({
   useSetRemoteCameraSession: () => ({ mutate: vi.fn() }),
 }))
 vi.mock('@/components/practice/input/AbacusDock', async () => ({
-  AbacusDock: (await import('@/components/practice/input/__tests__/abacusDockStub'))
-    .AbacusDockStub,
+  AbacusDock: (await import('@/components/practice/input/__tests__/abacusDockStub')).AbacusDockStub,
 }))
 vi.mock('@/components/decomposition', () => ({
   DecompositionProvider: ({ children }: { children: ReactNode }) => <>{children}</>,

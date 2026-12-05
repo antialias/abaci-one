@@ -9,8 +9,8 @@
  * (1180 × 820, Enter) and on a phone (390 × 844, touch, the answer pad). Two more phone runs open the help on a level-1 and a level-8
  * problem and check, at every step and at 390 × 844 and 375 × 667, that the
  * whole card sits between the session bar and the bottom, with its close
- * button, problem line, words and Back/Next in view and clear of the
- * floating abacus button, and the answer pad hidden.
+ * button, problem line, words and Back/Next in view, no floating abacus
+ * button (A44), and the answer pad hidden.
  *
  * Turns `practice_kinds.multiply` on for the run and puts it back after.
  * Screenshots go to `MU_SHOTS_DIR` when it is set.
@@ -112,14 +112,10 @@ async function shots(page: Page, name: string, as?: string) {
   await page.screenshot({ path: `${SHOTS}/${as ?? `${name}-${width}`}.png` })
 }
 
-type Box = { x: number; y: number; width: number; height: number }
-const overlaps = (a: Box, b: Box) =>
-  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
-
 /**
  * The open help fits the screen: the card between the session bar and the
- * bottom; its close button, problem line and Back/Next inside it and clear
- * of the floating abacus button; no answer pad
+ * bottom; its close button, problem line and Back/Next inside it; no
+ * floating abacus button (A44: the abacus is the pad's); no answer pad
  */
 async function expectHelpFits(page: Page) {
   const s = session(page)
@@ -138,15 +134,16 @@ async function expectHelpFits(page: Page) {
       await say.evaluate((e) => e.scrollHeight - e.clientHeight),
       'the words show whole'
     ).toBeLessThanOrEqual(1)
-    const fab = page.locator('[data-component="my-abacus"][data-mode="button"]')
-    const button = (await fab.count()) > 0 ? await fab.boundingBox() : null
+    expect(
+      await page.locator('[data-component="my-abacus"][data-mode="button"]').count(),
+      'no floating abacus button'
+    ).toBe(0)
     for (const el of ['step-help-close', 'step-help-back', 'step-help-next']
       .map((a) => help.locator(`[data-action="${a}"]`))
       .concat([help.locator('[data-element="step-help-problem"]')])) {
       const box = (await el.boundingBox())!
       expect(box.y).toBeGreaterThanOrEqual(top - 1)
       expect(box.y + box.height).toBeLessThanOrEqual(height + 1)
-      if (button) expect(overlaps(box, button), 'clear of the floating abacus').toBe(false)
     }
   }).toPass({ timeout: 5000 })
 }
@@ -442,8 +439,8 @@ test.describe('Multiply in a session (T19)', () => {
         await expect(help.locator('[data-element="step-help-count"]')).toHaveText(/^2 of /)
         for (const action of ['step-help-close', 'step-help-back', 'step-help-next'])
           await expectReachable(page, action)
-        // Turned, the help's Back and Next are the card's bottom right, by the
-        // floating abacus button: Next's right end is Next, not the button
+        // Turned, the help's Back and Next are the card's bottom right:
+        // Next's right end is Next, nothing over it
         if (size.width === 667) {
           const nextEnd = await help.locator('[data-action="step-help-next"]').evaluate((next) => {
             const r = next.getBoundingClientRect()

@@ -29,8 +29,7 @@ import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import type { TimesTablesPart } from '../content'
 
 vi.mock('@/components/practice/input/AbacusDock', async () => ({
-  AbacusDock: (await import('@/components/practice/input/__tests__/abacusDockStub'))
-    .AbacusDockStub,
+  AbacusDock: (await import('@/components/practice/input/__tests__/abacusDockStub')).AbacusDockStub,
 }))
 const spring = vi.hoisted(() => ({ onRest: null as null | (() => void) }))
 vi.mock('@react-spring/web', async () => {
