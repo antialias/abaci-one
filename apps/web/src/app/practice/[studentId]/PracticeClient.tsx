@@ -27,6 +27,8 @@ import {
   type TransitionCompletionRequest,
   transitionCompletionToSend,
 } from '@/components/practice/partTransitionFlow'
+import type { FocusLightState } from '@/components/practice/focus-light/useFocusLight'
+import { useFinishTime } from '@/components/practice/focus-light/useFinishTime'
 import type { RedoTarget } from '@/components/practice/SessionProgressIndicator'
 import { EndEarlyConfirm } from '@/components/practice/session/EndEarlyConfirm'
 import { NOT_AUTHORIZED_BODY, NOT_AUTHORIZED_TITLE } from '@/components/practice/session/glitchCopy'
@@ -45,7 +47,6 @@ import { gameFollowsPart } from '@/db/schema/session-plan-helpers'
 import { currentBreakOf } from '@/db/schema/session-plan-normalize'
 import type {
   GameBreakSettings,
-  SessionHealth,
   SessionPart,
   SessionPlan,
   SlotResult,
@@ -135,6 +136,7 @@ import { useSessionReport } from '@/hooks/useSessionReport'
 import { useSessionSongTrigger } from '@/hooks/useSessionSongTrigger'
 import { useUserId } from '@/hooks/useUserId'
 import { css } from '../../../../styled-system/css'
+import './FocusLight.css'
 
 interface PracticeClientProps {
   studentId: string
@@ -367,7 +369,6 @@ export function PracticeClient({
 
   // Compute HUD data from current plan
   const currentPart = currentPlan.parts[currentPlan.currentPartIndex] as SessionPart | undefined
-  const sessionHealth = currentPlan.sessionHealth as SessionHealth | null
 
   // The session report: the counts the HUD shows and the song trigger reads
   // (`position.progress`, §4), kept current by its pushes. It shares its
@@ -379,6 +380,26 @@ export function PracticeClient({
     planId: currentPlan.id,
     viewerId: viewerId ?? null,
   })
+
+  // When the session should finish, for the bar (A45)
+  const finishAt = useFinishTime({ plan: currentPlan, report, problemStart: timingData })
+
+  // The focus light (A45): its level and the stall cue, as the session shell
+  // reports them, drawn on the practice shell (FocusLight.css)
+  // (stepping up fades quickly, cooling slowly: the last step's direction)
+  const [focusLight, setFocusLight] = useState<FocusLightState & { dir: 'up' | 'down' }>({
+    level: 0,
+    stalled: false,
+    dir: 'up',
+  })
+  const handleFocusLight = useCallback(
+    (next: FocusLightState) =>
+      setFocusLight((prev) => ({
+        ...next,
+        dir: next.level > prev.level ? 'up' : next.level < prev.level ? 'down' : prev.dir,
+      })),
+    []
+  )
 
   // Retry context for the video timeline, from the item itself: its round,
   // whether it is a do-over, and the tries it already has
@@ -1046,25 +1067,10 @@ export function PracticeClient({
           type: currentPart.type,
           partNumber: currentPart.partNumber,
         },
-        results: currentPlan.results,
         // Counts from the report alone (none until it loads)
         ...hudCountsOf(report, currentPlan.parts),
         dots: arithmeticDotsPosition(currentPlan),
-        sessionHealth: sessionHealth
-          ? {
-              overall: sessionHealth.overall,
-              accuracy: sessionHealth.accuracy,
-            }
-          : undefined,
-        // Pass timing data for the current problem
-        timing: timingData
-          ? {
-              startTime: timingData.startTime,
-              accumulatedPauseMs: timingData.accumulatedPauseMs,
-              results: currentPlan.results,
-              parts: currentPlan.parts,
-            }
-          : undefined,
+        finishAt,
         onPause: handlePause,
         onResume: handleResume,
         onEndEarly: () => handleEndEarly('Session ended'),
@@ -1106,6 +1112,9 @@ export function PracticeClient({
           popovers and menus open over the box */}
         <div
           data-component="practice-shell"
+          data-light={focusLight.level}
+          data-light-step={focusLight.dir}
+          data-stalled={focusLight.stalled || undefined}
           className={css({
             position: 'fixed',
             top: 'var(--app-nav-height)',
@@ -1217,6 +1226,7 @@ export function PracticeClient({
                       onPause={() => setIsPaused(true)}
                       onResume={handleResume}
                       onTimingUpdate={setTimingData}
+                      onFocusLight={handleFocusLight}
                       onBroadcastStateChange={setBroadcastState}
                       isBrowseMode={isBrowseMode}
                       browseIndex={browseIndex}

@@ -68,8 +68,6 @@ export type { CurrentPhaseInfo, SkillHealthSummary } from './ProgressDashboard'
 export { ProgressDashboard } from './ProgressDashboard'
 // Re-export BktClassification type for display color mapping
 export type { BktClassification } from './styles/practiceTheme'
-export type { SessionMoodIndicatorProps } from './SessionMoodIndicator'
-export { SessionMoodIndicator } from './SessionMoodIndicator'
 export { SessionModeBanner } from './SessionModeBanner'
 export { PerfectSessionCelebration } from './PerfectSessionCelebration'
 export { ReadinessReport } from './ReadinessReport'

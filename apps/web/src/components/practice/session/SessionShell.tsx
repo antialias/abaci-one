@@ -29,6 +29,10 @@ import { partItemAfter, partItemOf } from '@/lib/curriculum/parts/registry'
 import { mintGlitchRef } from '@/lib/glitch-ref'
 import { css } from '../../../../styled-system/css'
 import { BrowseModeView } from '../BrowseModeView'
+import { presentationOfPart } from '../focus-light/lightOf'
+import { RewardSparkle } from '../focus-light/RewardSparkle'
+import { type FocusLightState, useFocusLight } from '../focus-light/useFocusLight'
+import { useAnswerPadBinding } from '../input/answerPadBinding'
 import { SessionPausedModal } from '../SessionPausedModal'
 import {
   chooseAdvanceTarget,
@@ -153,6 +157,8 @@ export interface SessionShellProps {
   onGlitch?: (ref: string, glitch: GlitchRecord) => Promise<boolean>
   /** A note the page raised (a dropped write, A23.1 G5–G7); the newest note shows */
   notice?: ShownNote | null
+  /** The focus light's level and stall cue (A45), drawn by the page on the practice shell */
+  onFocusLight?: (state: FocusLightState) => void
 }
 
 const NO_TRIES: readonly ProjectedTry[] = []
@@ -267,6 +273,7 @@ function KindSession({
   outboxDelayed = false,
   onGlitch,
   notice = null,
+  onFocusLight,
 }: SessionShellProps & { kind: AnySessionKind }) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
@@ -848,6 +855,63 @@ function KindSession({
     []
   )
 
+  // The focus light (A45): the level from the plan's saved tries and the
+  // screen's verdicts, the live stall, the stall cue and the reward. A cue
+  // waits for an item that is showing and taking answers: the pad live (a
+  // paced kind's sequence done, no help open in the kinds whose help closes
+  // the pad), an input phase other than arithmetic's help, nothing held
+  const pad = useAnswerPadBinding()
+  // (a kind's own entry phases, such as arithmetic's help, are strings the shell does not type)
+  const activePhaseNow: string = getActivePhase(phase).phase
+  const itemShowing =
+    activeItem !== null &&
+    !(!plan.parts[plan.currentPartIndex] || !attempt || isBrowseModeProp || holdOnOpen) &&
+    !covered &&
+    !isInInterlude &&
+    !isPaused
+  const lightCurrent = useMemo(
+    () =>
+      attempt
+        ? {
+            tryId: attempt.tryId,
+            startTime: attempt.startTime,
+            accumulatedPauseMs: attempt.accumulatedPauseMs,
+            presentation: presentationOfPart(
+              plan.parts[kind.positionOf(plan.parts, attempt).partIndex]
+            ),
+          }
+        : null,
+    [attempt, plan.parts, kind]
+  )
+  const focus = useFocusLight({
+    parts: plan.parts,
+    results: plan.results,
+    outboxTries: pendingTries,
+    current: lightCurrent,
+    cueAllowed:
+      itemShowing &&
+      pad.enabled &&
+      acceptsInput({ phase: activePhaseNow }) &&
+      activePhaseNow !== 'helpMode' &&
+      !holding,
+    onChange: onFocusLight,
+  })
+  const { onVerdict: lightVerdict } = focus
+  /** A try as the light reads it: its time, help and presentation */
+  const lightTryOf = useCallback(
+    (
+      result: { tryId: string; isCorrect: boolean; responseTimeMs: number; hadHelp?: boolean },
+      partIndex: number
+    ) => ({
+      tryId: result.tryId,
+      isCorrect: result.isCorrect,
+      responseTimeMs: result.responseTimeMs,
+      hadHelp: result.hadHelp === true,
+      presentation: presentationOfPart(plan.parts[partIndex]),
+    }),
+    [plan.parts]
+  )
+
   // The submit path: the verdict on screen, the write, and where the screen
   // goes after the feedback. A time-up (K9) takes it too, as a wrong try
   // with no answer and outcome `timeout`
@@ -887,6 +951,12 @@ function KindSession({
       const result = outcome === 'timeout' ? { ...recorded, outcome } : recorded
 
       const isDoOver = isInRedoMode && !!redoState
+      // The light and the reward, as the feedback shows (a do-over joins the
+      // light once saved)
+      lightVerdict(
+        isCorrect,
+        isDoOver ? null : lightTryOf({ ...result, isCorrect }, answered.partIndex)
+      )
       const settleContext: SettleContext = {
         attemptTryId: attemptData.tryId,
         pending: pendingOf(
@@ -1023,6 +1093,8 @@ function KindSession({
       redoOriginalWasCorrect,
       onRedoComplete,
       doOverTappedSince,
+      lightVerdict,
+      lightTryOf,
     ]
   )
 
@@ -1082,7 +1154,8 @@ function KindSession({
         hiddenTimeExcludedMs: attemptData.accumulatedHiddenMs || undefined,
       })
 
-      // The try's feedback: wrong, with the answer shown
+      // The try's feedback: wrong, with the answer shown; the light hears it
+      lightVerdict(false, lightTryOf({ ...result, isCorrect: false }, answered.partIndex))
       decideFeedback({
         isCorrect: false,
         round: answered.round,
@@ -1151,6 +1224,8 @@ function KindSession({
       load,
       clearToLoading,
       doOverTappedSince,
+      lightVerdict,
+      lightTryOf,
     ]
   )
 
@@ -1311,13 +1386,7 @@ function KindSession({
         slidePending={slidePending}
         handle={viewHandle}
         hidden={isLoading || isBrowseModeProp || holdOnOpen}
-        showing={
-          activeItem !== null &&
-          !(isLoading || isBrowseModeProp || holdOnOpen) &&
-          !covered &&
-          !isInInterlude &&
-          !isPaused
-        }
+        showing={itemShowing}
         banner={banner}
         overlays={overlays}
         note={underNote}
@@ -1325,6 +1394,7 @@ function KindSession({
         onTeacherControlHandled={onTeacherControlHandled}
         debug={debug}
       />
+      <RewardSparkle sparkle={focus.sparkle} onDone={focus.clearSparkle} />
     </>
   )
 }

@@ -31,7 +31,6 @@ vi.mock('@/contexts/FullscreenContext', () => ({
   useFullscreen: () => ({ isFullscreen: false, toggleFullscreen: () => {} }),
 }))
 vi.mock('next/navigation', () => ({ usePathname: () => '/practice/s1', useRouter: () => ({}) }))
-vi.mock('../SessionMoodIndicator', () => ({ SessionMoodIndicator: () => null }))
 vi.mock('../SessionProgressIndicator', () => ({
   SessionProgressIndicator: (props: Record<string, unknown>) => {
     dotsProps.push(props)
@@ -73,7 +72,6 @@ function renderAt(currentPartIndex: number, breaksOn: boolean) {
         parts,
         currentPartIndex,
         currentPart: { type: parts[currentPartIndex].type, partNumber: currentPartIndex + 1 },
-        results: [],
         dots: { parts, results: [], currentPartIndex, currentSlotIndex: 0 },
         isBrowseMode: false,
         onPause: vi.fn(),
