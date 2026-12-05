@@ -60,7 +60,7 @@ export interface PacedItemViewProps extends ArithmeticItemViewProps {
    * is done and while the item takes input; a tap plays the sequence again.
    * Absent: no button (Listening)
    */
-  again?: { count: number; onAgain: () => void }
+  again?: { onAgain: () => void }
 }
 
 function sameShown(a: FlashShown | undefined, b: FlashShown): boolean {

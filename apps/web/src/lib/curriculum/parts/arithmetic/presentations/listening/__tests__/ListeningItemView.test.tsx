@@ -270,6 +270,8 @@ describe('ListeningItemView', () => {
     advance(60)
     expect(step()).toBe('done')
     expect(q('[data-element="listening-answer"]')).not.toBeNull()
+    // Watch again is Flash's alone (A43): Listening offers no replay
+    expect(q('[data-action="flash-again"]')).toBeNull()
     press('2')
     press('5')
     // No auto-submit
