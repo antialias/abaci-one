@@ -20,7 +20,11 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from 
 import { flushSync } from 'react-dom'
 import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
+import {
+  abacusColumnsOf,
+  typedAbacus,
+  useAnswerPad,
+} from '@/components/practice/input/answerPadBinding'
 import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import { useTheme } from '@/contexts/ThemeContext'
 import { css } from '../../../../../../../../styled-system/css'
@@ -78,6 +82,7 @@ export function PacedItemView({
   slidePending,
   handle,
   hidden,
+  showing,
   banner,
   overlays,
   note,
@@ -218,7 +223,8 @@ export function PacedItemView({
   // The answer pad (A40): bound from the start of the item, its keys dimmed
   // while the terms flash or are spoken (a Watch again's too, A43) and live
   // once the sequence is done
-  const takesAnswer = answering && showInputArea && !isPaused && canAcceptInput && !isSubmitting
+  const takesAnswer =
+    showing && answering && showInputArea && !isPaused && canAcceptInput && !isSubmitting
   useAnswerPad(
     hidden
       ? null
@@ -228,6 +234,17 @@ export function PacedItemView({
           onDigit: handleDigit,
           onBackspace: handleBackspace,
           onSubmit: handleSubmit,
+          // The abacus face (A44): the beads are the answer's digits, live
+          // once the sequence is done, as the keys are
+          ...(attempt
+            ? {
+                abacus: typedAbacus(
+                  attempt.userAnswer,
+                  (typed) => setAnswer(() => typed),
+                  abacusColumnsOf(attempt.problem.answer)
+                ),
+              }
+            : {}),
         }
   )
 
@@ -340,18 +357,6 @@ export function PacedItemView({
           boxShadow: 'md',
           overflowX: 'hidden',
           overflowY: 'auto',
-          // Clear of the floating abacus button (--fab-clear, the practice
-          // page's): the item keeps out of the button's side, both sides so
-          // it stays centred, and may then run the card's whole height
-          // (both conditions, over the md padding shorthand)
-          paddingLeft: {
-            base: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-            md: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-          },
-          paddingRight: {
-            base: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-            md: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-          },
         })}
       >
         {/* The shell's do-over banner */}
@@ -465,8 +470,7 @@ export function PacedItemView({
                       />
                       {/* Watch again (A43), as Read the abacus's Again (A38.1): out
                           of the row's flow, so nothing moves when it comes and goes,
-                          and on the answer's left, since the floating abacus button
-                          keeps the card's bottom right corner. A picture, no word */}
+                          and on the answer's left. A picture, no word */}
                       {takesAnswer && phase.phase === 'inputting' && (
                         <WatchAgainButton isDark={isDark} onClick={again.onAgain} />
                       )}

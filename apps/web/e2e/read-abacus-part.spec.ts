@@ -463,7 +463,7 @@ test.describe('Read the abacus in a session (K7)', () => {
   test.describe('on a small phone', () => {
     test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true })
 
-    test('a level that hides: Again is on the screen, clear of the floating abacus, and a tap shows the beads (A38.1)', async ({
+    test('a level that hides: Again is on the screen, no floating abacus, no abacus face on the pad, and a tap shows the beads (A38.1, A44)', async ({
       page,
       request,
     }) => {
@@ -487,18 +487,12 @@ test.describe('Read the abacus in a session (K7)', () => {
         expect(a.x).toBeGreaterThanOrEqual(0)
         expect(a.x + a.width).toBeLessThanOrEqual(360)
         expect(Math.min(a.width, a.height)).toBeGreaterThanOrEqual(44)
-        // The floating abacus button keeps the card's bottom right corner
-        const floating = page.locator('[data-component="my-abacus"]')
-        for (let i = 0; i < (await floating.count()); i++) {
-          const f = await floating.nth(i).boundingBox()
-          if (!f) continue
-          const apart =
-            a.x + a.width <= f.x ||
-            f.x + f.width <= a.x ||
-            a.y + a.height <= f.y ||
-            f.y + f.height <= a.y
-          expect(apart, `Again ${JSON.stringify(a)} under ${JSON.stringify(f)}`).toBe(true)
-        }
+        // No abacus to answer with here (A44): no floating button, and the
+        // answer pad has no abacus face and no swap button
+        await expect(page.locator('[data-component="my-abacus"]')).toHaveCount(0)
+        const pad = page.locator('[data-component="answer-pad"]')
+        await expect(pad).toHaveAttribute('data-face', 'keys')
+        await expect(pad.locator('[data-action="swap-answer-pad-face"]')).toHaveCount(0)
 
         await again.tap()
         await expect(frame).toHaveAttribute('data-again', '1')

@@ -69,17 +69,11 @@ export function SorobanProblemArea({
           // A phone held sideways (Gitea #54): a tighter item, so a retry's
           // note and Show me fit the short box more often
           '&[data-help="closed"]': {
-            // (top and bottom only: the sides are the floating button's, below)
             '@media (orientation: landscape) and (max-height: 500px)': {
               paddingTop: '0.5rem',
               paddingBottom: '0.5rem',
             },
             '@media (max-height: 600px)': { paddingTop: '0.5rem', paddingBottom: '0.5rem' },
-            // Clear of the floating abacus button (--fab-clear, the practice
-            // page's): the item keeps out of the button's side, both sides so
-            // it stays centred, and may then run the area's whole height
-            paddingLeft: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-            paddingRight: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
           },
         }),
         className

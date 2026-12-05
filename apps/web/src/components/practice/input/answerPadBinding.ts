@@ -8,7 +8,9 @@
  * The provider keeps the latest binding in a ref (presses never call a stale
  * closure) and its shape (`bound`, `keys`, `enabled`) in state, so the pad
  * re-renders only when the shape changes. It also owns the keyboard latch's
- * one `keydown` listener (`answerPadVisibility.ts`).
+ * one `keydown` listener (`answerPadVisibility.ts`) and the face the kid
+ * chose (`answerPadFace.ts`, A44): the keys, or the abacus in their place
+ * where the bound view offers it.
  */
 
 import {
@@ -23,7 +25,17 @@ import {
   useRef,
   useState,
 } from 'react'
-import { type AnswerPadVisibility, answerPadVisibility } from './answerPadVisibility'
+import {
+  type AnswerPadFace,
+  type AnswerPadFaceStore,
+  answerPadFace,
+  useAnswerPadFaceChoice,
+} from './answerPadFace'
+import {
+  type AnswerPadVisibility,
+  answerPadVisibility,
+  useAnswerPadHidden,
+} from './answerPadVisibility'
 
 export type AnswerPadKeys =
   /** Digits, ⌫ and ✓ (every kind but Friends) */
@@ -38,6 +50,23 @@ export type AnswerPadKeys =
    */
   | 'none'
 
+/**
+ * The abacus face (A44): the abacus in the digit keys' place, over the
+ * view's answer. Offered by every kind but Visualize and Read the abacus.
+ */
+export interface AnswerPadAbacus {
+  /** What the beads show: the answer as it stands, or the kind's own number when there is none */
+  value: number
+  /** The beads moved: the answer is now their number, 0 included */
+  onChange(value: number): void
+  /** Nothing typed: ⌫ on the abacus face goes to the kind's own ⌫ */
+  empty: boolean
+  /** ⌫ on the abacus face with something typed: the answer is cleared */
+  onClear(): void
+  /** Rods: the answer's width */
+  columns: number
+}
+
 export interface AnswerPadBinding {
   keys: AnswerPadKeys
   /** Keys take presses; false = drawn dimmed, as between items */
@@ -45,6 +74,14 @@ export interface AnswerPadBinding {
   onDigit(digit: string): void
   onBackspace(): void
   onSubmit(): void
+  /** The abacus face, where the view offers it; absent = the keys only */
+  abacus?: AnswerPadAbacus
+}
+
+/** What the abacus face draws: the beads' number and the rods */
+export interface AnswerPadAbacusShape {
+  value: number
+  columns: number
 }
 
 /** What the pad draws: the binding's shape, without its callbacks */
@@ -53,34 +90,85 @@ export interface AnswerPadShape {
   bound: boolean
   keys: AnswerPadKeys
   enabled: boolean
+  /**
+   * The abacus the bound view offers; with nothing bound, the last one, so
+   * the face stays in place (dimmed) between items
+   */
+  abacus: AnswerPadAbacusShape | null
 }
 
 /** A key of the pad: a digit, ⌫ or ✓ */
 export type AnswerPadKey = string | 'backspace' | 'submit'
 
-const UNBOUND: AnswerPadShape = { bound: false, keys: 'full', enabled: false }
+const UNBOUND: AnswerPadShape = { bound: false, keys: 'full', enabled: false, abacus: null }
 
 interface Registry {
   set(owner: object, binding: AnswerPadBinding | null): void
   clear(owner: object): void
-  press(key: AnswerPadKey): void
+  press(key: AnswerPadKey, face?: AnswerPadFace): void
+  /** The abacus face's beads moved */
+  moveBeads(value: number): void
   visibility: AnswerPadVisibility
+  face: AnswerPadFaceStore
 }
 
 const RegistryContext = createContext<Registry | null>(null)
 const ShapeContext = createContext<AnswerPadShape>(UNBOUND)
 
-function shapeOf(binding: AnswerPadBinding | null): AnswerPadShape {
-  return binding ? { bound: true, keys: binding.keys, enabled: binding.enabled } : UNBOUND
+function shapeOf(binding: AnswerPadBinding | null, prev: AnswerPadShape): AnswerPadShape {
+  if (!binding) return { ...UNBOUND, abacus: prev.abacus }
+  const { abacus } = binding
+  return {
+    bound: true,
+    keys: binding.keys,
+    enabled: binding.enabled,
+    abacus: abacus ? { value: abacus.value, columns: abacus.columns } : null,
+  }
 }
 
 function sameShape(a: AnswerPadShape, b: AnswerPadShape): boolean {
-  return a.bound === b.bound && a.keys === b.keys && a.enabled === b.enabled
+  return (
+    a.bound === b.bound &&
+    a.keys === b.keys &&
+    a.enabled === b.enabled &&
+    a.abacus?.value === b.abacus?.value &&
+    a.abacus?.columns === b.abacus?.columns
+  )
 }
 
-/** Calls the binding's handler for a pressed key, if the binding takes it */
-function pressOn(binding: AnswerPadBinding | null, key: AnswerPadKey): void {
+/** The beads can move: the abacus face of a view that types an answer */
+function beadsLive(binding: AnswerPadBinding): binding is AnswerPadBinding & {
+  abacus: AnswerPadAbacus
+} {
+  return (
+    binding.enabled &&
+    binding.abacus !== undefined &&
+    (binding.keys === 'full' || binding.keys === 'digits')
+  )
+}
+
+/**
+ * Calls the binding's handler for a pressed key, if the binding takes it. On
+ * the abacus face ⌫ clears the answer (with nothing typed it is the kind's
+ * own ⌫, as on the keys: Divide's steps back to the quotient) and ✓ answers
+ * with the beads, Friends' too (its keys face answers on the digit and has no ✓)
+ */
+function pressOn(
+  binding: AnswerPadBinding | null,
+  key: AnswerPadKey,
+  face: AnswerPadFace = 'keys'
+): void {
   if (!binding || !binding.enabled) return
+  if (face === 'abacus' && binding.abacus) {
+    if (key === 'submit') {
+      if (binding.keys !== 'none') binding.onSubmit()
+    } else if (key === 'backspace') {
+      if (!beadsLive(binding)) return
+      if (!binding.abacus.empty) binding.abacus.onClear()
+      else if (binding.keys === 'full') binding.onBackspace()
+    }
+    return
+  }
   if (key === 'submit') {
     if (binding.keys === 'full' || binding.keys === 'tick') binding.onSubmit()
   } else if (key === 'backspace') {
@@ -93,11 +181,14 @@ function pressOn(binding: AnswerPadBinding | null, key: AnswerPadKey): void {
 export function AnswerPadProvider({
   children,
   visibility = answerPadVisibility,
+  face = answerPadFace,
   latchTarget,
 }: {
   children: ReactNode
   /** The keyboard latch (the browser's own by default) */
   visibility?: AnswerPadVisibility
+  /** The face the kid chose (the browser's own by default) */
+  face?: AnswerPadFaceStore
   /** Where the latch listens (the document by default) */
   latchTarget?: Document
 }) {
@@ -108,8 +199,10 @@ export function AnswerPadProvider({
   const registry = useMemo<Registry>(() => {
     const publish = (binding: AnswerPadBinding | null) => {
       bindingRef.current = binding
-      const next = shapeOf(binding)
-      setShape((prev) => (sameShape(prev, next) ? prev : next))
+      setShape((prev) => {
+        const next = shapeOf(binding, prev)
+        return sameShape(prev, next) ? prev : next
+      })
     }
     return {
       set(owner, binding) {
@@ -135,12 +228,20 @@ export function AnswerPadProvider({
         ownerRef.current = null
         publish(null)
       },
-      press(key) {
-        pressOn(bindingRef.current, key)
+      press(key, at) {
+        pressOn(bindingRef.current, key, at)
+      },
+      moveBeads(value) {
+        const binding = bindingRef.current
+        // Only a move: the beads saying back the number they were given is not one
+        if (binding && beadsLive(binding) && value !== binding.abacus.value) {
+          binding.abacus.onChange(value)
+        }
       },
       visibility,
+      face,
     }
-  }, [visibility])
+  }, [visibility, face])
 
   useEffect(() => visibility.attachLatch(latchTarget ?? document), [visibility, latchTarget])
 
@@ -175,16 +276,77 @@ export function useAnswerPad(binding: AnswerPadBinding | null): void {
 
 /** The pad's side: the binding's shape, and the press that reaches it */
 export function useAnswerPadBinding(): AnswerPadShape & {
-  press(key: AnswerPadKey): void
+  press(key: AnswerPadKey, face?: AnswerPadFace): void
+  moveBeads(value: number): void
   visibility: AnswerPadVisibility
+  face: AnswerPadFaceStore
 } {
   const registry = useContext(RegistryContext)
   const shape = useContext(ShapeContext)
   return {
     ...shape,
     press: registry ? registry.press : noPress,
+    moveBeads: registry ? registry.moveBeads : noPress,
     visibility: registry ? registry.visibility : answerPadVisibility,
+    face: registry ? registry.face : answerPadFace,
   }
 }
 
 function noPress(): void {}
+
+/** The face the pad draws: the chosen one where the view offers the abacus, else the keys */
+export function shownFaceOf(
+  choice: AnswerPadFace,
+  abacus: AnswerPadAbacusShape | null
+): AnswerPadFace {
+  return choice === 'abacus' && abacus !== null ? 'abacus' : 'keys'
+}
+
+/**
+ * A view's side of the face (A44): whether the kid is answering on the pad's
+ * abacus now (chosen, offered, and the pad not hidden by a typed key), and
+ * the choice itself (the teacher's show / hide abacus).
+ */
+export function useAnswerPadFace(): {
+  abacusShown: boolean
+  choose(face: AnswerPadFace): void
+} {
+  const { abacus, visibility, face } = useAnswerPadBinding()
+  const choice = useAnswerPadFaceChoice(face)
+  const hidden = useAnswerPadHidden(visibility)
+  return {
+    abacusShown: !hidden && shownFaceOf(choice, abacus) === 'abacus',
+    choose: face.set,
+  }
+}
+
+/**
+ * The abacus face over a typed answer: the beads show the number typed
+ * (`untyped`, 0 by default, while nothing is) and moving them types their
+ * number, 0 included; ⌫ clears it. `columns` is the answer's width; the pad
+ * adds a rod for a longer number typed.
+ */
+export function typedAbacus(
+  typed: string,
+  setTyped: (typed: string) => void,
+  columns: number,
+  untyped = 0
+): AnswerPadAbacus {
+  const value = Number(typed)
+  return {
+    value: typed !== '' && Number.isFinite(value) ? value : untyped,
+    onChange: (next) => setTyped(String(next)),
+    empty: typed === '',
+    onClear: () => setTyped(''),
+    columns,
+  }
+}
+
+/** Rods for numbers: the widest one's digits, at least one */
+export function abacusColumnsOf(...numbers: number[]): number {
+  let widest = 1
+  for (const n of numbers) {
+    if (Number.isFinite(n)) widest = Math.max(widest, String(Math.abs(Math.round(n))).length)
+  }
+  return widest
+}

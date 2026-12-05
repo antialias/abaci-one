@@ -26,14 +26,18 @@ import { animated, useSpring } from '@react-spring/web'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
+import {
+  abacusColumnsOf,
+  typedAbacus,
+  useAnswerPad,
+} from '@/components/practice/input/answerPadBinding'
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import type { ItemViewProps } from '@/components/practice/session/sessionKind'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { GeneratedProblem, SessionPlan } from '@/db/schema/session-plans'
 import { MAX_RESPONSE_TIME_CAP_MS } from '@/lib/curriculum/timing/constants'
 import { css } from '../../../../../../styled-system/css'
-import { expectedOf, landingOf, nextInRun, placeOnChain } from '../chain'
+import { expectedOf, landingOf, nextInRun, placeOnChain, valueAt } from '../chain'
 import {
   type ChainRun,
   COUNTING_KIND,
@@ -442,7 +446,12 @@ export function CountingItemView({
   )
 
   // The answer pad (A40): the trail types on its digits and ✓; in the fix
-  // stage only ✓ is live, and it is the tick
+  // stage only ✓ is live, and it is the tick. Its abacus face (A44): the
+  // beads are the trail's number, rods for the wider of the start and the
+  // landing; with nothing typed they hold where the kid is (the last
+  // check-in on the way, else the stretch's start), so a check-in does not
+  // send them back to 0 and a count down starts from its start
+  const setTypedTo = useCallback((typed: string) => setTyped(() => typed), [setTyped])
   useAnswerPad(
     hidden
       ? null
@@ -452,6 +461,16 @@ export function CountingItemView({
           onDigit: handleDigit,
           onBackspace: handleBackspace,
           onSubmit: handleSubmit,
+          ...(run && attempt && expected !== undefined
+            ? {
+                abacus: typedAbacus(
+                  attempt.userAnswer,
+                  setTypedTo,
+                  abacusColumnsOf(valueAt(run, attempt.item.from), expected),
+                  valueAt(run, attempt.here ?? (counted ?? attempt.item).from)
+                ),
+              }
+            : {}),
         }
   )
 
@@ -620,13 +639,6 @@ export function CountingItemView({
           minHeight: 0,
           minWidth: 0,
           padding: { base: '0.625rem 0.5rem', md: '1rem 1.5rem' },
-          // Room under the trail for the floating abacus button, so a card
-          // that scrolls brings the held picture clear of it (D13)
-          // (--fab-clear, the practice page's: the button, its margin and a gap)
-          paddingBottom: {
-            base: 'calc(var(--fab-clear, 96px) - 1rem)',
-            md: 'calc(var(--fab-clear, 112px) - 1rem)',
-          },
           backgroundColor: isDark ? 'gray.800' : 'white',
           borderRadius: '16px',
           boxShadow: 'md',

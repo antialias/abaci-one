@@ -119,9 +119,8 @@ vi.mock('@/components/debug/BroadcastDebugPanel', () => ({ BroadcastDebugPanel: 
 vi.mock('@/contexts/MyAbacusContext', () => ({
   useMyAbacus: () => ({
     setVisionFrameCallback: vi.fn(),
-    // The answer pad keeps the floating abacus button clear of itself
-    setBottomOffset: vi.fn(),
-    setRightOffset: vi.fn(),
+    // The session's screen hides the floating abacus button (A44)
+    setIsHidden: vi.fn(),
   }),
 }))
 vi.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))

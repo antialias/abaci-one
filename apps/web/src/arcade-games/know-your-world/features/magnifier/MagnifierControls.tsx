@@ -31,6 +31,12 @@ export interface MagnifierControlsProps {
   pointerLocked?: boolean
   /** Whether to hide all controls except zoom label (during panning) */
   hideControls?: boolean
+  /**
+   * Whether the magnifier itself is shown. Hidden, it stays mounted (from the
+   * first touch on the map) under the finger, so none of its buttons may take
+   * a tap: a tap meant for the region under it would open it instead
+   */
+  shown?: boolean
   /** Called when Select button is pressed */
   onSelect: () => void
   /** Called when exiting expanded mode back to regular magnifier size */
@@ -264,6 +270,7 @@ export const MagnifierControls = memo(function MagnifierControls({
   isDark,
   pointerLocked = false,
   hideControls = false,
+  shown = true,
   onSelect,
   onExitExpanded,
   onExpand,
@@ -277,7 +284,12 @@ export const MagnifierControls = memo(function MagnifierControls({
   return (
     <>
       {/* Close button (X) - top-right corner - dismisses magnifier entirely */}
-      <ControlButton position="top-right" style="icon" visible={!hideControls} onClick={onClose}>
+      <ControlButton
+        position="top-right"
+        style="icon"
+        visible={shown && !hideControls}
+        onClick={onClose}
+      >
         <CloseIcon isDark={isDark} />
       </ControlButton>
 
@@ -285,7 +297,7 @@ export const MagnifierControls = memo(function MagnifierControls({
       <ControlButton
         position="bottom-right"
         style="icon"
-        visible={!hideControls && !isExpanded && !pointerLocked}
+        visible={shown && !hideControls && !isExpanded && !pointerLocked}
         onClick={onExpand}
       >
         <ExpandIcon isDark={isDark} />
@@ -295,7 +307,7 @@ export const MagnifierControls = memo(function MagnifierControls({
       <ControlButton
         position="bottom-right"
         style="icon"
-        visible={!hideControls && isExpanded}
+        visible={shown && !hideControls && isExpanded}
         onClick={onExitExpanded}
       >
         <CollapseIcon isDark={isDark} />
@@ -305,7 +317,7 @@ export const MagnifierControls = memo(function MagnifierControls({
       <ControlButton
         position="bottom-left"
         style="select"
-        visible={showSelectButton}
+        visible={shown && showSelectButton}
         disabled={isSelectDisabled}
         onClick={onSelect}
       >

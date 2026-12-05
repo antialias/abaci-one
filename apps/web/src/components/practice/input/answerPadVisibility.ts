@@ -38,7 +38,8 @@ export interface AnswerPadVisibility {
   attachLatch(doc: Document): () => void
 }
 
-function safeStorage(): Storage | null {
+/** The browser's storage, or null (the server, private mode) */
+export function safeStorage(): Storage | null {
   try {
     return typeof window === 'undefined' ? null : window.localStorage
   } catch {

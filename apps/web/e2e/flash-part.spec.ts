@@ -481,17 +481,8 @@ test.describe('Flash in a session (K8)', () => {
     expect(Math.min(a!.width, a!.height)).toBeGreaterThanOrEqual(48)
     expect(a!.x + a!.width).toBeLessThanOrEqual(box!.x)
     expect(a!.x).toBeGreaterThanOrEqual(0)
-    const floating = page.locator('[data-component="my-abacus"]')
-    for (let i = 0; i < (await floating.count()); i++) {
-      const f = await floating.nth(i).boundingBox()
-      if (!f) continue
-      const apart =
-        a!.x + a!.width <= f.x ||
-        f.x + f.width <= a!.x ||
-        a!.y + a!.height <= f.y ||
-        f.y + f.height <= a!.y
-      expect(apart, `↻ ${JSON.stringify(a)} under ${JSON.stringify(f)}`).toBe(true)
-    }
+    // No floating abacus button on the session's screen (A44: the abacus is the pad's)
+    await expect(page.locator('[data-component="my-abacus"][data-mode="button"]')).toHaveCount(0)
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/flash-again-390x844.png` })
 
     // A digit typed, then ↻: the same terms play again from the lead-in

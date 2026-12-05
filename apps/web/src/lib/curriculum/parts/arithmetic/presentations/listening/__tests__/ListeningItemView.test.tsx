@@ -42,8 +42,6 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
     setDockedValue: vi.fn(),
     visionConfig: { enabled: false, remoteCameraSessionId: null },
     setVisionRemoteSession: vi.fn(),
-    setBottomOffset: vi.fn(),
-    setRightOffset: vi.fn(),
   }),
 }))
 vi.mock('@/hooks/useSessionPlan', () => ({

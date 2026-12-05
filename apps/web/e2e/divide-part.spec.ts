@@ -272,7 +272,7 @@ for (const width of [390, 1180] as const) {
         // a finger reaches them, after a step change too
         if (width === 390) {
           // A phone turned (an SE, a 14, a Pro Max): the item keeps clear of
-          // the floating abacus button (--fab-clear, A42)
+          // the answer pad; no floating abacus button (A44: the abacus is the pad's)
           for (const size of [
             { width: 667, height: 375 },
             { width: 844, height: 390 },
@@ -280,12 +280,13 @@ for (const width of [390, 1180] as const) {
           ]) {
             await page.setViewportSize(size)
             const s = session(page)
-            const fab = page.locator('[data-component="my-abacus"][data-mode="button"]')
-            await expect(fab).toBeVisible()
+            await expect(
+              page.locator('[data-component="my-abacus"][data-mode="button"]')
+            ).toHaveCount(0)
             await expect(showMe).toBeEnabled()
-            await page.screenshot({ path: `${SHOTS}/4-fab-${size.width}x${size.height}.png` })
+            await page.screenshot({ path: `${SHOTS}/4-turned-${size.width}x${size.height}.png` })
             await expectDisjoint({
-              button: fab,
+              pad: page.locator('[data-component="answer-pad"] [data-element="answer-pad-grid"]'),
               problem: s.locator(
                 '[data-element="problem-container"] [data-element="divide-problem"]'
               ),

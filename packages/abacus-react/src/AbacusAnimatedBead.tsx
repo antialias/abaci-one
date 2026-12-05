@@ -127,52 +127,51 @@ export function AbacusAnimatedBead({
     [bead.type, size],
   );
 
-  // Gesture handler
-  const bind = enableGestures
-    ? useDrag(
-        ({ event, movement: [, deltaY], first, active }) => {
-          if (first) {
-            event?.preventDefault();
-            gestureStateRef.current.isDragging = true;
-            gestureStateRef.current.lastDirection = null;
-            gestureStateRef.current.hasGestureTriggered = false;
-            return;
-          }
+  // Gesture handler. Always called, switched by `enabled`: a hook called
+  // only while gestures are on breaks the hooks' order when they turn on or
+  // off on a mounted bead (an abacus that stops taking input mid-life)
+  const bind = useDrag(
+    ({ event, movement: [, deltaY], first, active }) => {
+      if (first) {
+        event?.preventDefault();
+        gestureStateRef.current.isDragging = true;
+        gestureStateRef.current.lastDirection = null;
+        gestureStateRef.current.hasGestureTriggered = false;
+        return;
+      }
 
-          if (!active || !gestureStateRef.current.isDragging) {
-            if (!active) {
-              const wasDragGesture =
-                gestureStateRef.current.hasGestureTriggered;
-              gestureStateRef.current.isDragging = false;
-              gestureStateRef.current.lastDirection = null;
-              if (wasDragGesture) {
-                // Real drag happened — delay reset to prevent synthetic click after drag
-                setTimeout(() => {
-                  gestureStateRef.current.hasGestureTriggered = false;
-                }, 100);
-              }
-              // If no drag gesture, hasGestureTriggered is already false — click will pass through
-            }
-            return;
+      if (!active || !gestureStateRef.current.isDragging) {
+        if (!active) {
+          const wasDragGesture = gestureStateRef.current.hasGestureTriggered;
+          gestureStateRef.current.isDragging = false;
+          gestureStateRef.current.lastDirection = null;
+          if (wasDragGesture) {
+            // Real drag happened — delay reset to prevent synthetic click after drag
+            setTimeout(() => {
+              gestureStateRef.current.hasGestureTriggered = false;
+            }, 100);
           }
+          // If no drag gesture, hasGestureTriggered is already false — click will pass through
+        }
+        return;
+      }
 
-          const currentDirection = getGestureDirection(deltaY);
+      const currentDirection = getGestureDirection(deltaY);
 
-          if (
-            currentDirection &&
-            currentDirection !== gestureStateRef.current.lastDirection
-          ) {
-            gestureStateRef.current.lastDirection = currentDirection;
-            gestureStateRef.current.hasGestureTriggered = true;
-            onGestureToggle?.(bead, currentDirection);
-          }
-        },
-        {
-          enabled: enableGestures,
-          preventDefault: true,
-        },
-      )
-    : () => ({});
+      if (
+        currentDirection &&
+        currentDirection !== gestureStateRef.current.lastDirection
+      ) {
+        gestureStateRef.current.lastDirection = currentDirection;
+        gestureStateRef.current.hasGestureTriggered = true;
+        onGestureToggle?.(bead, currentDirection);
+      }
+    },
+    {
+      enabled: enableGestures,
+      preventDefault: true,
+    },
+  );
 
   // Update spring animation when position changes
   React.useEffect(() => {

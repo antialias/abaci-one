@@ -167,44 +167,62 @@ test.describe('The practice shell (Gitea #51)', () => {
   }
 
   for (const part of PARTS) {
-    test(`${part.name}: the floating abacus button is clear of every pad key at every size`, async ({
+    test(`${part.name}: no floating abacus button; the pad's swap button is clear of every key, on both faces, at every size`, async ({
       page,
     }) => {
-      test.setTimeout(60_000)
+      test.setTimeout(90_000)
       await page.setViewportSize(SIZES[0])
       made.push(await openSession(page, part))
-      const fab = page.locator('[data-component="my-abacus"][data-mode="button"]')
-      const keys = page.locator('[data-component="answer-pad"] [data-element="answer-pad-key"]')
-      // Its offsets apply at once: no glide over the keys as the pad comes back
-      expect(
-        await fab.evaluate((el) => getComputedStyle(el).transitionProperty),
-        'the button does not transition bottom or right'
-      ).not.toMatch(/\ball\b|bottom|right/)
-      for (const size of [...SIZES, { width: 390, height: 664 }, { width: 820, height: 1180 }]) {
-        await page.setViewportSize(size)
-        await expect(fab).toBeVisible()
-        // The button moves with a transition: read it once it has settled
-        await expect
-          .poll(
-            async () => {
-              const f = (await fab.boundingBox())!
-              const hits: string[] = []
-              for (const k of await keys.all()) {
-                const b = await k.boundingBox()
-                if (!b) continue
-                const apart =
-                  f.x + f.width <= b.x ||
-                  b.x + b.width <= f.x ||
-                  f.y + f.height <= b.y ||
-                  b.y + b.height <= f.y
-                if (!apart) hits.push(`${await k.getAttribute('data-key')} ${JSON.stringify(b)}`)
-              }
-              return hits.length ? `${JSON.stringify(f)} over ${hits.join(', ')}` : 'clear'
-            },
-            { message: `${part.name} ${size.width}x${size.height}`, timeout: 5_000 }
-          )
-          .toBe('clear')
+      // A44: the abacus is the pad's; the floating button leaves the session's screen
+      await expect(page.locator('[data-component="my-abacus"][data-mode="button"]')).toHaveCount(0)
+      const pad = page.locator('[data-component="answer-pad"]')
+      const swap = pad.locator('[data-action="swap-answer-pad-face"]')
+      const cells = pad.locator(
+        '[data-element="answer-pad-key"], [data-element="answer-pad-abacus"]'
+      )
+      const sizes = [...SIZES, { width: 390, height: 664 }, { width: 820, height: 1180 }]
+      for (const face of ['keys', 'abacus'] as const) {
+        if ((await pad.getAttribute('data-face')) !== face) await swap.click()
+        await expect(pad).toHaveAttribute('data-face', face)
+        for (const size of sizes) {
+          await page.setViewportSize(size)
+          await expect(swap).toBeVisible()
+          await expect
+            .poll(
+              async () => {
+                const f = (await swap.boundingBox())!
+                if (
+                  f.x < 0 ||
+                  f.y < 0 ||
+                  f.x + f.width > size.width ||
+                  f.y + f.height > size.height
+                )
+                  return `off screen ${JSON.stringify(f)}`
+                const hits: string[] = []
+                for (const k of await cells.all()) {
+                  const b = await k.boundingBox()
+                  if (!b) continue
+                  const apart =
+                    f.x + f.width <= b.x ||
+                    b.x + b.width <= f.x ||
+                    f.y + f.height <= b.y ||
+                    b.y + b.height <= f.y
+                  if (!apart)
+                    hits.push(
+                      `${(await k.getAttribute('data-key')) ?? 'abacus'} ${JSON.stringify(b)}`
+                    )
+                }
+                return hits.length ? `${JSON.stringify(f)} over ${hits.join(', ')}` : 'clear'
+              },
+              { message: `${part.name} ${face} ${size.width}x${size.height}`, timeout: 5_000 }
+            )
+            .toBe('clear')
+        }
+        await page.setViewportSize(SIZES[0])
       }
+      // Back to the keys for the next test's device (the choice is remembered)
+      await swap.click()
+      await expect(pad).toHaveAttribute('data-face', 'keys')
     })
   }
 

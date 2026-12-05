@@ -30,7 +30,11 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
+import {
+  abacusColumnsOf,
+  typedAbacus,
+  useAnswerPad,
+} from '@/components/practice/input/answerPadBinding'
 import { SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ItemViewProps } from '@/components/practice/session/sessionKind'
 import { StepHelp } from '@/components/practice/session/StepHelp'
@@ -350,7 +354,7 @@ export function MultiplyItemView({
       ? null
       : {
           keys: helpOpen ? 'none' : 'full',
-          enabled: canAcceptInput && !helpOpen && !isSubmitting,
+          enabled: showing && canAcceptInput && !helpOpen && !isSubmitting,
           onDigit: (d) => {
             touch()
             handleDigit(d)
@@ -360,6 +364,19 @@ export function MultiplyItemView({
             handleBackspace()
           },
           onSubmit: handleSubmit,
+          // The abacus face (A44): the beads are the answer's digits
+          ...(attempt
+            ? {
+                abacus: typedAbacus(
+                  attempt.userAnswer,
+                  (typed) => {
+                    touch()
+                    setAnswer(() => typed)
+                  },
+                  abacusColumnsOf(multiplyAnswerOf(attempt.item))
+                ),
+              }
+            : {}),
         }
   )
 

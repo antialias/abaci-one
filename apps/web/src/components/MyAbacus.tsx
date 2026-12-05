@@ -84,8 +84,6 @@ export function MyAbacus() {
     close,
     toggle,
     isHidden,
-    bottomOffset,
-    rightOffset,
     showInGame,
     dock,
     isDockedByUser,
@@ -132,8 +130,9 @@ export function MyAbacus() {
     pathname === '/la'
   const isHeroVisible = homeHeroContext?.isHeroVisible ?? false
   const isHeroMode = isOnHomePage && isHeroVisible && !isOpen
-  // Only render in docked mode if user has chosen to dock
-  const isDocked = isDockedByUser && dock !== null && !isOpen
+  // Only render in docked mode if user has chosen to dock, or the dock asks
+  // for the abacus whenever it is mounted (the answer pad's abacus face)
+  const isDocked = (isDockedByUser || dock?.autoDock === true) && dock !== null && !isOpen
   // Show dockable indicator when dock is visible in viewport but not yet docked
   const isDockable = !isDockedByUser && dock?.isVisible && !isOpen && !isHeroMode
 
@@ -387,10 +386,8 @@ export function MyAbacus() {
     const viewportHeight = window.innerHeight
     const buttonSize = viewportWidth >= 768 ? 100 : 60
     const margin = viewportWidth >= 768 ? 24 : 16
-    // The answer pad sets one offset for where it sits (below: bottom, to
-    // the right: right) and zero for the other, so both apply as they are
-    const buttonX = viewportWidth - buttonSize - margin - rightOffset
-    const buttonY = viewportHeight - buttonSize - margin - bottomOffset
+    const buttonX = viewportWidth - buttonSize - margin
+    const buttonY = viewportHeight - buttonSize - margin
 
     const buttonScale = 0.35
 
@@ -408,15 +405,7 @@ export function MyAbacus() {
     }
 
     startUndockAnimation(animState)
-  }, [
-    dock,
-    undock,
-    structuralStyles,
-    startUndockAnimation,
-    calculateEffectiveScaleFactor,
-    bottomOffset,
-    rightOffset,
-  ])
+  }, [dock, undock, structuralStyles, startUndockAnimation, calculateEffectiveScaleFactor])
 
   // Watch for external dock requests (e.g., from teacher control)
   useEffect(() => {
@@ -556,7 +545,7 @@ export function MyAbacus() {
                       dock.onValueChange(value)
                     }
                   }}
-                  onUndock={handleUndockClick}
+                  onUndock={dock.hideUndock ? undefined : handleUndockClick}
                 />
               ) : (
                 <AbacusReact
@@ -662,29 +651,10 @@ export function MyAbacus() {
           data-mode={isOpen ? 'open' : isHeroMode ? 'hero' : 'button'}
           data-dockable={isDockable ? 'true' : undefined}
           onClick={isOpen || isHeroMode ? undefined : dock ? handleDockClick : toggle}
-          style={
-            // In button mode, clear of the answer pad: it sets whichever
-            // offset is its side (below: bottom, to the right: right)
-            !isOpen && !isHeroMode
-              ? ({
-                  '--abacus-bottom-offset': `${bottomOffset}px`,
-                  '--abacus-right-offset': `${rightOffset}px`,
-                  bottom:
-                    bottomOffset > 0
-                      ? `calc(1rem + ${bottomOffset}px)` // base: 1rem (16px) + offset
-                      : rightOffset > 0
-                        ? 'calc(1rem + env(safe-area-inset-bottom, 0px))' // the pad's bottom lift
-                        : undefined,
-                  right: rightOffset > 0 ? `calc(1rem + ${rightOffset}px)` : undefined,
-                } as React.CSSProperties)
-              : undefined
-          }
           className={css({
             position: isHeroMode ? 'absolute' : 'fixed',
             zIndex: 102,
             cursor: isOpen || isHeroMode ? 'default' : 'pointer',
-            // Not bottom or right: the answer pad's offsets apply at once, so
-            // the button never glides over the pad's keys as the pad comes back
             transition:
               'top 0.6s cubic-bezier(0.4, 0, 0.2, 1), left 0.6s cubic-bezier(0.4, 0, 0.2, 1), transform 0.6s cubic-bezier(0.4, 0, 0.2, 1)',
             // Hide when printing
@@ -706,10 +676,8 @@ export function MyAbacus() {
                   }
                 : {
                     // Button mode: fixed to bottom-right corner
-                    // bottomOffset is added via inline style when needed, otherwise use CSS default
-                    bottom:
-                      bottomOffset > 0 || rightOffset > 0 ? undefined : { base: '4', md: '6' },
-                    right: rightOffset > 0 ? undefined : { base: '4', md: '6' },
+                    bottom: { base: '4', md: '6' },
+                    right: { base: '4', md: '6' },
                     transform: 'translate(0, 0)',
                   }),
           })}

@@ -170,7 +170,8 @@ export function MagnifierOverlay({
         overflow: 'hidden',
         // Touch pans the magnifier while it is shown. Hidden, it is still
         // mounted (from the first touch on the map) and must not take the tap
-        // meant for the region under it
+        // meant for the region under it: nor may its label or its buttons,
+        // whose own pointerEvents would otherwise win over this box's
         pointerEvents: showMagnifier ? 'auto' : 'none',
         touchAction: 'none', // Prevent browser handling of touch gestures
         zIndex: 100,
@@ -479,7 +480,8 @@ export function MagnifierOverlay({
           fontSize: '11px',
           fontWeight: 'bold',
           color: isDark ? '#60a5fa' : '#3b82f6',
-          pointerEvents: pointerLocked ? 'none' : 'auto',
+          // Hidden, the magnifier takes no tap (see the box's pointerEvents)
+          pointerEvents: pointerLocked || !showMagnifier ? 'none' : 'auto',
           cursor: pointerLocked ? 'default' : 'pointer',
         }}
         onClick={(e) => {
@@ -544,6 +546,7 @@ export function MagnifierOverlay({
         isDark={isDark}
         pointerLocked={pointerLocked}
         hideControls={isMagnifierDragging}
+        shown={showMagnifier}
         onSelect={selectRegionAtCrosshairs}
         onExitExpanded={() => setIsMagnifierExpanded(false)}
         onExpand={() => setIsMagnifierExpanded(true)}

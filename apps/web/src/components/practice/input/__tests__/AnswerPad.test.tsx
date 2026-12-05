@@ -9,13 +9,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { AnswerPad, AnswerPadCornerButton } from '../AnswerPad'
 import { type AnswerPadBinding, AnswerPadProvider, useAnswerPad } from '../answerPadBinding'
 import { ANSWER_PAD_STORAGE_KEY } from '../answerPadVisibility'
-import { answerPad, memoryVisibility, padKey, pressPadKey } from './testPad'
+import { answerPad, memoryFace, memoryVisibility, padKey, pressPadKey } from './testPad'
 
 vi.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
-const offsets = vi.hoisted(() => ({ bottom: vi.fn(), right: vi.fn() }))
-vi.mock('@/contexts/MyAbacusContext', () => ({
-  useMyAbacus: () => ({ setBottomOffset: offsets.bottom, setRightOffset: offsets.right }),
-}))
 
 function Binder({ binding }: { binding: AnswerPadBinding | null }) {
   useAnswerPad(binding)
@@ -39,10 +35,11 @@ function renderPad(
     placement = 'below' as 'below' | 'right',
     visibility = memoryVisibility(),
     collapseWhenUnbound = false,
+    face = memoryFace(),
   } = {}
 ) {
   const ui = (next: AnswerPadBinding | null) => (
-    <AnswerPadProvider visibility={visibility}>
+    <AnswerPadProvider visibility={visibility} face={face}>
       <Binder binding={next} />
       <AnswerPad placement={placement} collapseWhenUnbound={collapseWhenUnbound} />
       <AnswerPadCornerButton />
@@ -171,19 +168,5 @@ describe('AnswerPad', () => {
   it('starts hidden when the browser remembers it', () => {
     renderPad(binding(), { visibility: memoryVisibility({ [ANSWER_PAD_STORAGE_KEY]: 'hidden' }) })
     expect(answerPad()?.getAttribute('data-collapsed')).toBe('true')
-  })
-
-  it('keeps the floating abacus button clear on its side, and lets go on unmount', () => {
-    offsets.bottom.mockClear()
-    offsets.right.mockClear()
-    const page = render(
-      <AnswerPadProvider visibility={memoryVisibility()}>
-        <AnswerPad placement="right" />
-      </AnswerPadProvider>
-    )
-    expect(offsets.bottom).toHaveBeenLastCalledWith(0)
-    expect(offsets.right).toHaveBeenCalled()
-    page.unmount()
-    expect(offsets.right).toHaveBeenLastCalledWith(0)
   })
 })

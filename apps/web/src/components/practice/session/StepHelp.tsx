@@ -435,14 +435,9 @@ export function StepHelp({ worked, heading, onClose, onStep }: StepHelpProps) {
           width: '100%',
           flexShrink: 0,
           marginTop: { base: 0, md: '0.5rem' },
-          // A phone held upright has the floating abacus button at its
-          // bottom right, beside this row when the card reaches the bottom:
-          // Next ends left of it. A wider screen has room: nothing is
-          // reserved. Turned (a short landscape screen, Gitea #54) this row
-          // is the card's bottom right, beside the button again
-          paddingRight: { base: '4rem', md: 0 },
+          // Turned (a short landscape screen, Gitea #54) this row is the
+          // card's bottom right
           '@media (orientation: landscape) and (max-height: 500px)': {
-            paddingRight: '4rem',
             gridArea: 'nav',
           },
         })}

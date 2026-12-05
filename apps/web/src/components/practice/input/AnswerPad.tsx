@@ -4,21 +4,19 @@
  * The answer pad (plan of record A40): the one on-screen number pad of a
  * practice session, drawn by the shell in its own region. Plain buttons in a
  * fixed 4 × 4 grid (`AnswerPad.css`); what a press does is the bound kind's
- * (`answerPad.ts`). A key answers on the finger's landing (pointerdown), not
- * its lift, and never repeats.
+ * (`answerPadBinding.ts`). A key answers on the finger's landing
+ * (pointerdown), not its lift, and never repeats.
+ *
+ * Two faces (A44): the digit keys, or the abacus in their place (the global
+ * abacus docked into the digit block, `AbacusDock`), ⌫ clearing its beads
+ * and ✓ unchanged. The corner button swaps them where the view offers it.
  */
 
-import {
-  type CSSProperties,
-  type PointerEvent,
-  useEffect,
-  useMemo,
-  useRef,
-  useSyncExternalStore,
-} from 'react'
-import { useMyAbacus } from '@/contexts/MyAbacusContext'
+import { type CSSProperties, type PointerEvent, useMemo, useSyncExternalStore } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
-import { type AnswerPadKey, useAnswerPadBinding } from './answerPadBinding'
+import { AbacusDock } from './AbacusDock'
+import { type AnswerPadKey, shownFaceOf, useAnswerPadBinding } from './answerPadBinding'
+import { type AnswerPadFace, useAnswerPadFaceChoice } from './answerPadFace'
 import { useAnswerPadHidden } from './answerPadVisibility'
 import './AnswerPad.css'
 
@@ -101,70 +99,80 @@ export function AnswerPad({
   const themeVars = useMemo(() => padThemeVars(isDark), [isDark])
   const orientationPlacement = useAnswerPadPlacement()
   const placement = placementProp ?? orientationPlacement
-  const { bound, keys, enabled, press, visibility } = useAnswerPadBinding()
+  const {
+    bound,
+    keys,
+    enabled,
+    abacus,
+    press,
+    moveBeads,
+    visibility,
+    face: faceStore,
+  } = useAnswerPadBinding()
   const hiddenByKeyboard = useAnswerPadHidden(visibility)
+  const choice = useAnswerPadFaceChoice(faceStore)
+  const face = shownFaceOf(choice, abacus)
   const live = bound && enabled
   const yields = collapsed || hiddenByKeyboard || keys === 'none' || (collapseWhenUnbound && !bound)
-
-  // The floating abacus button keeps clear of the pad: its offsets follow
-  // the pad's box (a ResizeObserver, an event), zero when the pad is not drawn
-  const { setBottomOffset, setRightOffset } = useMyAbacus()
-  const boxRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const box = boxRef.current
-    if (!box) return
-    const apply = () => {
-      const rect = box.getBoundingClientRect()
-      setBottomOffset(placement === 'below' ? Math.round(rect.height) : 0)
-      setRightOffset(placement === 'right' ? Math.round(rect.width) : 0)
-    }
-    apply()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(apply)
-    observer?.observe(box)
-    return () => {
-      observer?.disconnect()
-      setBottomOffset(0)
-      setRightOffset(0)
-    }
-  }, [placement, yields, setBottomOffset, setRightOffset])
 
   const onKey = (key: AnswerPadKey) => (e: PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return
     // Keep focus where it is (a focused key would take Enter as a click)
     e.preventDefault()
-    press(key)
+    press(key, face)
   }
 
+  const onAbacus = face === 'abacus'
   const digitLive = live && (keys === 'full' || keys === 'digits')
-  const backspaceLive = live && keys === 'full'
-  const submitLive = live && (keys === 'full' || keys === 'tick')
+  // On the abacus face ⌫ clears the beads and ✓ answers with them (Friends' too)
+  const backspaceLive = live && (onAbacus ? keys !== 'tick' : keys === 'full')
+  const submitLive = live && (onAbacus || keys === 'full' || keys === 'tick')
+  const cellsEmpty = keys === 'digits' && !onAbacus
 
   return (
     <div
-      ref={boxRef}
       data-component="answer-pad"
       data-placement={placement}
       data-keys={keys}
+      data-face={face}
+      data-swap={abacus !== null ? 'true' : undefined}
       data-enabled={live ? 'true' : 'false'}
       data-collapsed={yields ? 'true' : undefined}
       style={themeVars}
     >
-      <div data-element="answer-pad-grid">
-        {DIGIT_ROWS.map((digit) => (
-          <button
-            key={digit}
-            type="button"
-            tabIndex={-1}
-            data-element="answer-pad-key"
-            data-key={digit}
+      {abacus !== null && <AnswerPadSwap face={face} onSwap={faceStore.set} />}
+      <div data-element="answer-pad-grid" data-face={face}>
+        {onAbacus && abacus !== null ? (
+          <AbacusDock
+            id="answer-pad-abacus"
+            data-element="answer-pad-abacus"
             aria-disabled={digitLive ? undefined : 'true'}
-            style={DIGIT_CELL[digit]}
-            onPointerDown={onKey(digit)}
-          >
-            <span data-element="answer-pad-glyph">{digit}</span>
-          </button>
-        ))}
-        {keys === 'digits' ? (
+            autoDock
+            hideUndock
+            // The rods the view asks for, one more for each digit typed past them
+            columns={Math.max(abacus.columns, String(abacus.value).length)}
+            value={abacus.value}
+            onValueChange={moveBeads}
+            interactive={digitLive}
+            showNumbers={false}
+          />
+        ) : (
+          DIGIT_ROWS.map((digit) => (
+            <button
+              key={digit}
+              type="button"
+              tabIndex={-1}
+              data-element="answer-pad-key"
+              data-key={digit}
+              aria-disabled={digitLive ? undefined : 'true'}
+              style={DIGIT_CELL[digit]}
+              onPointerDown={onKey(digit)}
+            >
+              <span data-element="answer-pad-glyph">{digit}</span>
+            </button>
+          ))
+        )}
+        {cellsEmpty ? (
           <>
             <div data-element="answer-pad-cell" data-cell="backspace" aria-hidden="true" />
             <div data-element="answer-pad-cell" data-cell="submit" aria-hidden="true" />
@@ -176,7 +184,7 @@ export function AnswerPad({
               tabIndex={-1}
               data-element="answer-pad-key"
               data-key="backspace"
-              aria-label="Backspace"
+              aria-label={onAbacus ? 'Clear the abacus' : 'Backspace'}
               aria-disabled={backspaceLive ? undefined : 'true'}
               onPointerDown={onKey('backspace')}
             >
@@ -198,6 +206,84 @@ export function AnswerPad({
         )}
       </div>
     </div>
+  )
+}
+
+/**
+ * The pad's corner button (A44): swaps the keys and the abacus where the
+ * view offers both. A picture, no words: an abacus on the keys face, digits
+ * on the abacus face. The choice is remembered on the device.
+ */
+function AnswerPadSwap({
+  face,
+  onSwap,
+}: {
+  face: AnswerPadFace
+  onSwap(face: AnswerPadFace): void
+}) {
+  const to: AnswerPadFace = face === 'abacus' ? 'keys' : 'abacus'
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      data-action="swap-answer-pad-face"
+      data-to={to}
+      aria-label={to === 'abacus' ? 'Use the abacus' : 'Use the number keys'}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        // Keep focus where it is, as the keys do
+        e.preventDefault()
+        onSwap(to)
+      }}
+    >
+      {to === 'abacus' ? <AbacusGlyph /> : <DigitsGlyph />}
+    </button>
+  )
+}
+
+/** A small abacus: a frame, its bar, three rods with a bead above and two below */
+function AbacusGlyph() {
+  return (
+    <svg width="26" height="24" viewBox="0 0 26 24" aria-hidden="true">
+      <rect
+        x="1"
+        y="1"
+        width="24"
+        height="22"
+        rx="2.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+      <line x1="2" y1="8.5" x2="24" y2="8.5" stroke="currentColor" strokeWidth="1.6" />
+      {[7, 13, 19].map((x) => (
+        <g key={x}>
+          <line x1={x} y1="2" x2={x} y2="22" stroke="currentColor" strokeWidth="1" />
+          <rect x={x - 3} y="3.5" width="6" height="3.5" rx="1.75" fill="currentColor" />
+          <rect x={x - 3} y="10.5" width="6" height="3.5" rx="1.75" fill="currentColor" />
+          <rect x={x - 3} y="15" width="6" height="3.5" rx="1.75" fill="currentColor" />
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+/** Digits: one two three, as on the keys */
+function DigitsGlyph() {
+  return (
+    <svg width="30" height="20" viewBox="0 0 30 20" aria-hidden="true">
+      <text
+        x="15"
+        y="15.5"
+        textAnchor="middle"
+        fontSize="15"
+        fontWeight="700"
+        fontFamily="system-ui, -apple-system, sans-serif"
+        fill="currentColor"
+      >
+        123
+      </text>
+    </svg>
   )
 }
 

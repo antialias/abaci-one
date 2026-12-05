@@ -18,7 +18,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { flushSync } from 'react-dom'
 import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
-import { useAnswerPad } from '@/components/practice/input/answerPadBinding'
+import {
+  abacusColumnsOf,
+  typedAbacus,
+  useAnswerPad,
+} from '@/components/practice/input/answerPadBinding'
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ItemViewProps, TryRecordParts } from '@/components/practice/session/sessionKind'
@@ -288,7 +292,8 @@ export function TimesTablesItemView({
     if (now.phase === 'inputting') submitWith(now.attempt.userAnswer)
   }, [submitWith])
 
-  // The answer pad (A40)
+  // The answer pad (A40), and its abacus face (A44): the beads are the box's digits
+  const setTyped = useCallback((typed: string) => retype(() => typed), [retype])
   useAnswerPad(
     hidden
       ? null
@@ -298,6 +303,15 @@ export function TimesTablesItemView({
           onDigit: typeDigit,
           onBackspace: backspace,
           onSubmit: submit,
+          ...(attempt
+            ? {
+                abacus: typedAbacus(
+                  attempt.userAnswer,
+                  setTyped,
+                  abacusColumnsOf(timesTablesAnswerOf(attempt.item))
+                ),
+              }
+            : {}),
         }
   )
 
@@ -402,13 +416,6 @@ export function TimesTablesItemView({
           boxShadow: 'md',
           overflowX: 'hidden',
           overflowY: 'auto',
-          // Clear of the floating abacus button (--fab-clear, the practice
-          // page's): the line keeps above it, centred in the room left
-          // (both conditions, over the md padding shorthand)
-          paddingBottom: {
-            base: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-            md: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-          },
         })}
       >
         {/* The shell's do-over banner */}

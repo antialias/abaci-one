@@ -364,18 +364,6 @@ export function ReadAbacusItemView({
           boxShadow: 'md',
           overflowX: 'hidden',
           overflowY: 'auto',
-          // Clear of the floating abacus button (--fab-clear, the practice
-          // page's): the item keeps out of the button's side, both sides so
-          // it stays centred, and may then run the card's whole height
-          // (both conditions, over the md padding shorthand)
-          paddingLeft: {
-            base: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-            md: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-          },
-          paddingRight: {
-            base: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-            md: 'max(1rem, calc(var(--fab-clear, 0px) - 1rem))',
-          },
         })}
       >
         {/* The shell's do-over banner */}
@@ -527,8 +515,7 @@ export function ReadAbacusItemView({
                 {/* Again (C63), beside the answer: off the abacus, so the hand that
                     taps it is not over the beads when they show, and out of the
                     row's flow, so nothing moves when it comes and goes. On the
-                    answer's left: the floating abacus button keeps the card's
-                    bottom right corner and would lie over it on a small phone */}
+                    answer's left, where it has always been */}
                 {picture === 'hidden' && canAcceptInput && (
                   <button
                     type="button"

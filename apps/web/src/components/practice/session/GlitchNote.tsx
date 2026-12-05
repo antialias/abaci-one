@@ -312,7 +312,10 @@ export function panelPlacement(
   return { side, top, left, caretX }
 }
 
-/** Floating chrome the Why panel keeps clear of: the abacus button */
+/**
+ * Floating chrome the Why panel keeps clear of: the abacus (off the session
+ * screen a floating button; on it, A44, the answer pad's abacus face)
+ */
 const FLOATING_CHROME_SELECTOR = '[data-component="my-abacus"]'
 
 /** The screen below the student row, and the floating chrome in it */
