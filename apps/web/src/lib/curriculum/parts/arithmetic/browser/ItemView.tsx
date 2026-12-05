@@ -23,6 +23,7 @@ import { flushSync } from 'react-dom'
 import { DecompositionProvider } from '@/components/decomposition'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
 import {
+  AnswerPadSlot,
   typedAbacus,
   useAnswerPad,
   useAnswerPadFace,
@@ -800,6 +801,20 @@ export function ArithmeticItemView({
   // the coach's help draws its own abacus over the problem: the beads are
   // the answer, and a right one auto-submits as a typed one does
   const offersAbacus = (activePart?.useAbacus ?? false) && !showHelpOverlay
+  // The coach's help abacus in the keys' place (A46), from help's opening
+  // until it is dismissed (its ✕, the ⌫ cell's) or the target is reached;
+  // then the keys, while the panel and the answer's replay finish help.
+  // Only a column has it (help is never entered for Linear)
+  const helpInPad =
+    showHelpOverlay &&
+    !!helpContext &&
+    !helpAbacusDismissed &&
+    !!currentPart &&
+    presentationDisplayOf(currentPart) === 'vertical'
+  const dismissHelpAbacus = useCallback(() => {
+    setHelpAbacusDismissed(true)
+    clearAnswer()
+  }, [clearAnswer])
   useAnswerPad(
     hidden || !showInputArea || isPaused
       ? null
@@ -811,6 +826,7 @@ export function ArithmeticItemView({
           onDigit: handleDigitWithTimerReset,
           onBackspace: handleBackspace,
           onSubmit: handleSubmit,
+          ...(helpInPad ? { slot: { kind: 'help' as const, onClose: dismissHelpAbacus } } : {}),
           ...(offersAbacus && attempt
             ? {
                 abacus: typedAbacus(
@@ -1115,31 +1131,11 @@ export function ArithmeticItemView({
                       ? matchedPrefixIndex
                       : undefined
                   }
-                  helpOverlay={
-                    // Always render overlay when in help mode (for exit transition)
-                    showHelpOverlay && helpContext ? (
-                      <PracticeHelpOverlay
-                        currentValue={helpContext.currentValue}
-                        targetValue={helpContext.targetValue}
-                        columns={Math.max(
-                          1,
-                          Math.max(helpContext.currentValue, helpContext.targetValue).toString()
-                            .length
-                        )}
-                        onTargetReached={handleTargetReached}
-                        onDismiss={() => {
-                          setHelpAbacusDismissed(true)
-                          clearAnswer()
-                        }}
-                        visible={!helpAbacusDismissed}
-                        tooltipBoundary={cardEl}
-                        tooltipAvoid={helpPanelEl}
-                      />
-                    ) : undefined
-                  }
+                  // The help abacus is the answer pad's (A46): the answer
+                  // row gives way while it shows, and comes back for the
+                  // reached target's replay
                   helpOverlayVisible={showHelpOverlay && !helpAbacusDismissed}
                   helpOverlayTransitionMs={helpAbacusDismissed ? 300 : 1000}
-                  onHelpOverlayTransitionEnd={clearAnswer}
                   answerFadingOut={answerFadingOut}
                   generationTrace={attempt.problem.generationTrace}
                   complexityBudget={currentSlot?.constraints?.maxComplexityBudgetPerTerm}
@@ -1315,6 +1311,25 @@ export function ArithmeticItemView({
             </animated.div>
           </animated.div>
         </div>
+
+        {/* The coach's help abacus, drawn in the answer pad's digit block (A46) */}
+        {helpInPad && helpContext && (
+          <AnswerPadSlot>
+            {/* The typed running total was cleared as help opened (the beads start from it) */}
+            <div data-element="help-area" data-help-term-index={helpContext.termIndex}>
+              <PracticeHelpOverlay
+                currentValue={helpContext.currentValue}
+                targetValue={helpContext.targetValue}
+                columns={Math.max(
+                  1,
+                  Math.max(helpContext.currentValue, helpContext.targetValue).toString().length
+                )}
+                onTargetReached={handleTargetReached}
+                tooltipAvoid={helpPanelEl}
+              />
+            </div>
+          </AnswerPadSlot>
+        )}
 
         {/* The feedback message, only for incorrect */}
         {showFeedback && (
