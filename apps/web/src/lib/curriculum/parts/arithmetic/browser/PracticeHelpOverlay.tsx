@@ -48,6 +48,12 @@ export interface PracticeHelpOverlayProps {
   tooltipBoundary?: HTMLElement | null
   /** The help panel: the bubble hides while it would meet it (A41) */
   tooltipAvoid?: HTMLElement | null
+  /**
+   * The box the panel scrolls in, when the help abacus is not in it (the
+   * answer pad's help face, A46): its scroll moves the panel past the
+   * bubble, so the meeting is checked again on it
+   */
+  tooltipAvoidScroller?: HTMLElement | null
 }
 
 /**
@@ -72,6 +78,7 @@ export function PracticeHelpOverlay({
   visible = true,
   tooltipBoundary,
   tooltipAvoid,
+  tooltipAvoidScroller,
 }: PracticeHelpOverlayProps) {
   const { resolvedTheme } = useTheme()
   const theme = resolvedTheme === 'dark' ? 'dark' : 'light'
@@ -202,7 +209,7 @@ export function PracticeHelpOverlay({
   // (A41). While hidden it keeps its place, so it shows again once clear
   const { bubbleRef, meets: bubbleMeetsPanel } = useBubbleMeetsPanel(
     tooltipAvoid ?? null,
-    tooltipBoundary ?? null
+    tooltipBoundary ?? tooltipAvoidScroller ?? null
   )
 
   // Calculate tooltip positioning using shared utility

@@ -5,8 +5,9 @@
  * Help opens when the kid types the first prefix sum. The panel goes beside
  * the problem where the card has room on both sides of the centred problem,
  * and under it where it has not. On a card too short for the help, the card
- * scrolls once to the row being worked on; the bead bubble keeps inside the
- * card and hides while its bead is scrolled out of it.
+ * scrolls once to the row being worked on. The help abacus is the answer
+ * pad's, in its digit keys' place (A46): off the problem, the pad's size
+ * unchanged; the bead bubble hides while it would meet the panel.
  */
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
 import { answerArithmetic } from './helpers/answerArithmetic'
@@ -104,6 +105,8 @@ const layout = (page: Page) =>
       blocks: blocks.map(box),
       clipped,
       answerRow: box(document.querySelector('[data-element="answer-row"]')),
+      pad: box(document.querySelector('[data-component="answer-pad"]')),
+      slot: box(document.querySelector('[data-element="answer-pad-slot"]')),
       helpAbacus: box(document.querySelector('[data-component="help-abacus"]')),
       currentRow: box(
         document.querySelector('[data-element="problem-container"] [data-term-status="current"]')
@@ -117,51 +120,45 @@ const layout = (page: Page) =>
 const bubble = (page: Page) => page.locator('[data-radix-popper-content-wrapper] > *').first()
 
 /**
- * The bubble, its bead and the panel now (A41): whether the bubble is shown,
- * whether its bead (Radix's anchor) is in the card, and whether the bubble,
- * where Radix has placed it (hidden ones keep their place), meets the panel
- * or the ✕ standing 8px out over its top right corner
+ * The bubble and the panel now (A41): whether the bubble is shown, and
+ * whether the bubble, where Radix has placed it (hidden ones keep their
+ * place), meets the panel or the ✕ standing 8px out over its top right
+ * corner. Its bead is the pad's (A46), so the card's scroll moves only the
+ * panel
  */
 const bubbleState = (page: Page) =>
   page.evaluate(() => {
     const card = document.querySelector('[data-section="problem-area"]') as HTMLElement
     const el = document.querySelector('[data-radix-popper-content-wrapper] > *') as HTMLElement
-    const bead = document.querySelector(
-      '[data-component="practice-help-overlay"] [data-state$="open"]'
-    )
     const panel = document.querySelector('[data-element="help-panel"]')
-    const c = card.getBoundingClientRect()
     const b = el.getBoundingClientRect()
-    const a = bead!.getBoundingClientRect()
     const p = panel!.getBoundingClientRect()
     const shown = (e: Element) => getComputedStyle(e).visibility !== 'hidden'
     return {
       scrollTop: card.scrollTop,
       maxScroll: card.scrollHeight - card.clientHeight,
       visible: shown(el) && shown(el.parentElement!),
-      beadInCard: a.top >= c.top - 0.5 && a.bottom <= c.bottom + 0.5,
       meetsPanel:
         b.left < p.right + 8 && b.right > p.left && b.top < p.bottom && b.bottom > p.top - 8,
     }
   })
 
-/** The bubble shows exactly while its bead is in the card and it is clear of the panel */
+/** The bubble shows exactly while it is clear of the panel */
 async function expectBubbleRule(page: Page, where: string) {
   await expect
     .poll(
       async () => {
         const s = await bubbleState(page)
-        return s.visible === (s.beadInCard && !s.meetsPanel) ? 'holds' : JSON.stringify(s)
+        return s.visible === !s.meetsPanel ? 'holds' : JSON.stringify(s)
       },
-      { message: `${where}: the bubble shows while its bead is in view and clear of the panel` }
+      { message: `${where}: the bubble shows while it is clear of the panel` }
     )
     .toBe('holds')
   return bubbleState(page)
 }
 
-/** With help open: every check of the panel, the bubble and the card's scroll */
-/** `abacus`: the Abacus part's problem, whose bead at 390x844 is still in the card at the end */
-async function checkHelp(page: Page, size: Size, abacus = false) {
+/** With help open: every check of the panel, the help abacus in the pad, the bubble and the card's scroll */
+async function checkHelp(page: Page, size: Size) {
   const problem = page.locator('[data-component="vertical-problem"]').first()
   const card = page.locator('[data-section="problem-area"]')
   const panel = page.locator('[data-element="help-panel"]')
@@ -194,16 +191,29 @@ async function checkHelp(page: Page, size: Size, abacus = false) {
   expect(meets(l.panel, l.helpAbacus), 'panel over the help abacus').toBe(false)
   for (const t of l.terms) expect(meets(l.panel, t), 'panel over a term').toBe(false)
 
-  // On open, without the kid scrolling: the row being worked on is at the
-  // top of the card's visible box, the help abacus under it, and where the
-  // card is tall enough the panel's first line of hint. From the row's top,
-  // the abacus ends 295px down upright (271px sideways) and the panel's first
-  // line 395px: a card showing 309px (375x548) holds the abacus but not that
-  // line, one showing 229px (568x320) not the whole abacus
+  // The help abacus is the answer pad's (A46): in its slot, in the digit
+  // keys' place, never over the problem; ✕ in ⌫'s cell, ✓ beside it
+  const pad = page.locator('[data-component="answer-pad"]')
+  await expect(pad).toHaveAttribute('data-face', 'help')
+  await expect(pad.locator('[data-component="help-abacus"]')).toBeVisible()
+  await expect(pad.locator('[data-element="help-area"]')).toHaveCount(1)
+  await expect(pad.locator('[data-key="7"]')).toHaveCount(0)
+  await expect(pad.locator('[data-action="close-pad-help"]')).toBeVisible()
+  await expect(pad.locator('[data-action="submit"]')).toBeVisible()
+  expect(l.helpAbacus, 'the help abacus is drawn').not.toBeNull()
+  const inSlot =
+    l.helpAbacus!.x >= l.slot!.x - 1 &&
+    l.helpAbacus!.x + l.helpAbacus!.width <= l.slot!.x + l.slot!.width + 1 &&
+    withinY(l.helpAbacus, l.slot!)
+  expect(inSlot, 'the help abacus fits in the pad’s slot').toBe(true)
+  expect(meets(l.helpAbacus, l.card), 'the help abacus is off the problem’s card').toBe(false)
+  for (const t of l.terms) expect(meets(l.helpAbacus, t), 'help abacus over a term').toBe(false)
+
+  // On open, without the kid scrolling: the row being worked on is in the
+  // card's visible box, and where the card is tall enough the panel's first
+  // line of hint (it no longer shares the card with the help abacus)
   const shows = l.card.height - 8
   expect(withinY(l.currentRow, l.card), 'the worked-on row is in view').toBe(true)
-  if (shows >= l.helpAbacus!.y + l.helpAbacus!.height - l.currentRow!.y)
-    expect(withinY(l.helpAbacus, l.card), 'the help abacus is in view').toBe(true)
   if (shows >= l.firstLine!.y + l.firstLine!.height - l.currentRow!.y)
     expect(withinY(l.firstLine, l.card), 'the panel’s first line is in view').toBe(true)
 
@@ -216,7 +226,7 @@ async function checkHelp(page: Page, size: Size, abacus = false) {
   await expect(bubble(page)).toBeVisible()
   const tip = (await bubble(page).boundingBox())!
   expect(meets(tip, await panel.boundingBox()), 'bubble over the panel').toBe(false)
-  expect(withinY(tip, l.card), 'the bubble is inside the card').toBe(true)
+  expect(tip.y >= -1 && tip.y + tip.height <= size.height + 1, 'the bubble is on screen').toBe(true)
 
   // The bubble hides with its bead at once: visibility rides no transition
   expect(
@@ -224,51 +234,32 @@ async function checkHelp(page: Page, size: Size, abacus = false) {
     'the bubble transitions named properties, not visibility'
   ).not.toMatch(/\ball\b|visibility/)
 
-  // Scrolled to the end: the bubble is hidden or inside the card, never over
-  // the session bar
-  await card.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
-  await expect
-    .poll(async () => {
-      if (!(await bubble(page).isVisible())) return 'hidden'
-      const b = await bubble(page).boundingBox()
-      const c = (await card.boundingBox())!
-      return withinY(b, c) ? 'inside' : `outside ${JSON.stringify(b)} ${JSON.stringify(c)}`
-    })
-    .toMatch(/^(hidden|inside)$/)
-
   // (6) No floating abacus button over the panel's text: the session's
   // screen has none (A44: the abacus is the answer pad's)
   await expect(page.locator('[data-component="my-abacus"][data-mode="button"]')).toHaveCount(0)
 
-  // (7) The bubble keeps off the panel and its ✕ (A41)
-  const atEnd = await expectBubbleRule(page, 'scrolled to the end')
-  if (abacus && size.width === 390 && size.height === 844) {
-    // Its bead still in the card, the bubble slid down by Radix would meet
-    // the panel: it hides, and comes back scrolled up to where help opened
-    expect(atEnd.visible, 'at the end the bubble hides').toBe(false)
-    expect(atEnd.beadInCard, 'at the end its bead is still in the card').toBe(true)
-    await card.evaluate((el, top) => el.scrollTo({ top }), l.scrollTop)
-    const back = await expectBubbleRule(page, 'scrolled back up')
-    expect(back.visible, 'scrolled back up, the bubble shows again').toBe(true)
+  // (7) The bubble keeps off the panel and its ✕ (A41), the card scrolled
+  // from where help opened to its end
+  await expectBubbleRule(page, 'as help opened')
+  const { maxScroll } = await bubbleState(page)
+  for (let top = l.scrollTop; top <= maxScroll; top += 32) {
+    await card.evaluate((el, t) => el.scrollTo({ top: t }), top)
+    await expectBubbleRule(page, `scrolled to ${top}`)
   }
-  if (size.width === 568 && size.height === 320) {
-    // Down from where help opened, through the lower beads: shown while its
-    // bead is in view and clear of the panel, shown somewhere below the start
-    let shownLower = false
-    const { maxScroll } = await bubbleState(page)
-    for (let top = l.scrollTop; top <= maxScroll; top += 16) {
-      await card.evaluate((el, t) => el.scrollTo({ top: t }), top)
-      const s = await expectBubbleRule(page, `scrolled to ${top}`)
-      if (s.visible && top > l.scrollTop) shownLower = true
-    }
-    expect(shownLower, 'scrolled down to the lower beads, the bubble still shows').toBe(true)
-  }
+  await card.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
+  await expectBubbleRule(page, 'scrolled to the end')
 
-  // Help closed: the card is back at its top
+  // Help closed (the panel's ✕, then the pad's ✕): the keys come back in
+  // the same pad, no layout hop, and the card is back at its top
   await page.locator('[data-action="close-help-panel"]').click()
-  // (the bubble can sit over this button: its side is Gitea #55's)
-  await page.locator('[data-action="dismiss-help-abacus"]').dispatchEvent('click')
+  const close = pad.locator('[data-action="close-pad-help"]')
+  if (size.touch) await close.tap()
+  else await close.click()
   await expect(panel).toHaveCount(0)
+  await expect(pad).toHaveAttribute('data-face', 'keys')
+  const after = (await pad.boundingBox())!
+  expect(Math.abs(after.width - l.pad!.width), 'the pad’s width the same').toBeLessThanOrEqual(1)
+  expect(Math.abs(after.height - l.pad!.height), 'the pad’s height the same').toBeLessThanOrEqual(1)
   await expect.poll(() => card.evaluate((el) => el.scrollTop)).toBe(0)
 }
 
@@ -280,13 +271,6 @@ test.describe('The coach panel in an arithmetic problem’s help', () => {
       baseURL,
     }) => {
       test.setTimeout(120_000)
-      // At 375 x 548 the full-size answer pad leaves the card 184px under
-      // the slim bar, and the bead bubble is 237.5px tall. Input step 5
-      // (help in the keys' place) brings this size back.
-      test.fixme(
-        size.width === 375 && size.height === 548,
-        'waits for input step 5 (help in the keys’ place)'
-      )
       const context = await browser.newContext({
         viewport: { width: size.width, height: size.height },
         hasTouch: size.touch,
@@ -307,7 +291,7 @@ test.describe('The coach panel in an arithmetic problem’s help', () => {
         await expect(page.locator('[data-element="outgoing-problem"]')).toHaveCount(0)
         // The first prefix sum asks for help
         await typeDigits(page, size, '345')
-        await checkHelp(page, size, true)
+        await checkHelp(page, size)
       } finally {
         await context.close()
       }

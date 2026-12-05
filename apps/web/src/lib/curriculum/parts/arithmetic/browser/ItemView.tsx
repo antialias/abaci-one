@@ -1326,6 +1326,7 @@ export function ArithmeticItemView({
                 )}
                 onTargetReached={handleTargetReached}
                 tooltipAvoid={helpPanelEl}
+                tooltipAvoidScroller={cardEl}
               />
             </div>
           </AnswerPadSlot>

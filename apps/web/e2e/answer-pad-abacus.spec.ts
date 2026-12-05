@@ -404,6 +404,11 @@ test.describe("The pad's abacus face through a session (A44)", () => {
       expect(landing).toBe(0)
       const s = page.locator('[data-component="active-session"][data-kind="counting_by"]')
       await expect(s).toHaveAttribute('data-listening', 'true', { timeout: 20_000 })
+      // A run's first stretch: the start's picture in the beads' place, ✓
+      // beside it (A46); ✓ says it is set, and the beads come
+      await expect(pad(page)).toHaveAttribute('data-face', 'picture')
+      await pad(page).locator('[data-key="submit"]').tap()
+      await expect(pad(page)).toHaveAttribute('data-face', 'abacus')
       await expect.poll(() => beadsValue(page)).toBe(start)
       await expect(s.locator('[data-element="counting-answer-digits"]')).toHaveCount(0)
 
@@ -445,6 +450,9 @@ test.describe("The pad's abacus face through a session (A44)", () => {
       const next = counting.items[1]
       if (next) {
         await expect(s).toHaveAttribute('data-listening', 'true', { timeout: 20_000 })
+        // A new run's start shows its picture first
+        if ((await pad(page).getAttribute('data-face')) === 'picture')
+          await pad(page).locator('[data-key="submit"]').tap()
         await expect
           .poll(() => beadsValue(page), { timeout: 15_000 })
           .toBe(chainValue(counting.runs[next.run], next.from))
