@@ -120,7 +120,7 @@ for (const device of [
         )
         await pad(page).locator('[data-key="submit"]').tap()
         const body = JSON.parse((await sent).postData() ?? '{}')
-        expect(body.result?.studentAnswer).toBe(5)
+        expect(body.result?.answer).toBe(5)
 
         // Remembered on the device: a reload opens on the abacus
         expect(await page.evaluate(() => localStorage.getItem('abaci.answerPadFace'))).toBe(

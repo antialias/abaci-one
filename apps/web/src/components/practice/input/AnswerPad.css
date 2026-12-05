@@ -29,9 +29,11 @@
   --pad-lift: 8px;
   --pad-margin: 0px;
   --pad-swap: 36px;
-  --pad-swap-gap: 6px;
+  --pad-swap-gap: 4px;
 
-  position: relative;
+  /* Not positioned, and the swap button is in the flow: a positioned pad
+     would paint over the session's overlays (the part transition's
+     Continue) that sit in the region beside it */
   flex: none;
   box-sizing: border-box;
   background: var(--pad-bg);
@@ -91,26 +93,45 @@
 
 /* An upright phone's keys fill the width: the swap button takes a strip over them */
 [data-component="answer-pad"][data-placement="below"][data-swap="true"] {
-  padding-top: calc(var(--pad-swap) + 2 * var(--pad-swap-gap));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--pad-swap-gap);
+  padding-top: var(--pad-swap-gap);
 }
 
-/* Sideways the keys sit at the column's foot: the button above them, in room
+/* Sideways the keys sit at the column's foot: the button at its top, in room
    the column has (only a short phone's rows give a little) */
 [data-component="answer-pad"][data-placement="right"][data-swap="true"] {
-  padding-top: calc(var(--pad-pad) + var(--pad-swap) + var(--pad-swap-gap));
+  row-gap: var(--pad-swap-gap);
 }
 
-/* An iPad held upright: the button beside the centred keys, no strip */
+[data-component="answer-pad"][data-placement="right"] > [data-action="swap-answer-pad-face"] {
+  margin-bottom: auto;
+}
+
+/* An iPad held upright: the button beside the centred keys (one grid cell,
+   the keys' box no wider than the keys), no strip */
 @media (min-width: 600px) and (min-height: 600px) {
   [data-component="answer-pad"][data-placement="below"][data-swap="true"] {
     padding-top: var(--pad-pad);
   }
+
+  [data-component="answer-pad"][data-placement="below"][data-swap="true"] > * {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  [data-component="answer-pad"][data-placement="below"][data-swap="true"]
+    > [data-element="answer-pad-grid"] {
+    justify-self: center;
+  }
 }
 
 /* The region yields (a game break, Show me, a key typed, browse with nothing
-   bound). After the placement rules: the right placement's display: flex has
-   the same specificity and would otherwise win */
-[data-component="answer-pad"][data-collapsed="true"] {
+   bound). After the placement rules, and as specific: the right placement's
+   display: flex and the swap strip's display: grid would otherwise win */
+[data-component="answer-pad"][data-collapsed="true"],
+[data-component="answer-pad"][data-collapsed="true"][data-swap] {
   display: none;
 }
 
@@ -243,10 +264,9 @@
 
 /* The swap button: the pad's top-left corner, a picture (an abacus, or digits) */
 [data-action="swap-answer-pad-face"] {
-  position: absolute;
-  top: var(--pad-swap-gap);
-  left: calc(var(--pad-pad) + env(safe-area-inset-left, 0px));
-  z-index: 1;
+  flex: none;
+  justify-self: start;
+  align-self: start;
   width: 48px;
   height: var(--pad-swap);
   display: flex;
@@ -263,13 +283,8 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-[data-component="answer-pad"][data-placement="right"] [data-action="swap-answer-pad-face"] {
-  top: var(--pad-pad);
-}
-
 @media (min-width: 600px) and (min-height: 600px) {
   [data-action="swap-answer-pad-face"] {
-    top: var(--pad-pad);
     width: 56px;
   }
 }
