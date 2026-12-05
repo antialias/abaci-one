@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RETRY_AFTER_FAILURE_MS } from '@/lib/vision/activeModel'
 import { useColumnClassifier } from '../useColumnClassifier'
 
-const { preloadModel } = vi.hoisted(() => ({ preloadModel: vi.fn<() => Promise<boolean>>() }))
+const { preloadModel } = vi.hoisted(() => ({ preloadModel: vi.fn(async () => false) }))
 
 vi.mock('@/lib/vision/columnClassifier', () => ({
   preloadModel,

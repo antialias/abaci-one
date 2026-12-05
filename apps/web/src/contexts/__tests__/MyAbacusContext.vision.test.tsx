@@ -35,6 +35,51 @@ describe('MyAbacusContext - vision functionality', () => {
     localStorageMock.clear()
   })
 
+  describe('enabled is remembered per device', () => {
+    const KEY = 'abacus-vision-config'
+
+    it('a camera switched on stays on after a page load', () => {
+      localStorageMock.setItem(
+        KEY,
+        JSON.stringify({ enabled: true, activeCameraSource: 'phone', remoteCameraSessionId: 's1' })
+      )
+      const { result } = renderHook(() => useMyAbacus(), { wrapper })
+      expect(result.current.visionConfig.enabled).toBe(true)
+      expect(result.current.isVisionSetupComplete).toBe(true)
+    })
+
+    it('a camera switched off stays off', () => {
+      localStorageMock.setItem(
+        KEY,
+        JSON.stringify({ enabled: false, activeCameraSource: 'phone', remoteCameraSessionId: 's1' })
+      )
+      const { result } = renderHook(() => useMyAbacus(), { wrapper })
+      expect(result.current.visionConfig.enabled).toBe(false)
+    })
+
+    it('switching it on is saved, and read back by the next load', () => {
+      localStorageMock.setItem(
+        KEY,
+        JSON.stringify({ activeCameraSource: 'phone', remoteCameraSessionId: 's1' })
+      )
+      const first = renderHook(() => useMyAbacus(), { wrapper })
+      expect(first.result.current.visionConfig.enabled).toBe(false)
+      act(() => {
+        first.result.current.setVisionEnabled(true)
+      })
+      first.unmount()
+
+      const second = renderHook(() => useMyAbacus(), { wrapper })
+      expect(second.result.current.visionConfig.enabled).toBe(true)
+    })
+
+    it('only a real true counts', () => {
+      localStorageMock.setItem(KEY, JSON.stringify({ enabled: 'yes', activeCameraSource: 'phone' }))
+      const { result } = renderHook(() => useMyAbacus(), { wrapper })
+      expect(result.current.visionConfig.enabled).toBe(false)
+    })
+  })
+
   describe('visionConfig state', () => {
     it('starts with vision disabled', () => {
       const { result } = renderHook(() => useMyAbacus(), { wrapper })

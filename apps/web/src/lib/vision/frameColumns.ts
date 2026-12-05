@@ -34,3 +34,19 @@ export function frameColumnFields(
 ): { columns?: number; columnsBy?: FrameColumnsBy } {
   return isColumnCount(columns) && isColumnsBy(columnsBy) ? { columns, columnsBy } : {}
 }
+
+/**
+ * The column count when the account has no physical-abacus setting: the desk camera reads at it,
+ * and the camera setup draws its grid at it. One value everywhere (it is what the dock has always
+ * been given, and the database's default).
+ */
+export const DEFAULT_ABACUS_COLUMNS = 4
+
+/**
+ * Whether the phone counted this frame's columns from the picture. On the phone path only such a
+ * frame is read: before the counter has a settled count the laptop reads nothing (no even split
+ * at the setting), and shows that it is still looking.
+ */
+export function isCountedFrame(frame: { columns?: number; columnsBy?: FrameColumnsBy }): boolean {
+  return isColumnCount(frame.columns) && (frame.columnsBy ?? 'counted') === 'counted'
+}

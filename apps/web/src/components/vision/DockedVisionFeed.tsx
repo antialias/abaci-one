@@ -9,15 +9,20 @@ import { useClaimFrame, useCropReadTrigger } from '@/hooks/usePhoneCropReader'
 import { useRemoteCameraDesktop } from '@/hooks/useRemoteCameraDesktop'
 import { useColumnClassifier } from '@/hooks/useColumnClassifier'
 import { useDeskTrialLog } from '@/hooks/useDeskTrialLog'
-import type { FrameColumnsBy } from '@/lib/vision/frameColumns'
+import {
+  DEFAULT_ABACUS_COLUMNS,
+  type FrameColumnsBy,
+  isCountedFrame,
+} from '@/lib/vision/frameColumns'
 import { digitsToNumber, processPhoneFrame, processVideoFrame } from '@/lib/vision/frameProcessor'
+import { DockKidPicture, deskDockState, phoneDockState } from './DockKidState'
 import { VisionCameraFeed } from './VisionCameraFeed'
 import { css } from '../../../styled-system/css'
 
 interface DockedVisionFeedProps {
   /** Called when a stable value is detected */
   onValueDetected?: (value: number) => void
-  /** Number of columns to detect */
+  /** The desk camera's column count (the setting; the phone path uses the phone's count) */
   columnCount?: number
   /** Called when user wants to undock the abacus */
   onUndock?: () => void
@@ -33,7 +38,7 @@ interface DockedVisionFeedProps {
  */
 export function DockedVisionFeed({
   onValueDetected,
-  columnCount = 5,
+  columnCount = DEFAULT_ABACUS_COLUMNS,
   onUndock,
 }: DockedVisionFeedProps) {
   const {
@@ -132,9 +137,30 @@ export function DockedVisionFeed({
 
   const INFERENCE_INTERVAL_MS = 100 // 10fps
 
+  // The desk camera starts by itself only when camera permission is already granted, so a page
+  // load (vision is remembered on) never brings up a permission prompt; otherwise it waits for a
+  // tap. Null while that is being checked.
+  const [deskCameraAllowed, setDeskCameraAllowed] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!visionConfig.enabled || !isLocalCamera || deskCameraAllowed !== null) return
+    let cancelled = false
+    cameraPermissionGranted().then((granted) => {
+      if (!cancelled) setDeskCameraAllowed(granted)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [visionConfig.enabled, isLocalCamera, deskCameraAllowed])
+  const deskNeedsTap = isLocalCamera && deskCameraAllowed === false
+
   // Start local camera when component mounts (only for local camera)
   useEffect(() => {
     if (!visionConfig.enabled || !isLocalCamera || !visionConfig.cameraDeviceId) {
+      return
+    }
+    if (!deskCameraAllowed) {
+      // Waiting for the permission check, or for a tap
+      if (deskCameraAllowed === false) setIsLoading(false)
       return
     }
 
@@ -172,7 +198,7 @@ export function DockedVisionFeed({
     return () => {
       cancelled = true
     }
-  }, [visionConfig.enabled, isLocalCamera, visionConfig.cameraDeviceId])
+  }, [visionConfig.enabled, isLocalCamera, visionConfig.cameraDeviceId, deskCameraAllowed])
 
   // Stop camera when stream changes or component unmounts
   useEffect(() => {
@@ -294,16 +320,20 @@ export function DockedVisionFeed({
       return
     }
 
+    // One column count: the phone's counter's. Until it has a settled count the frame carries
+    // none, and nothing is read (no even split at the setting); the feed shows it is looking.
+    if (!isCountedFrame(remoteAbacusFrame)) {
+      setReadColumns(null)
+      return
+    }
+
     // Prevent concurrent inference
     if (isInferringRef.current) return
     if (!claimFrame(remoteAbacusFrame)) return
 
-    // Phone sends pre-cropped frames in auto mode, so no calibration needed. A frame that
-    // carries a column count is cut on its slots at that count; otherwise at the setting.
+    // Phone sends pre-cropped frames, cut on its slots at the counted column count
     const cut = processPhoneFrame(image, remoteAbacusFrame, columnCount)
-    setReadColumns(
-      remoteAbacusFrame.columns === undefined ? null : { count: cut.count, by: cut.by }
-    )
+    setReadColumns({ count: cut.count, by: cut.by })
     const columnImages = cut.columns
     if (columnImages.length === 0) return
 
@@ -485,6 +515,21 @@ export function DockedVisionFeed({
     emitVisionFrame,
   ])
 
+  // What the kid sees the camera doing (a picture each; see DockKidState)
+  const kidState = isRemoteCamera
+    ? phoneDockState({
+        phoneConnected: remoteIsPhoneConnected,
+        hasPicture: remoteShownFrame !== null,
+        modelLoaded: isModelLoaded,
+        hasAbacusFrame: remoteAbacusFrame !== null,
+        counted: remoteAbacusFrame !== null && isCountedFrame(remoteAbacusFrame),
+      })
+    : deskDockState({
+        needsTap: deskNeedsTap,
+        modelLoaded: isModelLoaded,
+        calibrated: visionConfig.calibration !== null,
+      })
+
   const handleDisableVision = (e: React.MouseEvent) => {
     e.stopPropagation()
     setVisionEnabled(false)
@@ -534,6 +579,62 @@ export function DockedVisionFeed({
     )
   }
 
+  if (deskNeedsTap) {
+    return (
+      <div
+        data-component="docked-vision-feed"
+        data-status="needs-tap"
+        data-kid-state="tap"
+        className={css({
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 2,
+          p: 3,
+          bg: 'gray.800/50',
+          borderRadius: 'lg',
+          color: 'gray.300',
+        })}
+      >
+        <button
+          type="button"
+          data-action="start-desk-camera"
+          aria-label="Start the camera"
+          onClick={(e) => {
+            e.stopPropagation()
+            setDeskCameraAllowed(true)
+          }}
+          className={css({
+            p: 3,
+            bg: 'blue.600',
+            borderRadius: 'full',
+            border: 'none',
+            cursor: 'pointer',
+            _hover: { bg: 'blue.500' },
+          })}
+        >
+          <DockKidPicture state="tap" caption={false} />
+        </button>
+        <button
+          type="button"
+          onClick={handleDisableVision}
+          className={css({
+            px: 2,
+            py: 0.5,
+            bg: 'transparent',
+            color: 'gray.500',
+            fontSize: '10px',
+            border: 'none',
+            cursor: 'pointer',
+          })}
+        >
+          Turn off camera
+        </button>
+      </div>
+    )
+  }
+
   if (isLoading) {
     return (
       <div
@@ -552,8 +653,13 @@ export function DockedVisionFeed({
           color: 'gray.400',
         })}
       >
-        <span className={css({ fontSize: 'xl' })}>📷</span>
-        <span className={css({ fontSize: 'sm', textAlign: 'center' })}>
+        {isRemoteCamera ? (
+          // The kid's picture: waiting for the phone. The words below are for grown-ups.
+          <DockKidPicture state="waiting" />
+        ) : (
+          <span className={css({ fontSize: 'xl' })}>📷</span>
+        )}
+        <span className={css({ fontSize: '10px', textAlign: 'center', color: 'gray.500' })}>
           {isRemoteCamera
             ? connectionTimedOut
               ? 'Phone not connecting'
@@ -700,6 +806,7 @@ export function DockedVisionFeed({
       data-component="docked-vision-feed"
       data-status="active"
       data-source={isRemoteCamera ? 'remote' : 'local'}
+      data-kid-state={kidState}
       className={css({
         display: 'flex',
         flexDirection: 'column',
@@ -843,23 +950,46 @@ export function DockedVisionFeed({
               />
             )}
 
-            {/* Waiting for remote frames */}
-            {isRemoteCamera && !remoteShownFrame && remoteIsPhoneConnected && (
-              <div
-                className={css({
-                  width: '100%',
-                  aspectRatio: '2/1',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'gray.400',
-                  fontSize: 'sm',
-                })}
-              >
-                Waiting for frames...
-              </div>
+            {/* No picture from the phone yet: room for the waiting picture */}
+            {isRemoteCamera && !remoteShownFrame && (
+              <div className={css({ width: '100%', aspectRatio: '2/1' })} />
             )}
           </>
+        )}
+
+        {/* The kid's picture of what the camera is doing, over the feed. Asleep and waiting
+            cover it (the picture is old or absent); looking and no-model sit in a corner so the
+            abacus can still be aimed. Reading needs none: the number below says it. */}
+        {kidState !== 'reading' && (
+          <div
+            data-element="kid-state-overlay"
+            className={css(
+              kidState === 'asleep' || kidState === 'waiting'
+                ? {
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    bg: 'rgba(0, 0, 0, 0.6)',
+                    pointerEvents: 'none',
+                  }
+                : {
+                    position: 'absolute',
+                    top: 1,
+                    left: 1,
+                    p: 1,
+                    bg: 'rgba(0, 0, 0, 0.55)',
+                    borderRadius: 'md',
+                    pointerEvents: 'none',
+                  }
+            )}
+          >
+            <DockKidPicture
+              state={kidState}
+              size={kidState === 'asleep' || kidState === 'waiting' ? 'big' : 'small'}
+            />
+          </div>
         )}
       </div>
 
@@ -887,9 +1017,9 @@ export function DockedVisionFeed({
           })}
         >
           {classifier.isLoading ? (
-            <span className={css({ fontSize: 'xs', color: 'yellow.400' })}>Loading...</span>
+            <span className={css({ fontSize: 'xs', color: 'yellow.400' })}>⏳</span>
           ) : !classifier.isModelLoaded ? (
-            <span className={css({ fontSize: 'xs', color: 'gray.500' })}>No model</span>
+            <DockKidPicture state="no-model" size="small" />
           ) : (
             <>
               {/* Detected value */}
@@ -1169,4 +1299,15 @@ export function DockedVisionFeed({
       </div>
     </div>
   )
+}
+
+/** Whether camera permission is already granted here (false when it can't be told). */
+async function cameraPermissionGranted(): Promise<boolean> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.permissions?.query) return false
+    const status = await navigator.permissions.query({ name: 'camera' as PermissionName })
+    return status.state === 'granted'
+  } catch {
+    return false
+  }
 }

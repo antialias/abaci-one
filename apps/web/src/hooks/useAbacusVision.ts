@@ -19,6 +19,7 @@ import { useCameraCalibration } from './useCameraCalibration'
 import { useColumnClassifier } from './useColumnClassifier'
 import { useDeskViewCamera } from './useDeskViewCamera'
 import { useFrameStability } from './useFrameStability'
+import { DEFAULT_ABACUS_COLUMNS } from '@/lib/vision/frameColumns'
 
 export interface UseAbacusVisionOptions {
   /** Number of abacus columns to detect */
@@ -51,7 +52,7 @@ export interface UseAbacusVisionOptions {
  * ```
  */
 export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacusVisionReturn {
-  const { columnCount = 5, onValueDetected, initialCalibrationMode = 'auto' } = options
+  const { columnCount = DEFAULT_ABACUS_COLUMNS, onValueDetected, initialCalibrationMode = 'auto' } = options
 
   // State
   const [isEnabled, setIsEnabled] = useState(false)

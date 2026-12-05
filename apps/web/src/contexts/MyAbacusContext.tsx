@@ -68,8 +68,11 @@ function loadVisionConfig(): VisionConfig {
         ...DEFAULT_VISION_CONFIG,
         ...parsed,
         activeCameraSource,
-        // Always start with vision disabled - user must re-enable
-        enabled: false,
+        // Remembered per device: a camera switched on stays on across page loads. Nothing asks
+        // for camera permission on load: the dock shows the feed only once setup is complete,
+        // and the desk camera starts by itself only when permission is already granted
+        // (DockedVisionFeed); the phone path asks on the phone.
+        enabled: parsed.enabled === true,
       }
     }
   } catch (e) {

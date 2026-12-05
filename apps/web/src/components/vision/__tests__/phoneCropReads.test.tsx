@@ -60,12 +60,12 @@ vi.mock('@/hooks/useColumnClassifier', () => ({
 }))
 vi.mock('@/lib/vision/frameProcessor', () => ({
   processImageFrame: h.processImageFrame,
-  // The phone's crops here carry no column count: read at the setting through
-  // processImageFrame, as the real processPhoneFrame does (Gitea #68)
-  processPhoneFrame: (image: HTMLImageElement, _frame: unknown, setting: number) => ({
-    columns: h.processImageFrame(image, null, setting),
-    count: setting,
-    by: 'setting',
+  // A crop is cut at the column count it carries (the phone's counter's), else at the setting,
+  // through processImageFrame, as the real processPhoneFrame does (Gitea #68)
+  processPhoneFrame: (image: HTMLImageElement, frame: { columns?: number }, setting: number) => ({
+    columns: h.processImageFrame(image, null, frame.columns ?? setting),
+    count: frame.columns ?? setting,
+    by: frame.columns === undefined ? 'setting' : 'counted',
   }),
   processVideoFrame: h.processVideoFrame,
   digitsToNumber: (digits: number[]) => Number(digits.join('')),
@@ -104,10 +104,13 @@ import { AbacusVisionBridge } from '../AbacusVisionBridge'
 import { DockedVisionFeed } from '../DockedVisionFeed'
 
 let time: number
+/** A crop with its columns counted by the phone (the docked feed reads only those) */
 const crop = (value: number) => ({
   imageData: String(value),
   timestamp: (time += 100),
   mode: 'cropped',
+  columns: Math.max(3, String(value).length),
+  columnsBy: 'counted',
 })
 /** The whole desk, as the phone sends while it has no frame to cut at */
 const desk = () => ({
@@ -340,6 +343,8 @@ describe('docked feed: the local camera', () => {
     vi.stubGlobal('navigator', {
       ...navigator,
       mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) },
+      // Granted before: the desk camera starts by itself
+      permissions: { query: async () => ({ state: 'granted' }) },
     })
     h.video = document.createElement('video')
     Object.defineProperty(h.video, 'readyState', { value: 4 })
@@ -369,6 +374,40 @@ describe('docked feed: the local camera', () => {
     expect(reads()).toBe(0)
     expect(acceptedValues()).toEqual([value])
   })
+})
+
+describe('docked feed: the desk camera after a page load', () => {
+  it.each(['prompt', 'denied', 'unsupported'])(
+    'with permission %s, asks for the camera only after a tap',
+    async (state) => {
+      h.source = 'local'
+      h.processVideoFrame.mockImplementation(() => [])
+      const getUserMedia = vi.fn(async () => ({ getTracks: () => [] }))
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        mediaDevices: { getUserMedia },
+        permissions:
+          state === 'unsupported'
+            ? undefined
+            : { query: async () => ({ state }) },
+      })
+      await open(places[0].ui(4))
+      await act(async () => {})
+      expect(getUserMedia).not.toHaveBeenCalled()
+      const start = document.querySelector('[data-action="start-desk-camera"]')
+      expect(start).not.toBeNull()
+      expect(
+        document.querySelector('[data-component="docked-vision-feed"]')?.getAttribute(
+          'data-kid-state'
+        )
+      ).toBe('tap')
+
+      await act(async () => {
+        fireEvent.click(start!)
+      })
+      expect(getUserMedia).toHaveBeenCalledTimes(1)
+    }
+  )
 })
 
 describe('setup screen without a trained reader', () => {
