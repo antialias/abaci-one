@@ -164,7 +164,9 @@ describe('Remote Camera Session Manager', () => {
       vi.setSystemTime(new Date(now.getTime() + 30 * 60 * MINUTE_MS))
       const later = await getRemoteCameraSession(session.id)
       expect(later).not.toBeNull()
-      expect(new Date(later!.expiresAt).getTime()).toBe(now.getTime() + 20 * 60 * MINUTE_MS + DAY_MS)
+      expect(new Date(later!.expiresAt).getTime()).toBe(
+        now.getTime() + 20 * 60 * MINUTE_MS + DAY_MS
+      )
     })
 
     it('an expired session is not renewed', async () => {

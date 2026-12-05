@@ -377,37 +377,35 @@ describe('docked feed: the local camera', () => {
 })
 
 describe('docked feed: the desk camera after a page load', () => {
-  it.each(['prompt', 'denied', 'unsupported'])(
-    'with permission %s, asks for the camera only after a tap',
-    async (state) => {
-      h.source = 'local'
-      h.processVideoFrame.mockImplementation(() => [])
-      const getUserMedia = vi.fn(async () => ({ getTracks: () => [] }))
-      vi.stubGlobal('navigator', {
-        ...navigator,
-        mediaDevices: { getUserMedia },
-        permissions:
-          state === 'unsupported'
-            ? undefined
-            : { query: async () => ({ state }) },
-      })
-      await open(places[0].ui(4))
-      await act(async () => {})
-      expect(getUserMedia).not.toHaveBeenCalled()
-      const start = document.querySelector('[data-action="start-desk-camera"]')
-      expect(start).not.toBeNull()
-      expect(
-        document.querySelector('[data-component="docked-vision-feed"]')?.getAttribute(
-          'data-kid-state'
-        )
-      ).toBe('tap')
+  it.each([
+    'prompt',
+    'denied',
+    'unsupported',
+  ])('with permission %s, asks for the camera only after a tap', async (state) => {
+    h.source = 'local'
+    h.processVideoFrame.mockImplementation(() => [])
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [] }))
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      mediaDevices: { getUserMedia },
+      permissions: state === 'unsupported' ? undefined : { query: async () => ({ state }) },
+    })
+    await open(places[0].ui(4))
+    await act(async () => {})
+    expect(getUserMedia).not.toHaveBeenCalled()
+    const start = document.querySelector('[data-action="start-desk-camera"]')
+    expect(start).not.toBeNull()
+    expect(
+      document
+        .querySelector('[data-component="docked-vision-feed"]')
+        ?.getAttribute('data-kid-state')
+    ).toBe('tap')
 
-      await act(async () => {
-        fireEvent.click(start!)
-      })
-      expect(getUserMedia).toHaveBeenCalledTimes(1)
-    }
-  )
+    await act(async () => {
+      fireEvent.click(start!)
+    })
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('setup screen without a trained reader', () => {

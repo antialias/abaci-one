@@ -33,26 +33,28 @@ describe('deskDockState', () => {
     expect(deskDockState({ needsTap: false, modelLoaded: false, calibrated: true })).toBe(
       'no-model'
     )
-    expect(deskDockState({ needsTap: false, modelLoaded: true, calibrated: false })).toBe(
-      'looking'
-    )
+    expect(deskDockState({ needsTap: false, modelLoaded: true, calibrated: false })).toBe('looking')
     expect(deskDockState({ needsTap: false, modelLoaded: true, calibrated: true })).toBe('reading')
   })
 })
 
 describe('DockKidPicture', () => {
-  it.each<DockKidState>(['waiting', 'asleep', 'no-model', 'looking', 'reading', 'tap'])(
-    '%s is a picture with a label, and its words are small',
-    (state) => {
-      const { container } = render(<DockKidPicture state={state} />)
-      const picture = container.querySelector('[data-kid-state]')!
-      expect(picture.getAttribute('data-kid-state')).toBe(state)
-      expect(picture.getAttribute('role')).toBe('img')
-      expect(picture.getAttribute('aria-label')).toBeTruthy()
-      // The first thing shown is an emoji picture, not a word
-      const icon = picture.firstElementChild!.textContent!
-      expect(icon).toMatch(/\p{Extended_Pictographic}/u)
-      expect(icon).not.toMatch(/[A-Za-z]/)
-    }
-  )
+  it.each<DockKidState>([
+    'waiting',
+    'asleep',
+    'no-model',
+    'looking',
+    'reading',
+    'tap',
+  ])('%s is a picture with a label, and its words are small', (state) => {
+    const { container } = render(<DockKidPicture state={state} />)
+    const picture = container.querySelector('[data-kid-state]')!
+    expect(picture.getAttribute('data-kid-state')).toBe(state)
+    expect(picture.getAttribute('role')).toBe('img')
+    expect(picture.getAttribute('aria-label')).toBeTruthy()
+    // The first thing shown is an emoji picture, not a word
+    const icon = picture.firstElementChild!.textContent!
+    expect(icon).toMatch(/\p{Extended_Pictographic}/u)
+    expect(icon).not.toMatch(/[A-Za-z]/)
+  })
 })

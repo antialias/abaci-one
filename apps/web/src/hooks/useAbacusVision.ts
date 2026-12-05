@@ -52,7 +52,11 @@ export interface UseAbacusVisionOptions {
  * ```
  */
 export function useAbacusVision(options: UseAbacusVisionOptions = {}): UseAbacusVisionReturn {
-  const { columnCount = DEFAULT_ABACUS_COLUMNS, onValueDetected, initialCalibrationMode = 'auto' } = options
+  const {
+    columnCount = DEFAULT_ABACUS_COLUMNS,
+    onValueDetected,
+    initialCalibrationMode = 'auto',
+  } = options
 
   // State
   const [isEnabled, setIsEnabled] = useState(false)

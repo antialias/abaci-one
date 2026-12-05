@@ -265,18 +265,19 @@ describe('reading the pointer on NFS', () => {
     await expect(readActiveModel('column-classifier')).rejects.toMatchObject({ code: 'ESTALE' })
   })
 
-  it.each(['EIO', 'EACCES', 'EMFILE'])(
-    'throws (not "none") when reading the pointer fails with %s',
-    async (code) => {
-      makeModel('column-classifier', 'm1')
-      await activateModel(cc('m1'))
-      const spy = vi.spyOn(fsPromises, 'readFile').mockImplementationOnce(async () => {
-        throw Object.assign(new Error(code), { code })
-      })
-      await expect(readActiveModel('column-classifier')).rejects.toMatchObject({ code })
-      expect(spy).toHaveBeenCalledTimes(1)
-    }
-  )
+  it.each([
+    'EIO',
+    'EACCES',
+    'EMFILE',
+  ])('throws (not "none") when reading the pointer fails with %s', async (code) => {
+    makeModel('column-classifier', 'm1')
+    await activateModel(cc('m1'))
+    const spy = vi.spyOn(fsPromises, 'readFile').mockImplementationOnce(async () => {
+      throw Object.assign(new Error(code), { code })
+    })
+    await expect(readActiveModel('column-classifier')).rejects.toMatchObject({ code })
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
 
   it('throws (not "none") when checking the model folder fails transiently', async () => {
     makeModel('column-classifier', 'm1')

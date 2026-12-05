@@ -350,7 +350,8 @@ describe('DockedVisionFeed: what the kid sees, without words', () => {
     vi.unstubAllGlobals()
   })
 
-  const picture = () => document.querySelector('[data-element="kid-state-overlay"] [data-kid-state]')
+  const picture = () =>
+    document.querySelector('[data-element="kid-state-overlay"] [data-kid-state]')
 
   it('reading: no picture over the feed', () => {
     const next = mount(cropped('abacus-0', 800))
