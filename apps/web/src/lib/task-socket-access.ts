@@ -28,8 +28,11 @@ const WORKSHOP_TASKS = new Set(['flowchart-generate', 'flowchart-refine'])
 /** Task types whose input names the worksheet's player. */
 const WORKSHEET_TASKS = new Set(['worksheet-parse', 'worksheet-reparse'])
 
-/** Whether a signed-in viewer is an admin (`requireAdmin`'s rule). */
-async function isAdminViewer(viewer: SocketViewer | undefined): Promise<boolean> {
+/**
+ * Whether a signed-in viewer is an admin (`requireAdmin`'s rule). The
+ * remote-camera subscribe asks it too.
+ */
+export async function isAdminViewer(viewer: SocketViewer | undefined): Promise<boolean> {
   if (viewer?.kind !== 'user') return false
   const user = await db.query.users.findFirst({
     where: eq(schema.users.id, viewer.userId),

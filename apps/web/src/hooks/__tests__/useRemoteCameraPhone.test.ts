@@ -173,6 +173,84 @@ describe('useRemoteCameraPhone', () => {
     })
   })
 
+  describe('the phone token (from the QR fragment)', () => {
+    const handler = (event: string) =>
+      mockSocket.on.mock.calls.filter((call) => call[0] === event).at(-1)?.[1]
+    const joins = () =>
+      mockSocket.emit.mock.calls.filter((call) => call[0] === 'remote-camera:join').map((c) => c[1])
+
+    function connected(token?: string | null) {
+      const rendered = renderHook(() => useRemoteCameraPhone())
+      act(() => {
+        handler('connect')()
+      })
+      act(() => {
+        rendered.result.current.connect('token-session', token)
+      })
+      return rendered
+    }
+
+    it('goes on the first join', () => {
+      connected('tok-1')
+      expect(joins()).toEqual([{ sessionId: 'token-session', phoneToken: 'tok-1' }])
+    })
+
+    it('goes on the rejoin after the socket reconnects', () => {
+      connected('tok-1')
+      mockSocket.emit.mockClear()
+      act(() => {
+        handler('connect')()
+      })
+      expect(joins()).toEqual([{ sessionId: 'token-session', phoneToken: 'tok-1' }])
+    })
+
+    it('goes on the rejoin when the page is shown again', () => {
+      connected('tok-1')
+      mockSocket.emit.mockClear()
+      const state = vi.spyOn(document, 'visibilityState', 'get')
+      state.mockReturnValue('hidden')
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      state.mockReturnValue('visible')
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      expect(mockSocket.emit).toHaveBeenCalledWith('remote-camera:leave', {
+        sessionId: 'token-session',
+      })
+      expect(joins()).toEqual([{ sessionId: 'token-session', phoneToken: 'tok-1' }])
+    })
+
+    it('a pairing from before tokens joins with none', () => {
+      connected(null)
+      expect(joins()).toEqual([{ sessionId: 'token-session' }])
+    })
+
+    it('a refusal says so and stops the rejoins', () => {
+      const { result } = connected('wrong')
+      act(() => {
+        handler('remote-camera:error')({ error: 'Invalid or expired session', code: 'refused' })
+      })
+      expect(result.current.isRefused).toBe(true)
+      expect(result.current.isConnected).toBe(false)
+
+      mockSocket.emit.mockClear()
+      act(() => {
+        handler('connect')()
+      })
+      expect(joins()).toEqual([])
+    })
+
+    it('another error is not a refusal', () => {
+      const { result } = connected('tok-1')
+      act(() => {
+        handler('remote-camera:error')({ error: 'Failed to join session' })
+      })
+      expect(result.current.isRefused).toBe(false)
+    })
+  })
+
   describe('socket disconnect handling', () => {
     it('should not clear session on temporary disconnect', () => {
       const { result } = renderHook(() => useRemoteCameraPhone())

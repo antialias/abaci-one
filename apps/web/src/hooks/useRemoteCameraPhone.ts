@@ -47,6 +47,14 @@ interface UseRemoteCameraPhoneOptions {
  */
 const ABACUS_ASPECT_RATIO = 4 / 3
 
+/**
+ * A join's payload: the pairing, and its phone token when it has one (a pairing from before
+ * tokens has none)
+ */
+function joinPayload(sessionId: string, phoneToken: string | null) {
+  return phoneToken ? { sessionId, phoneToken } : { sessionId }
+}
+
 interface UseRemoteCameraPhoneReturn {
   /** Whether connected to the session */
   isConnected: boolean
@@ -56,8 +64,10 @@ interface UseRemoteCameraPhoneReturn {
   frameMode: FrameMode
   /** Error message if any */
   error: string | null
-  /** Connect to a session */
-  connect: (sessionId: string) => void
+  /** The server refused this phone the pairing (no or a wrong phone token): scan the QR again */
+  isRefused: boolean
+  /** Connect to a session, with its phone token (from the QR's fragment) when it has one */
+  connect: (sessionId: string, phoneToken?: string | null) => void
   /** Disconnect from session */
   disconnect: () => void
   /** Start sending frames */
@@ -120,6 +130,7 @@ export function useRemoteCameraPhone(
   const [isConnected, setIsConnected] = useState(false)
   const [isSending, setIsSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [isRefused, setIsRefused] = useState(false)
   const [opencvReady, setOpencvReady] = useState(false)
   const [frameMode, setFrameModeState] = useState<FrameMode>('raw')
 
@@ -129,6 +140,9 @@ export function useRemoteCameraPhone(
   const isConnectedRef = useRef(false)
   const opencvReadyRef = useRef(false)
   const sessionIdRef = useRef<string | null>(null)
+  // The pairing's phone token: sent on every join (the first, a socket's rejoin, a visibility
+  // rejoin)
+  const phoneTokenRef = useRef<string | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const animationFrameRef = useRef<number | null>(null)
   const lastFrameTimeRef = useRef(0)
@@ -173,7 +187,7 @@ export function useRemoteCameraPhone(
           '[RemoteCameraPhone] Auto-reconnecting to session after socket reconnect:',
           sessionId
         )
-        socketInstance.emit('remote-camera:join', { sessionId })
+        socketInstance.emit('remote-camera:join', joinPayload(sessionId, phoneTokenRef.current))
         setIsConnected(true)
         isConnectedRef.current = true
       }
@@ -212,7 +226,7 @@ export function useRemoteCameraPhone(
       if (document.visibilityState === 'hidden') {
         socket.emit('remote-camera:leave', { sessionId })
       } else if (document.visibilityState === 'visible') {
-        socket.emit('remote-camera:join', { sessionId })
+        socket.emit('remote-camera:join', joinPayload(sessionId, phoneTokenRef.current))
       }
     }
     document.addEventListener('visibilitychange', onVisibility)
@@ -236,10 +250,16 @@ export function useRemoteCameraPhone(
     const socket = socketRef.current
     if (!socket) return
 
-    const handleError = ({ error: errorMsg }: { error: string }) => {
+    const handleError = ({ error: errorMsg, code }: { error: string; code?: string }) => {
       setError(errorMsg)
       setIsConnected(false)
       isConnectedRef.current = false
+      if (code === 'refused') {
+        // Refused: no rejoins (on reconnect or visibility) until a new connect
+        sessionIdRef.current = null
+        phoneTokenRef.current = null
+        setIsRefused(true)
+      }
     }
 
     // Handle mode change from desktop
@@ -363,7 +383,7 @@ export function useRemoteCameraPhone(
     animationFrameRef.current = requestAnimationFrame(captureFrame)
   }, [targetFps, captureRawFrame, rawWidth])
 
-  const connect = useCallback((sessionId: string) => {
+  const connect = useCallback((sessionId: string, phoneToken?: string | null) => {
     const socket = socketRef.current
     console.log(
       '[RemoteCameraPhone] Connecting to session:',
@@ -377,7 +397,9 @@ export function useRemoteCameraPhone(
     // Save session ID FIRST, so auto-connect handler can use it
     // even if socket isn't connected yet
     sessionIdRef.current = sessionId
+    phoneTokenRef.current = phoneToken ?? null
     setError(null)
+    setIsRefused(false)
 
     // Use ref instead of state to avoid callback recreation on socket state changes.
     // This prevents reconnection loops when connection is flaky.
@@ -388,7 +410,7 @@ export function useRemoteCameraPhone(
     }
 
     console.log('[RemoteCameraPhone] Emitting remote-camera:join')
-    socket.emit('remote-camera:join', { sessionId })
+    socket.emit('remote-camera:join', joinPayload(sessionId, phoneTokenRef.current))
     setIsConnected(true)
     isConnectedRef.current = true
   }, [])
@@ -406,6 +428,7 @@ export function useRemoteCameraPhone(
 
     socket.emit('remote-camera:leave', { sessionId: sessionIdRef.current })
     sessionIdRef.current = null
+    phoneTokenRef.current = null
     setIsConnected(false)
     isConnectedRef.current = false
     videoRef.current = null
@@ -545,6 +568,7 @@ export function useRemoteCameraPhone(
     isSending,
     frameMode,
     error,
+    isRefused,
     connect,
     disconnect,
     startSending,

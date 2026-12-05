@@ -6,6 +6,7 @@ import { VisionCameraFeed } from '@/components/vision/VisionCameraFeed'
 import { usePhoneCamera } from '@/hooks/usePhoneCamera'
 import { type SlotCut, useRemoteCameraPhone } from '@/hooks/useRemoteCameraPhone'
 import { useScreenWakeLock } from '@/hooks/useScreenWakeLock'
+import { PHONE_TOKEN_HEADER, phoneTokenFromHash } from '@/lib/remote-camera/phone-token'
 import {
   type CountHold,
   type Counted,
@@ -87,6 +88,7 @@ export default function RemoteCameraPage() {
     isSending,
     frameMode,
     error: connectionError,
+    isRefused,
     connect,
     disconnect,
     startSending,
@@ -151,14 +153,21 @@ export default function RemoteCameraPage() {
     stopCameraRef.current = stopCamera
   }, [stopSending, disconnect, stopCamera])
 
+  // The pairing's phone token, from the QR's fragment (never sent in a URL to the server)
+  const phoneTokenRef = useRef<string | null>(null)
+
   // Validate session on mount
   useEffect(() => {
     async function validateSession() {
       try {
-        const response = await fetch(`/api/remote-camera?sessionId=${sessionId}`)
+        phoneTokenRef.current = phoneTokenFromHash(window.location.hash)
+        const response = await fetch(`/api/remote-camera?sessionId=${sessionId}`, {
+          headers: phoneTokenRef.current ? { [PHONE_TOKEN_HEADER]: phoneTokenRef.current } : {},
+        })
         if (response.ok) {
           setSessionStatus('connected')
-        } else if (response.status === 404) {
+        } else if (response.status === 404 || response.status === 403) {
+          // Gone, or not this phone's (no or a wrong token): scan the QR again
           setSessionStatus('expired')
           setSessionError('Session not found or expired')
         } else {
@@ -178,10 +187,20 @@ export default function RemoteCameraPage() {
 
   // Connect to session when validated
   useEffect(() => {
-    if (sessionStatus === 'connected' && !isConnected) {
-      connect(sessionId)
+    if (sessionStatus === 'connected' && !isConnected && !isRefused) {
+      connect(sessionId, phoneTokenRef.current)
     }
-  }, [sessionStatus, isConnected, sessionId, connect])
+  }, [sessionStatus, isConnected, isRefused, sessionId, connect])
+
+  // The server refused the join (no or a wrong token): scan the QR again, the camera off
+  useEffect(() => {
+    if (isRefused) {
+      stopSendingRef.current()
+      stopCameraRef.current()
+      setSessionStatus('expired')
+      setSessionError('Session not found or expired')
+    }
+  }, [isRefused])
 
   // Request camera when connected. Once only: after a failure (a permission denial above all) it
   // is not asked again by itself, which would loop on getUserMedia; the retry button asks again.

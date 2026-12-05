@@ -35,6 +35,7 @@ const redis = {
 vi.mock('../../redis', () => ({ getRedisClient: () => redis }))
 
 const {
+  adoptRemoteCameraSession,
   createRemoteCameraSession,
   getRemoteCameraSession,
   markPhoneConnected,
@@ -128,5 +129,25 @@ describe('remote camera sessions on Redis', () => {
     vi.setSystemTime(t0 + 60 * 60 * 1000)
     await markPhoneDisconnected(session.id)
     expect(store.get(key(session.id))?.ttl).toBe(DAY_S - 60 * 60)
+  })
+
+  it('stores the maker and the phone token, and an adoption is a compare-and-set', async () => {
+    const made = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+    expect(made.phoneToken).toBeTruthy()
+    expect(JSON.parse(store.get(key(made.id))!.value)).toMatchObject({
+      createdBy: 'parent-a',
+      phoneToken: made.phoneToken,
+    })
+
+    // Two screens subscribe to an old pairing at once: the one whose write lands first adopts it
+    const old = await createRemoteCameraSession()
+    const read = redis.get.getMockImplementation()!
+    redis.get.mockImplementationOnce(async (k: string) => {
+      const before = await read(k)
+      expect(await adoptRemoteCameraSession(old.id, 'parent-b')).toBe('adopted')
+      return before
+    })
+    expect(await adoptRemoteCameraSession(old.id, 'parent-a')).toBe('other')
+    expect((await getRemoteCameraSession(old.id))?.createdBy).toBe('parent-b')
   })
 })

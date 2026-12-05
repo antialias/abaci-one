@@ -8,6 +8,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  adoptRemoteCameraSession,
   createRemoteCameraSession,
   getRemoteCameraSession,
   FRAME_RENEW_INTERVAL_MS,
@@ -64,6 +65,73 @@ describe('Remote Camera Session Manager', () => {
       const session2 = await createRemoteCameraSession()
 
       expect(session1.id).not.toBe(session2.id)
+    })
+  })
+
+  describe('who made it, and the phone token', () => {
+    it('records its maker and, when asked, a new random phone token', async () => {
+      const a = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+      const b = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+
+      expect(a.createdBy).toBe('parent-a')
+      expect(a.phoneToken).toMatch(/^[A-Za-z0-9_-]{43}$/)
+      expect(b.phoneToken).not.toBe(a.phoneToken)
+      expect(await getRemoteCameraSession(a.id)).toMatchObject({
+        createdBy: 'parent-a',
+        phoneToken: a.phoneToken,
+      })
+    })
+
+    it("not asked (a kid's screen from before the token), it has no token, but keeps its maker", async () => {
+      const session = await createRemoteCameraSession({ createdBy: 'parent-a' })
+      expect(session.createdBy).toBe('parent-a')
+      expect(session).not.toHaveProperty('phoneToken')
+      expect(await getRemoteCameraSession(session.id)).not.toHaveProperty('phoneToken')
+    })
+
+    it('a pairing made with no viewer names no maker (its first subscriber adopts it)', async () => {
+      const session = await createRemoteCameraSession({ phoneToken: true })
+      expect(session.createdBy).toBeUndefined()
+      expect(session.phoneToken).toBeTruthy()
+    })
+
+    it('never logs the token', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const session = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+      expect(session.phoneToken).toBeTruthy()
+      expect(JSON.stringify(log.mock.calls)).not.toContain(session.phoneToken)
+    })
+  })
+
+  describe('adoption (a pairing from before its maker was kept)', () => {
+    it('the first subscriber adopts it; it is then theirs, and not another’s', async () => {
+      const session = await createRemoteCameraSession()
+
+      expect(await adoptRemoteCameraSession(session.id, 'parent-a')).toBe('adopted')
+      expect((await getRemoteCameraSession(session.id))?.createdBy).toBe('parent-a')
+      expect(await adoptRemoteCameraSession(session.id, 'parent-a')).toBe('owner')
+      expect(await adoptRemoteCameraSession(session.id, 'parent-b')).toBe('other')
+      expect((await getRemoteCameraSession(session.id))?.createdBy).toBe('parent-a')
+    })
+
+    it('a pairing with a maker is not adopted', async () => {
+      const session = await createRemoteCameraSession({ createdBy: 'parent-a' })
+      expect(await adoptRemoteCameraSession(session.id, 'parent-b')).toBe('other')
+      expect(await adoptRemoteCameraSession(session.id, 'parent-a')).toBe('owner')
+    })
+
+    it('a pairing that is gone is not adopted', async () => {
+      expect(await adoptRemoteCameraSession('no-such-pairing', 'parent-a')).toBe('gone')
+    })
+
+    it('is not activity: the expiry stays', async () => {
+      const now = new Date('2026-12-05T10:00:00Z')
+      vi.setSystemTime(now)
+      const session = await createRemoteCameraSession()
+      vi.setSystemTime(new Date(now.getTime() + 5 * MINUTE_MS))
+      await adoptRemoteCameraSession(session.id, 'parent-a')
+      const stored = await getRemoteCameraSession(session.id)
+      expect(new Date(stored!.expiresAt).getTime()).toBe(now.getTime() + DAY_MS)
     })
   })
 

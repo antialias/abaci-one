@@ -550,12 +550,12 @@ describe('PR 2: the rooms and relays that had no check', () => {
       })
 
       // The phone: a signed-out browser with its middleware guest cookie, and the token
-      const camera = await createRemoteCameraSession()
+      const camera = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
       const phone = await client(`${GUEST_COOKIE_NAME}=${await createGuestToken('phone-sid')}`)
       const connected = next(kid, 'remote-camera:connected', 5000)
       kid.emit('remote-camera:subscribe', { sessionId: camera.id })
       await joined(kid, `remote-camera:${camera.id}`)
-      phone.emit('remote-camera:join', { sessionId: camera.id })
+      phone.emit('remote-camera:join', { sessionId: camera.id, phoneToken: camera.phoneToken })
       expect(await connected).toMatchObject({ phoneConnected: true })
 
       const frame = next(kid, 'remote-camera:frame', 5000)
@@ -651,13 +651,13 @@ describe('PR 2: the rooms and relays that had no check', () => {
     })
 
     it('a phone that left (its screen hidden) and joins again is back in the room, connected', async () => {
-      const camera = await createRemoteCameraSession()
+      const camera = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
       const kid = await client(await cookieFor('parent-a'))
       kid.emit('remote-camera:subscribe', { sessionId: camera.id })
       await joined(kid, `remote-camera:${camera.id}`)
       const phone = await client(await phoneCookie())
       const connected = next(kid, 'remote-camera:connected', 5000)
-      phone.emit('remote-camera:join', { sessionId: camera.id })
+      phone.emit('remote-camera:join', { sessionId: camera.id, phoneToken: camera.phoneToken })
       expect(await connected).toMatchObject({ phoneConnected: true })
 
       const gone = next(kid, 'remote-camera:disconnected', 5000)
@@ -667,7 +667,7 @@ describe('PR 2: the rooms and relays that had no check', () => {
       expect((await getRemoteCameraSession(camera.id))?.phoneConnected).toBe(false)
 
       const back = next(kid, 'remote-camera:connected', 5000)
-      phone.emit('remote-camera:join', { sessionId: camera.id })
+      phone.emit('remote-camera:join', { sessionId: camera.id, phoneToken: camera.phoneToken })
       expect(await back).toMatchObject({ phoneConnected: true })
       await joined(phone, `remote-camera:${camera.id}`)
       expect((await getRemoteCameraSession(camera.id))?.phoneConnected).toBe(true)
@@ -677,7 +677,7 @@ describe('PR 2: the rooms and relays that had no check', () => {
     })
 
     it("the kid's screen subscribing renews the pairing's expiry", async () => {
-      const camera = await createRemoteCameraSession()
+      const camera = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
       // In memory (no Redis here) the stored session is this object: bring its end close
       const stored = (await getRemoteCameraSession(camera.id))!
       const soon = Date.now() + 60 * 60 * 1000
@@ -691,18 +691,24 @@ describe('PR 2: the rooms and relays that had no check', () => {
     })
 
     it('an old socket of the phone closing late does not mark the streaming phone gone', async () => {
-      const camera = await createRemoteCameraSession()
+      const camera = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
       const kid = await client(await cookieFor('parent-a'))
       kid.emit('remote-camera:subscribe', { sessionId: camera.id })
       await joined(kid, `remote-camera:${camera.id}`)
       const gone = collect(kid, 'remote-camera:disconnected')
 
       const oldPhone = await client(await phoneCookie())
-      oldPhone.emit('remote-camera:join', { sessionId: camera.id })
+      oldPhone.emit('remote-camera:join', {
+        sessionId: camera.id,
+        phoneToken: camera.phoneToken,
+      })
       await joined(oldPhone, `remote-camera:${camera.id}`)
       // The phone reconnects on a new socket before the old one is closed
       const newPhone = await client(await phoneCookie())
-      newPhone.emit('remote-camera:join', { sessionId: camera.id })
+      newPhone.emit('remote-camera:join', {
+        sessionId: camera.id,
+        phoneToken: camera.phoneToken,
+      })
       await joined(newPhone, `remote-camera:${camera.id}`)
 
       const oldId = oldPhone.id
@@ -726,12 +732,12 @@ describe('PR 2: the rooms and relays that had no check', () => {
       expect(gone).toHaveLength(1)
     })
     it("the kid's screen hears the phone go even when marking it gone fails", async () => {
-      const camera = await createRemoteCameraSession()
+      const camera = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
       const kid = await client(await cookieFor('parent-a'))
       kid.emit('remote-camera:subscribe', { sessionId: camera.id })
       await joined(kid, `remote-camera:${camera.id}`)
       const phone = await client(await phoneCookie())
-      phone.emit('remote-camera:join', { sessionId: camera.id })
+      phone.emit('remote-camera:join', { sessionId: camera.id, phoneToken: camera.phoneToken })
       await joined(phone, `remote-camera:${camera.id}`)
 
       vi.mocked(markPhoneDisconnected).mockRejectedValueOnce(new Error('redis down'))
@@ -740,6 +746,284 @@ describe('PR 2: the rooms and relays that had no check', () => {
       phone.disconnect()
       expect(await gone).toMatchObject({ phoneConnected: false })
       errors.mockRestore()
+    })
+  })
+
+  describe('remote-camera:*: the maker or an admin watches and steers; the phone needs its token', () => {
+    const REFUSED = { error: 'Invalid or expired session', code: 'refused' }
+    const phoneCookie = async () => `${GUEST_COOKIE_NAME}=${await createGuestToken('phone-sid')}`
+    const frame = (sessionId: string, imageData: string) => ({
+      sessionId,
+      imageData,
+      timestamp: Date.now(),
+      mode: 'cropped',
+    })
+    /** A screen that subscribes: admitted (joined the room) or refused (the error) */
+    async function subscribes(cookie: string | undefined, sessionId: string) {
+      const sock = await client(cookie)
+      const refused = next(sock, 'remote-camera:error', 5000)
+      const status = next(sock, 'remote-camera:status', 5000)
+      sock.emit('remote-camera:subscribe', { sessionId })
+      const answer = await Promise.race([refused.then((e) => ({ e })), status.then((s) => ({ s }))])
+      return { sock, answer }
+    }
+    /** A phone that joins: admitted (connected) or refused (the error) */
+    async function joins(sessionId: string, phoneToken?: unknown) {
+      const sock = await client(await phoneCookie())
+      const refused = next(sock, 'remote-camera:error', 5000)
+      sock.emit(
+        'remote-camera:join',
+        phoneToken === undefined ? { sessionId } : { sessionId, phoneToken }
+      )
+      const admitted = joined(sock, `remote-camera:${sessionId}`).then(() => 'joined' as const)
+      const answer = await Promise.race([refused, admitted])
+      return { sock, answer }
+    }
+
+    it('the maker and an admin subscribe; a stranger, an anonymous socket and a missing pairing are refused alike', async () => {
+      const camera = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+
+      for (const id of ['parent-a', 'admin']) {
+        const { sock, answer } = await subscribes(await cookieFor(id), camera.id)
+        expect(answer).toEqual({ s: { phoneConnected: false } })
+        expect((await roomsOf(sock)).has(`remote-camera:${camera.id}`)).toBe(true)
+      }
+      for (const cookie of [await cookieFor('stranger'), undefined]) {
+        const { sock, answer } = await subscribes(cookie, camera.id)
+        expect(answer).toEqual({ e: REFUSED })
+        expect((await roomsOf(sock)).has(`remote-camera:${camera.id}`)).toBe(false)
+      }
+      expect((await subscribes(await cookieFor('parent-a'), 'no-such-pairing')).answer).toEqual({
+        e: REFUSED,
+      })
+      // Refusals change nothing
+      expect((await getRemoteCameraSession(camera.id))?.createdBy).toBe('parent-a')
+    })
+
+    it('a guest that made the pairing subscribes with its guest cookie', async () => {
+      const guestCookie = `${GUEST_COOKIE_NAME}=${await createGuestToken('kid-screen-sid')}`
+      // The guest's users row, as the creation route's getUserId() makes it
+      const probe = await client(guestCookie)
+      probe.disconnect()
+      const guest = await eph.db.query.users.findFirst({
+        where: (u, { eq }) => eq(u.guestId, 'kid-screen-sid'),
+      })
+      expect(guest).toBeTruthy()
+      const camera = await createRemoteCameraSession({ createdBy: guest!.id, phoneToken: true })
+
+      expect((await subscribes(guestCookie, camera.id)).answer).toEqual({
+        s: { phoneConnected: false },
+      })
+      expect((await subscribes(await phoneCookie(), camera.id)).answer).toEqual({ e: REFUSED })
+    })
+
+    it('the phone joins with the token; without one, or with a wrong one, it is refused', async () => {
+      const camera = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+
+      for (const token of [undefined, '', 'wrong', `${camera.phoneToken}x`, 42]) {
+        const { sock, answer } = await joins(camera.id, token)
+        expect(answer).toEqual(REFUSED)
+        expect((await roomsOf(sock)).has(`remote-camera:${camera.id}`)).toBe(false)
+      }
+      expect((await getRemoteCameraSession(camera.id))?.phoneConnected).toBe(false)
+
+      expect((await joins(camera.id, camera.phoneToken)).answer).toBe('joined')
+      expect((await getRemoteCameraSession(camera.id))?.phoneConnected).toBe(true)
+      expect((await joins('no-such-pairing', camera.phoneToken)).answer).toEqual(REFUSED)
+    })
+
+    it('an old pairing (no maker, no token): the phone joins without one; the first screen adopts it, and a second account is refused', async () => {
+      const camera = await createRemoteCameraSession()
+      // In memory (no Redis here) the stored session is this object: make it a pre-deploy one
+      const stored = (await getRemoteCameraSession(camera.id))!
+      delete stored.createdBy
+      delete stored.phoneToken
+
+      const { sock: phone, answer } = await joins(camera.id)
+      expect(answer).toBe('joined')
+
+      const { sock: kid, answer: kidAnswer } = await subscribes(
+        await cookieFor('parent-a'),
+        camera.id
+      )
+      expect(kidAnswer).toEqual({ s: { phoneConnected: true } })
+      expect((await getRemoteCameraSession(camera.id))?.createdBy).toBe('parent-a')
+
+      // Its frames reach the screen that adopted it
+      const relayed = next(kid, 'remote-camera:frame', 5000)
+      phone.emit('remote-camera:frame', frame(camera.id, 'data:image/jpeg;base64,OLD'))
+      expect(await relayed).toMatchObject({ imageData: 'data:image/jpeg;base64,OLD' })
+
+      // The same account again (a reload) is admitted; another account is not; an admin is
+      expect((await subscribes(await cookieFor('parent-a'), camera.id)).answer).toMatchObject({
+        s: {},
+      })
+      expect((await subscribes(await cookieFor('parent-b'), camera.id)).answer).toEqual({
+        e: REFUSED,
+      })
+      expect((await subscribes(await cookieFor('admin'), camera.id)).answer).toMatchObject({
+        s: {},
+      })
+      // An anonymous socket adopts nothing
+      const other = await createRemoteCameraSession()
+      delete (await getRemoteCameraSession(other.id))!.createdBy
+      expect((await subscribes(undefined, other.id)).answer).toEqual({ e: REFUSED })
+      expect((await getRemoteCameraSession(other.id))?.createdBy).toBeUndefined()
+    })
+
+    it("a kid's screen from before the token: its pairing has a maker and no token; the phone joins without one and the maker sees its frames", async () => {
+      // What the creation route makes from a POST without { phoneToken: true }
+      const camera = await createRemoteCameraSession({ createdBy: 'parent-a' })
+      expect(camera.phoneToken).toBeUndefined()
+
+      // Its QR has no fragment, so the phone joins with no token
+      const { sock: phone, answer } = await joins(camera.id)
+      expect(answer).toBe('joined')
+      const { sock: kid, answer: kidAnswer } = await subscribes(
+        await cookieFor('parent-a'),
+        camera.id
+      )
+      expect(kidAnswer).toEqual({ s: { phoneConnected: true } })
+
+      const relayed = next(kid, 'remote-camera:frame', 5000)
+      phone.emit('remote-camera:frame', frame(camera.id, 'data:image/jpeg;base64,PRE'))
+      expect(await relayed).toMatchObject({ imageData: 'data:image/jpeg;base64,PRE' })
+      const mode = next(phone, 'remote-camera:set-mode', 5000)
+      kid.emit('remote-camera:set-mode', { sessionId: camera.id, mode: 'raw' })
+      expect(await mode).toEqual({ mode: 'raw' })
+
+      // It has a maker, so nobody else adopts it
+      expect((await subscribes(await cookieFor('stranger'), camera.id)).answer).toEqual({
+        e: REFUSED,
+      })
+      expect((await getRemoteCameraSession(camera.id))?.createdBy).toBe('parent-a')
+    })
+
+    it("frames and torch state only from the phone's socket; set-mode and set-torch only from a subscriber", async () => {
+      const camera = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+      const { sock: kid } = await subscribes(await cookieFor('parent-a'), camera.id)
+      const { sock: phone } = await joins(camera.id, camera.phoneToken)
+      // A relay never comes back to its sender (socket.to), so each forgery is
+      // watched for on the other side: the phone for the kid's, and the other way.
+      const kidFrames = collect(kid, 'remote-camera:frame')
+      const kidTorch = collect(kid, 'remote-camera:torch-state')
+      const kidModes = collect(kid, 'remote-camera:set-mode')
+      const kidTorchCommands = collect(kid, 'remote-camera:set-torch')
+      const phoneFrames = collect(phone, 'remote-camera:frame')
+      const phoneTorchStates = collect(phone, 'remote-camera:torch-state')
+      const phoneModes = collect(phone, 'remote-camera:set-mode')
+      const phoneTorch = collect(phone, 'remote-camera:set-torch')
+
+      // The subscriber's frames and the phone's commands are not theirs to send
+      kid.emit('remote-camera:frame', frame(camera.id, 'data:image/jpeg;base64,KID'))
+      kid.emit('remote-camera:torch-state', {
+        sessionId: camera.id,
+        isTorchOn: true,
+        isTorchAvailable: true,
+      })
+      phone.emit('remote-camera:set-mode', { sessionId: camera.id, mode: 'raw' })
+      phone.emit('remote-camera:set-torch', { sessionId: camera.id, on: true })
+      await settled(kid)
+      await settled(phone)
+      expect(phoneFrames).toEqual([])
+      expect(phoneTorchStates).toEqual([])
+      expect(kidModes).toEqual([])
+      expect(kidTorchCommands).toEqual([])
+
+      // Nor a stranger's that knows the pairing id, without subscribing or joining
+      const stranger = await client(await cookieFor('stranger'))
+      stranger.emit('remote-camera:frame', frame(camera.id, 'data:image/jpeg;base64,FAKE'))
+      stranger.emit('remote-camera:torch-state', {
+        sessionId: camera.id,
+        isTorchOn: true,
+        isTorchAvailable: true,
+      })
+      stranger.emit('remote-camera:set-mode', { sessionId: camera.id, mode: 'raw' })
+      stranger.emit('remote-camera:set-torch', { sessionId: camera.id, on: true })
+      await settled(stranger)
+      await settled(kid)
+      await settled(phone)
+      for (const heard of [
+        kidFrames,
+        kidTorch,
+        kidModes,
+        kidTorchCommands,
+        phoneFrames,
+        phoneTorchStates,
+        phoneModes,
+        phoneTorch,
+      ]) {
+        expect(heard).toEqual([])
+      }
+
+      // The real ones go through
+      const mode = next(phone, 'remote-camera:set-mode', 5000)
+      kid.emit('remote-camera:set-mode', { sessionId: camera.id, mode: 'raw' })
+      expect(await mode).toEqual({ mode: 'raw' })
+      const torch = next(phone, 'remote-camera:set-torch', 5000)
+      kid.emit('remote-camera:set-torch', { sessionId: camera.id, on: true })
+      expect(await torch).toEqual({ on: true })
+      const state = next(kid, 'remote-camera:torch-state', 5000)
+      phone.emit('remote-camera:torch-state', {
+        sessionId: camera.id,
+        isTorchOn: true,
+        isTorchAvailable: true,
+      })
+      expect(await state).toEqual({ isTorchOn: true, isTorchAvailable: true })
+      const relayed = next(kid, 'remote-camera:frame', 5000)
+      phone.emit('remote-camera:frame', frame(camera.id, 'data:image/jpeg;base64,REAL'))
+      expect(await relayed).toMatchObject({ imageData: 'data:image/jpeg;base64,REAL' })
+    })
+
+    it('what a phone or a screen sends right after its join or subscribe is not lost while it is admitted', async () => {
+      const camera = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+      const kid = await client(await cookieFor('parent-a'))
+      const phone = await client(await phoneCookie())
+      const torchStates = collect(kid, 'remote-camera:torch-state')
+
+      // The screen asks for raw frames in the same breath as it subscribes
+      const mode = next(phone, 'remote-camera:set-mode', 5000)
+      phone.emit('remote-camera:join', { sessionId: camera.id, phoneToken: camera.phoneToken })
+      await joined(phone, `remote-camera:${camera.id}`)
+      kid.emit('remote-camera:subscribe', { sessionId: camera.id })
+      kid.emit('remote-camera:set-mode', { sessionId: camera.id, mode: 'raw' })
+      expect(await mode).toEqual({ mode: 'raw' })
+
+      // The phone rejoins (shown again) and reports its torch at once, as the page does
+      phone.emit('remote-camera:leave', { sessionId: camera.id })
+      const state = next(kid, 'remote-camera:torch-state', 5000)
+      phone.emit('remote-camera:join', { sessionId: camera.id, phoneToken: camera.phoneToken })
+      phone.emit('remote-camera:torch-state', {
+        sessionId: camera.id,
+        isTorchOn: false,
+        isTorchAvailable: true,
+      })
+      expect(await state).toEqual({ isTorchOn: false, isTorchAvailable: true })
+      expect(torchStates).toHaveLength(1)
+    })
+
+    it('a screen that left may no longer steer the phone', async () => {
+      const camera = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+      const { sock: kid } = await subscribes(await cookieFor('parent-a'), camera.id)
+      const { sock: phone } = await joins(camera.id, camera.phoneToken)
+      const modes = collect(phone, 'remote-camera:set-mode')
+
+      kid.emit('remote-camera:leave', { sessionId: camera.id })
+      kid.emit('remote-camera:set-mode', { sessionId: camera.id, mode: 'raw' })
+      await settled(kid)
+      await settled(phone)
+      expect(modes).toEqual([])
+    })
+
+    it('no token reaches the server log', async () => {
+      const logs = [vi.spyOn(console, 'log'), vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')]
+      const camera = await createRemoteCameraSession({ createdBy: 'parent-a', phoneToken: true })
+      await subscribes(await cookieFor('parent-a'), camera.id)
+      await joins(camera.id, camera.phoneToken)
+      await joins(camera.id, 'a-wrong-token-to-log')
+      const logged = JSON.stringify(logs.flatMap((l) => l.mock.calls))
+      expect(logged).not.toContain(camera.phoneToken!)
+      expect(logged).not.toContain('a-wrong-token-to-log')
     })
   })
 

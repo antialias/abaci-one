@@ -1,11 +1,14 @@
 'use client'
 
 import { useCallback, useState } from 'react'
+import { phoneUrlFor } from '@/lib/remote-camera/phone-token'
 
 interface RemoteCameraSession {
   sessionId: string
   expiresAt: string
   phoneConnected?: boolean
+  /** The phone's token, for the QR's fragment (absent on a pairing from before tokens) */
+  phoneToken?: string
 }
 
 interface UseRemoteCameraSessionReturn {
@@ -43,6 +46,8 @@ export function useRemoteCameraSession(): UseRemoteCameraSessionReturn {
     try {
       const response = await fetch('/api/remote-camera', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneToken: true }),
       })
 
       if (!response.ok) {
@@ -55,6 +60,7 @@ export function useRemoteCameraSession(): UseRemoteCameraSessionReturn {
         sessionId: data.sessionId,
         expiresAt: data.expiresAt,
         phoneConnected: false,
+        phoneToken: data.phoneToken,
       }
 
       setSession(newSession)
@@ -84,6 +90,7 @@ export function useRemoteCameraSession(): UseRemoteCameraSessionReturn {
           sessionId: data.sessionId,
           expiresAt: data.expiresAt,
           phoneConnected: data.phoneConnected ?? false,
+          phoneToken: data.phoneToken,
         })
         return true
       } else {
@@ -138,7 +145,8 @@ export function useRemoteCameraSession(): UseRemoteCameraSessionReturn {
       }
     }
 
-    return `${baseUrl}/remote-camera/${session.sessionId}`
+    // The token rides in the fragment: never sent to a server, kept by every QR scanner
+    return phoneUrlFor(baseUrl, session.sessionId, session.phoneToken)
   }, [session])
 
   return {

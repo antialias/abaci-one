@@ -37,6 +37,15 @@ import { registerSessionReportPush } from './lib/curriculum/session-report-serve
 import { socketConnections, socketConnectionsTotal } from './lib/metrics'
 import { createRedisClient } from './lib/redis'
 import {
+  isPhoneOf,
+  isViewerOf,
+  mayJoinAsPhone,
+  REMOTE_CAMERA_REFUSAL,
+  subscribeDecision,
+  subscribeNeedsAdminCheck,
+} from './lib/remote-camera/camera-room-access'
+import {
+  adoptRemoteCameraSession,
   getRemoteCameraSession,
   markPhoneConnected,
   markPhoneDisconnected,
@@ -46,7 +55,7 @@ import {
 import { incrementShareViewCount } from './lib/session-share'
 import { resolveSocketViewer } from './lib/socket-identity'
 import { socketViewerId } from './lib/socket-viewer'
-import { mayUseTask } from './lib/task-socket-access'
+import { isAdminViewer, mayUseTask } from './lib/task-socket-access'
 import { frameColumnFields } from './lib/vision/frameColumns'
 import { type PracticeStateInput, type VisionFrame, VisionRecorder } from './lib/vision/recording'
 
@@ -1392,69 +1401,124 @@ export function initializeSocketServer(httpServer: HTTPServer) {
       })
     })
 
-    // Remote Camera: Phone joins a remote camera session
-    socket.on('remote-camera:join', async ({ sessionId }: { sessionId: string }) => {
-      try {
-        const session = await getRemoteCameraSession(sessionId)
-        if (!session) {
-          socket.emit('remote-camera:error', {
-            error: 'Invalid or expired session',
-          })
+    // Remote Camera: who may use a pairing is decided in camera-room-access.ts. A join or
+    // subscribe in flight on this socket is kept here by pairing: a relay sent right after it
+    // (the phone's first torch state, a screen's first set-mode) is handled once it is decided,
+    // in the order sent, instead of being dropped as not yet admitted.
+    const remoteCameraAdmitting = new Map<string, Promise<void>>()
+    const admitRemoteCamera = (sessionId: string, admit: () => Promise<void>) => {
+      const pending = admit().finally(() => {
+        if (remoteCameraAdmitting.get(sessionId) === pending)
+          remoteCameraAdmitting.delete(sessionId)
+      })
+      remoteCameraAdmitting.set(sessionId, pending)
+      return pending
+    }
+    const afterRemoteCameraAdmission = (sessionId: unknown, handle: () => void) => {
+      const pending =
+        typeof sessionId === 'string' ? remoteCameraAdmitting.get(sessionId) : undefined
+      if (pending) pending.then(handle, handle)
+      else handle()
+    }
+
+    // Remote Camera: Phone joins a remote camera session, with the pairing's phone token (from
+    // the QR's fragment); a pairing from before the token is joined without one
+    socket.on(
+      'remote-camera:join',
+      ({ sessionId, phoneToken }: { sessionId: string; phoneToken?: string }) => {
+        if (typeof sessionId !== 'string' || !sessionId) {
+          socket.emit('remote-camera:error', REMOTE_CAMERA_REFUSAL)
           return
         }
+        return admitRemoteCamera(sessionId, async () => {
+          try {
+            const session = await getRemoteCameraSession(sessionId)
+            if (!mayJoinAsPhone(session, phoneToken)) {
+              socket.emit('remote-camera:error', REMOTE_CAMERA_REFUSAL)
+              return
+            }
 
-        // Mark phone as connected, on this socket: from now on only this socket's leave or
-        // disconnect marks it gone (an older socket of the same phone may close late)
-        await markPhoneConnected(sessionId, socket.id)
+            // Mark phone as connected, on this socket: from now on only this socket's leave or
+            // disconnect marks it gone (an older socket of the same phone may close late)
+            await markPhoneConnected(sessionId, socket.id)
 
-        // Join the session room
-        await socket.join(`remote-camera:${sessionId}`)
+            // Join the session room
+            await socket.join(`remote-camera:${sessionId}`)
 
-        // Store session ID on socket for cleanup on disconnect
-        socket.data.remoteCameraSessionId = sessionId
+            // Store session ID on socket for cleanup on disconnect
+            socket.data.remoteCameraSessionId = sessionId
 
-        console.log(`📱 Phone connected to remote camera session: ${sessionId}`)
+            console.log(`📱 Phone connected to remote camera session: ${sessionId}`)
 
-        // Notify desktop that phone is connected
-        socket.to(`remote-camera:${sessionId}`).emit('remote-camera:connected', {
-          phoneConnected: true,
-        })
-      } catch (error) {
-        console.error('Error joining remote camera session:', error)
-        socket.emit('remote-camera:error', {
-          error: 'Failed to join session',
+            // Notify desktop that phone is connected
+            socket.to(`remote-camera:${sessionId}`).emit('remote-camera:connected', {
+              phoneConnected: true,
+            })
+          } catch (error) {
+            console.error('Error joining remote camera session:', error)
+            socket.emit('remote-camera:error', {
+              error: 'Failed to join session',
+            })
+          }
         })
       }
-    })
+    )
 
-    // Remote Camera: Desktop subscribes to receive frames
-    socket.on('remote-camera:subscribe', async ({ sessionId }: { sessionId: string }) => {
-      try {
-        const session = await getRemoteCameraSession(sessionId)
-        if (!session) {
-          socket.emit('remote-camera:error', {
-            error: 'Invalid or expired session',
+    // Remote Camera: Desktop subscribes to receive frames: the viewer that made the pairing, or
+    // an admin; a pairing from before its maker was kept is adopted by its first subscriber
+    socket.on('remote-camera:subscribe', ({ sessionId }: { sessionId: string }) => {
+      if (typeof sessionId !== 'string' || !sessionId) {
+        socket.emit('remote-camera:error', REMOTE_CAMERA_REFUSAL)
+        return
+      }
+      return admitRemoteCamera(sessionId, async () => {
+        try {
+          const session = await getRemoteCameraSession(sessionId)
+          const viewerId = socketViewerId(socket)
+          const isAdmin = subscribeNeedsAdminCheck(session, viewerId)
+            ? await isAdminViewer(socket.data.viewer)
+            : false
+          let decision = subscribeDecision(session, viewerId, isAdmin)
+          if (decision === 'adopt' && viewerId) {
+            const adopted = await adoptRemoteCameraSession(sessionId, viewerId)
+            if (adopted === 'adopted') {
+              console.log(`🖥️ Remote camera session ${sessionId} adopted by its first subscriber`)
+            }
+            // Another subscriber adopted it meanwhile: admitted only as an admin
+            decision =
+              adopted === 'adopted' || adopted === 'owner'
+                ? 'admit'
+                : adopted === 'other' && (await isAdminViewer(socket.data.viewer))
+                  ? 'admit'
+                  : 'refuse'
+          }
+          if (!session || decision !== 'admit') {
+            socket.emit('remote-camera:error', REMOTE_CAMERA_REFUSAL)
+            return
+          }
+
+          // The kid's screen joining is activity: the pairing lasts while it is used
+          await touchRemoteCameraSession(sessionId)
+
+          await socket.join(`remote-camera:${sessionId}`)
+          const views: Set<string> = socket.data.remoteCameraViews ?? new Set()
+          views.add(sessionId)
+          socket.data.remoteCameraViews = views
+          console.log(`🖥️ Desktop subscribed to remote camera session: ${sessionId}`)
+
+          // Send current connection status
+          socket.emit('remote-camera:status', {
+            phoneConnected: session.phoneConnected,
           })
-          return
+        } catch (error) {
+          console.error('Error subscribing to remote camera session:', error)
+          socket.emit('remote-camera:error', { error: 'Failed to subscribe' })
         }
-
-        // The kid's screen joining is activity: the pairing lasts while it is used
-        await touchRemoteCameraSession(sessionId)
-
-        await socket.join(`remote-camera:${sessionId}`)
-        console.log(`🖥️ Desktop subscribed to remote camera session: ${sessionId}`)
-
-        // Send current connection status
-        socket.emit('remote-camera:status', {
-          phoneConnected: session.phoneConnected,
-        })
-      } catch (error) {
-        console.error('Error subscribing to remote camera session:', error)
-        socket.emit('remote-camera:error', { error: 'Failed to subscribe' })
-      }
+      })
     })
 
-    // Remote Camera: Phone sends frame to desktop (raw or cropped)
+    // Remote Camera: Phone sends frame to desktop (raw or cropped). Only from the phone's own
+    // socket; any other socket's frame is dropped
     socket.on(
       'remote-camera:frame',
       ({
@@ -1483,48 +1547,55 @@ export function initializeSocketServer(httpServer: HTTPServer) {
           bottomLeft: { x: number; y: number }
           bottomRight: { x: number; y: number }
         } | null
-      }) => {
-        // Frames are activity: renew the pairing, at most once a minute per session
-        renewRemoteCameraSessionOnFrame(sessionId).catch((error) => {
-          console.error('Error renewing remote camera session on a frame:', error)
-        })
+      }) =>
+        afterRemoteCameraAdmission(sessionId, () => {
+          if (!isPhoneOf(socket.data, sessionId)) return
 
-        // Forward frame to desktop (all other sockets in the room)
-        socket.to(`remote-camera:${sessionId}`).emit('remote-camera:frame', {
-          imageData,
-          timestamp,
-          mode,
-          videoDimensions,
-          detectedCorners,
-          cutBy: cutBy === 'finder' ? 'finder' : undefined,
-          ...frameColumnFields(columns, columnsBy),
+          // Frames are activity: renew the pairing, at most once a minute per session
+          renewRemoteCameraSessionOnFrame(sessionId).catch((error) => {
+            console.error('Error renewing remote camera session on a frame:', error)
+          })
+
+          // Forward frame to desktop (all other sockets in the room)
+          socket.to(`remote-camera:${sessionId}`).emit('remote-camera:frame', {
+            imageData,
+            timestamp,
+            mode,
+            videoDimensions,
+            detectedCorners,
+            cutBy: cutBy === 'finder' ? 'finder' : undefined,
+            ...frameColumnFields(columns, columnsBy),
+          })
         })
-      }
     )
 
-    // Remote Camera: Desktop sets frame mode (raw = uncropped, cropped = use calibration)
+    // Remote Camera: Desktop sets frame mode (raw = uncropped, cropped = use calibration).
+    // Only from a socket admitted by subscribe
     socket.on(
       'remote-camera:set-mode',
-      ({ sessionId, mode }: { sessionId: string; mode: 'raw' | 'cropped' }) => {
-        // Forward mode change to phone
-        socket.to(`remote-camera:${sessionId}`).emit('remote-camera:set-mode', {
-          mode,
+      ({ sessionId, mode }: { sessionId: string; mode: 'raw' | 'cropped' }) =>
+        afterRemoteCameraAdmission(sessionId, () => {
+          if (!isViewerOf(socket.data, sessionId)) return
+          // Forward mode change to phone
+          socket.to(`remote-camera:${sessionId}`).emit('remote-camera:set-mode', {
+            mode,
+          })
+          console.log(`🖥️ Desktop set remote camera mode to: ${mode}`)
         })
-        console.log(`🖥️ Desktop set remote camera mode to: ${mode}`)
-      }
     )
 
-    // Remote Camera: Desktop commands phone to toggle torch
-    socket.on(
-      'remote-camera:set-torch',
-      ({ sessionId, on }: { sessionId: string; on: boolean }) => {
+    // Remote Camera: Desktop commands phone to toggle torch. Only from a socket admitted by
+    // subscribe
+    socket.on('remote-camera:set-torch', ({ sessionId, on }: { sessionId: string; on: boolean }) =>
+      afterRemoteCameraAdmission(sessionId, () => {
+        if (!isViewerOf(socket.data, sessionId)) return
         // Forward torch command to phone
         socket.to(`remote-camera:${sessionId}`).emit('remote-camera:set-torch', { on })
         console.log(`🖥️ Desktop set remote camera torch: ${on}`)
-      }
+      })
     )
 
-    // Remote Camera: Phone reports torch state to desktop
+    // Remote Camera: Phone reports torch state to desktop. Only from the phone's own socket
     socket.on(
       'remote-camera:torch-state',
       ({
@@ -1535,17 +1606,21 @@ export function initializeSocketServer(httpServer: HTTPServer) {
         sessionId: string
         isTorchOn: boolean
         isTorchAvailable: boolean
-      }) => {
-        // Forward torch state to desktop
-        socket.to(`remote-camera:${sessionId}`).emit('remote-camera:torch-state', {
-          isTorchOn,
-          isTorchAvailable,
+      }) =>
+        afterRemoteCameraAdmission(sessionId, () => {
+          if (!isPhoneOf(socket.data, sessionId)) return
+          // Forward torch state to desktop
+          socket.to(`remote-camera:${sessionId}`).emit('remote-camera:torch-state', {
+            isTorchOn,
+            isTorchAvailable,
+          })
         })
-      }
     )
 
-    // Remote Camera: Leave session
-    socket.on('remote-camera:leave', async ({ sessionId }: { sessionId: string }) => {
+    // Remote Camera: Leave session (after a join or subscribe still in flight)
+    const leaveRemoteCamera = async (sessionId: string) => {
+      // No longer a subscriber from now: a set-mode sent after the leave is not passed on
+      socket.data.remoteCameraViews?.delete(sessionId)
       try {
         await socket.leave(`remote-camera:${sessionId}`)
 
@@ -1564,7 +1639,12 @@ export function initializeSocketServer(httpServer: HTTPServer) {
       } catch (error) {
         console.error('Error leaving remote camera session:', error)
       }
-    })
+    }
+    socket.on('remote-camera:leave', ({ sessionId }: { sessionId: string }) =>
+      afterRemoteCameraAdmission(sessionId, () => {
+        leaveRemoteCamera(sessionId)
+      })
+    )
 
     // Background Tasks: Subscribe to task updates
     // Its owner, an admin, or (a worksheet's) who may see the worksheet's

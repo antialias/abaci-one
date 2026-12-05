@@ -40,8 +40,12 @@ describe('useRemoteCameraSession', () => {
         expect(session?.sessionId).toBe('new-session-123')
       })
 
+      // It asks for a phone token: a POST without the flag (a kid's screen
+      // from before the token) makes a pairing with none.
       expect(mockFetch).toHaveBeenCalledWith('/api/remote-camera', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneToken: true }),
       })
     })
 
@@ -251,6 +255,57 @@ describe('useRemoteCameraSession', () => {
 
       const url = result.current.getPhoneUrl()
       expect(url).toContain('/remote-camera/url-test-session')
+    })
+
+    it('puts the phone token from the creation in the fragment, never the query', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          sessionId: 'token-session',
+          expiresAt: new Date().toISOString(),
+          phoneToken: 'tok_A-1',
+        }),
+      })
+      const { result } = renderHook(() => useRemoteCameraSession())
+      await act(async () => {
+        await result.current.createSession()
+      })
+
+      const url = new URL(result.current.getPhoneUrl()!)
+      expect(url.pathname).toBe('/remote-camera/token-session')
+      expect(url.hash).toBe('#tok_A-1')
+      expect(url.search).toBe('')
+    })
+
+    it('puts the token its maker gets back on validation in the fragment (a reload)', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          sessionId: 'kept-session',
+          expiresAt: new Date().toISOString(),
+          phoneConnected: false,
+          phoneToken: 'tok-kept',
+        }),
+      })
+      const { result } = renderHook(() => useRemoteCameraSession())
+      await act(async () => {
+        expect(await result.current.validateAndSetSession('kept-session')).toBe(true)
+      })
+
+      expect(result.current.getPhoneUrl()).toMatch(/\/remote-camera\/kept-session#tok-kept$/)
+    })
+
+    it('a pairing from before tokens has no fragment', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ sessionId: 'old-session', expiresAt: new Date().toISOString() }),
+      })
+      const { result } = renderHook(() => useRemoteCameraSession())
+      await act(async () => {
+        await result.current.validateAndSetSession('old-session')
+      })
+
+      expect(result.current.getPhoneUrl()).toMatch(/\/remote-camera\/old-session$/)
     })
   })
 })
