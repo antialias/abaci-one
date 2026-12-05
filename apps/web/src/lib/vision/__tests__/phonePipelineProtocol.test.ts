@@ -50,6 +50,7 @@ describe('a look message', () => {
 describe("the worker's messages", () => {
   it('reads each kind, and refuses the rest', () => {
     expect(decodeWorkerMessage({ type: 'ready' })).toEqual({ type: 'ready' })
+    expect(decodeWorkerMessage({ type: 'wake' })).toEqual({ type: 'wake' })
     expect(decodeWorkerMessage({ type: 'unsupported', reason: 'no WebGL' })).toEqual({
       type: 'unsupported',
       reason: 'no WebGL',

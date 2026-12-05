@@ -12,6 +12,9 @@
  *   the frame goes as the plain 300 × 400 cut and the laptop's setting stands.
  * - Without a hold the count is dropped and the whole desk goes, scaled to 640 wide.
  * - At most one frame goes every FRAME_EVERY_MS.
+ * - Each look says when the next one needs a frame (`nextInMs`), and `wake` says when a run or a
+ *   load ends, so the caller grabs only frames a look will use: the finder is free, or a frame, a
+ *   count, a model's retry or the hold's end is due. No timer: the caller checks on its own frames.
  *
  * Both models load the first time they are wanted; their loaders remember a missing or failed
  * model for a while and load again when asked after that (retryingLoader.ts).
@@ -20,10 +23,13 @@
 import type { FrameCutBy } from '@/hooks/useRemoteCameraDesktop'
 import type { QuadCorners } from '@/types/vision'
 import type { CountedReading } from './columnCounter'
+import { RETRY_AFTER_FAILURE_MS } from './activeModel'
 import {
+  COUNT_GAP_MS,
   type CountHold,
   type Counted,
   NO_COUNT,
+  RECOUNT_MS,
   startCount,
   stepCount,
   wantCount,
@@ -31,7 +37,14 @@ import {
 import type { LoadedColumnCounter } from './columnCounterNets'
 import { type Pixels, rgbaPixels } from './cvPort'
 import type { FoundFrame, RgbaImage } from './frameFinder'
-import { expireHold, type HoldState, type HoldStep, NO_HOLD, stepHold } from './frameFinderHold'
+import {
+  expireHold,
+  HOLD_FOR_MS,
+  type HoldState,
+  type HoldStep,
+  NO_HOLD,
+  stepHold,
+} from './frameFinderHold'
 import type { LoadedFrameFinder } from './frameFinderNets'
 import type { FrameColumnsBy } from './frameColumns'
 import { cutQuad, cutSlotCanvas, type RgbaPicture } from './phoneCut'
@@ -103,6 +116,11 @@ export interface LookResult {
   finderStarted: boolean
   /** Trial-log entries since the last look */
   log: PipelineLogEntry[]
+  /**
+   * In how many ms the next look needs a frame (0: now), at the same `send`; null: not until
+   * `wake` (a finder run or a load is out, and nothing else is due)
+   */
+  nextInMs: number | null
 }
 
 /** A picture to JPEG (base64, no prefix), scaled to `size` when given; null when it can't */
@@ -126,6 +144,8 @@ export interface PhonePipelineDeps {
   encodeJpeg: EncodeJpeg
   /** The clock every hold and rate runs on (ms) */
   now: () => number
+  /** Told when a finder or counter run ends, or a model loads: the next look may want a frame */
+  wake?: () => void
 }
 
 export interface PhonePipeline {
@@ -135,15 +155,19 @@ export interface PhonePipeline {
 
 export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
   const { now } = deps
+  const wake = () => deps.wake?.()
 
   let finder: LoadedFrameFinder | null = null
   let finderLoading = false
   let finderBusy = false
+  // A load that gave nothing is asked again after this (the loader remembers it till then)
+  let finderRetryAt = Number.NEGATIVE_INFINITY
   let hold: HoldState = NO_HOLD
 
   let counter: LoadedColumnCounter | null = null
   let counterLoading = false
   let counterBusy = false
+  let counterRetryAt = Number.NEGATIVE_INFINITY
   let countHold: CountHold = NO_COUNT
   // Bumped when the count is dropped, so a run started before that is ignored
   let countEpoch = 0
@@ -174,9 +198,13 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
         .loadColumnCounter()
         .then((loaded) => {
           counter = loaded
+          if (!loaded) counterRetryAt = now() + RETRY_AFTER_FAILURE_MS
         })
         .finally(() => {
           counterLoading = false
+          // Only a model loaded changes the next look (a load that gave nothing is asked again
+          // when its retry is due, or by any look before that, as the loader remembers it)
+          if (counter) wake()
         })
     }
     const running = counter
@@ -214,6 +242,7 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
         .catch((err) => console.error('[PHONE] Column counter run failed:', err))
         .finally(() => {
           counterBusy = false
+          wake()
         })
     }
     const held = countHold.count
@@ -265,6 +294,36 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
     return { mode: 'raw', imageData, videoDimensions: size }
   }
 
+  /**
+   * When the next look needs a frame, from now: what a look would start or decide, at the times
+   * the holds and the rate decide it (the same checks a look makes); null when only a wake will
+   */
+  const nextInMs = (send: SendWanted): number | null => {
+    const t = now()
+    const due: number[] = []
+    // A free finder runs on the next frame; a missing one is asked again when its loader will
+    if (finder ? !finderBusy : !finderLoading) due.push(finder ? t : finderRetryAt)
+    const held = hold.held
+    if (held) {
+      // expireHold drops the hold once more than HOLD_FOR_MS have gone without support
+      due.push(hold.supportedAt + HOLD_FOR_MS + 1)
+      if (counter && !counterBusy) {
+        const ranAt = countHold.ranAt
+        due.push(
+          wantCount(countHold, held, t) || ranAt === null
+            ? t
+            : wantCount(countHold, held, ranAt + COUNT_GAP_MS)
+              ? ranAt + COUNT_GAP_MS
+              : ranAt + RECOUNT_MS
+        )
+      } else if (!counter && !counterLoading) {
+        due.push(counterRetryAt)
+      }
+    }
+    if (held ? send !== 'none' : send === 'any') due.push(lastFrameAt + FRAME_EVERY_MS)
+    return due.length > 0 ? Math.max(0, Math.min(...due) - t) : null
+  }
+
   const look = async (pixels: RgbaPicture, send: SendWanted): Promise<LookResult> => {
     const id = ++lookCount
 
@@ -274,9 +333,13 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
         .loadFrameFinder()
         .then((loaded) => {
           finder = loaded
+          if (!loaded) finderRetryAt = now() + RETRY_AFTER_FAILURE_MS
         })
         .finally(() => {
           finderLoading = false
+          // Only a model loaded changes the next look (a load that gave nothing is asked again
+          // when its retry is due, or by any look before that, as the loader remembers it)
+          if (finder) wake()
         })
     }
     const finderOn = finder !== null
@@ -314,6 +377,7 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
         .catch((err) => console.error('[PHONE] Frame finder run failed:', err))
         .finally(() => {
           finderBusy = false
+          wake()
         })
     }
 
@@ -348,6 +412,7 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
       finderOn,
       finderStarted,
       log: entries,
+      nextInMs: nextInMs(send),
     }
   }
 

@@ -172,6 +172,34 @@ describe('the phone pipeline client', () => {
     expect(pageLooks).toBe(0)
   })
 
+  it("passes a wake on, from the worker or from the page's pipeline", async () => {
+    let wakes = 0
+    const onWake = () => {
+      wakes += 1
+    }
+    const client = createPhonePipelineClient({ createWorker, createPagePipeline, onWake })
+    // Before ready, a wake means nothing
+    workers[0].say({ type: 'wake' })
+    expect(wakes).toBe(0)
+    workers[0].say({ type: 'ready' })
+    workers[0].say({ type: 'wake' })
+    expect(wakes).toBe(1)
+
+    let pageWake: (() => void) | undefined
+    const inPage = createPhonePipelineClient({
+      createWorker,
+      onWake,
+      createPagePipeline: (wake) => {
+        pageWake = wake
+        return createPagePipeline()
+      },
+    })
+    workers[1].say({ type: 'unsupported', reason: 'no WebGL' })
+    await inPage.look(pixels(), 'any')
+    pageWake?.()
+    expect(wakes).toBe(2)
+  })
+
   it('lets a waiting look go when closed before the worker answers', async () => {
     const client = createPhonePipelineClient({ createWorker, createPagePipeline })
     const looking = client.look(pixels(), 'any')

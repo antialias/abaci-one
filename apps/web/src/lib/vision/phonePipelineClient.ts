@@ -42,14 +42,16 @@ export interface PhonePipelineClient {
 export interface PhonePipelineClientOptions {
   /** Told when the worker, once chosen, fails and the page looks itself from then on */
   onFallback?: (choice: PipelineChoice) => void
+  /** Told when a run or a load ends, wherever the pipeline runs: the next look may want a frame */
+  onWake?: () => void
   /** Start the worker (tests give a fake) */
   createWorker?: () => Worker
   /** The pipeline in the page (tests give a fake) */
-  createPagePipeline?: () => PhonePipeline
+  createPagePipeline?: (wake: () => void) => PhonePipeline
 }
 
 /** The pipeline in the page: the served models on this thread, the JPEG from a canvas */
-export function createPagePhonePipeline(): PhonePipeline {
+export function createPagePhonePipeline(wake?: () => void): PhonePipeline {
   return createPhonePipeline({
     loadFrameFinder,
     runFrameFinder,
@@ -57,6 +59,7 @@ export function createPagePhonePipeline(): PhonePipeline {
     runColumnCounter,
     encodeJpeg: createCanvasJpegEncoder(),
     now: () => performance.now(),
+    wake,
   })
 }
 
@@ -69,9 +72,11 @@ export function createPhonePipelineClient(
 ): PhonePipelineClient {
   const {
     onFallback,
+    onWake,
     createWorker = startWorker,
     createPagePipeline = createPagePhonePipeline,
   } = options
+  const wake = () => onWake?.()
 
   let choice: PipelineChoice | null = null
   let worker: Worker | null = null
@@ -127,6 +132,9 @@ export function createPhonePipelineClient(
           case 'ready':
             choose({ pipeline: 'worker', reason: 'ready' })
             return
+          case 'wake':
+            if (choice?.pipeline === 'worker') wake()
+            return
           case 'unsupported':
             choose({ pipeline: 'page', reason: message.reason })
             return
@@ -172,7 +180,7 @@ export function createPhonePipelineClient(
           running.postMessage(message, transfer)
         })
       }
-      page ??= createPagePipeline()
+      page ??= createPagePipeline(wake)
       return page.look(pixels, send)
     },
     close() {

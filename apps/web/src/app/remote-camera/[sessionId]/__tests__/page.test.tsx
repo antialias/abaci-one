@@ -5,7 +5,7 @@
  * video frame and lets the look and the finder's run finish. The pipeline
  * client is a fake that says it chose the worker and looks in the page.
  */
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalibrationGrid, QuadCorners } from '@/types/vision'
@@ -28,6 +28,12 @@ const h = vi.hoisted(() => ({
   visible: null as unknown,
   grid: null as unknown,
   findRuns: 0,
+  /** While set, a finder run waits for it */
+  finderGate: null as Promise<void> | null,
+  /** Frames read back from the video */
+  grabs: 0,
+  /** While true, the fake client's looks wait until it is closed */
+  holdLooks: false,
   /** The plain 300 × 400 cut, and the slot canvas */
   cutQuad: vi.fn(),
   cutSlotCanvas: vi.fn(),
@@ -76,6 +82,7 @@ vi.mock('@/lib/vision/frameFinderNets', () => {
     loadFrameFinder: async () => finder,
     runFrameFinder: async () => {
       h.findRuns += 1
+      if (h.finderGate) await h.finderGate
       const c = h.visible as QuadCorners | null
       return {
         finder,
@@ -88,15 +95,24 @@ vi.mock('@/lib/vision/phonePipelineClient', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/lib/vision/phonePipelineClient')>()
   return {
     ...real,
-    createPhonePipelineClient: (options: { onFallback?: typeof h.onFallback } = {}) => {
+    createPhonePipelineClient: (
+      options: { onFallback?: typeof h.onFallback; onWake?: () => void } = {}
+    ) => {
       h.clients += 1
       h.onFallback = options.onFallback
-      const page = real.createPagePhonePipeline()
+      const page = real.createPagePhonePipeline(options.onWake)
+      let waiting: ((error: Error) => void) | null = null
       return {
         chosen: Promise.resolve(h.choice),
-        look: page.look,
+        look: (...args: Parameters<typeof page.look>) =>
+          h.holdLooks
+            ? new Promise<never>((_resolve, reject) => {
+                waiting = reject
+              })
+            : page.look(...args),
         close: () => {
           h.closes += 1
+          waiting?.(new Error('closed'))
         },
       }
     },
@@ -205,6 +221,9 @@ describe('remote camera page', () => {
     h.camera = { isLoading: false, error: null, isPermissionDenied: false }
     h.grid = null
     h.findRuns = 0
+    h.finderGate = null
+    h.grabs = 0
+    h.holdLooks = false
     h.counterLoads = []
     h.counterAsks = 0
     h.choice = { pipeline: 'worker', reason: 'ready' }
@@ -248,11 +267,10 @@ describe('remote camera page', () => {
         height,
         data: new Uint8ClampedArray(width * height * 4),
       }),
-      getImageData: (_x: number, _y: number, width: number, height: number) => ({
-        width,
-        height,
-        data: new Uint8ClampedArray(4),
-      }),
+      getImageData: (_x: number, _y: number, width: number, height: number) => {
+        h.grabs += 1
+        return { width, height, data: new Uint8ClampedArray(4) }
+      },
     } as unknown as null)
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
       'data:image/jpeg;base64,desk'
@@ -320,6 +338,49 @@ describe('remote camera page', () => {
     expect(croppedOf(await step(A, 120))).toHaveLength(1)
     expect(croppedOf(await step(A, 40))).toEqual([])
     expect(croppedOf(await step(A, 80))).toHaveLength(1)
+  })
+
+  it('grabs no frame while the finder is out and no frame is due, then grabs on its wake', async () => {
+    await openPage()
+    await findAbacus()
+    let release: () => void = () => {}
+    h.finderGate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    // This frame goes, and starts a run that stays out
+    expect(croppedOf(await step(A, 120))).toHaveLength(1)
+    const grabs = h.grabs
+    const runs = h.findRuns
+    for (let i = 0; i < 4; i++) expect(await step(A, 20)).toEqual([])
+    expect(h.grabs).toBe(grabs)
+    // 100 ms after the last frame, the next is due: one grab, one frame, still no run
+    expect(croppedOf(await step(A, 20))).toHaveLength(1)
+    expect(h.grabs).toBe(grabs + 1)
+    expect(await step(A, 20)).toEqual([])
+    expect(h.grabs).toBe(grabs + 1)
+    expect(h.findRuns).toBe(runs)
+    // The run comes back: its wake grabs the next frame for the next run
+    release()
+    h.finderGate = null
+    await act(async () => {
+      await settle()
+    })
+    await step(A, 1)
+    expect(h.grabs).toBe(grabs + 2)
+    expect(h.findRuns).toBe(runs + 1)
+  })
+
+  it('does not call a look the closed pipeline cut short a failure', async () => {
+    await openPage()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.holdLooks = true
+    await step(A)
+    cleanup()
+    await act(async () => {
+      await settle()
+    })
+    expect(h.closes).toBe(1)
+    expect(error).not.toHaveBeenCalledWith('[PHONE] Look failed:', expect.anything())
   })
 
   it('goes on looking after a look fails to apply', async () => {

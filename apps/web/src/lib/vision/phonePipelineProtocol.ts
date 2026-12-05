@@ -28,6 +28,8 @@ export type WorkerMessage =
   | { type: 'result'; id: number; result: LookResult }
   /** One look failed (the next is still sent to the worker) */
   | { type: 'failed'; id: number; error: string }
+  /** A run or a load ended: the next look may want a frame (phonePipeline.ts's wake) */
+  | { type: 'wake' }
 
 const SENDS: readonly SendWanted[] = ['none', 'cut', 'any']
 
@@ -71,6 +73,8 @@ export function decodeWorkerMessage(data: unknown): WorkerMessage | null {
   switch (m.type) {
     case 'ready':
       return { type: 'ready' }
+    case 'wake':
+      return { type: 'wake' }
     case 'unsupported':
       return { type: 'unsupported', reason: typeof m.reason === 'string' ? m.reason : 'unknown' }
     case 'result':
