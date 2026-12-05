@@ -24,6 +24,16 @@ export interface VisionConfig {
   enabled: boolean
   /** Selected camera device ID */
   cameraDeviceId: string | null
+  /**
+   * The selected camera's label: the camera is found by it when its id is gone (Safari can give
+   * a camera a new id). Absent in configs saved by older pages.
+   */
+  cameraLabel?: string | null
+  /**
+   * Whether the person chose the camera (the dropdown, flip). A Desk View camera is opened in
+   * place of one that was only chosen for them. Absent in older configs: taken as chosen for them.
+   */
+  cameraPickedByHand?: boolean
   /** Remote phone camera session ID (for phone-as-camera mode) */
   remoteCameraSessionId: string | null
   /** Currently active camera source - tracks which camera is in use */
@@ -142,6 +152,12 @@ export interface DockAnimationState {
   toScale: number
 }
 
+/** What is remembered with a camera's id */
+export interface VisionCameraDetails {
+  label?: string | null
+  pickedByHand?: boolean
+}
+
 /**
  * Vision frame data for broadcasting
  */
@@ -240,7 +256,7 @@ interface MyAbacusContextValue {
   /** Set whether vision is enabled */
   setVisionEnabled: (enabled: boolean) => void
   /** Set the selected camera device ID */
-  setVisionCamera: (deviceId: string | null) => void
+  setVisionCamera: (deviceId: string | null, details?: VisionCameraDetails) => void
   /** Set the remote camera session ID */
   setVisionRemoteSession: (sessionId: string | null) => void
   /** Set the active camera source */
@@ -396,9 +412,19 @@ export function MyAbacusProvider({ children }: { children: React.ReactNode }) {
     })
   }, [])
 
-  const setVisionCamera = useCallback((deviceId: string | null) => {
+  const setVisionCamera = useCallback((deviceId: string | null, details?: VisionCameraDetails) => {
     setVisionConfig((prev) => {
-      const updated = { ...prev, cameraDeviceId: deviceId }
+      const updated: VisionConfig =
+        deviceId === null
+          ? { ...prev, cameraDeviceId: null, cameraLabel: null, cameraPickedByHand: undefined }
+          : {
+              ...prev,
+              cameraDeviceId: deviceId,
+              ...(details?.label !== undefined ? { cameraLabel: details.label } : {}),
+              ...(details?.pickedByHand !== undefined
+                ? { cameraPickedByHand: details.pickedByHand }
+                : {}),
+            }
       saveVisionConfig(updated)
       return updated
     })

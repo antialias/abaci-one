@@ -58,9 +58,8 @@ export interface CameraCaptureProps {
  * - Phone camera via QR code connection
  * - Access to current frame for capture
  *
- * Used by:
- * - TrainingDataCapture (vision training wizard)
- * - AbacusVisionBridge (practice sessions) - uses separate implementation for calibration
+ * Used by TrainingDataCapture (vision training wizard). Its camera is useDeskViewCamera, as the
+ * camera setup screen's (AbacusVisionBridge) and the practice dock's are.
  */
 export function CameraCapture({
   initialSource = 'local',

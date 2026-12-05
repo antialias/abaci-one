@@ -9,6 +9,7 @@
  */
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { type FakeMediaDevices, installFakeMediaDevices } from '@/test/fakeMediaDevices'
 
 const h = vi.hoisted(() => ({
   socket: { id: 'laptop', on: vi.fn(), off: vi.fn(), emit: vi.fn(), disconnect: vi.fn() },
@@ -29,6 +30,15 @@ const h = vi.hoisted(() => ({
   modelLoaded: true,
   setVisionEnabled: vi.fn(),
   setVisionRemoteSession: vi.fn(),
+  setVisionCamera: vi.fn(),
+  /** Where the fake local-camera hook says the abacus was found */
+  localFound: null as unknown,
+  /** The saved camera */
+  camera: { deviceId: 'desk-camera', label: undefined, byHand: undefined } as {
+    deviceId: string
+    label?: string
+    byHand?: boolean
+  },
 }))
 
 vi.mock('socket.io-client', () => ({ io: () => h.socket }))
@@ -38,12 +48,15 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
       enabled: true,
       activeCameraSource: h.source,
       remoteCameraSessionId: 'camera-session',
-      cameraDeviceId: 'desk-camera',
+      cameraDeviceId: h.camera.deviceId,
+      cameraLabel: h.camera.label,
+      cameraPickedByHand: h.camera.byHand,
       showMirrorMode: false,
     },
     setDockedValue: h.noop,
     setVisionEnabled: h.setVisionEnabled,
     setVisionRemoteSession: h.setVisionRemoteSession,
+    setVisionCamera: h.setVisionCamera,
     setVisionCameraSource: h.noop,
     setVisionMirrorMode: h.noop,
     openVisionSetup: h.noop,
@@ -55,38 +68,27 @@ vi.mock('@/hooks/useLocalAbacusFrames', async () => {
   return {
     useLocalAbacusFrames: (stream: MediaStream | null) => {
       const [frame, setFrame] = useState<unknown>(null)
+      const [ended, setEnded] = useState(false)
       useEffect(() => {
         h.localStreams.push(stream)
         h.localSends = setFrame
+        // A camera whose picture stops is not connected, as the real hook says
+        setEnded(false)
+        const track = stream?.getVideoTracks()[0]
+        const end = () => setEnded(true)
+        track?.addEventListener('ended', end)
+        return () => track?.removeEventListener('ended', end)
       }, [stream])
       return {
-        connected: stream !== null,
+        connected: stream !== null && !ended,
         latestFrame: stream ? frame : null,
         latestAbacusFrame: stream ? frame : null,
         pipeline: stream ? { pipeline: 'worker', reason: 'test' } : null,
         trial: stream ? 'desk-1' : null,
+        found: stream ? h.localFound : null,
       }
     },
   }
-})
-vi.mock('@/hooks/useDeskViewCamera', () => {
-  const camera = {
-    isLoading: false,
-    error: null,
-    videoStream: null,
-    currentDevice: null,
-    availableDevices: [],
-    isDeskViewDetected: false,
-    facingMode: 'environment',
-    isTorchOn: false,
-    isTorchAvailable: false,
-    requestCamera: async () => {},
-    stopCamera: () => {},
-    enumerateDevices: async () => [],
-    flipCamera: async () => {},
-    toggleTorch: async () => {},
-  }
-  return { useDeskViewCamera: () => camera }
 })
 const classifyColumns = (columns: { digit: number }[]) => {
   const digits = columns.map((c) => c.digit)
@@ -110,7 +112,11 @@ vi.mock('@/lib/vision/frameProcessor', () => ({
   digitsToNumber: (digits: number[]) => Number(digits.join('')),
 }))
 vi.mock('@soroban/abacus-react', () => ({ AbacusReact: () => null }))
-vi.mock('../VisionCameraFeed', () => ({ VisionCameraFeed: () => null }))
+vi.mock('../VisionCameraFeed', () => ({
+  // The camera's live video, whole
+  VisionCameraFeed: ({ videoStream }: { videoStream: MediaStream | null }) =>
+    videoStream ? <div data-element="live-camera-video" /> : null,
+}))
 vi.mock('../RemoteCameraQRCode', () => ({ RemoteCameraQRCode: () => null }))
 vi.mock('../VisionStatusIndicator', () => ({ VisionStatusIndicator: () => null }))
 
@@ -196,6 +202,7 @@ async function open(ui: React.ReactElement) {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.spyOn(console, 'log').mockImplementation(() => {})
+  vi.spyOn(console, 'info').mockImplementation(() => {})
   time = 1_000_000
   clock = 10_000
   h.hold = false
@@ -204,6 +211,8 @@ beforeEach(() => {
   h.source = 'phone'
   h.localSends = null
   h.localStreams = []
+  h.localFound = null
+  h.camera = { deviceId: 'desk-camera', label: undefined, byHand: undefined }
   h.modelLoaded = true
   localStorage.setItem('remote-camera-session-id', 'camera-session')
   h.processImageFrame.mockImplementation((img: HTMLImageElement, _grid, columnCount: number) =>
@@ -346,6 +355,17 @@ describe('docked feed: a read still running', () => {
   })
 })
 
+/** This computer's cameras, permission granted before: the desk camera starts by itself */
+function deskCameras(cameras = [{ deviceId: 'desk-camera', label: 'FaceTime HD Camera' }]) {
+  h.source = 'local'
+  return installFakeMediaDevices(cameras, {
+    permissions: { query: async () => ({ state: 'granted' }) },
+  } as unknown as Partial<Navigator>)
+}
+
+const kidState = () =>
+  document.querySelector('[data-component="docked-vision-feed"]')?.getAttribute('data-kid-state')
+
 describe('docked feed: the local camera', () => {
   it.each([
     { columnCount: 3, value: 572 },
@@ -354,19 +374,11 @@ describe('docked feed: the local camera', () => {
     columnCount,
     value,
   }) => {
-    h.source = 'local'
-    const track = { stop: h.noop }
-    const stream = { getTracks: () => [track] }
-    vi.stubGlobal('navigator', {
-      ...navigator,
-      mediaDevices: { getUserMedia: async () => stream },
-      // Granted before: the desk camera starts by itself
-      permissions: { query: async () => ({ state: 'granted' }) },
-    })
+    const devices = deskCameras()
 
     await open(places[0].ui(columnCount))
     // The camera's stream goes to the local frames, as it opens
-    expect(h.localStreams.at(-1)).toBe(stream)
+    expect(h.localStreams.at(-1)).toBe(devices.streams.at(-1))
     for (let i = 0; i < 3; i++) {
       // The phone's crops are not this camera's: never read
       await send(crop(1), desk())
@@ -391,12 +403,12 @@ describe('docked feed: the desk camera after a page load', () => {
     'unsupported',
   ])('with permission %s, asks for the camera only after a tap', async (state) => {
     h.source = 'local'
-    const getUserMedia = vi.fn(async () => ({ getTracks: () => [] }))
-    vi.stubGlobal('navigator', {
-      ...navigator,
-      mediaDevices: { getUserMedia },
-      permissions: state === 'unsupported' ? undefined : { query: async () => ({ state }) },
-    })
+    const { getUserMedia } = installFakeMediaDevices(
+      [{ deviceId: 'desk-camera', label: 'FaceTime HD Camera' }],
+      {
+        permissions: state === 'unsupported' ? undefined : { query: async () => ({ state }) },
+      } as unknown as Partial<Navigator>
+    )
     await open(places[0].ui(4))
     await act(async () => {})
     expect(getUserMedia).not.toHaveBeenCalled()
@@ -446,38 +458,188 @@ describe('docked feed: a pairing that is gone', () => {
 })
 
 describe('docked feed: a remembered desk camera that is gone', () => {
-  function deskCamera(error: { name: string }) {
-    h.source = 'local'
-    const getUserMedia = vi.fn(async () => {
-      throw Object.assign(new Error(error.name), error)
-    })
-    vi.stubGlobal('navigator', {
-      ...navigator,
-      mediaDevices: { getUserMedia },
-      permissions: { query: async () => ({ state: 'granted' }) },
-    })
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    return getUserMedia
-  }
-
-  it.each([
-    'NotFoundError',
-    'OverconstrainedError',
-  ])('turns vision off on %s, so the kid gets the abacus back', async (name) => {
-    const getUserMedia = deskCamera({ name })
+  it('opens another camera in its place, and leaves vision on', async () => {
+    const devices = deskCameras([{ deviceId: 'usb', label: 'USB Camera' }])
     await open(places[0].ui(4))
     await act(async () => {})
-    expect(getUserMedia).toHaveBeenCalledTimes(1)
-    expect(h.setVisionEnabled).toHaveBeenCalledWith(false)
+    expect(devices.calls).toEqual(['open:desk-camera', 'open:default', 'list'])
+    expect(h.localStreams.at(-1)).toBe(devices.streams.at(-1))
+    expect(h.setVisionEnabled).not.toHaveBeenCalled()
+    // Chosen for the person (the remembered one was too), so remembered in its place
+    expect(h.setVisionCamera).toHaveBeenCalledWith('usb', {
+      label: 'USB Camera',
+      pickedByHand: false,
+    })
+  })
+
+  it('opens a Desk View camera in its place when there is one', async () => {
+    const devices = deskCameras([
+      { deviceId: 'usb', label: 'USB Camera' },
+      { deviceId: 'desk', label: 'iPhone Desk View Camera' },
+    ])
+    await open(places[0].ui(4))
+    await act(async () => {})
+    expect(devices.calls.at(-1)).toBe('open:desk')
+    expect(h.localStreams.at(-1)).toBe(devices.streams.at(-1))
+    expect(h.setVisionEnabled).not.toHaveBeenCalled()
+  })
+
+  it('leaves vision on when no camera is there at all', async () => {
+    deskCameras([])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await open(places[0].ui(4))
+    await act(async () => {})
+    expect(h.setVisionEnabled).not.toHaveBeenCalled()
+    expect(kidState()).toBe('no-camera')
   })
 
   it('leaves vision on for a camera that is there but busy, and shows the no-camera picture', async () => {
-    deskCamera({ name: 'NotReadableError' })
+    const devices = deskCameras()
+    devices.failWith = { name: 'NotReadableError' }
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     await open(places[0].ui(4))
     await act(async () => {})
     expect(h.setVisionEnabled).not.toHaveBeenCalled()
     const feed = document.querySelector('[data-component="docked-vision-feed"]')
     expect(feed?.getAttribute('data-kid-state')).toBe('no-camera')
     expect(feed?.querySelector('[data-kid-state="no-camera"][role="img"]')).not.toBeNull()
+  })
+})
+
+describe('docked feed: a camera picked in the setup', () => {
+  it('opens it in the dock, which stays open under the setup', async () => {
+    const devices = deskCameras([
+      { deviceId: 'desk-camera', label: 'FaceTime HD Camera' },
+      { deviceId: 'usb', label: 'USB Camera' },
+    ])
+    const view = await open(places[0].ui(4))
+    await act(async () => {})
+    expect(h.localStreams.at(-1)).toBe(devices.streams.at(-1))
+    expect(devices.calls.filter((c) => c.startsWith('open'))).toEqual(['open:desk-camera'])
+
+    // The setup saves the camera picked there
+    h.camera = { deviceId: 'usb', label: 'USB Camera', byHand: true }
+    view.rerender(places[0].ui(4))
+    await act(async () => {})
+    expect(devices.calls.filter((c) => c.startsWith('open')).at(-1)).toBe('open:usb')
+    expect(h.localStreams.at(-1)).toBe(devices.streams.at(-1))
+
+    // Saving what is open already opens nothing again
+    view.rerender(places[0].ui(4))
+    await act(async () => {})
+    expect(devices.calls.filter((c) => c.startsWith('open'))).toHaveLength(2)
+  })
+})
+
+describe('docked feed: a desk camera whose picture stopped', () => {
+  async function asleep() {
+    const devices = deskCameras()
+    await open(places[0].ui(4))
+    await act(async () => {})
+    const first = devices.streams.at(-1)!
+    await act(async () => first.track.end())
+    expect(kidState()).toBe('asleep')
+    return devices
+  }
+
+  it('wakes on a tap on the asleep picture', async () => {
+    const devices = await asleep()
+    const wake = document.querySelector('[data-action="wake-desk-camera"]')
+    expect(wake).not.toBeNull()
+    await act(async () => {
+      fireEvent.click(wake!)
+    })
+    expect(devices.streams).toHaveLength(2)
+    expect(h.localStreams.at(-1)).toBe(devices.streams[1])
+    expect(kidState()).not.toBe('asleep')
+  })
+
+  it('wakes when the cameras change', async () => {
+    const devices = await asleep()
+    await act(async () => devices.setCameras(devices.cameras))
+    expect(h.localStreams.at(-1)).toBe(devices.streams[1])
+    expect(kidState()).not.toBe('asleep')
+  })
+
+  it('stays asleep while the camera will not open', async () => {
+    const devices: FakeMediaDevices = await asleep()
+    devices.failWith = { name: 'NotFoundError' }
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-action="wake-desk-camera"]')!)
+    })
+    expect(kidState()).toBe('asleep')
+    expect(h.setVisionEnabled).not.toHaveBeenCalled()
+  })
+})
+
+describe("setup screen: this computer's camera", () => {
+  it('shows the whole live picture after a cut arrives, outlines the abacus, and reads the cut', async () => {
+    const devices = deskCameras([{ deviceId: 'desk', label: 'iPhone Desk View Camera' }])
+    h.localFound = {
+      corners: {
+        topLeft: { x: 400, y: 300 },
+        topRight: { x: 1500, y: 320 },
+        bottomRight: { x: 1480, y: 1100 },
+        bottomLeft: { x: 420, y: 1080 },
+      },
+      width: 1920,
+      height: 1440,
+    }
+    render(
+      <AbacusVisionBridge
+        columnCount={3}
+        onValueDetected={(v) => h.accepted(v)}
+        onClose={h.noop}
+        initialCameraSource="local"
+      />
+    )
+    await act(async () => {})
+    expect(h.localStreams.at(-1)).toBe(devices.streams.at(-1))
+    for (let i = 0; i < 3; i++) {
+      clock += 1000
+      await act(async () => {
+        h.localSends!(crop(572))
+      })
+    }
+    // The cut is read...
+    expect(reads()).toBe(3)
+    expect(acceptedValues()).toEqual([572])
+    // ...while the picture shown stays the camera's whole live video, not the cut
+    expect(document.querySelector('[data-element="live-camera-video"]')).not.toBeNull()
+    expect(document.querySelector('[data-element="local-cut-frame"]')?.hasAttribute('hidden')).toBe(
+      true
+    )
+    // With the abacus found outlined on it, in the picture's own pixels
+    const outline = document.querySelector('[data-element="found-abacus-outline"]')
+    expect(outline?.getAttribute('viewBox')).toBe('0 0 1920 1440')
+    expect(outline?.querySelector('polygon')?.getAttribute('points')).toBe(
+      '400,300 1500,320 1480,1100 420,1080'
+    )
+  })
+
+  it('wakes a camera whose picture stopped on a tap, with a new stream', async () => {
+    const devices = deskCameras()
+    render(
+      <AbacusVisionBridge
+        columnCount={3}
+        onValueDetected={(v) => h.accepted(v)}
+        onClose={h.noop}
+        initialCameraSource="local"
+      />
+    )
+    await act(async () => {})
+    expect(document.querySelector('[data-action="wake-desk-camera"]')).toBeNull()
+    await act(async () => devices.streams.at(-1)!.track.end())
+
+    const wake = document.querySelector('[data-action="wake-desk-camera"]')
+    expect(wake).not.toBeNull()
+    await act(async () => {
+      fireEvent.click(wake!)
+    })
+    // The dead stream dropped, a new one read
+    expect(devices.streams).toHaveLength(2)
+    expect(devices.streams[0].track.readyState).toBe('ended')
+    expect(h.localStreams.at(-1)).toBe(devices.streams[1])
+    expect(document.querySelector('[data-action="wake-desk-camera"]')).toBeNull()
   })
 })

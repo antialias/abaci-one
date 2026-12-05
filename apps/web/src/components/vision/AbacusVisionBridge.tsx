@@ -13,6 +13,7 @@ import { processPhoneFrame } from '@/lib/vision/frameProcessor'
 import { DEFAULT_STABILITY_CONFIG } from '@/types/vision'
 import { css } from '../../../styled-system/css'
 import { RemoteCameraQRCode } from './RemoteCameraQRCode'
+import { DockKidPicture } from './DockKidState'
 import { VisionCameraFeed } from './VisionCameraFeed'
 import { VisionStatusIndicator } from './VisionStatusIndicator'
 
@@ -24,6 +25,10 @@ type CameraSource = 'local' | 'phone'
 export interface VisionConfigurationChange {
   /** Camera device ID (for local camera) */
   cameraDeviceId?: string | null
+  /** The camera's label (it is found by it when its id changes) */
+  cameraLabel?: string | null
+  /** Whether the person chose the camera (Desk View is opened only in place of one they didn't) */
+  cameraPickedByHand?: boolean
   /** Remote camera session ID (for phone camera) */
   remoteCameraSessionId?: string | null
   /** Active camera source (tracks which camera is in use) */
@@ -55,6 +60,8 @@ export interface AbacusVisionBridgeProps {
   onClearSettings?: () => void
   /** Ref to the container element for drag constraints */
   dragConstraintRef?: React.RefObject<HTMLDivElement>
+  /** The camera remembered, opened first (else the default, or a Desk View camera) */
+  savedCamera?: { deviceId: string | null; label?: string | null; byHand?: boolean }
 }
 
 // ============================================================================
@@ -85,6 +92,7 @@ export function AbacusVisionBridge({
   onToggleVision,
   onClearSettings,
   dragConstraintRef,
+  savedCamera,
 }: AbacusVisionBridgeProps): ReactNode {
   const containerRef = useRef<HTMLDivElement>(null)
   const frameImageRef = useRef<HTMLImageElement>(null)
@@ -103,6 +111,16 @@ export function AbacusVisionBridge({
   const camera = useDeskViewCamera()
   const { requestCamera, stopCamera } = camera
   const selectedDeviceId = camera.currentDevice?.deviceId ?? null
+  // The remembered camera, opened when this computer's camera starts. Configs saved before it
+  // was recorded who chose the camera count as chosen for the person.
+  const savedCameraRef = useRef(savedCamera)
+  savedCameraRef.current = savedCamera
+  const openSavedCamera = useCallback(() => {
+    const saved = savedCameraRef.current
+    return saved?.deviceId
+      ? requestCamera(saved.deviceId, { label: saved.label, byHand: saved.byHand ?? false })
+      : requestCamera()
+  }, [requestCamera])
 
   // The frames read, from either camera, in one shape
   const frames = useAbacusFrames(
@@ -134,16 +152,16 @@ export function AbacusVisionBridge({
 
   // Frames are read by the trained column reader, as the docked feed reads them; with no
   // trained reader served nothing is read.
-  const {
-    isModelLoaded,
-    classifyColumns,
-    preload: preloadClassifier,
-  } = useColumnClassifier()
+  const { isModelLoaded, classifyColumns, preload: preloadClassifier } = useColumnClassifier()
   useEffect(() => {
     preloadClassifier()
   }, [preloadClassifier])
   const isInferringRef = useRef(false)
-  const { read: trialRead, stable: trialStable } = useDeskTrialLog(frames.trial)
+  const { read: trialRead, stable: trialStable } = useDeskTrialLog(
+    // The phone's trial is opened here; this computer's camera's is its own, written into
+    frames.source === 'phone' ? frames.trial : null,
+    frames.trialLog
+  )
 
   // Track last stable value to avoid duplicate callbacks
   const lastStableValueRef = useRef<number | null>(null)
@@ -197,10 +215,16 @@ export function AbacusVisionBridge({
         // The remote session still persists in localStorage (via useRemoteCameraDesktop) for when we switch back
         setRemoteCameraSessionId(null)
         onConfigurationChange?.({ activeCameraSource: 'local' })
-        requestCamera()
+        openSavedCamera()
       }
     },
-    [stopCamera, requestCamera, resetStability, onConfigurationChange, remoteGetPersistedSessionId]
+    [
+      stopCamera,
+      openSavedCamera,
+      resetStability,
+      onConfigurationChange,
+      remoteGetPersistedSessionId,
+    ]
   )
 
   // Handle starting a fresh session (clear persisted and create new)
@@ -225,7 +249,7 @@ export function AbacusVisionBridge({
   // Start camera on mount (only for local source)
   useEffect(() => {
     if (cameraSource === 'local') {
-      requestCamera()
+      openSavedCamera()
     }
     return () => stopCamera()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -238,21 +262,22 @@ export function AbacusVisionBridge({
     }
   }, [camera.error, onError])
 
-  // Notify about local camera device changes and ensure activeCameraSource is set
+  // Notify about the camera to remember (the one chosen, kept while another stands in for it) and
+  // ensure activeCameraSource is set
+  const preferredCamera = camera.preferred
   useEffect(() => {
-    if (
-      cameraSource === 'local' &&
-      selectedDeviceId &&
-      selectedDeviceId !== lastReportedCameraRef.current
-    ) {
-      lastReportedCameraRef.current = selectedDeviceId
-      // Set both the camera device ID and the active camera source
-      onConfigurationChange?.({
-        cameraDeviceId: selectedDeviceId,
-        activeCameraSource: 'local',
-      })
-    }
-  }, [cameraSource, selectedDeviceId, onConfigurationChange])
+    if (cameraSource !== 'local' || !preferredCamera) return
+    const key = `${preferredCamera.deviceId}|${preferredCamera.label}|${preferredCamera.byHand}`
+    if (key === lastReportedCameraRef.current) return
+    lastReportedCameraRef.current = key
+    // Set both the camera and the active camera source
+    onConfigurationChange?.({
+      cameraDeviceId: preferredCamera.deviceId,
+      cameraLabel: preferredCamera.label,
+      cameraPickedByHand: preferredCamera.byHand,
+      activeCameraSource: 'local',
+    })
+  }, [cameraSource, preferredCamera, onConfigurationChange])
 
   // Notify about remote camera session changes
   // Reset the lastReportedRemoteSessionRef when switching away from phone camera
@@ -301,7 +326,14 @@ export function AbacusVisionBridge({
       .then((results) => {
         if (!results || results.digits.length === 0) return
         const { digits, confidences } = results
-        trialRead({ view: 'setup', reader: 'model', frame, columns: cut.count, digits, confidences })
+        trialRead({
+          view: 'setup',
+          reader: 'model',
+          frame,
+          columns: cut.count,
+          digits,
+          confidences,
+        })
         const detectedValue = digits.reduce((acc, d) => acc * 10 + d, 0)
         pushFrame(detectedValue, Math.min(...confidences))
       })
@@ -479,22 +511,70 @@ export function AbacusVisionBridge({
       >
         {cameraSource === 'local' ? (
           <>
-            {/* The abacus cut out, once it is; the camera's own video until then, to aim it */}
-            {readFrame ? (
-              <div
-                data-element="local-cut-frame"
+            {/* The camera's whole picture, always: nothing cut away, at its own shape */}
+            <VisionCameraFeed videoStream={camera.videoStream} isLoading={camera.isLoading} />
+
+            {/* Where the abacus was found, outlined on the whole picture (the SVG is laid out
+                as the video is: contained, centred) */}
+            {frames.found && camera.videoStream && (
+              <svg
+                data-element="found-abacus-outline"
+                viewBox={`0 0 ${frames.found.width} ${frames.found.height}`}
+                preserveAspectRatio="xMidYMid meet"
+                aria-hidden="true"
+                className={css({
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  pointerEvents: 'none',
+                })}
+              >
+                <polygon
+                  points={[
+                    frames.found.corners.topLeft,
+                    frames.found.corners.topRight,
+                    frames.found.corners.bottomRight,
+                    frames.found.corners.bottomLeft,
+                  ]
+                    .map((p) => `${p.x},${p.y}`)
+                    .join(' ')}
+                  fill="none"
+                  stroke="#4ade80"
+                  strokeWidth={Math.max(2, frames.found.width / 320)}
+                  strokeLinejoin="round"
+                />
+              </svg>
+            )}
+
+            {/* The camera's picture stopped (unplugged, the lid closed): a tap opens it again, as
+                do the cameras changing and the page coming back (useDeskViewCamera) */}
+            {camera.videoStream && !frames.connected && (
+              <button
+                type="button"
+                data-action="wake-desk-camera"
+                aria-label="Start the camera again"
+                onClick={() => camera.reopen()}
                 className={css({
                   position: 'absolute',
                   inset: 0,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
+                  bg: 'rgba(0, 0, 0, 0.6)',
+                  border: 'none',
+                  cursor: 'pointer',
                 })}
               >
-                {frameImage('Camera view')}
+                <DockKidPicture state="asleep" camera="desk" />
+              </button>
+            )}
+
+            {/* The abacus cut out is read, not shown: the image the read takes it from */}
+            {readFrame && (
+              <div data-element="local-cut-frame" hidden>
+                {frameImage('The abacus, cut out')}
               </div>
-            ) : (
-              <VisionCameraFeed videoStream={camera.videoStream} isLoading={camera.isLoading} />
             )}
 
             {/* Status indicator */}

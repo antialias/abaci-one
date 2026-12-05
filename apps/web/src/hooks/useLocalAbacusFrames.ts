@@ -15,7 +15,12 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createPipelineLoop, type PipelineLoop, videoFrameSource } from '@/lib/vision/lookLoop'
+import {
+  createPipelineLoop,
+  type FrameSource,
+  type PipelineLoop,
+  videoFrameSource,
+} from '@/lib/vision/lookLoop'
 import {
   createPhonePipelineClient,
   type PhonePipelineClient,
@@ -24,10 +29,11 @@ import {
 } from '@/lib/vision/phonePipelineClient'
 import { cameraSettings, createLookTrialLog } from '@/lib/vision/phoneTrialLog'
 import { openTrialLog, TRIAL_LOG_ENABLED, type TrialLog } from '@/lib/vision/trialLog'
+import type { QuadCorners } from '@/types/vision'
 import type { RemoteCameraFrame } from './useRemoteCameraDesktop'
 
 export interface LocalAbacusFrames {
-  /** The camera's picture is live: a stream whose video track has not ended */
+  /** The camera's picture is live: a stream whose video track has not ended and is not muted */
   connected: boolean
   /** The newest frame; with only cuts made here, the same as latestAbacusFrame */
   latestFrame: RemoteCameraFrame | null
@@ -37,6 +43,43 @@ export interface LocalAbacusFrames {
   pipeline: PipelineChoice | null
   /** This stream's trial-log id (`desk-<time>`), for the reads' log too; null without a stream */
   trial: string | null
+  /** Where the abacus was found in the camera's whole picture, or null while it is not */
+  found: FoundOutline | null
+  /**
+   * This stream's trial log, once started (local servers only): the one writer of the trial's
+   * desk log, so the reads are written into it (useDeskTrialLog), not into a second one
+   */
+  trialLog: TrialLog | null
+}
+
+/** The found abacus's corners, in the pixels of the camera's whole picture (width by height) */
+export interface FoundOutline {
+  corners: QuadCorners
+  width: number
+  height: number
+}
+
+function sameOutline(a: FoundOutline | null, b: FoundOutline | null): boolean {
+  if (a === null || b === null) return a === b
+  if (a.width !== b.width || a.height !== b.height) return false
+  const keys = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'] as const
+  return keys.every((k) => a.corners[k].x === b.corners[k].x && a.corners[k].y === b.corners[k].y)
+}
+
+/**
+ * Only a picture not grabbed before: while the video's time has not moved on (paused or stalled)
+ * there is no frame, so a still picture is not looked at again and again as if it were new
+ */
+function newFramesOnly(video: HTMLVideoElement, source: FrameSource): FrameSource {
+  let lastTime: number | null = null
+  return {
+    grab() {
+      if (video.currentTime === lastTime) return null
+      const picture = source.grab()
+      if (picture) lastTime = video.currentTime
+      return picture
+    },
+  }
 }
 
 export interface UseLocalAbacusFramesOptions {
@@ -54,7 +97,13 @@ export function useLocalAbacusFrames(
   const recorderRef = useRef<ReturnType<typeof createLookTrialLog> | null>(null)
 
   const [frame, setFrame] = useState<RemoteCameraFrame | null>(null)
-  const [ended, setEnded] = useState(false)
+  const [found, setFound] = useState<FoundOutline | null>(null)
+  // The stream whose track ended: a new stream is connected from its first render
+  const [endedStream, setEndedStream] = useState<MediaStream | null>(null)
+  // The stream whose track is muted (the camera gives no picture for now: the lid closed, the
+  // camera taken by another app); live again on unmute
+  const [mutedStream, setMutedStream] = useState<MediaStream | null>(null)
+  const [trialLog, setTrialLog] = useState<TrialLog | null>(null)
   const [pipeline, setPipeline] = useState<PipelineChoice | null>(null)
   const [trial, setTrial] = useState<string | null>(null)
 
@@ -90,9 +139,13 @@ export function useLocalAbacusFrames(
 
   useEffect(() => {
     setFrame(null)
-    setEnded(false)
+    setFound(null)
     if (!stream) {
       setTrial(null)
+      // No camera (none yet, or the phone's instead): the worker and its models go
+      pipelineRef.current?.close()
+      pipelineRef.current = null
+      setPipeline(null)
       return
     }
     const { loop, client } = pipelineLoop()
@@ -105,16 +158,36 @@ export function useLocalAbacusFrames(
     video.muted = true
     video.playsInline = true
     video.srcObject = stream
-    try {
-      video.play()?.catch(() => {})
-    } catch {
-      // No playback here (a test page): nothing to look at
+    const play = () => {
+      try {
+        video
+          .play()
+          ?.catch((err) => console.warn('[useLocalAbacusFrames] The video did not play:', err))
+      } catch (err) {
+        console.warn('[useLocalAbacusFrames] The video did not play:', err)
+      }
     }
+    play()
     const canvas = document.createElement('canvas')
+    // A paused video gives no new frames (newFramesOnly): what was found is no longer shown, and
+    // it is asked to play again: once now when the page is visible, else when it is shown again
+    const onPause = () => {
+      setFrame(null)
+      setFound(null)
+      if (document.visibilityState === 'visible') play()
+    }
+    video.addEventListener('pause', onPause)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && video.paused) play()
+    }
+    document.addEventListener('visibilitychange', onVisible)
 
-    // The trial log (local servers only) starts once the pipeline knows where it runs
+    // The trial log (local servers only) starts once the pipeline knows where it runs. This
+    // run's looks are recorded by this run's recorder: a look still out when the next stream
+    // starts goes into its own (closed) log, not the next one's.
     let open = true
     let started = false
+    let recorder: ReturnType<typeof createLookTrialLog> | null = null
     const log = TRIAL_LOG_ENABLED ? openTrialLog(id, 'desk') : null
     if (log) {
       client.chosen.then(({ pipeline: where, reason }) => {
@@ -129,18 +202,32 @@ export function useLocalAbacusFrames(
           pipeline: where,
           pipelineReason: reason,
         })
+        recorder = createLookTrialLog(log)
         logRef.current = log
-        recorderRef.current = createLookTrialLog(log)
+        recorderRef.current = recorder
+        setTrialLog(log)
       })
     }
 
+    // While the track is muted nothing is looked at, and nothing found is shown
+    let muted = false
     loop.start({
-      source: videoFrameSource(video, canvas),
+      source: newFramesOnly(video, videoFrameSource(video, canvas)),
       send: () => 'cut',
-      record: (result, grabMs) => recorderRef.current?.record(canvas, result, grabMs),
+      paused: () => muted,
+      record: (result, grabMs) => recorder?.record(canvas, result, grabMs),
       apply: (result) => {
+        if (muted) return
+        // The corners the frame is cut at (else the finder's hold), in the picture looked at
+        const corners = result.cut?.corners ?? result.held
+        const outline =
+          corners && canvas.width > 0
+            ? { corners, width: canvas.width, height: canvas.height }
+            : null
+        setFound((prev) => (sameOutline(prev, outline) ? prev : outline))
         if (!result.cut) setFrame(null)
-        else if (result.frame?.mode === 'cropped') setFrame({ ...result.frame, timestamp: Date.now() })
+        else if (result.frame?.mode === 'cropped')
+          setFrame({ ...result.frame, timestamp: Date.now() })
       },
     })
 
@@ -149,28 +236,49 @@ export function useLocalAbacusFrames(
     const onEnded = () => {
       loop.stop()
       setFrame(null)
-      setEnded(true)
+      setFound(null)
+      setEndedStream(stream)
     }
     if (track?.readyState === 'ended') onEnded()
     track?.addEventListener?.('ended', onEnded)
+    const onMute = () => {
+      muted = true
+      setFrame(null)
+      setFound(null)
+      setMutedStream(stream)
+    }
+    const onUnmute = () => {
+      muted = false
+      setMutedStream((now) => (now === stream ? null : now))
+    }
+    if (track?.muted) onMute()
+    track?.addEventListener?.('mute', onMute)
+    track?.addEventListener?.('unmute', onUnmute)
 
     return () => {
       open = false
       loop.stop()
       track?.removeEventListener?.('ended', onEnded)
+      track?.removeEventListener?.('mute', onMute)
+      track?.removeEventListener?.('unmute', onUnmute)
+      video.removeEventListener('pause', onPause)
+      document.removeEventListener('visibilitychange', onVisible)
       video.srcObject = null
-      logRef.current = null
-      recorderRef.current = null
+      if (logRef.current === log) logRef.current = null
+      if (recorderRef.current === recorder) recorderRef.current = null
+      setTrialLog((now) => (now === log ? null : now))
       if (started) log?.line({ ev: 'stop' })
       log?.close()
     }
   }, [stream, pipelineLoop])
 
   return {
-    connected: stream !== null && !ended,
+    connected: stream !== null && endedStream !== stream && mutedStream !== stream,
     latestFrame: frame,
     latestAbacusFrame: frame,
     pipeline: stream ? pipeline : null,
     trial,
+    found: stream ? found : null,
+    trialLog: stream ? trialLog : null,
   }
 }

@@ -205,6 +205,35 @@ describe('MyAbacusContext - vision functionality', () => {
         expect.stringContaining('"cameraDeviceId":"camera-abc"')
       )
     })
+
+    it("remembers the camera's label and who chose it, and forgets both with the camera", () => {
+      const { result } = renderHook(() => useMyAbacus(), { wrapper })
+
+      act(() => {
+        result.current.setVisionCamera('camera-abc', { label: 'Desk View', pickedByHand: false })
+      })
+      expect(result.current.visionConfig).toMatchObject({
+        cameraDeviceId: 'camera-abc',
+        cameraLabel: 'Desk View',
+        cameraPickedByHand: false,
+      })
+      expect(localStorageMock.setItem).toHaveBeenLastCalledWith(
+        'abacus-vision-config',
+        expect.stringContaining('"cameraLabel":"Desk View"')
+      )
+
+      // A new id alone keeps the label
+      act(() => {
+        result.current.setVisionCamera('camera-def')
+      })
+      expect(result.current.visionConfig.cameraLabel).toBe('Desk View')
+
+      act(() => {
+        result.current.setVisionCamera(null)
+      })
+      expect(result.current.visionConfig.cameraLabel).toBeNull()
+      expect(result.current.visionConfig.cameraPickedByHand).toBeUndefined()
+    })
   })
 
   describe('setVisionRemoteSession', () => {

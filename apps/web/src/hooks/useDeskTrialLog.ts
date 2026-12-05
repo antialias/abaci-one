@@ -6,7 +6,10 @@
  * once a second, so a wrong number can be traced to its picture.
  *
  * Written into the same trial folder as the phone's log (the remote camera
- * session id). A no-op unless the trial log is on.
+ * session id). For this computer's own camera the trial's desk log is the
+ * camera's (useLocalAbacusFrames: it writes the start, the looks and the stop),
+ * and the reads go into that one: one writer per trial log. A no-op unless the
+ * trial log is on.
  */
 
 import { useCallback, useEffect, useRef } from 'react'
@@ -27,12 +30,22 @@ export interface DeskTrialRead {
   confidences: number[]
 }
 
-export function useDeskTrialLog(trial: string | null | undefined) {
+/**
+ * @param trial The trial to log into (the phone's session), opened here
+ * @param shared A trial log already open for it (this computer's camera's), written into instead
+ */
+export function useDeskTrialLog(trial: string | null | undefined, shared?: TrialLog | null) {
   const logRef = useRef<TrialLog | null>(null)
   const lastDigitsRef = useRef('')
   const lastFrameAtRef = useRef(0)
 
   useEffect(() => {
+    if (shared) {
+      logRef.current = shared
+      return () => {
+        logRef.current = null
+      }
+    }
     if (!TRIAL_LOG_ENABLED || !trial) return
     const log = openTrialLog(trial, 'desk')
     log.line({ ev: 'start', ua: navigator.userAgent })
@@ -42,7 +55,7 @@ export function useDeskTrialLog(trial: string | null | undefined) {
       log.line({ ev: 'stop' })
       log.close()
     }
-  }, [trial])
+  }, [trial, shared])
 
   const read = useCallback((r: DeskTrialRead) => {
     const log = logRef.current

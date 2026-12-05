@@ -631,26 +631,6 @@ export const Comparison: Story = {
 // ============================================================================
 
 /**
- * Creates a proper CalibrationGrid structure for storybook testing
- */
-function createFakeCalibrationGrid(columns: number) {
-  const width = 320
-  const height = 400
-  return {
-    roi: { x: 0, y: 0, width, height },
-    corners: {
-      topLeft: { x: 0, y: 0 },
-      topRight: { x: width, y: 0 },
-      bottomLeft: { x: 0, y: height },
-      bottomRight: { x: width, y: height },
-    },
-    columnCount: columns,
-    columnDividers: Array.from({ length: columns - 1 }, (_, i) => (i + 1) / columns),
-    rotation: 0,
-  }
-}
-
-/**
  * Sets up localStorage with vision config before the provider mounts.
  * This makes the real MyAbacus render DockedVisionFeed.
  *
@@ -660,11 +640,9 @@ function createFakeCalibrationGrid(columns: number) {
 function VisionConfigSetup({
   children,
   cameraSource = 'local',
-  columnCount = 2,
 }: {
   children: React.ReactNode
   cameraSource?: 'local' | 'phone'
-  columnCount?: number
 }) {
   // Track if we've set up config this render cycle
   const setupDoneRef = useRef(false)
@@ -675,12 +653,11 @@ function VisionConfigSetup({
     () => ({
       enabled: true,
       cameraDeviceId: cameraSource === 'local' ? 'fake-storybook-camera' : null,
-      calibration: createFakeCalibrationGrid(columnCount),
       // Only set remote session for phone source - prevents socket errors in local camera stories
       remoteCameraSessionId: cameraSource === 'phone' ? 'fake-storybook-session' : null,
       activeCameraSource: cameraSource,
     }),
-    [cameraSource, columnCount]
+    [cameraSource]
   )
 
   // Set up localStorage SYNCHRONOUSLY before children render
@@ -713,14 +690,12 @@ function VisionConfigSetup({
 function VisionStoryProviders({
   children,
   cameraSource = 'local',
-  columnCount = 2,
 }: {
   children: React.ReactNode
   cameraSource?: 'local' | 'phone'
-  columnCount?: number
 }) {
   return (
-    <VisionConfigSetup cameraSource={cameraSource} columnCount={columnCount}>
+    <VisionConfigSetup cameraSource={cameraSource}>
       <ThemeProvider>
         <MyAbacusProvider>
           <AutoDockTrigger />
@@ -976,7 +951,7 @@ function VisionMirrorProviders({
 }) {
   return (
     <FakeVisionCameraSetup abacusValue={abacusValue} abacusColumns={abacusColumns}>
-      <VisionConfigSetup cameraSource="local" columnCount={abacusColumns}>
+      <VisionConfigSetup cameraSource="local">
         <ThemeProvider>
           <MyAbacusProvider>
             <AutoDockTrigger />
