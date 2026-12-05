@@ -67,12 +67,18 @@ export interface UseFocusLightOptions {
   onChange?: (state: FocusLightState) => void
 }
 
-/** The problem's rectangle: the reward sits centred just under its bottom edge */
+/**
+ * The problem's rectangle: the reward sits centred just under its bottom
+ * edge. A kind whose container is larger than the box the kid sees marks that
+ * box `data-focus-box` (Counting by's trail).
+ */
 function problemRect(): DOMRect | null {
-  const el = document.querySelector(
+  const items = document.querySelectorAll(
     '[data-component="active-session"] [data-element="problem-container"]'
   )
-  return el ? el.getBoundingClientRect() : null
+  const el = items[items.length - 1]
+  if (!el) return null
+  return (el.querySelector('[data-focus-box]') ?? el).getBoundingClientRect()
 }
 
 export function useFocusLight({
@@ -214,8 +220,13 @@ export function useFocusLight({
     if (!isCorrect) return
     const next = screenTry ? lightOf([...triesRef.current, screenTry]).level : shownRef.current
     practiceSounds.right(next)
-    const rect = problemRect()
-    if (rect) setSparkle({ key: Date.now(), x: rect.left + rect.width / 2, y: rect.bottom })
+    // Placed once the verdict's own render has laid the problem out (the
+    // feedback can move it), in the frame before it paints
+    const key = Date.now()
+    requestAnimationFrame(() => {
+      const rect = problemRect()
+      if (rect) setSparkle({ key, x: rect.left + rect.width / 2, y: rect.bottom })
+    })
   }, [])
 
   const clearSparkle = useCallback(() => setSparkle(null), [])

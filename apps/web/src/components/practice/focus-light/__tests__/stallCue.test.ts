@@ -9,7 +9,9 @@ describe('the stall cue', () => {
     vi.useFakeTimers()
     vi.setSystemTime(T0)
   })
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
   const watch = (key = 'a', stallMs = 30_000, excludedMs = 0) => ({
     key,

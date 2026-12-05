@@ -60,13 +60,24 @@
 /* The rays: soft, blurred, only on a roll */
 [data-component="practice-shell"] [data-section="problem-area"] [data-element="problem-container"]::after {
   inset: calc(-110px * var(--fl-s));
+  /* The padding is the reach: the box itself (the content box) is cut out of
+     the rays, so they never fall on the problem */
+  padding: calc(110px * var(--fl-s));
   background: repeating-conic-gradient(
     from 4deg,
     rgb(245 180 40 / 0.55) 0deg 3deg,
     rgb(245 180 40 / 0) 6deg 12deg
   );
-  -webkit-mask-image: radial-gradient(closest-side, #000 25%, rgb(0 0 0 / 0.5) 60%, transparent 100%);
-  mask-image: radial-gradient(closest-side, #000 25%, rgb(0 0 0 / 0.5) 60%, transparent 100%);
+  -webkit-mask-image:
+    radial-gradient(closest-side, #000 25%, rgb(0 0 0 / 0.5) 60%, transparent 100%),
+    linear-gradient(#000 0 0);
+  -webkit-mask-clip: border-box, content-box;
+  -webkit-mask-composite: xor;
+  mask-image:
+    radial-gradient(closest-side, #000 25%, rgb(0 0 0 / 0.5) 60%, transparent 100%),
+    linear-gradient(#000 0 0);
+  mask-clip: border-box, content-box;
+  mask-composite: exclude;
   filter: blur(5px);
   opacity: 0;
 }
@@ -176,6 +187,15 @@ html[data-theme="dark"] [data-component="practice-shell"][data-stalled] [data-se
 }
 [data-component="practice-shell"][data-stalled] [data-section="problem-area"] [data-element="problem-container"]::after {
   opacity: 0;
+}
+/* The problem's own box stays light on the grey card (a kind whose box has no
+   background of its own would show the grey through it) */
+[data-component="practice-shell"][data-stalled] [data-section="problem-area"] [data-element="problem-container"] {
+  background-color: rgb(255 255 255);
+  border-radius: var(--fl-radius);
+}
+html[data-theme="dark"] [data-component="practice-shell"][data-stalled] [data-section="problem-area"] [data-element="problem-container"] {
+  background-color: rgb(31 41 55);
 }
 [data-component="practice-shell"][data-stalled] [data-section="problem-area"] [data-element="problem-container"] {
   animation: focus-light-call 600ms ease-in-out 1;
