@@ -5,9 +5,9 @@
  * real planner: with its flag off, absent from `/offers` and a stored plan
  * part sits out `off`; on, the Beginner is not yet with the frontier's
  * sentence (C44) and the Advanced is ready, whatever
- * `linear_readiness.enabled` says; its part is the level's (terms and
- * pacing) on the linear-ready skills alone; its level climbs on its own
- * history.
+ * `linear_readiness.enabled` says; its part is built at the start dials
+ * (A47: each slot at its own dials) on the linear-ready skills alone; the
+ * next session starts where the last one's dials ended.
  */
 
 import { eq } from 'drizzle-orm'
@@ -60,14 +60,17 @@ const flash = (level?: number) => ({
   ...(level !== undefined && { settings: { level: { level, at: '2000-01-01T00:00:00.000Z' } } }),
 })
 
-type FlashSessionPart = SessionPart & { level: number; pacing: { perTermMs: number } }
+type FlashSessionPart = SessionPart & {
+  level?: number
+  pacing: { perTermMs: number }
+  flash: { mode: string; reason?: string; dials: object; foundAt?: string | null }
+}
 const flashPartOf = (parts: readonly SessionPart[]) =>
   parts.find((p) => p.presentation === 'flash_anzan') as FlashSessionPart | undefined
 
 describe('Flash on the skill ladder (K8)', () => {
   let eph: EphemeralDbResult
   const ids = new Map<string, string>()
-  let day = 1
 
   beforeAll(async () => {
     eph = createEphemeralDatabase()
@@ -154,16 +157,18 @@ describe('Flash on the skill ladder (K8)', () => {
     expect(linear.standing).toEqual(offer.standing)
   })
 
-  it('Advanced: ready, at level 1 of 9, 9 s an item, whatever the linear flag says', async () => {
+  it('Advanced: ready, finding on at the easiest dials, 10 s an item, whatever the linear flag says', async () => {
     for (const linearReadiness of [false, true]) {
       flagState.linearReadiness = linearReadiness
       const offer = (await getOffers(ids.get('Advanced')!)).kinds.find((k) => k.key === FLASH)!
       expect(offer).toMatchObject({
         standing: { state: 'ready' },
         level: { level: 1, of: 9, label: '2 numbers, 1.5 seconds each' },
-        secondsPerItem: 9,
+        secondsPerItem: 10,
         hasSettings: true,
       })
+      expect(offer.level?.dials?.map((d) => d.value)).toEqual([2, 2000, 1])
+      expect(offer.level?.finding).toMatchObject({ on: true, heading: 'On for the next session' })
     }
   })
 
@@ -175,16 +180,19 @@ describe('Flash on the skill ladder (K8)', () => {
 
     const plan = await session(playerId, [plain('abacus'), flash(3)], 10)
     const part = flashPartOf(plan.parts)!
+    // A47: the old nudge is a hand change at the dials its level meant
+    const dials = { numbers: 3, perTermMs: 1000, sums: 3 }
     expect(part).toMatchObject({
       kind: 'arithmetic',
       type: 'flash_anzan',
       useAbacus: false,
-      level: 3,
       pacing: { perTermMs: 1000 },
+      flash: { mode: 'finding', reason: 'hand', dials },
     })
     // 5 minutes at 3 × 1 s + 6 s an item
     expect(part.slots).toHaveLength(Math.floor(300 / 9))
     for (const slot of part.slots) {
+      expect(slot.flash).toEqual(dials)
       expect(slot.problem!.terms).toHaveLength(3)
       for (const skill of slot.problem!.skillsRequired) expect(ready.has(skill)).toBe(true)
     }
@@ -198,17 +206,33 @@ describe('Flash on the skill ladder (K8)', () => {
   it('level 8: 5 terms at 700 ms', async () => {
     const plan = await session(ids.get('Advanced')!, [flash(8)], 5, 3)
     const part = flashPartOf(plan.parts)!
-    expect(part.level).toBe(8)
+    expect(part.flash.dials).toEqual({ numbers: 5, perTermMs: 700, sums: 3 })
     expect(part.pacing).toEqual({ perTermMs: 700 })
     for (const slot of part.slots) expect(slot.problem!.terms).toHaveLength(5)
     await drop(plan.id)
   })
 
-  it('climbs on its own history: 10 of 10 right at level 1 makes level 2', async () => {
+  it('the next session starts where the last one ended (A47): everyday, one number fewer first', async () => {
     const playerId = ids.get('Advanced')!
-    const plan = await session(playerId, [flash()], 5, 10)
+    const plan = await session(playerId, [flash()], 5, 4)
     const part = flashPartOf(plan.parts)!
-    expect(part.level).toBe(1)
+    expect(part.flash).toMatchObject({ mode: 'finding', reason: 'first' })
+    // The part as finding left it: the level found at 3 numbers, 1 second each
+    const found = { numbers: 3, perTermMs: 1000, sums: 3 }
+    const foundAt = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    const ended = {
+      ...part,
+      flash: {
+        mode: 'everyday',
+        dials: found,
+        run: 0,
+        missesInRow: 0,
+        lastHarder: null,
+        next: 'numbers',
+        bounds: (part.flash as unknown as { bounds: object }).bounds,
+        foundAt,
+      },
+    }
     const results = part.slots.map(
       (slot, i) =>
         ({
@@ -221,7 +245,7 @@ describe('Flash on the skill ladder (K8)', () => {
           responseTimeMs: 2000,
           skillsExercised: slot.problem!.skillsRequired,
           usedOnScreenAbacus: false,
-          timestamp: new Date(),
+          timestamp: new Date(foundAt),
           hadHelp: false,
           incorrectAttempts: 0,
           kind: 'first',
@@ -231,20 +255,31 @@ describe('Flash on the skill ladder (K8)', () => {
           payload: {
             kind: 'arithmetic',
             presentation: 'flash_anzan',
-            level: 1,
-            pacing: part.pacing,
+            flash: slot.flash,
+            pacing: { perTermMs: 2000 },
           },
         }) as unknown as SlotResult
     )
     await eph.db
       .update(schema.sessionPlans)
-      .set({ status: 'completed', completedAt: new Date(Date.UTC(2026, 9, day++)), results })
+      .set({
+        status: 'completed',
+        completedAt: new Date(foundAt),
+        results,
+        parts: [ended] as never,
+      })
       .where(eq(schema.sessionPlans.id, plan.id))
     const offer = (await getOffers(playerId)).kinds.find((k) => k.key === FLASH)!
-    expect(offer.level?.level).toBe(2)
-    const next = await session(playerId, [flash()], 5, 2)
-    expect(flashPartOf(next.parts)!.level).toBe(2)
-    expect(flashPartOf(next.parts)!.slots[0].problem!.terms).toHaveLength(3)
+    expect(offer.level?.dials?.map((d) => d.value)).toEqual([3, 1000, 3])
+    expect(offer.level?.level).toBe(3)
+    expect(offer.level?.finding).toMatchObject({ on: false })
+    expect(offer.level?.finding?.text).toMatch(
+      /^Found on \d+ \w+\. It moves a step at a time by itself\.$/
+    )
+    const next = await session(playerId, [flash()], 5, 3)
+    const nextPart = flashPartOf(next.parts)!
+    expect(nextPart.flash).toMatchObject({ mode: 'everyday', dials: found, foundAt })
+    expect(nextPart.slots.map((s) => s.flash)).toEqual([{ ...found, numbers: 2 }, found, found])
     await drop(next.id)
   })
 })

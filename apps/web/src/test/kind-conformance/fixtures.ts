@@ -131,6 +131,36 @@ export const flashFixtures: KindFixtures = {
 }
 
 /**
+ * Arithmetic's Flash on the dials (A47): the same part with a run (finding,
+ * from the easiest) and every slot at its dials. After each counted first
+ * try the server moves the run and may make the next slot's problem anew,
+ * so the suite reads each item from the plan as it stands.
+ */
+export const flashDialsFixtures: KindFixtures = {
+  ...flashFixtures,
+  part(items, partNumber) {
+    const easiest = { numbers: 2, perTermMs: 2000, sums: 1 }
+    const base = flashFixtures.part(items, partNumber) as SessionPart
+    const { level: _level, ...part } = base as SessionPart & { level?: number }
+    return {
+      ...part,
+      pacing: { perTermMs: 2000 },
+      slots: part.slots.map((slot) => ({ ...slot, flash: easiest })),
+      flash: {
+        mode: 'finding',
+        reason: 'first',
+        dials: easiest,
+        found: { numbers: false, perTermMs: false, sums: false },
+        foothold: true,
+        footholdNext: 'numbers',
+        lastRight: null,
+        bounds: { numbersMaxAtSums: [5, 7, 7, 7], sums: [1, 3] },
+      },
+    } as SessionPart
+  },
+}
+
+/**
  * Arithmetic's Listening (K10): a listening part of slots with fixed
  * problems, level 4 (3 numbers, quickly). Recorded, not counted, as Flash's;
  * the server builds level and pacing from the part and keeps the screen's

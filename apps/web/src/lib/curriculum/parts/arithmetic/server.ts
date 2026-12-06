@@ -20,7 +20,7 @@ import {
 } from './describe'
 import { arithmeticPresentationOf, arithmeticPresentations } from './presentations'
 import { FLASH_ANZAN, flashAgainOf, isFlashPart } from './presentations/flash-anzan/presentation'
-import { flashPayloadOf } from './presentations/flash-anzan/server'
+import { flashAfterTry, flashPayloadOf } from './presentations/flash-anzan/server'
 import { isListeningPart } from './presentations/listening/presentation'
 import { listeningPayloadOf } from './presentations/listening/server'
 import { isPacedPart } from './presentations/paced/parts'
@@ -136,6 +136,9 @@ export const arithmeticKind: PartKind<
   whyNotDoOver: arithmeticCursor.whyNotDoOver,
   applyTry: arithmeticCursor.applyTry,
   applyTryAside: arithmeticCursor.applyTryAside,
+  // A47: a Flash part with a run moves its dials after each counted first
+  // try and makes its next problem anew at them; every other part: unchanged
+  afterTry: (part, state, _tries, t) => (isFlashPart(part) ? flashAfterTry(part, state, t) : null),
   isDone: arithmeticCursor.isDone,
   progress: arithmeticCursor.progress,
   roundsRemaining: arithmeticCursor.roundsRemaining,
@@ -229,12 +232,13 @@ export const arithmeticKind: PartKind<
         usedOnScreenAbacus: t.payload.usedOnScreenAbacus === true,
         ...(answered ? {} : { hadHelp: true, helpTrigger: 'manual' as const }),
       },
-      // Flash's and Listening's payloads carry their level and pacing from the part (K8, K10);
+      // Flash's payload carries the answered slot's dials (A47; an old part's level and
+      // pacing, K8), Listening's its level and pacing from the part (K10);
       // a stretch slot's carries the part's size level and its width (number size N2),
       // from the stored slot and part, never from what the tab sent
       payload:
         part && isFlashPart(part)
-          ? flashPayloadOf(part, t.payload)
+          ? flashPayloadOf(part, t.payload, slots[slotIndex])
           : part && isListeningPart(part)
             ? listeningPayloadOf(part, t.payload)
             : stretchPayloadOf(part, slots[slotIndex]),

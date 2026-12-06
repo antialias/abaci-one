@@ -1,14 +1,16 @@
 /**
- * Flash's pure pieces (K8): the ladder and its C52 labels, the settings,
- * the standing's C44 sentence, the level and pace, the history, the part
- * (exactly the level's terms, its pacing stored), the server's payload, and
- * evidence null; and the presentation flag through `availableKinds`,
- * `canonicalize` and `buildOffers`.
+ * Flash's pure pieces (K8, A47): the old ladder and its C52 labels, the
+ * settings, the standing, the start screen's dials and words for each
+ * reason, the part (every slot at its own dials, the run on the part), the
+ * server's payload, and evidence null; and the presentation flag through
+ * `availableKinds`, `canonicalize` and `buildOffers`.
  */
 
 import { describe, expect, it, vi } from 'vitest'
 import type { PlayerSkillMastery } from '@/db/schema/player-skill-mastery'
 import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
+import type { FlashDials, FlashRun } from '../dials'
+import type { FlashHistorySession } from '../finding'
 
 const flags = new Map<string, boolean>()
 vi.mock('server-only', () => ({}))
@@ -23,10 +25,17 @@ const { arithmeticKind } = await import('../../../server')
 const { availableKinds } = await import('../../../../planner-registry')
 const { canonicalize } = await import('../../../../../plan/practice-plan')
 const { buildOffers } = await import('../../../../../plan/offers')
-const { FLASH_LEVELS, FLASH_STEPS, flashLevel, flashSecondsPerItem } = await import('../levels')
+const { FLASH_LEVELS, flashSecondsPerItem } = await import('../levels')
 const { flashAnzan, parseFlashSettings } = await import('../presentation')
-const { flashLevelSessionsOf } = await import('../history')
-const { buildFlashPart, flashLevelInfo, flashOutline, flashStanding } = await import('../planner')
+const {
+  buildFlashPart,
+  flashContextOf,
+  flashLevelInfo,
+  flashOutline,
+  flashSecondsPerItemOf,
+  flashStanding,
+} = await import('../planner')
+const { boundsOf, everydayRunOf, FLASH_EASIEST, findingRunOf, fits } = await import('../dials')
 const { flashPayloadOf } = await import('../server')
 
 const AT = '2026-10-01T00:00:00.000Z'
@@ -45,22 +54,27 @@ function mastery(skillId: string): PlayerSkillMastery {
 
 const READY = ['basic.directAddition', 'basic.heavenBead', 'basic.simpleCombinations']
 
-function flashCtx(history = [] as ReturnType<typeof flashLevelSessionsOf>) {
-  return {
-    history,
-    readySkillIds: new Set(READY),
-    frontier: null,
-    readySkills: READY.map(mastery),
-  }
+function flashCtx(sessions: FlashHistorySession[] = []) {
+  return flashContextOf(
+    sessions,
+    { readyBeforeVetoSkillIds: new Set(READY), frontier: null } as never,
+    READY.map(mastery)
+  )
 }
 
-function spec(level: number, minutes = 2) {
+function spec(settings?: unknown, minutes = 2) {
   return {
-    part: { kind: 'arithmetic', presentation: 'flash_anzan', share: 1, gameAfter: true },
+    part: {
+      kind: 'arithmetic',
+      presentation: 'flash_anzan',
+      share: 1,
+      gameAfter: true,
+      ...(settings ? { settings } : {}),
+    },
     firstPartNumber: 2,
     minutes,
     fraction: 0.5,
-    level: { level, of: FLASH_STEPS, label: flashLevel(level).label },
+    level: null,
   }
 }
 
@@ -122,17 +136,46 @@ describe('the presentation (§5.1, K8)', () => {
     expect(parseFlashSettings({ level: { level: 2, at: 'soon' } })).toBeNull()
     expect(parseFlashSettings('x')).toBeNull()
   })
+
+  it('keeps a hand change of the dials and the find-the-level switch, each with its time (A47)', () => {
+    const dials = { numbers: 4, perTermMs: 700, sums: 3, at: AT }
+    const finding = { on: false, at: AT }
+    expect(parseFlashSettings({ dials, finding, level: { level: 2, at: AT } })).toEqual({
+      dials,
+      finding,
+      level: { level: 2, at: AT },
+    })
+    expect(parseFlashSettings({ dials: { ...dials, numbers: 8 } })).toBeNull()
+    expect(parseFlashSettings({ dials: { ...dials, perTermMs: 900 } })).toBeNull()
+    expect(parseFlashSettings({ dials: { ...dials, at: undefined } })).toBeNull()
+    expect(parseFlashSettings({ finding: { on: 'yes', at: AT } })).toBeNull()
+    expect(parseFlashSettings({ finding: { on: true } })).toBeNull()
+  })
 })
 
-describe('the standing (C44 = C41)', () => {
+const sessionAt = (
+  completedAt: string,
+  run: FlashRun | null,
+  level: number | null = null,
+  gaveUp = false
+): FlashHistorySession => ({ completedAt, run, level, gaveUp })
+
+const everydayAt = (dials: FlashDials, foundAt: string | null = null) =>
+  everydayRunOf(dials, boundsOf(READY), { lastHarder: null, next: 'numbers', foundAt })
+
+describe('the standing (C44 = C41, A47 §3.6)', () => {
   it('ready when some skill is linear-ready before the vetoes', () => {
     expect(flashStanding(flashCtx())).toEqual({ state: 'ready' })
   })
 
-  it('looks mastered once held at level 9 three sessions running', () => {
-    const at9 = (id: string) => ({ sessionId: id, completedAt: AT, level: 9, firstTries: [true] })
-    expect(flashStanding(flashCtx([at9('a'), at9('b')]))).toEqual({ state: 'ready' })
-    expect(flashStanding(flashCtx([at9('a'), at9('b'), at9('c')]))).toEqual({
+  it('looks mastered once three sessions running ended at the top of every dial offered', () => {
+    // Without carrying the top is sums 3: 7 numbers at 0.7 seconds (an old level 9 too)
+    const top = sessionAt(AT, everydayAt({ numbers: 7, perTermMs: 700, sums: 3 }))
+    const old9 = sessionAt(AT, null, 9)
+    const below = sessionAt(AT, everydayAt({ numbers: 7, perTermMs: 1000, sums: 3 }))
+    expect(flashStanding(flashCtx([top, old9]))).toEqual({ state: 'ready' })
+    expect(flashStanding(flashCtx([top, below, old9]))).toEqual({ state: 'ready' })
+    expect(flashStanding(flashCtx([top, old9, top]))).toEqual({
       state: 'looks-mastered',
       detail: 'At the top level for three sessions in a row.',
     })
@@ -148,7 +191,7 @@ describe('the standing (C44 = C41)', () => {
       total: 6,
     }
     expect(
-      flashStanding({ history: [], readySkillIds: new Set(), frontier, readySkills: [] })
+      flashStanding(flashContextOf([], { readyBeforeVetoSkillIds: new Set(), frontier }, []))
     ).toEqual({
       state: 'not-yet',
       code: 'not-ready',
@@ -158,46 +201,134 @@ describe('the standing (C44 = C41)', () => {
   })
 })
 
-describe('the level and the part', () => {
-  it('starts at level 1; a nudge sets it', () => {
-    expect(flashLevelInfo(flashCtx(), undefined)).toEqual({
-      level: 1,
-      of: 9,
-      label: '2 numbers, 1.5 seconds each',
-      labels: FLASH_LEVELS.map((l) => l.label),
-    })
-    expect(flashLevelInfo(flashCtx(), { level: { level: 4, at: AT } }).level).toBe(4)
-  })
+describe('the start screen (A47, decisions §5, approved spec §2)', () => {
+  const NOW = new Date('2026-12-06T12:00:00.000Z')
+  const DAY_BEFORE = '2026-12-05T10:00:00.000Z'
+  const info = (sessions: FlashHistorySession[], settings?: unknown) =>
+    flashLevelInfo(flashCtx(sessions), settings, NOW)
 
-  it('climbs on the shared ladder over its own history', () => {
-    const history = flashLevelSessionsOf([
-      {
-        id: 's1',
-        completedAt: AT,
-        parts: [
-          { kind: 'arithmetic', partNumber: 1, type: 'flash_anzan', presentation: 'flash_anzan' },
-        ] as unknown as SessionPart[],
-        results: Array.from({ length: 10 }, (_, i) => ({
-          slotId: `slot-${i}`,
-          partNumber: 1,
-          slotIndex: i,
-          isCorrect: true,
-          kind: 'first',
-          round: 0,
-          practiceOnly: false,
-          timestamp: new Date(AT),
-          payload: { kind: 'arithmetic', presentation: 'flash_anzan', level: 2 },
-        })) as unknown as SlotResult[],
+  it('a first Flash: finding on at the easiest dials, the three rows in display order', () => {
+    const level = info([])
+    expect(level).toMatchObject({ level: 1, of: 9, label: '2 numbers, 1.5 seconds each' })
+    expect(level.labels).toEqual(FLASH_LEVELS.map((l) => l.label))
+    expect(level.dials?.map((d) => [d.id, d.label, d.value])).toEqual([
+      ['numbers', 'NUMBERS', 2],
+      ['perTermMs', 'SECONDS EACH', 2000],
+      ['sums', 'SUMS LIKE', 1],
+    ])
+    const [numbers, seconds, sums] = level.dials!
+    expect(numbers.options.map((o) => [o.label, o.offered])).toEqual([
+      ['2', true],
+      ['3', true],
+      ['4', true],
+      ['5', true],
+      ['6', false],
+      ['7', false],
+    ])
+    // Minus side first: on SECONDS EACH that is the faster side
+    expect(seconds.options.map((o) => o.label)).toEqual(['0.7', '1', '1.5', '2'])
+    expect(sums.options.map((o) => [o.label, o.offered])).toEqual([
+      ['3 + 5', true],
+      ['7 + 8', false],
+      ['23 + 50', true],
+      ['67 + 14', false],
+    ])
+    expect(level.dialsWhy).toBe('More than 5 numbers need harder sums.')
+    expect(level.finding).toEqual({
+      on: true,
+      heading: 'On for the next session',
+      text: "<Name> hasn't done Flash yet. Flash will start easy and climb until it finds the level.",
+      after: {
+        change: {
+          on: true,
+          heading: 'On for the next session',
+          text: 'The level was changed by hand. Flash will start there and move after every answer until it fits <Name>.',
+        },
+        switchOn: {
+          on: true,
+          heading: 'On for the next session',
+          text: 'You turned this on. Flash will start at the level below and move after every answer until it fits <Name>.',
+        },
+        switchOff: {
+          on: false,
+          text: 'Off. Flash will run at the level below and move only a step at a time.',
+        },
       },
-    ])
-    expect(history).toEqual([
-      { sessionId: 's1', completedAt: AT, level: 2, firstTries: Array(10).fill(true) },
-    ])
-    expect(flashLevelInfo(flashCtx(history), undefined).level).toBe(3)
+    })
   })
 
-  it('level 3: every problem has exactly 3 terms, the part 1000 ms a term', () => {
-    const part = buildFlashPart(spec(3), flashCtx(), undefined, 6)
+  it("a hand change: finding on at the hand's dials; no carrying ready says the carrying line", () => {
+    const level = info([], { level: { level: 4, at: AT } })
+    expect(level.dials?.map((d) => d.value)).toEqual([5, 1500, 3])
+    expect(level.level).toBe(4)
+    expect(level.finding?.text).toBe(
+      'The level was changed by hand. Flash will start there and move after every answer until it fits <Name>.'
+    )
+    expect(level.dialsWhy).toBe('Sums with carrying need a friend of 10 ready.')
+    const dials = { numbers: 3, perTermMs: 1000, sums: 3, at: '2026-12-06T09:00:00.000Z' }
+    const byDials = info([sessionAt(DAY_BEFORE, everydayAt(FLASH_EASIEST))], { dials })
+    expect(byDials.dials?.map((d) => d.value)).toEqual([3, 1000, 3])
+    expect(byDials.finding?.on).toBe(true)
+  })
+
+  it('a gap of three weeks or more: the weeks in the words', () => {
+    const level = info([sessionAt('2026-11-01T10:00:00.000Z', everydayAt(FLASH_EASIEST))])
+    expect(level.finding?.text).toBe(
+      "It has been 5 weeks since <Name>'s last Flash. Flash will start a little easier and move after every answer."
+    )
+  })
+
+  it('a give-up, an unfinished finding, the switch, and the first session on the dials', () => {
+    const gaveUp = info([sessionAt(DAY_BEFORE, everydayAt(FLASH_EASIEST), null, true)])
+    expect(gaveUp.finding?.text).toBe(
+      '<Name> stopped answering last time. Flash will start easier and move after every answer.'
+    )
+    const unfinished = info([
+      sessionAt(DAY_BEFORE, findingRunOf('first', FLASH_EASIEST, boundsOf(READY))),
+    ])
+    expect(unfinished.finding?.text).toBe('Still finding the level from last time.')
+    const switched = info([sessionAt(DAY_BEFORE, everydayAt(FLASH_EASIEST))], {
+      finding: { on: true, at: '2026-12-06T09:00:00.000Z' },
+    })
+    expect(switched.finding?.text).toBe(
+      'You turned this on. Flash will start at the level below and move after every answer until it fits <Name>.'
+    )
+    const old = info([sessionAt(DAY_BEFORE, null, 5)])
+    expect(old.finding?.text).toBe(
+      'Flash now finds the level in three parts. It will start where <Name> was and move after every answer until it fits.'
+    )
+    expect(old.dials?.map((d) => d.value)).toEqual([5, 1000, 3])
+  })
+
+  it('off by hand, and off with the level found', () => {
+    const dials = { numbers: 4, perTermMs: 1500, sums: 3 } as FlashDials
+    const off = info([sessionAt(DAY_BEFORE, everydayAt(dials))], {
+      finding: { on: false, at: '2026-12-06T09:00:00.000Z' },
+    })
+    expect(off.finding).toMatchObject({
+      on: false,
+      text: 'Off. Flash will run at the level below and move only a step at a time.',
+    })
+    expect(off.finding?.heading).toBeUndefined()
+    const found = info([sessionAt(DAY_BEFORE, everydayAt(dials, DAY_BEFORE))])
+    expect(found.finding).toMatchObject({
+      on: false,
+      text: 'Found on 5 December. It moves a step at a time by itself.',
+    })
+    expect(found.dials?.map((d) => d.value)).toEqual([4, 1500, 3])
+  })
+
+  it('the panel time is sized from the start dials: numbers × seconds each + 6', () => {
+    expect(flashSecondsPerItemOf(flashCtx(), undefined)).toBe(2 * 2 + 6)
+    expect(flashSecondsPerItemOf(flashCtx(), { level: { level: 9, at: AT } })).toBeCloseTo(
+      7 * 0.7 + 6
+    )
+  })
+})
+
+describe('the part (A47)', () => {
+  it('a first Flash: every slot at the easiest dials, carrying them, the run on the part', () => {
+    const part = buildFlashPart(spec(), flashCtx(), undefined, 6)
     expect(part).toMatchObject({
       kind: 'arithmetic',
       partNumber: 2,
@@ -205,69 +336,58 @@ describe('the level and the part', () => {
       presentation: 'flash_anzan',
       format: 'vertical',
       useAbacus: false,
-      level: 3,
-      pacing: { perTermMs: 1000 },
+      pacing: { perTermMs: 2000 },
       gameAfter: true,
+      flash: { mode: 'finding', reason: 'first', dials: FLASH_EASIEST },
     })
+    expect(part).not.toHaveProperty('level')
     expect(part.slots).toHaveLength(6)
     for (const slot of part.slots) {
-      expect(slot.problem!.terms).toHaveLength(3)
-      expect(slot.problem!.answer).toBe(slot.problem!.terms.reduce((a, b) => a + b, 0))
+      expect(slot.flash).toEqual(FLASH_EASIEST)
+      expect(fits(slot.problem!, FLASH_EASIEST)).toBe(true)
       for (const skill of slot.problem!.skillsRequired) expect(READY).toContain(skill)
     }
   })
 
-  it('level 8: 5 terms at 700 ms', () => {
-    const part = buildFlashPart(spec(8), flashCtx(), undefined, 4)
+  it('a hand change at the old level 8: 5 two-digit numbers at 0.7 seconds, no ten crossed', () => {
+    const part = buildFlashPart(spec({ level: { level: 8, at: AT } }), flashCtx(), undefined, 4)
     expect(part.pacing).toEqual({ perTermMs: 700 })
-    for (const slot of part.slots) expect(slot.problem!.terms).toHaveLength(5)
-  })
-
-  it('the count is minutes over the level’s seconds an item', () => {
-    // 2 minutes at level 3: 120 / 9 = 13
-    expect(flashOutline(spec(3))).toEqual([{ type: 'flash_anzan', problemCount: 13 }])
-    expect(flashOutline(spec(3), 2)).toEqual([{ type: 'flash_anzan', problemCount: 2 }])
-  })
-})
-
-describe('the level the ready skills can make (review F1)', () => {
-  const BASICS = [
-    'basic.directAddition',
-    'basic.heavenBead',
-    'basic.simpleCombinations',
-    'basic.directSubtraction',
-    'basic.heavenBeadSubtraction',
-    'basic.simpleCombinationsSub',
-  ]
-  const ctxOf = (skills: string[]) => ({
-    history: [],
-    readySkillIds: new Set(skills),
-    frontier: null,
-    readySkills: skills.map(mastery),
-  })
-
-  it('direct addition alone at level 6: runs lower, every problem at the level it runs', () => {
-    for (let i = 0; i < 20; i++) {
-      const part = buildFlashPart(spec(6), ctxOf(['basic.directAddition']), undefined, 6)
-      const run = flashLevel(part.level)
-      expect(run.terms).toBeLessThanOrEqual(5)
-      expect(part.pacing).toEqual({ perTermMs: run.perTermMs })
-      expect(part.slots).toHaveLength(6)
-      for (const slot of part.slots) expect(slot.problem!.terms).toHaveLength(run.terms)
+    for (const slot of part.slots) {
+      expect(slot.flash).toEqual({ numbers: 5, perTermMs: 700, sums: 3 })
+      expect(fits(slot.problem!, slot.flash as FlashDials)).toBe(true)
     }
   })
 
-  it('a dropped level sizes its items at the level it runs', () => {
-    const part = buildFlashPart(spec(6, 2), ctxOf(['basic.directAddition']), undefined)
-    expect(part.slots).toHaveLength(Math.floor(120 / flashSecondsPerItem(part.level)))
+  it('everyday: the first problem is one number fewer (decisions)', () => {
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+    const dials = { numbers: 5, perTermMs: 1000, sums: 3 } as FlashDials
+    const part = buildFlashPart(
+      spec(),
+      flashCtx([sessionAt(yesterday, everydayAt(dials))]),
+      undefined,
+      3
+    )
+    expect(part.flash).toMatchObject({ mode: 'everyday', dials })
+    expect(part.slots.map((s) => s.flash)).toEqual([{ ...dials, numbers: 4 }, dials, dials])
+    for (const slot of part.slots) expect(fits(slot.problem!, slot.flash as FlashDials)).toBe(true)
   })
 
-  it('all six basics at level 9 run at level 9', () => {
-    for (let i = 0; i < 20; i++) {
-      const part = buildFlashPart(spec(9), ctxOf(BASICS), undefined, 6)
-      expect(part.level).toBe(9)
-      expect(part.pacing).toEqual({ perTermMs: 700 })
-      for (const slot of part.slots) expect(slot.problem!.terms).toHaveLength(7)
+  it('the count is minutes over the start dials’ seconds an item', () => {
+    // 2 minutes at the easiest: 120 / (2 × 2 + 6) = 12
+    expect(flashOutline(spec(), flashCtx())).toEqual([{ type: 'flash_anzan', problemCount: 12 }])
+    expect(flashOutline(spec(), flashCtx(), 2)).toEqual([{ type: 'flash_anzan', problemCount: 2 }])
+  })
+
+  it("direct addition alone: every slot's problem fits the dials it carries", () => {
+    const ctx = flashContextOf(
+      [],
+      { readyBeforeVetoSkillIds: new Set(['basic.directAddition']), frontier: null } as never,
+      [mastery('basic.directAddition')]
+    )
+    for (let i = 0; i < 10; i++) {
+      const part = buildFlashPart(spec({ level: { level: 6, at: AT } }), ctx, undefined, 4)
+      for (const slot of part.slots)
+        expect(fits(slot.problem!, slot.flash as FlashDials)).toBe(true)
     }
   })
 })
@@ -318,6 +438,39 @@ describe('a try (recorded, not counted)', () => {
       presentation: 'flash_anzan',
       level: 3,
       pacing: { perTermMs: 1000 },
+    })
+  })
+
+  it("from A47 the payload carries the answered slot's dials and its seconds, never a level", () => {
+    const dials = { numbers: 4, perTermMs: 700, sums: 3 }
+    expect(
+      flashPayloadOf(
+        { ...part, flash: { mode: 'finding' } },
+        { kind: 'arithmetic', level: 9, pacing: { perTermMs: 1 }, replays: 0 },
+        { flash: dials }
+      )
+    ).toEqual({
+      kind: 'arithmetic',
+      presentation: 'flash_anzan',
+      flash: dials,
+      pacing: { perTermMs: 700 },
+      replays: 0,
+    })
+    const withDials = {
+      ...part,
+      slots: [{ ...part.slots[0], flash: dials }],
+    } as unknown as SessionPart
+    const snapshot = arithmeticKind.snapshotOf!(
+      withDials.slots,
+      'slot-a',
+      { outcome: 'answered' as const, answer: 8, payload: { kind: 'arithmetic' } },
+      withDials
+    )!
+    expect(snapshot.payload).toEqual({
+      kind: 'arithmetic',
+      presentation: 'flash_anzan',
+      flash: dials,
+      pacing: { perTermMs: 700 },
     })
   })
 

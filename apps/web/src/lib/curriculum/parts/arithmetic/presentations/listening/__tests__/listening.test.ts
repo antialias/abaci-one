@@ -163,7 +163,7 @@ describe('the standing (C58)', () => {
     const ctx = ctxOf({ flash: five, skills: [] })
     expect(ctx.flashLevel).toBe(5)
     const flash = flashStanding(
-      flashContextOf(five, { readyBeforeVetoSkillIds: new Set(), frontier: BASIC } as never, [])
+      flashContextOf([], { readyBeforeVetoSkillIds: new Set(), frontier: BASIC } as never, [])
     )
     expect(listeningStanding(ctx)).toEqual(flash)
     expect(listeningStanding(ctx)).toEqual({

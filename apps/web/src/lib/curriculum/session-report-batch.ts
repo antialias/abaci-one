@@ -30,9 +30,11 @@ import {
 /**
  * `session_plans.parts` reduced, in SQL, to what the report reads of a part,
  * by kind (practice-kinds K3). An arithmetic part (no `kind`, or
- * `'arithmetic'`) keeps `kind`, `partNumber`, `type`, `presentation` and
- * each slot's `slotId`, `index` and problem `terms`/`answer` (item identity,
- * `resolveItemId`; the planned count, the kind's `items`). The full column
+ * `'arithmetic'`) keeps `kind`, `partNumber`, `type`, `presentation`, a
+ * Flash part's run (`flash`, A47: the next session's start reads where the
+ * dials ended; null on any other part) and each slot's `slotId`, `index` and
+ * problem `terms`/`answer` (item identity, `resolveItemId`; the planned
+ * count, the kind's `items`). The full column
  * carries every slot's generation trace and blew libsql's response cap on
  * lists of heavy users (#141), so lists never select it. A part of any other
  * kind passes whole: its content is the kind's to read, and a kind's content
@@ -61,6 +63,8 @@ export function slimPartsSql(): SQL<SessionPart[]> {
       'partNumber', json_extract(p.value, '$.partNumber'),
       'type', json_extract(p.value, '$.type'),
       'presentation', json_extract(p.value, '$.presentation'),
+      'flash', CASE WHEN json_type(p.value, '$.flash') = 'object'
+        THEN json(json_extract(p.value, '$.flash')) END,
       'slots', (
         SELECT json_group_array(json(ss.v)) FROM (
           SELECT json_object(

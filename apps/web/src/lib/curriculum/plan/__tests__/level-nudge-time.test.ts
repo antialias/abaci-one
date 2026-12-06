@@ -79,3 +79,50 @@ describe("the server stamps a level nudge's time (E2)", () => {
     expect(readLevelOf(merged)).toEqual({ level: 3, at: STORED_AT })
   })
 })
+
+describe("the server stamps Flash's dials and switch (A47)", () => {
+  type FlashSettings = {
+    dials?: { numbers: number; perTermMs: number; sums: number; at: string }
+    finding?: { on: boolean; at: string }
+  }
+  const flashPlan = (settings: FlashSettings): PracticePlan =>
+    ({
+      parts: [
+        { kind: 'arithmetic', presentation: 'flash_anzan', share: 1, gameAfter: true, settings },
+      ],
+    }) as PracticePlan
+  const flashOf = (prefs: PlayerSessionPreferencesConfig) =>
+    prefs.plan?.parts[0].settings as FlashSettings
+  const DIALS = { numbers: 4, perTermMs: 1000, sums: 3 }
+  const NOW = SERVER_NOW.toISOString()
+
+  it('changed dials and a flipped switch are stamped now; unchanged ones keep their time', () => {
+    const before = stored(
+      flashPlan({ dials: { ...DIALS, at: STORED_AT }, finding: { on: true, at: STORED_AT } })
+    )
+    const sent = flashPlan({
+      dials: { ...DIALS, numbers: 5, at: STALE },
+      finding: { on: true, at: STALE },
+    })
+    expect(flashOf(mergePreferences(before, { plan: sent }, SERVER_NOW))).toEqual({
+      dials: { ...DIALS, numbers: 5, at: NOW },
+      finding: { on: true, at: STORED_AT },
+    })
+    const flipped = flashPlan({
+      dials: { ...DIALS, at: STALE },
+      finding: { on: false, at: STALE },
+    })
+    expect(flashOf(mergePreferences(before, { plan: flipped }, SERVER_NOW))).toEqual({
+      dials: { ...DIALS, at: STORED_AT },
+      finding: { on: false, at: NOW },
+    })
+  })
+
+  it('new dials and a new switch (none stored) are stamped now', () => {
+    const sent = flashPlan({ dials: { ...DIALS, at: STALE }, finding: { on: true, at: STALE } })
+    expect(flashOf(mergePreferences(null, { plan: sent }, SERVER_NOW))).toEqual({
+      dials: { ...DIALS, at: NOW },
+      finding: { on: true, at: NOW },
+    })
+  })
+})

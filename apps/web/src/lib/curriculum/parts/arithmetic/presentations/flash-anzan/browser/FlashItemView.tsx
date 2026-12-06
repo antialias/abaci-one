@@ -7,15 +7,19 @@
  * end, and the answer's clock starts when the last term went blank. Once
  * the flash is done, Watch again (A43) plays it once more. The screen's own
  * observations (`termsRevealedAtMs`, `replays`, `again`) ride on the try;
- * the server keeps the part's level and pacing.
+ * the server keeps the slot's dials. The item flashes at its own slot's
+ * seconds each (A47: the server makes each next slot at the dials it chose;
+ * a part from before A47 at its pacing).
  */
 
 import { useMemo } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { ArithmeticItemViewProps } from '../../../browser/ItemView'
+import { arithmeticSlotAt } from '../../../session-view'
 import { PacedItemView } from '../../paced/browser/PacedItemView'
 import { useDocumentVisible } from '../../paced/browser/useDocumentVisible'
-import { FLASH_ANZAN, flashPartOf } from '../presentation'
+import { legacyLevelOf } from '../dials'
+import { FLASH_ANZAN, flashPartOf, flashSlotDialsOf } from '../presentation'
 import { FlashTerm } from './FlashCard'
 import { useFlashSequence } from './useFlashSequence'
 
@@ -37,8 +41,17 @@ export function FlashItemView(props: ArithmeticItemViewProps) {
   const { attempt } = lifecycle
 
   // The part on screen: a do-over's own part, else the plan's
-  const part = plan.parts[attempt?.partIndex ?? plan.currentPartIndex]
-  const { level, pacing } = flashPartOf(part ?? {})
+  const partIndex = attempt?.partIndex ?? plan.currentPartIndex
+  const part = plan.parts[partIndex]
+  const old = flashPartOf(part ?? {})
+  // A47: the item's own slot's dials (a retry's and a do-over's are their slot's)
+  const dials = attempt
+    ? flashSlotDialsOf(arithmeticSlotAt(plan.parts, partIndex, attempt.slotIndex))
+    : null
+  const level = dials ? legacyLevelOf(dials) : old.level
+  const perTermMs = dials ? dials.perTermMs : old.pacing.perTermMs
+  const pacing = useMemo(() => ({ perTermMs }), [perTermMs])
+  const dialsAttribute = dials ? `${dials.numbers}/${dials.perTermMs}/${dials.sums}` : undefined
 
   // The flash runs while the kid can see it
   const visible = useDocumentVisible()
@@ -46,7 +59,7 @@ export function FlashItemView(props: ArithmeticItemViewProps) {
   const flash = useFlashSequence({
     runKey: attempt?.tryId,
     termCount: terms.length,
-    perTermMs: pacing.perTermMs,
+    perTermMs,
     showing: showing && visible,
   })
 
@@ -82,7 +95,7 @@ export function FlashItemView(props: ArithmeticItemViewProps) {
       }
       answerElement="flash-answer"
       again={{ onAgain: flash.watchAgain }}
-      dataAttributes={{ flash: flash.step, again }}
+      dataAttributes={{ flash: flash.step, again, dials: dialsAttribute }}
     />
   )
 }

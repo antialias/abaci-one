@@ -96,19 +96,37 @@ export function mergePreferences(
   return merged
 }
 
-/** A part's `settings.level` (a kind's level nudge, K6b), when it has one */
-function levelSettingOf(part: PlanPart | undefined): { level: number; at?: unknown } | null {
-  const level = (part?.settings as { level?: unknown } | undefined)?.level
-  if (typeof level !== 'object' || level === null) return null
-  const n = (level as { level?: unknown }).level
-  return typeof n === 'number' ? (level as { level: number; at?: unknown }) : null
+/**
+ * The settings a grown-up's tap stamps with a time (K6b, A47): a kind's level
+ * nudge (`level`), a level of dials set by hand (`dials`), the find-the-level
+ * switch (`finding`). Each is an object whose `at` is the time; the rest of
+ * its fields are its value.
+ */
+const STAMPED_SETTINGS = ['level', 'dials', 'finding'] as const
+
+/** A part's stamped setting `key`, when it has one: its value (every field but `at`) and its `at` */
+function stampedSettingOf(
+  part: PlanPart | undefined,
+  key: (typeof STAMPED_SETTINGS)[number]
+): { value: string; at?: unknown; setting: Record<string, unknown> } | null {
+  const setting = (part?.settings as Record<string, unknown> | undefined)?.[key]
+  if (typeof setting !== 'object' || setting === null || Array.isArray(setting)) return null
+  const { at, ...rest } = setting as Record<string, unknown>
+  if (key === 'level' && typeof rest.level !== 'number') return null
+  const value = JSON.stringify(
+    Object.keys(rest)
+      .sort()
+      .map((k) => [k, rest[k]])
+  )
+  return { value, at, setting: setting as Record<string, unknown> }
 }
 
 /**
- * The nudge times the server keeps (K7 review E2), for every kind: a part
- * whose `settings.level` is new or names another level than the stored one
- * is stamped with the server's `now`; an unchanged level keeps its stored
- * `at`. The browser's clock never decides which sessions a nudge outlives.
+ * The tap times the server keeps (K7 review E2, A47), for every kind: a
+ * part's `settings.level`, `settings.dials` or `settings.finding` that is new
+ * or holds another value than the stored one is stamped with the server's
+ * `now`; an unchanged one keeps its stored `at`. The browser's clock never
+ * decides which sessions a tap outlives.
  */
 export function stampLevelTimes(
   plan: PracticePlan,
@@ -119,14 +137,18 @@ export function stampLevelTimes(
   if (stored && isPracticePlanBody(stored)) for (const p of stored.parts) before.set(planKey(p), p)
   let changed = false
   const parts = plan.parts.map((part) => {
-    const level = levelSettingOf(part)
-    if (!level) return part
-    const was = levelSettingOf(before.get(planKey(part)))
-    const at = was && was.level === level.level && was.at !== undefined ? was.at : now.toISOString()
-    if (level.at === at) return part
+    let settings = part.settings as Record<string, unknown> | undefined
+    for (const key of STAMPED_SETTINGS) {
+      const set = stampedSettingOf(part, key)
+      if (!set) continue
+      const was = stampedSettingOf(before.get(planKey(part)), key)
+      const at = was && was.value === set.value && was.at !== undefined ? was.at : now.toISOString()
+      if (set.at === at) continue
+      settings = { ...settings, [key]: { ...set.setting, at } }
+    }
+    if (settings === part.settings) return part
     changed = true
-    const settings = part.settings as Record<string, unknown>
-    return { ...part, settings: { ...settings, level: { ...level, at } } }
+    return { ...part, settings }
   })
   return changed ? { ...plan, parts } : plan
 }

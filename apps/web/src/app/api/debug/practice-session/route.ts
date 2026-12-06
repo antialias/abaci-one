@@ -19,6 +19,13 @@ import {
   startSessionPlan,
 } from '@/lib/curriculum'
 import { buildSizedParts, SIZE_STEPS } from '@/lib/curriculum/parts/arithmetic/planner'
+import {
+  boundsOf,
+  everydayRunOf,
+  type FlashDials,
+  legacyLevelOf,
+  parseFlashDials,
+} from '@/lib/curriculum/parts/arithmetic/presentations/flash-anzan/dials'
 import { FLASH_STEPS } from '@/lib/curriculum/parts/arithmetic/presentations/flash-anzan/levels'
 import {
   LISTENING_STEPS,
@@ -625,6 +632,12 @@ function planOf(
 interface SeededSession {
   presentation: 'flash_anzan' | 'listening'
   level: number
+  /**
+   * Flash only (A47): a session on the dials, its part's run everyday at
+   * these dials with the level found when it completed (the start screen's
+   * "Found on"); `level` is then the old level nearest them
+   */
+  dials?: FlashDials
 }
 
 /** Each seedable ladder's steps: a level outside its ladder is refused */
@@ -640,10 +653,21 @@ function seededSessionsOf(value: unknown): { sessions: SeededSession[] } | { err
   const sessions: SeededSession[] = []
   for (const v of value) {
     const presentation = (v as { presentation?: unknown })?.presentation
-    const level = (v as { level?: unknown })?.level
+    const sentDials = (v as { dials?: unknown })?.dials
     if (presentation !== 'flash_anzan' && presentation !== 'listening') {
       return { error: `seedPacedHistory: no ladder to seed for ${JSON.stringify(presentation)}` }
     }
+    if (sentDials !== undefined) {
+      const dials = presentation === 'flash_anzan' ? parseFlashDials(sentDials) : null
+      if (!dials) {
+        return {
+          error: `seedPacedHistory: no dials ${JSON.stringify(sentDials)} for ${presentation}`,
+        }
+      }
+      sessions.push({ presentation, level: legacyLevelOf(dials), dials })
+      continue
+    }
+    const level = (v as { level?: unknown })?.level
     const steps = SEEDABLE_STEPS[presentation]
     if (typeof level !== 'number' || !Number.isInteger(level) || level < 1 || level > steps) {
       return {
@@ -681,8 +705,17 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
       format: 'vertical',
       useAbacus: false,
       estimatedMinutes: 2,
-      level: seeded.level,
       slots,
+      ...(seeded.dials
+        ? {
+            pacing: { perTermMs: seeded.dials.perTermMs },
+            flash: everydayRunOf(seeded.dials, boundsOf([]), {
+              lastHarder: null,
+              next: 'numbers',
+              foundAt: at.toISOString(),
+            }),
+          }
+        : { level: seeded.level }),
     }
     const results = slots.map((slot) => ({
       tryId: `${slot.slotId}-t`,
@@ -700,7 +733,13 @@ async function seedPacedSessions(playerId: string, sessions: readonly SeededSess
       timestamp: at,
       hadHelp: false,
       incorrectAttempts: 0,
-      payload: { kind: 'arithmetic', presentation: seeded.presentation, level: seeded.level },
+      payload: {
+        kind: 'arithmetic',
+        presentation: seeded.presentation,
+        ...(seeded.dials
+          ? { flash: seeded.dials, pacing: { perTermMs: seeded.dials.perTermMs } }
+          : { level: seeded.level }),
+      },
     }))
     await db.insert(schema.sessionPlans).values({
       id,
@@ -814,7 +853,9 @@ function divideDebugFactsOf(facts: KidFacts, options: DivideDebugOptions): KidFa
  * Only into the player this request creates: this route runs in production
  * for admins, so made-up history is never written into a real child (a
  * request naming `playerId` and asking for it is a 400), and a level
- * outside its ladder is a 400.
+ * outside its ladder is a 400. A Flash entry may give `dials` instead of
+ * `level` (`{ numbers, perTermMs, sums }`, A47): a session on the dials
+ * whose level was found when it completed.
  *
  * `breaks: false` turns the preset's game breaks off for this session
  * (`true`, or leaving it out, keeps the preset's); anything but a boolean is
