@@ -132,9 +132,10 @@ export const flashFixtures: KindFixtures = {
 
 /**
  * Arithmetic's Flash on the dials (A47): the same part with a run (finding,
- * from the easiest) and every slot at its dials. After each counted first
- * try the server moves the run and may make the next slot's problem anew,
- * so the suite reads each item from the plan as it stands.
+ * from the easiest) and every slot at its dials. Each try says the dials of
+ * the slot it showed, as the screen does (review F2), so after each counted
+ * first try the server moves the run and may make the next slot's problem
+ * anew, and the suite reads each item from the plan as it stands.
  */
 export const flashDialsFixtures: KindFixtures = {
   ...flashFixtures,
@@ -158,6 +159,10 @@ export const flashDialsFixtures: KindFixtures = {
       },
     } as SessionPart
   },
+  payload: (item, part) => ({
+    ...flashFixtures.payload(item, part),
+    dialsShown: part.slots[(item as { originalSlotIndex: number }).originalSlotIndex]?.flash,
+  }),
 }
 
 /**
