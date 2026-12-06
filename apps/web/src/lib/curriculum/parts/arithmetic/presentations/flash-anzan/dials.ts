@@ -10,15 +10,17 @@
  *   miss steps it back one and finds it; a right answer at its last step
  *   finds it too. Found where the kid was just right, the next dial steps
  *   harder at once (the owner's run: 2 ✓ 3 ✓ 4 ✓ 5 ✗, then 1.5 s ✓ 1 s ✗,
- *   then 7 + 8 ✓ 23 + 50 ✗: eight problems). A start that is not the
- *   easiest first finds a foothold: while the kid misses, one dial steps
- *   easier per miss, in turn, until one right answer. All three found →
- *   everyday.
+ *   then 7 + 8 ✓ 23 + 50 ✗: eight problems). Every start first finds a
+ *   foothold, the easiest included: while the kid misses, one dial steps
+ *   easier per miss, in turn, where there is room, and nothing is found;
+ *   at the easiest a miss changes nothing. The level it lands on is always
+ *   one the kid has just answered right. All three found → everyday.
  * - Everyday: points for right answers (quick 2, slow or watched again 1; a
  *   miss zeroes them) step one dial harder in turn; two misses in a row step
  *   one dial easier at once, undoing the latest step harder first.
  *
- * A right answer never moves a kid down (A38.2); a give-up is a miss.
+ * A right answer never moves a kid down (A38.2); a give-up is a miss. The
+ * run's dials are always those the next slot was made at (`settleDials`).
  * Listening and Read the abacus keep the shared ladder. Pure, client-safe:
  * the start screen and the summary import it.
  */
@@ -122,13 +124,14 @@ export const FLASH_FINDING = {
   /** Days since the last Flash that turn finding on (`gap`) */
   gapDays: 21,
   /**
-   * The most counted first tries any finding takes, from any start and any
-   * answers: a foothold steps a dial easier per miss (at most 5 + 3 + 3 = 11
-   * misses before every dial is at its easiest), then every try steps a
-   * dial harder (at most 5 + 3 + 3 = 11, a dial climbing only while it is
-   * being found) or finds one (3), so 25 in all.
+   * The most counted first tries finding takes once the kid has answered
+   * one right (that try included), from any start and any answers: every
+   * try from then on steps the dial being found harder (at most 5 + 3 + 3
+   * = 11, a dial climbing only while it is being found) or finds one (3),
+   * so 14. Before the first right answer finding can last as long as the
+   * kid misses (it never lands on a level not answered right; review F4).
    */
-  maxTries: 25,
+  maxTriesFromFirstRight: 14,
 } as const
 
 // ---------------------------------------------------------------------------
@@ -425,7 +428,7 @@ export interface FlashFindingRun {
   reason: FlashReason
   dials: FlashDials
   found: { [K in FlashDialId]: boolean }
-  /** False until the first right answer of a finding that did not start at the easiest */
+  /** False until the first right answer: before it a miss only steps a dial easier */
   foothold: boolean
   /** The dial a foothold's next miss steps easier (they take turns) */
   footholdNext: FlashDialId
@@ -482,7 +485,7 @@ export function flashVerdictOf(t: {
   return { right, quick, ...(gaveUp ? { gaveUp: true } : {}) }
 }
 
-/** A finding run starting at these dials: no foothold needed at the easiest */
+/** A finding run starting at these dials, its foothold still to find (from the easiest too) */
 export function findingRunOf(
   reason: FlashReason,
   dials: FlashDials,
@@ -494,7 +497,7 @@ export function findingRunOf(
     reason,
     dials: start,
     found: { numbers: false, perTermMs: false, sums: false },
-    foothold: isEasiest(start, bounds),
+    foothold: false,
     footholdNext: 'numbers',
     lastRight: null,
     bounds,
@@ -519,11 +522,6 @@ export function everydayRunOf(
     bounds,
     foundAt: carried?.foundAt ?? null,
   }
-}
-
-/** Whether no dial can step easier */
-function isEasiest(dials: FlashDials, bounds: FlashBounds): boolean {
-  return FLASH_DIAL_ORDER.every((id) => stepDial(dials, id, -1, bounds) === null)
 }
 
 function after(id: FlashDialId): FlashDialId {
@@ -563,13 +561,14 @@ function stepFinding(run: FlashFindingRun, verdict: FlashVerdict, at: string): F
   const { bounds } = run
   if (right) return climb(run, run.dials, run.found, at)
 
-  // No foothold yet: each miss steps the next dial in turn one easier, nothing found
+  // No foothold yet: each miss steps the next dial in turn one easier,
+  // nothing found; at the easiest a miss changes nothing (finding stays on)
   if (!run.foothold) {
     for (const id of inTurnFrom(run.footholdNext)) {
       const easier = stepDial(run.dials, id, -1, bounds)
       if (easier) return { ...run, dials: easier, footholdNext: after(id) }
     }
-    // Nothing is easier: the foothold is here, and this miss finds as any other
+    return run
   }
 
   // A miss steps the dial being found back one (or holds it at its first step): found
@@ -637,6 +636,33 @@ export function stepDials(run: FlashRun, verdict: FlashVerdict, at: string): Fla
   return within.mode === 'finding'
     ? stepFinding(within, verdict, at)
     : stepEveryday(within, verdict)
+}
+
+/**
+ * The run once the next slot is made (A47, review F3), given the dials that
+ * slot was actually made at: the run's dials are always those. When the
+ * kid's skills could not make a problem at the run's dials (the slot fell
+ * back to easier ones, `./make.ts`):
+ *
+ * - finding, after a right answer: the dial being found could not step
+ *   harder, a bound met at run time, so it is found where the kid was just
+ *   right and the next dial climbs from there at once (as at a table's
+ *   bound); the caller makes the slot again at the new dials;
+ * - finding before a right answer: the run takes the made dials;
+ * - everyday: the run takes the made dials and its points start over, so it
+ *   does not try the same step on every problem.
+ *
+ * Each settle in finding either takes the made dials or finds a dial, so
+ * making and settling in turn ends within a few rounds. Pure.
+ */
+export function settleDials(run: FlashRun, made: FlashDials, at: string): FlashRun {
+  if (sameDials(made, run.dials)) return run
+  if (run.mode === 'everyday') return { ...run, dials: made, run: 0, lastHarder: null }
+  const dial = FLASH_DIAL_ORDER.find((id) => !run.found[id])
+  if (run.lastRight && dial && run.dials[dial] !== run.lastRight[dial]) {
+    return climb(run, run.lastRight, { ...run.found, [dial]: true }, at)
+  }
+  return { ...run, dials: made }
 }
 
 /**

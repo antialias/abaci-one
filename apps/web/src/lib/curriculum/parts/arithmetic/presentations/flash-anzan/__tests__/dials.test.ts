@@ -35,7 +35,9 @@ import {
   flashVerdictOf,
   legacyLevelOf,
   parseFlashDials,
+  sameDials,
   secondsPerItemOf,
+  settleDials,
   stepDial,
   stepDials,
   warmUpDialsOf,
@@ -296,7 +298,7 @@ describe('the old nine-step level', () => {
 describe('finding the level', () => {
   it('runs the owner’s sample from the easiest: eight problems, then everyday', () => {
     const start = findingRunOf('first', FLASH_EASIEST, TENS)
-    expect(start.foothold).toBe(true)
+    expect(start.foothold).toBe(false)
     const runs = play(start, [S, S, S, M, S, M, S, M])
     expect(runs.map((r) => [r.dials.numbers, r.dials.perTermMs, r.dials.sums])).toEqual([
       [3, 2000, 1], // 2 numbers ✓
@@ -372,15 +374,44 @@ describe('finding the level', () => {
     expect(runs[6].found).toEqual({ numbers: true, perTermMs: false, sums: false })
   })
 
-  it('a foothold at the easiest of everything: a miss finds the dial where it is', () => {
+  it('at the easiest of everything a miss before any right answer changes nothing (F4)', () => {
     const start = findingRunOf('gap', d(3, 2000, 1), TENS)
-    const runs = play(start, [M, M]) as FlashFindingRun[]
+    const runs = play(start, [M, M, M, M]) as FlashFindingRun[]
     expect(runs[0]).toMatchObject({ dials: d(2, 2000, 1), foothold: false })
-    expect(runs[1]).toMatchObject({
-      dials: d(2, 2000, 1),
-      foothold: true,
-      found: { numbers: true, perTermMs: false, sums: false },
+    for (const run of runs.slice(1)) expect(run).toEqual(runs[0])
+    expect(runs[3].found).toEqual({ numbers: false, perTermMs: false, sums: false })
+  })
+
+  it('a first Flash missed three times stays finding with nothing found (F4)', () => {
+    const runs = play(findingRunOf('first', FLASH_EASIEST, TENS), [M, M, M])
+    expect(runs[2]).toMatchObject({
+      mode: 'finding',
+      dials: FLASH_EASIEST,
+      foothold: false,
+      found: { numbers: false, perTermMs: false, sums: false },
     })
+  })
+
+  it('the level it lands on is one the kid has just answered right (F4)', () => {
+    const random = seeded(47)
+    const pick = <T>(xs: readonly T[]) => xs[Math.floor(random() * xs.length)]
+    for (let trial = 0; trial < 3000; trial++) {
+      const bounds = pick([TENS, NO_TENS])
+      const dials = clampDials(
+        d(pick(FLASH_DIALS.numbers), pick(FLASH_DIALS.perTermMs), pick(FLASH_DIALS.sums)),
+        bounds
+      )
+      let run: FlashRun = findingRunOf(pick(['first', 'hand', 'gap'] as const), dials, bounds)
+      const rights: FlashDials[] = []
+      for (let i = 0; i < 40 && run.mode === 'finding'; i++) {
+        const verdict = random() < 0.5 ? S : M
+        if (verdict.right) rights.push(run.dials)
+        run = stepDials(run, verdict, AT)
+      }
+      if (run.mode === 'everyday') {
+        expect(rights.some((r) => sameDials(r, run.dials))).toBe(true)
+      }
+    }
   })
 
   it('a miss that is a dial’s first try steps it back and tries there before the next dial', () => {
@@ -407,7 +438,7 @@ describe('finding the level', () => {
     )
   })
 
-  it(`ends within ${FLASH_FINDING.maxTries} tries from any start, for any answers`, () => {
+  it(`ends within ${FLASH_FINDING.maxTriesFromFirstRight} tries of the first right answer, from any start, for any answers`, () => {
     const random = seeded(2026)
     const pick = <T>(xs: readonly T[]) => xs[Math.floor(random() * xs.length)]
     let longest = 0
@@ -419,11 +450,17 @@ describe('finding the level', () => {
       )
       const pRight = random()
       let run: FlashRun = findingRunOf(pick(['first', 'hand', 'gap'] as const), dials, bounds)
+      // At least one right answer in every run of tries (else finding lasts)
+      const pRightAtLeast = Math.max(pRight, 0.05)
       let tries = 0
+      let sinceRight = 0
       while (run.mode === 'finding') {
-        run = stepDials(run, random() < pRight ? S : M, AT)
+        const verdict = random() < pRightAtLeast ? S : M
+        if (verdict.right || sinceRight > 0) sinceRight++
+        run = stepDials(run, verdict, AT)
         tries++
-        expect(tries).toBeLessThanOrEqual(FLASH_FINDING.maxTries)
+        expect(sinceRight).toBeLessThanOrEqual(FLASH_FINDING.maxTriesFromFirstRight)
+        expect(tries).toBeLessThan(10_000)
       }
       longest = Math.max(longest, tries)
       expect(withinBounds(run.dials, bounds)).toBe(true)
@@ -445,8 +482,69 @@ describe('finding the level', () => {
     // 2 → 0.7, sums 3 + 5 → 67 + 14; a right at a dial's last step finds it
     // and the next dial climbs in the same try
     expect(tries).toBe(21)
-    expect(tries).toBeLessThanOrEqual(FLASH_FINDING.maxTries)
+    expect(tries - 11).toBeLessThanOrEqual(FLASH_FINDING.maxTriesFromFirstRight)
     expect(run.dials).toEqual(d(5, 700, 4))
+  })
+})
+
+describe('settling the run on the dials the next slot was made at (F3)', () => {
+  it('finding: a step harder the skills cannot make finds the dial where the kid was right; the next dial climbs', () => {
+    // Right at 4 numbers; 5 numbers cannot be made (direct addition only): the slot fell back to 4
+    const climbing = stepDials(findingRunOf('first', d(4, 2000, 1), NO_TENS), S, AT)
+    expect(climbing.dials).toEqual(d(5, 2000, 1))
+    const settled = settleDials(climbing, d(4, 2000, 1), AT) as FlashFindingRun
+    expect(settled).toMatchObject({
+      mode: 'finding',
+      dials: d(4, 1500, 1),
+      found: { numbers: true, perTermMs: false, sums: false },
+      lastRight: d(4, 2000, 1),
+    })
+  })
+
+  it('finding: the fallback changed another dial; the stepped one is still found where the kid was right', () => {
+    const run: FlashFindingRun = {
+      ...findingRunOf('hand', d(7, 1000, 3), TENS),
+      foothold: true,
+      lastRight: d(6, 1000, 3),
+    }
+    const settled = settleDials(run, d(7, 1000, 2), AT) as FlashFindingRun
+    expect(settled.dials).toEqual(d(6, 700, 3))
+    expect(settled.found.numbers).toBe(true)
+  })
+
+  it('finding before a right answer: the run takes the made dials, nothing found', () => {
+    const run = findingRunOf('hand', d(5, 2000, 1), NO_TENS)
+    const settled = settleDials(run, d(4, 2000, 1), AT) as FlashFindingRun
+    expect(settled).toEqual({ ...run, dials: d(4, 2000, 1) })
+  })
+
+  it('finding with every dial found by the settle ends everyday at the dials answered right', () => {
+    const run: FlashFindingRun = {
+      ...findingRunOf('hand', d(4, 2000, 3), NO_TENS),
+      foothold: true,
+      found: { numbers: true, perTermMs: true, sums: false },
+      lastRight: d(4, 2000, 1),
+    }
+    expect(settleDials(run, d(4, 2000, 1), AT)).toMatchObject({
+      mode: 'everyday',
+      dials: d(4, 2000, 1),
+      foundAt: AT,
+    })
+  })
+
+  it('everyday: the made dials, the points start over, no step to undo', () => {
+    const run = everyday(d(5, 1000, 3), { run: 6, lastHarder: 'numbers', missesInRow: 1 })
+    expect(settleDials(run, d(4, 1000, 3), AT)).toEqual({
+      ...run,
+      dials: d(4, 1000, 3),
+      run: 0,
+      lastHarder: null,
+    })
+  })
+
+  it('made at the run’s dials: the run as it was', () => {
+    const run = everyday(d(5, 1000, 3), { run: 6 })
+    expect(settleDials(run, d(5, 1000, 3), AT)).toBe(run)
   })
 })
 

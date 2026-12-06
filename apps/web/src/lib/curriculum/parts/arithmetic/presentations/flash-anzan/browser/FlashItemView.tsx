@@ -6,8 +6,9 @@
  * (`useFlashSequence`), then the answer box. Digits wait for the flash to
  * end, and the answer's clock starts when the last term went blank. Once
  * the flash is done, Watch again (A43) plays it once more. The screen's own
- * observations (`termsRevealedAtMs`, `replays`, `again`) ride on the try;
- * the server keeps the slot's dials. The item flashes at its own slot's
+ * observations (`termsRevealedAtMs`, `replays`, `again`) ride on the try,
+ * with the dials it showed (`dialsShown`, review F2: the server moves the
+ * level only for a screen that says them); the server keeps the slot's. The item flashes at its own slot's
  * seconds each (A47: the server makes each next slot at the dials it chose;
  * a part from before A47 at its pacing).
  */
@@ -18,20 +19,26 @@ import type { ArithmeticItemViewProps } from '../../../browser/ItemView'
 import { arithmeticSlotAt } from '../../../session-view'
 import { PacedItemView } from '../../paced/browser/PacedItemView'
 import { useDocumentVisible } from '../../paced/browser/useDocumentVisible'
-import { legacyLevelOf } from '../dials'
+import { type FlashDials, legacyLevelOf } from '../dials'
 import { FLASH_ANZAN, flashPartOf, flashSlotDialsOf } from '../presentation'
 import { FlashTerm } from './FlashCard'
 import { useFlashSequence } from './useFlashSequence'
 
 /**
- * The screen's observations sent with the answer: the reveal times, and the
- * taps on Watch again only when there were any (A43; the server keeps the rest)
+ * The screen's observations sent with the answer: the reveal times, the
+ * taps on Watch again only when there were any (A43), and the dials of the
+ * slot it showed when it has them (A47; the server keeps the rest)
  */
 export function flashObservedOf(
   termsRevealedAtMs: number[],
-  again: number
-): { termsRevealedAtMs: number[]; again?: number } {
-  return again > 0 ? { termsRevealedAtMs, again } : { termsRevealedAtMs }
+  again: number,
+  dialsShown: FlashDials | null = null
+): { termsRevealedAtMs: number[]; again?: number; dialsShown?: FlashDials } {
+  return {
+    termsRevealedAtMs,
+    ...(again > 0 ? { again } : {}),
+    ...(dialsShown ? { dialsShown } : {}),
+  }
 }
 
 export function FlashItemView(props: ArithmeticItemViewProps) {
@@ -65,8 +72,8 @@ export function FlashItemView(props: ArithmeticItemViewProps) {
 
   const { termsRevealedAtMs, again } = flash
   const observed = useMemo(
-    () => flashObservedOf(termsRevealedAtMs, again),
-    [termsRevealedAtMs, again]
+    () => flashObservedOf(termsRevealedAtMs, again, dials),
+    [termsRevealedAtMs, again, dials]
   )
   const term = flash.step === 'term' ? (terms[flash.index] ?? null) : null
 

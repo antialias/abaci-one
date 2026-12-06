@@ -56,6 +56,12 @@ export interface FlashPayload extends TryPayload {
   replays?: number
   /** How many times the kid tapped Watch again (A43): an integer 1 to 99, absent for none */
   again?: number
+  /**
+   * The dials the screen says it showed, read from its slot (review F2); only
+   * a try whose dials are the answered slot's moves the run. An older bundle
+   * sends none.
+   */
+  dialsShown?: FlashDials
 }
 
 /** The most taps on Watch again a stored try says; more are held to it (A43, as A38's) */

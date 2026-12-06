@@ -7,9 +7,11 @@
  *   observations (the reveal times, the replays, the taps on Watch again,
  *   A43), kept only when they are well formed.
  * - The step after a try (`flashAfterTry`, the kind's `afterTry` for a Flash
- *   part with a run): a counted first try on the cursor moves the dials
- *   engine, and when the next first-pass slot's dials differ from the
- *   engine's, that slot's problem is made anew at them, in the try's write.
+ *   part with a run): a counted first try on the cursor, from a screen that
+ *   says it showed the answered slot's dials, moves the dials engine, and
+ *   when the next first-pass slot's dials differ from the engine's, that
+ *   slot's problem is made anew at them, in the try's write; the run settles
+ *   on the dials it was made at (review F3).
  *
  * Pure: the problem generator holds no outside state, so the write may run
  * again (it then makes another problem; either is a problem at the dials).
@@ -20,8 +22,8 @@ import type { ProblemSlot, SessionPart, TryPayload } from '@/db/schema/session-p
 import type { KindTry, KindTryRecord } from '../../../kind'
 import type { ArithmeticState } from '../../state'
 import { replaysOf } from '../paced/settings'
-import { type FlashRun, flashVerdictOf, sameDials, stepDials } from './dials'
-import { flashProblemAt } from './make'
+import { type FlashRun, flashVerdictOf, parseFlashDials, sameDials, stepDials } from './dials'
+import { flashSlotOf } from './make'
 import {
   type FlashPayload,
   flashAgainOf,
@@ -42,6 +44,8 @@ function revealTimesOf(value: unknown): number[] | undefined {
 /**
  * A Flash try's stored payload. A slot with dials (A47) gives its dials and
  * the seconds it flashed at; a part from before A47 its level and pacing.
+ * The dials the screen says it showed (`dialsShown`, read by the screen
+ * from its slot; an older bundle sends none) are kept when well formed.
  */
 export function flashPayloadOf(
   part: object,
@@ -55,6 +59,7 @@ export function flashPayloadOf(
   // The taps on Watch again (A43), kept only when well formed; a malformed
   // count is dropped, not refused (the answer is still the kid's)
   const again = flashAgainOf(sent)
+  const dialsShown = parseFlashDials((sent as { dialsShown?: unknown }).dialsShown)
   return {
     kind: 'arithmetic',
     presentation: 'flash_anzan',
@@ -62,6 +67,7 @@ export function flashPayloadOf(
     ...(termsRevealedAtMs ? { termsRevealedAtMs } : {}),
     ...(replays !== undefined ? { replays } : {}),
     ...(again !== undefined ? { again } : {}),
+    ...(dialsShown ? { dialsShown } : {}),
   }
 }
 
@@ -74,12 +80,18 @@ function isoOf(value: unknown): string {
 /**
  * The Flash part after a recorded try (A47), or null when nothing changes.
  * Only a counted first try of round 0 moves the run (a retry, a do-over and
- * a practice-only try change nothing); its verdict is the engine's
- * (`flashVerdictOf`: right, quick, a give-up). `state` is the cursor after
- * the try: its `slotIndex` is the next first-pass slot, parked past the end
- * during retry rounds. That slot, when its dials are not the run's now, gets
- * a problem made at them, down the fallback chain; when even that fails the
- * slot keeps its problem (the part stays playable) and the failure is logged.
+ * a practice-only try change nothing), and only from a screen that holds
+ * for the reply: its try says the dials it showed, and they must be the
+ * answered slot's (review F2). An older bundle says none: it shows each next
+ * slot as built, so the part plays as built and the run stays as it was.
+ * The verdict is the engine's (`flashVerdictOf`: right, quick, a give-up).
+ * `state` is the cursor after the try: its `slotIndex` is the next
+ * first-pass slot, parked past the end during retry rounds. That slot, when
+ * its dials are not the run's now, gets a problem made at them, down the
+ * fallback chain, and the run settles on the dials it was made at
+ * (`flashSlotOf`); when even the easiest fails the slot keeps its problem
+ * (the part stays playable), the run takes its dials, and the failure is
+ * logged.
  */
 export function flashAfterTry(
   part: SessionPart,
@@ -89,6 +101,11 @@ export function flashAfterTry(
   const run = flashRunOf(part)
   if (!run) return null
   if (t.kind !== 'first' || t.round !== 0 || t.practiceOnly || !isCountedTry(t.result)) return null
+  // The screen showed the answered slot's dials: it held for the reply
+  const payload = t.payload as { flash?: unknown; dialsShown?: unknown }
+  const answered = parseFlashDials(payload.flash)
+  const shown = parseFlashDials(payload.dialsShown)
+  if (!answered || !shown || !sameDials(answered, shown)) return null
 
   const verdict = flashVerdictOf({
     isCorrect: t.isCorrect,
@@ -97,31 +114,33 @@ export function flashAfterTry(
     wasIdleCapped: t.result.wasIdleCapped,
     gaveUp: (t.payload as { gaveUp?: unknown }).gaveUp === true,
   })
-  const next: FlashRun = stepDials(run, verdict, isoOf(t.result.timestamp))
+  const at = isoOf(t.result.timestamp)
+  const stepped: FlashRun = stepDials(run, verdict, at)
 
+  let next = stepped
   let slots = part.slots
   const index = state.slotIndex
   const slot = slots[index]
   if (slot) {
-    const held = flashSlotDialsOf(slot)
-    if (!held || !sameDials(held, next.dials)) {
-      const made = flashProblemAt(
-        next.dials,
-        { allowedSkills: slot.constraints?.allowedSkills },
-        next.bounds
+    const settled = flashSlotOf(
+      stepped,
+      { allowedSkills: slot.constraints?.allowedSkills },
+      at,
+      flashSlotDialsOf(slot)
+    )
+    next = settled.run
+    const { made } = settled
+    if (made) {
+      slots = slots.map((s, i) =>
+        i === index
+          ? { ...s, problem: made.problem, constraints: made.constraints, flash: made.dials }
+          : s
       )
-      if (made) {
-        slots = slots.map((s, i) =>
-          i === index
-            ? { ...s, problem: made.problem, constraints: made.constraints, flash: made.dials }
-            : s
-        )
-      } else {
-        console.error('[flashAfterTry] no problem at the dials nor any easier; the slot stays', {
-          slotId: slot.slotId,
-          dials: next.dials,
-        })
-      }
+    } else if (settled.failed) {
+      console.error('[flashAfterTry] no problem at the dials nor any easier; the slot stays', {
+        slotId: slot.slotId,
+        dials: stepped.dials,
+      })
     }
   }
 

@@ -195,6 +195,9 @@ describe('Flash on the skill ladder (K8)', () => {
       expect(slot.flash).toEqual(dials)
       expect(slot.problem!.terms).toHaveLength(3)
       for (const skill of slot.problem!.skillsRequired) expect(ready.has(skill)).toBe(true)
+      // Made as a problem the server makes mid-part is: with no skill cost
+      // calculator, which a try's write has none of (review F8)
+      expect(slot.problem!.generationTrace?.skillMasteryContext).toBeUndefined()
     }
     expect(traceOf(plan.summary)!.parts.find((p) => p.key === FLASH)?.level).toMatchObject({
       level: 3,

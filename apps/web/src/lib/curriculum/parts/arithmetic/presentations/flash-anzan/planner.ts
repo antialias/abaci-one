@@ -17,7 +17,6 @@
  */
 
 import type { PlayerSkillMastery } from '@/db/schema/player-skill-mastery'
-import type { SkillCostCalculator } from '@/utils/skillComplexity'
 import type { LinearReadinessExplanation } from '../../../../linear-readiness'
 import { settingsOf } from '../../../../plan/practice-plan'
 import type { LevelFinding, LevelFindingText, LevelInfo, Standing } from '../../../kind'
@@ -279,14 +278,16 @@ export function flashOutline(
   return [{ type: FLASH_ANZAN, problemCount: flashItemCount(spec, start.run, override) }]
 }
 
-/** The part at the next session's start (`./build.ts`) */
+/**
+ * The part at the next session's start (`./build.ts`). No skill cost
+ * calculator: a problem the server makes mid-part has none (review F8)
+ */
 export function buildFlashPart(
   spec: PlanSpec,
   flash: FlashContext,
-  costCalculator: SkillCostCalculator | undefined,
   override?: number,
   now: Date = new Date()
 ): PlannedPart<FlashPart> {
   const start = flashStartOf(flash, settingsOf(spec.part), now)
-  return buildFlashPartAt(spec, start.run, flash.readySkills, costCalculator, override)
+  return buildFlashPartAt(spec, start.run, flash.readySkills, now.toISOString(), override)
 }

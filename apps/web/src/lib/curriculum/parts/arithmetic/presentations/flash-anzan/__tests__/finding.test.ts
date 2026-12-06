@@ -60,7 +60,7 @@ const unfinished: FlashFindingRun = {
 
 describe('each reason and where it starts', () => {
   it.each<[string, FlashHistorySession[], FlashFindingSettings | null, object]>([
-    ['first: no Flash yet → the easiest', [], null, { reason: 'first', dials: FLASH_EASIEST, foothold: true }],
+    ['first: no Flash yet → the easiest', [], null, { reason: 'first', dials: FLASH_EASIEST, foothold: false }],
     [
       'hand: a dial changed by hand → the hand-set dials, a foothold first',
       [session(RECENT, found())],

@@ -328,7 +328,7 @@ describe('the start screen (A47, decisions §5, approved spec §2)', () => {
 
 describe('the part (A47)', () => {
   it('a first Flash: every slot at the easiest dials, carrying them, the run on the part', () => {
-    const part = buildFlashPart(spec(), flashCtx(), undefined, 6)
+    const part = buildFlashPart(spec(), flashCtx(), 6)
     expect(part).toMatchObject({
       kind: 'arithmetic',
       partNumber: 2,
@@ -350,7 +350,7 @@ describe('the part (A47)', () => {
   })
 
   it('a hand change at the old level 8: 5 two-digit numbers at 0.7 seconds, no ten crossed', () => {
-    const part = buildFlashPart(spec({ level: { level: 8, at: AT } }), flashCtx(), undefined, 4)
+    const part = buildFlashPart(spec({ level: { level: 8, at: AT } }), flashCtx(), 4)
     expect(part.pacing).toEqual({ perTermMs: 700 })
     for (const slot of part.slots) {
       expect(slot.flash).toEqual({ numbers: 5, perTermMs: 700, sums: 3 })
@@ -364,7 +364,6 @@ describe('the part (A47)', () => {
     const part = buildFlashPart(
       spec(),
       flashCtx([sessionAt(yesterday, everydayAt(dials))]),
-      undefined,
       3
     )
     expect(part.flash).toMatchObject({ mode: 'everyday', dials })
@@ -385,9 +384,24 @@ describe('the part (A47)', () => {
       [mastery('basic.directAddition')]
     )
     for (let i = 0; i < 10; i++) {
-      const part = buildFlashPart(spec({ level: { level: 6, at: AT } }), ctx, undefined, 4)
+      const part = buildFlashPart(spec({ level: { level: 6, at: AT } }), ctx, 4)
       for (const slot of part.slots)
         expect(fits(slot.problem!, slot.flash as FlashDials)).toBe(true)
+    }
+  })
+
+  it('direct addition alone at 5 numbers with 3 + 5: the run starts at the 4 its first slot was made at (F3)', () => {
+    const ctx = flashContextOf(
+      [],
+      { readyBeforeVetoSkillIds: new Set(['basic.directAddition']), frontier: null } as never,
+      [mastery('basic.directAddition')]
+    )
+    const hand = { dials: { numbers: 5, perTermMs: 2000, sums: 1, at: AT } }
+    for (let i = 0; i < 5; i++) {
+      const part = buildFlashPart(spec(hand), ctx, 4)
+      expect(part.flash).toMatchObject({ mode: 'finding', dials: { numbers: 4, sums: 1 } })
+      expect(part.slots[0].flash).toEqual((part.flash as { dials: object }).dials)
+      expect(part.pacing).toEqual({ perTermMs: 2000 })
     }
   })
 })

@@ -836,12 +836,7 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
     if (spec.part.presentation === FLASH_ANZAN) {
       if (!ctx.flash) throw new Error("arithmetic's planner: Flash needs its context (flag on)")
       const start = performance.now()
-      const part = buildFlashPart(
-        spec,
-        ctx.flash,
-        session.costCalculator,
-        request.overrideProblemsPerPart
-      )
+      const part = buildFlashPart(spec, ctx.flash, request.overrideProblemsPerPart)
       onProgress?.({
         type: 'plan_part_complete',
         partType: FLASH_ANZAN,
