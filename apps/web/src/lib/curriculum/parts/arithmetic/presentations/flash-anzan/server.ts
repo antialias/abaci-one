@@ -17,7 +17,6 @@
  * again (it then makes another problem; either is a problem at the dials).
  */
 
-import { isCountedTry } from '@/db/schema/session-plan-helpers'
 import type { ProblemSlot, SessionPart, TryPayload } from '@/db/schema/session-plans'
 import type { KindTry, KindTryRecord } from '../../../kind'
 import type { ArithmeticState } from '../../state'
@@ -100,7 +99,8 @@ export function flashAfterTry(
 ): SessionPart | null {
   const run = flashRunOf(part)
   if (!run) return null
-  if (t.kind !== 'first' || t.round !== 0 || t.practiceOnly || !isCountedTry(t.result)) return null
+  // Counted (`isCountedTry`, read here without `@/db`: the server half's gate)
+  if (t.kind !== 'first' || t.round !== 0 || t.practiceOnly || t.result.voided === true) return null
   // The screen showed the answered slot's dials: it held for the reply
   const payload = t.payload as { flash?: unknown; dialsShown?: unknown }
   const answered = parseFlashDials(payload.flash)

@@ -133,11 +133,12 @@ const FOLDER_EXEMPT: Record<string, { modules: string[]; why: string; typeOnly?:
 
   'app/api/debug/practice-session/route.ts': {
     modules: [
+      `${A}/presentations/flash-anzan/dials`,
       `${A}/presentations/flash-anzan/levels`,
       `${A}/presentations/listening/levels`,
       `${A}/presentations/listening/planner`,
     ],
-    why: "the debug route (an admin's, in production too) builds a Listening part at a chosen level, past the standing gate, for e2e and photos, and checks a seeded session's level against its ladder (K10)",
+    why: "the debug route (an admin's, in production too) builds a Listening part at a chosen level, past the standing gate, for e2e and photos, and checks a seeded session's level against its ladder (K10); it seeds a Flash session's run on the dials, for e2e and photos (A47)",
   },
 
   'components/vision/ProblemVideoPlayer.tsx': {

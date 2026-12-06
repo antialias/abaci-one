@@ -120,6 +120,17 @@ export function partItemOf(part: StoredPart, itemId: string): unknown | null {
 }
 
 /**
+ * Whether the server chooses each next item of `part` when a try is recorded
+ * (`nextChosenAfterTry`, A47 Flash): the screen shows the feedback at once
+ * and holds only the move to the next item for the reply (review F7). False
+ * for an unknown kind.
+ */
+export function nextChosenAfterTry(part: StoredPart): boolean {
+  const kind = findPartKind(part)
+  return kind?.presentationOf(part).nextChosenAfterTry === true
+}
+
+/**
  * The item after `itemId` in its part's order (`items()`), as its kind holds
  * it (`itemOf`): where a first-round try mid-part goes next. Null after the
  * last item, for an item the part does not have, or for an unknown kind;
@@ -132,7 +143,7 @@ export function partItemAfter(
 ): { item: unknown; itemId: string } | null {
   const kind = findPartKind(part)
   if (!kind) return null
-  if (kind.presentationOf(part).nextChosenAfterTry) return null
+  if (nextChosenAfterTry(part)) return null
   const content = kind.contentOf(part)
   const refs = kind.items(content)
   const index = refs.findIndex((ref) => ref.itemId === itemId)

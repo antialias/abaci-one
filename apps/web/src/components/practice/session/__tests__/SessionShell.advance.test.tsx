@@ -27,6 +27,20 @@ import { SessionShell } from '../SessionShell'
 import type { RecordReply } from '../sessionKind'
 import type { ActiveRedo, RecordRedoParams } from '../types'
 
+// A part whose next item the server chooses when it records the try (A47
+// Flash, `nextChosenAfterTry`): this fixture's part, while `on` is set
+const serverChooses = vi.hoisted(() => ({ on: false }))
+vi.mock('@/lib/curriculum/parts/registry', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/curriculum/parts/registry')>()
+  return {
+    ...real,
+    nextChosenAfterTry: (part: Parameters<typeof real.partItemAfter>[0]) =>
+      serverChooses.on || real.nextChosenAfterTry(part),
+    partItemAfter: (part: Parameters<typeof real.partItemAfter>[0], itemId: string) =>
+      serverChooses.on ? null : real.partItemAfter(part, itemId),
+  }
+})
+
 vi.mock('@/contexts/MyAbacusContext', () => ({
   useMyAbacus: () => ({
     isDockedByUser: false,
@@ -764,6 +778,75 @@ describe('SessionShell — advance after a try comes from the returned plan', ()
     expect(loadingShown).toEqual([])
     expect(s.phase()).toBe('inputting')
     expect(s.shown()).toBe(answerOf(before, 1))
+    s.page.unmount()
+  })
+})
+
+describe('SessionShell — a part whose next item the server chooses (A47, review F7)', () => {
+  beforeEach(() => {
+    serverChooses.on = true
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+      ],
+    })
+  })
+  afterEach(() => {
+    serverChooses.on = false
+    vi.useRealTimers()
+  })
+
+  it('the feedback shows at once; the move waits for the reply, here in time', async () => {
+    const before = firstPass([])
+    const write = heldWrite()
+    const s = renderPage(before, write.promise)
+    await tick(0)
+    expect(s.shown()).toBe(answerOf(before, 0))
+
+    await submit(s.page, true)
+    // Before any reply: the verdict is on screen, as for any first-round try
+    expect(s.onAnswer).toHaveBeenCalledTimes(1)
+    expect(s.phase()).toBe('showingFeedback')
+
+    const after = serverAfter(before, 0, true, 0)
+    await act(async () => {
+      write.resolve(after)
+    })
+    // The reply is in; the feedback keeps its own time (500 ms from the answer)
+    await tick(300)
+    expect(s.phase()).toBe('showingFeedback')
+    expect(s.shown()).toBe(answerOf(before, 0))
+
+    await tick(200)
+    expect(s.phase()).toBe('transitioning')
+    expect(s.shown()).toBe(answerOf(after, 1))
+    s.page.unmount()
+  })
+
+  it('a reply later than the feedback: the screen holds on the item, then moves as it lands', async () => {
+    const before = firstPass([])
+    const write = heldWrite()
+    const s = renderPage(before, write.promise)
+    await tick(0)
+
+    await submit(s.page, false)
+    expect(s.phase()).toBe('showingFeedback')
+    await tick(5000)
+    expect(s.phase()).not.toBe('transitioning')
+    expect(s.shown()).toBe(answerOf(before, 0))
+
+    const after = serverAfter(before, 0, false, 0)
+    await act(async () => {
+      write.resolve(after)
+    })
+    await tick(0)
+    expect(s.phase()).toBe('transitioning')
+    expect(s.shown()).toBe(answerOf(after, 1))
     s.page.unmount()
   })
 })
