@@ -7,7 +7,9 @@
  * The kid's screen and the watcher draw it alike. It lays out with
  * `layoutTrail` and draws in one SVG on the sketches' 346-wide grid; the
  * abacus picture (the app's own drawing) hangs under it: the start's,
- * or after a wrong try the right number's, with the tick beside it.
+ * or after a wrong try the right number's, with the tick beside it. On the
+ * kid's screen the picture is the answer pad's (A46) and only its dashed
+ * line stays here.
  */
 
 import { type AbacusCustomStyles, AbacusReact, useAbacusConfig } from '@soroban/abacus-react'
@@ -95,6 +97,12 @@ export interface TrailProps extends TrailInput {
   tickDisabled?: boolean
   /** The tick, for the view to focus */
   tickRef?: Ref<HTMLButtonElement>
+  /**
+   * The picture is drawn in the answer pad's keys' place, its ✓ the pad's
+   * (the kid's screen, A46): the trail keeps the picture's dashed line and
+   * draws neither the picture nor the tick
+   */
+  pictureInPad?: boolean
 }
 
 /** A number in a circle of radius r: its font, shrunk to fit */
@@ -307,7 +315,20 @@ function BeyondHops({
 }
 
 export const Trail = forwardRef<SVGGElement, TrailProps>(function Trail(
-  { terms, running, pips, values, trail, picture, columns, isDark, onTick, tickDisabled, tickRef },
+  {
+    terms,
+    running,
+    pips,
+    values,
+    trail,
+    picture,
+    columns,
+    isDark,
+    onTick,
+    tickDisabled,
+    tickRef,
+    pictureInPad = false,
+  },
   answerRef
 ) {
   const look = isDark ? LOOKS.dark : LOOKS.light
@@ -716,7 +737,7 @@ export const Trail = forwardRef<SVGGElement, TrailProps>(function Trail(
         )}
       </svg>
 
-      {picture && (
+      {picture && !pictureInPad && (
         <div
           data-element="counting-picture-row"
           data-picture={picture}

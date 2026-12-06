@@ -171,3 +171,10 @@ body {
     opacity: 1;
   }
 }
+
+/* A bead bubble hidden while it would meet the help panel (A41) keeps its
+   place: its Radix wrapper must not take the taps meant for what is under
+   it (the panel's ✕; A46 puts the bubble's bead in the answer pad) */
+[data-radix-popper-content-wrapper]:has(> [data-hidden="true"]) {
+  pointer-events: none;
+}

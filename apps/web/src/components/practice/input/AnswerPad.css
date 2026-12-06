@@ -319,3 +319,29 @@
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* The view's help or picture in the digit block (A46): the twelve cells'
+   room, never their size (contain: size, so what it draws cannot grow the
+   pad); what it draws is scaled from the centre to fit (AnswerPad.tsx) */
+[data-element="answer-pad-slot"] {
+  grid-column: 1 / span 3;
+  grid-row: 1 / span 4;
+  min-width: 0;
+  min-height: 0;
+  contain: size;
+  position: relative;
+  border-radius: 10px;
+}
+
+/* Centred on the slot by its own box, whatever its size: a grid or flex
+   centring puts a box bigger than its area at the start instead, and the
+   scale (about its centre) would then leave it off the slot */
+[data-element="answer-pad-slot-fit"] {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max-content;
+  height: max-content;
+  transform: translate(-50%, -50%);
+  transform-origin: center;
+}

@@ -10,12 +10,29 @@
  * Two faces (A44): the digit keys, or the abacus in their place (the global
  * abacus docked into the digit block, `AbacusDock`), ⌫ clearing its beads
  * and ✓ unchanged. The corner button swaps them where the view offers it.
+ *
+ * Over either face, the view's own help or picture (A46) in the digit block
+ * (`AnswerPadSlot` portals into it, scaled to fit the keys' room): help with
+ * ✕ in ⌫'s cell, a picture with ✓ the only key.
  */
 
-import { type CSSProperties, type PointerEvent, useMemo, useSyncExternalStore } from 'react'
+import {
+  type CSSProperties,
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
 import { AbacusDock } from './AbacusDock'
-import { type AnswerPadKey, shownFaceOf, useAnswerPadBinding } from './answerPadBinding'
+import {
+  type AnswerPadKey,
+  shownOf,
+  useAnswerPadBinding,
+  useAnswerPadSlotTarget,
+} from './answerPadBinding'
 import { type AnswerPadFace, useAnswerPadFaceChoice } from './answerPadFace'
 import { useAnswerPadHidden } from './answerPadVisibility'
 import './AnswerPad.css'
@@ -104,6 +121,7 @@ export function AnswerPad({
     keys,
     enabled,
     abacus,
+    slot,
     press,
     moveBeads,
     visibility,
@@ -111,9 +129,15 @@ export function AnswerPad({
   } = useAnswerPadBinding()
   const hiddenByKeyboard = useAnswerPadHidden(visibility)
   const choice = useAnswerPadFaceChoice(faceStore)
-  const face = shownFaceOf(choice, abacus)
+  const face = shownOf(choice, abacus, slot)
   const live = bound && enabled
-  const yields = collapsed || hiddenByKeyboard || keys === 'none' || (collapseWhenUnbound && !bound)
+  // A typed key hides the keys, not the view's help or picture (A46): those
+  // are not keys, and a keyboard has no other way to them
+  const yields =
+    collapsed ||
+    (hiddenByKeyboard && slot === null) ||
+    keys === 'none' ||
+    (collapseWhenUnbound && !bound)
 
   const onKey = (key: AnswerPadKey) => (e: PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return
@@ -123,11 +147,15 @@ export function AnswerPad({
   }
 
   const onAbacus = face === 'abacus'
+  const onHelp = face === 'help'
+  const onPicture = face === 'picture'
   const digitLive = live && (keys === 'full' || keys === 'digits')
-  // On the abacus face ⌫ clears the beads and ✓ answers with them (Friends' too)
-  const backspaceLive = live && (onAbacus ? keys !== 'tick' : keys === 'full')
-  const submitLive = live && (onAbacus || keys === 'full' || keys === 'tick')
-  const cellsEmpty = keys === 'digits' && !onAbacus
+  // On the abacus face ⌫ clears the beads and ✓ answers with them (Friends'
+  // too); with the view's help ⌫'s cell is its ✕; with its picture ✓ alone
+  const backspaceLive =
+    live && (onHelp ? true : onAbacus ? keys !== 'tick' : keys === 'full' && !onPicture)
+  const submitLive = live && (onAbacus || onPicture || keys === 'full' || keys === 'tick')
+  const cellsEmpty = keys === 'digits' && !onAbacus && !onHelp && !onPicture
 
   return (
     <div
@@ -140,9 +168,19 @@ export function AnswerPad({
       data-collapsed={yields ? 'true' : undefined}
       style={themeVars}
     >
-      {abacus !== null && <AnswerPadSwap face={face} onSwap={faceStore.set} />}
+      {/* While a slot shows the button keeps its room, unseen: the pad's
+          size does not change between faces (A46) */}
+      {abacus !== null && (
+        <AnswerPadSwap
+          face={onAbacus ? 'abacus' : 'keys'}
+          onSwap={faceStore.set}
+          held={slot !== null}
+        />
+      )}
       <div data-element="answer-pad-grid" data-face={face}>
-        {onAbacus && abacus !== null ? (
+        {slot !== null ? (
+          <AnswerPadSlotBox kind={slot} />
+        ) : onAbacus && abacus !== null ? (
           <AbacusDock
             id="answer-pad-abacus"
             data-element="answer-pad-abacus"
@@ -179,17 +217,22 @@ export function AnswerPad({
           </>
         ) : (
           <>
-            <button
-              type="button"
-              tabIndex={-1}
-              data-element="answer-pad-key"
-              data-key="backspace"
-              aria-label={onAbacus ? 'Clear the abacus' : 'Backspace'}
-              aria-disabled={backspaceLive ? undefined : 'true'}
-              onPointerDown={onKey('backspace')}
-            >
-              <span data-element="answer-pad-glyph">⌫</span>
-            </button>
+            {onPicture ? (
+              <div data-element="answer-pad-cell" data-cell="backspace" aria-hidden="true" />
+            ) : (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-element="answer-pad-key"
+                data-key="backspace"
+                data-action={onHelp ? 'close-pad-help' : undefined}
+                aria-label={onHelp ? 'Close help' : onAbacus ? 'Clear the abacus' : 'Backspace'}
+                aria-disabled={backspaceLive ? undefined : 'true'}
+                onPointerDown={onKey('backspace')}
+              >
+                <span data-element="answer-pad-glyph">{onHelp ? '✕' : '⌫'}</span>
+              </button>
+            )}
             <button
               type="button"
               tabIndex={-1}
@@ -209,6 +252,54 @@ export function AnswerPad({
   )
 }
 
+/** The slot's content may grow at most this much past its own size to fill the keys' room */
+const SLOT_MAX_SCALE = 1.5
+
+/**
+ * The digit block's room for the view's help or picture (A46): what the view
+ * draws (`AnswerPadSlot`) lands in the inner box, which is scaled, from its
+ * centre, to fit the twelve keys' cells. The cells' size never follows it
+ * (`contain: size`), so the pad does not grow or shrink. Measured as it
+ * changes size (a `ResizeObserver`), never by a timer.
+ */
+function AnswerPadSlotBox({ kind }: { kind: 'help' | 'picture' }) {
+  const setTarget = useAnswerPadSlotTarget()
+  const outerRef = useRef<HTMLDivElement>(null)
+  const innerRef = useRef<HTMLDivElement | null>(null)
+  const innerCallback = useCallback(
+    (el: HTMLDivElement | null) => {
+      innerRef.current = el
+      setTarget(el)
+    },
+    [setTarget]
+  )
+
+  useEffect(() => {
+    const outer = outerRef.current
+    const inner = innerRef.current
+    if (!outer || !inner) return
+    const scaleToFit = () => {
+      const w = inner.offsetWidth
+      const h = inner.offsetHeight
+      if (w === 0 || h === 0 || outer.clientWidth === 0 || outer.clientHeight === 0) return
+      const scale = Math.min(outer.clientWidth / w, outer.clientHeight / h, SLOT_MAX_SCALE)
+      inner.style.transform = `translate(-50%, -50%) scale(${Math.round(scale * 1000) / 1000})`
+    }
+    scaleToFit()
+    if (typeof ResizeObserver === 'undefined') return
+    const sized = new ResizeObserver(scaleToFit)
+    sized.observe(outer)
+    sized.observe(inner)
+    return () => sized.disconnect()
+  }, [])
+
+  return (
+    <div ref={outerRef} data-element="answer-pad-slot" data-slot={kind}>
+      <div ref={innerCallback} data-element="answer-pad-slot-fit" />
+    </div>
+  )
+}
+
 /**
  * The pad's corner button (A44): swaps the keys and the abacus where the
  * view offers both. A picture, no words: an abacus on the keys face, digits
@@ -217,9 +308,12 @@ export function AnswerPad({
 function AnswerPadSwap({
   face,
   onSwap,
+  held = false,
 }: {
   face: AnswerPadFace
   onSwap(face: AnswerPadFace): void
+  /** A slot shows (A46): the button keeps its room, unseen and dead */
+  held?: boolean
 }) {
   const to: AnswerPadFace = face === 'abacus' ? 'keys' : 'abacus'
   return (
@@ -228,9 +322,12 @@ function AnswerPadSwap({
       tabIndex={-1}
       data-action="swap-answer-pad-face"
       data-to={to}
+      data-held={held ? 'true' : undefined}
+      aria-hidden={held ? true : undefined}
       aria-label={to === 'abacus' ? 'Use the abacus' : 'Use the number keys'}
+      style={held ? { visibility: 'hidden' } : undefined}
       onPointerDown={(e) => {
-        if (e.button !== 0) return
+        if (e.button !== 0 || held) return
         // Keep focus where it is, as the keys do
         e.preventDefault()
         onSwap(to)
@@ -294,9 +391,10 @@ function DigitsGlyph() {
 export function AnswerPadCornerButton({ collapsed = false }: { collapsed?: boolean }) {
   const { resolvedTheme } = useTheme()
   const themeVars = useMemo(() => padThemeVars(resolvedTheme === 'dark'), [resolvedTheme])
-  const { visibility } = useAnswerPadBinding()
+  const { visibility, slot } = useAnswerPadBinding()
   const hidden = useAnswerPadHidden(visibility)
-  if (!hidden || collapsed) return null
+  // The view's help or picture keeps the pad on screen (A46)
+  if (!hidden || collapsed || slot !== null) return null
   return (
     <button
       type="button"

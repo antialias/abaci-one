@@ -48,6 +48,18 @@ export interface PracticeHelpOverlayProps {
   tooltipBoundary?: HTMLElement | null
   /** The help panel: the bubble hides while it would meet it (A41) */
   tooltipAvoid?: HTMLElement | null
+  /**
+   * The box the panel scrolls in, when the help abacus is not in it (the
+   * answer pad's help face, A46): its scroll moves the panel past the
+   * bubble, so the meeting is checked again on it
+   */
+  tooltipAvoidScroller?: HTMLElement | null
+  /**
+   * More the bubble must keep clear of, as they are now (A46: the answer
+   * pad's ✕ and ✓ beside the help abacus). With it the bubble keeps off the
+   * help abacus's own rods too, hiding where it would cover them
+   */
+  tooltipKeepOff?: () => Element[]
 }
 
 /**
@@ -72,6 +84,8 @@ export function PracticeHelpOverlay({
   visible = true,
   tooltipBoundary,
   tooltipAvoid,
+  tooltipAvoidScroller,
+  tooltipKeepOff,
 }: PracticeHelpOverlayProps) {
   const { resolvedTheme } = useTheme()
   const theme = resolvedTheme === 'dark' ? 'dark' : 'light'
@@ -200,9 +214,17 @@ export function PracticeHelpOverlay({
   // panel (its text or its ✕): scrolled down, Radix keeps a bubble whose bead
   // is near the card's top inside the card by sliding it down, onto the panel
   // (A41). While hidden it keeps its place, so it shows again once clear
+  // In the answer pad (A46) it keeps off the help abacus's rods too, and
+  // the pad's ✕ and ✓: where it would cover them it hides
+  const [root, setRoot] = useState<HTMLDivElement | null>(null)
+  const keepOff = useMemo(
+    () => (tooltipKeepOff && root ? () => [root, ...tooltipKeepOff()] : undefined),
+    [tooltipKeepOff, root]
+  )
   const { bubbleRef, meets: bubbleMeetsPanel } = useBubbleMeetsPanel(
     tooltipAvoid ?? null,
-    tooltipBoundary ?? null
+    tooltipBoundary ?? tooltipAvoidScroller ?? null,
+    keepOff
   )
 
   // Calculate tooltip positioning using shared utility
@@ -309,6 +331,7 @@ export function PracticeHelpOverlay({
 
   return (
     <div
+      ref={setRoot}
       data-component="practice-help-overlay"
       data-phase={currentPhase}
       data-at-target={isAtTarget}

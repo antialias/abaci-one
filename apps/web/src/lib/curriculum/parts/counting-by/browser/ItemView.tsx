@@ -27,6 +27,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from 
 import { flushSync } from 'react-dom'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
 import {
+  AnswerPadSlot,
   abacusColumnsOf,
   typedAbacus,
   useAnswerPad,
@@ -56,7 +57,7 @@ import {
   shiftedOf,
   trailOf,
 } from './stretch'
-import { Trail, type TrailState } from './Trail'
+import { CountingPicture, Trail, type TrailState } from './Trail'
 import type { CountingAttempt, CountingOutgoing, CountingTryItem, StretchStage } from './types'
 import { grownLineWords, heldLineWords } from './words'
 import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
@@ -319,6 +320,24 @@ export function CountingItemView({
   const typing = listening && stage === 'trail'
   const fixing = listening && stage === 'fix'
 
+  // The held picture in the answer pad's keys' place (A46): after a wrong
+  // try that the run carries on from, the right number's, its ✓ the tick.
+  // The start's picture stays under the start box (A39 §1: no gate)
+  const settledNow = phase.phase === 'showingFeedback' ? phase.result : undefined
+  const padPicture =
+    attempt && content && expected !== undefined
+      ? padPictureOf({
+          content,
+          attempt,
+          stage,
+          counted: shiftedOf(attempt.item, startAt),
+          heldFrom,
+          heldTyped,
+          settled: settledNow,
+          holds: next !== undefined,
+        })
+      : null
+
   // The tick after a wrong stretch: this stretch's trail, and its clock starts now
   const onTick = useCallback(() => {
     if (!inputting || !fixing) return
@@ -462,6 +481,7 @@ export function CountingItemView({
           onDigit: handleDigit,
           onBackspace: handleBackspace,
           onSubmit: handleSubmit,
+          ...(padPicture ? { slot: { kind: 'picture' as const } } : {}),
           ...(run && attempt && expected !== undefined
             ? {
                 abacus: typedAbacus(
@@ -483,8 +503,10 @@ export function CountingItemView({
       // A key typed into a field (a teacher's note, the debug panel) is not an answer
       if (isTypingTarget(e.target)) return
       if (e.key === 'Enter') {
-        // A focused button takes its own Enter
-        if (e.target instanceof HTMLButtonElement) return
+        // A focused button takes its own Enter on the trail; the held
+        // stretch has no control of its own to focus (its tick is the
+        // answer pad's ✓, A46), so Enter is the tick wherever focus is
+        if (typing && e.target instanceof HTMLButtonElement) return
         e.preventDefault()
         handleSubmit()
       } else if (e.key === 'Backspace' || e.key === 'Delete') {
@@ -498,16 +520,16 @@ export function CountingItemView({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [typing, fixing, handleBackspace, handleSubmit, handleDigit])
 
-  // The stage's control takes the focus as it opens, so a keyboard user is
-  // never left on the page body: the tick, or the answer box (an SVG group:
-  // its focus opens no on-screen keyboard)
-  const tick = useRef<HTMLButtonElement>(null)
+  // The trail's answer box takes the focus as it opens, so a keyboard user
+  // is never left on the page body (an SVG group: its focus opens no
+  // on-screen keyboard). The tick is the answer pad's ✓ (A46), and Enter
+  // wherever focus is
   const answerBox = useRef<SVGGElement>(null)
   const tryId = attempt?.tryId
   const focusStage = phase.phase === 'inputting' ? stage : null
   useEffect(() => {
     if (!focusStage || !listening) return
-    const target = focusStage === 'fix' ? tick.current : answerBox.current
+    const target = focusStage === 'fix' ? null : answerBox.current
     target?.focus({ preventScroll: true })
   }, [focusStage, tryId, listening])
 
@@ -582,10 +604,8 @@ export function CountingItemView({
         {...previousDrawn}
         trail={{ state: 'held', typed: heldTyped }}
         picture="held"
+        pictureInPad
         isDark={isDark}
-        onTick={onTick}
-        tickDisabled={!fixing}
-        tickRef={tick}
       />
     )
   } else {
@@ -605,6 +625,7 @@ export function CountingItemView({
         picture={
           settled === 'incorrect' ? (holds ? 'held' : null) : !settled && picture ? 'start' : null
         }
+        pictureInPad={settled === 'incorrect'}
         isDark={isDark}
       />
     )
@@ -702,6 +723,7 @@ export function CountingItemView({
                       : { state: 'held', typed: Number(outgoing.attempt.userAnswer) }
                   }
                   picture={outgoing.result === 'incorrect' && outgoingHolds ? 'held' : null}
+                  pictureInPad
                   isDark={isDark}
                 />
               </animated.div>
@@ -741,6 +763,30 @@ export function CountingItemView({
         )}
       </div>
 
+      {/* The picture in the answer pad's keys' place, ✓ beside it (A46) */}
+      {padPicture && (
+        <AnswerPadSlot>
+          <div
+            data-element="counting-picture"
+            data-picture={padPicture.kind}
+            data-value={padPicture.value}
+            className={css({
+              padding: '8px',
+              borderRadius: '12px',
+              border: '2.5px solid',
+              backgroundColor: isDark ? 'gray.900' : 'white',
+            })}
+            style={{ borderColor: '#fcd34d' }}
+          >
+            <CountingPicture
+              value={padPicture.value}
+              columns={padPicture.columns}
+              isDark={isDark}
+            />
+          </div>
+        </AnswerPadSlot>
+      )}
+
       {/* Read aloud: the held stretch's line */}
       <div
         data-element="counting-live"
@@ -773,6 +819,44 @@ export function CountingItemView({
       {overlays}
     </div>
   )
+}
+
+/**
+ * The picture the answer pad shows in its keys' place (A46), or none: while
+ * a stretch waits on the tick, the right number of the one held; a wrong
+ * try held on (its feedback), its right number. The same number and rods
+ * the trail's picture had.
+ */
+function padPictureOf({
+  content,
+  attempt,
+  stage,
+  counted,
+  heldFrom,
+  heldTyped,
+  settled,
+  holds,
+}: {
+  content: CountingContent
+  attempt: CountingTryItem
+  stage: StretchStage
+  counted: CountingItem
+  heldFrom: number | undefined
+  heldTyped: number | undefined
+  settled: 'correct' | 'incorrect' | undefined
+  holds: boolean
+}): { kind: 'held'; value: number; columns: number } | null {
+  if (stage === 'fix') {
+    const before = previousInRunOf(content, attempt.item)
+    const previous = before ? shiftedOf(before, heldFrom) : undefined
+    const drawn = previous ? drawnOf(content, previous) : null
+    if (!drawn || heldTyped === undefined) return null
+    return { kind: 'held', value: drawn.values[drawn.values.length - 1], columns: drawn.columns }
+  }
+  const drawn = drawnOf(content, counted)
+  if (!drawn) return null
+  if (settled !== 'incorrect' || !holds) return null
+  return { kind: 'held', value: drawn.values[drawn.values.length - 1], columns: drawn.columns }
 }
 
 /** The marker's offset on the trail: where the last check-in on the way put the kid */

@@ -23,6 +23,7 @@ import { flushSync } from 'react-dom'
 import { DecompositionProvider } from '@/components/decomposition'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
 import {
+  AnswerPadSlot,
   typedAbacus,
   useAnswerPad,
   useAnswerPadFace,
@@ -376,6 +377,20 @@ export function ArithmeticItemView({
   const [helpPanelDismissed, setHelpPanelDismissed] = useState(false)
   // Track when answer is fading out (for dream sequence)
   const [answerFadingOut, setAnswerFadingOut] = useState(false)
+  // The target reached on the help abacus: its celebration (the running
+  // total shown, then faded) plays out, and ✓ takes no press meanwhile, or
+  // that running total would go as the try (A46)
+  const celebrating = useRef(false)
+  // The celebration's steps, so a new help (or leaving) cancels them: the
+  // target is reported twice (the abacus at once, the overlay after its
+  // celebration), and a late step must never close the next help
+  const celebrationSteps = useRef<ReturnType<typeof setTimeout>[]>([])
+  const cancelCelebration = useCallback(() => {
+    for (const t of celebrationSteps.current) clearTimeout(t)
+    celebrationSteps.current = []
+    celebrating.current = false
+  }, [])
+  useEffect(() => cancelCelebration, [cancelCelebration])
   // The reveal policy the shell captured at submit, so feedback is stable
   // even if the plan advances (before any submit: reveal)
   const showCorrectAnswerOnIncorrect = feedback?.showAnswer ?? true
@@ -385,8 +400,7 @@ export function ArithmeticItemView({
   const settledResult = phase.phase === 'showingFeedback' ? phase.result : undefined
   // The assistance row keeps its room while the verdict shows and the item
   // slides off, concealed (the problem must not hop at the verdict)
-  const assistanceKeepsRoom =
-    phase.phase === 'showingFeedback' || phase.phase === 'transitioning'
+  const assistanceKeepsRoom = phase.phase === 'showingFeedback' || phase.phase === 'transitioning'
   const assistanceConcealed = !showInputArea
 
   const handleDigitWithTimerReset = useCallback(
@@ -403,8 +417,9 @@ export function ArithmeticItemView({
       setHelpAbacusDismissed(false)
       setHelpPanelDismissed(false)
       setAnswerFadingOut(false)
+      cancelCelebration()
     }
-  }, [helpContext])
+  }, [helpContext, cancelCelebration])
 
   // Exit help mode when both help elements are dismissed
   useEffect(() => {
@@ -564,25 +579,33 @@ export function ArithmeticItemView({
   // Sequence: show target value → dismiss abacus → show value in answer boxes → fade to empty → exit
   const handleTargetReached = useCallback(() => {
     if (phase.phase !== 'helpMode' || !helpContext) return
+    // Once per help: the second report of the same target is not a second celebration
+    if (celebrating.current) return
 
     // Notify assistance machine that a help term was completed
     assistance.onHelpTermCompleted(helpContext.termIndex)
 
     // Step 1: Set the answer to the target value (shows in answer boxes behind abacus)
+    celebrating.current = true
     setAnswer(String(helpContext.targetValue))
 
+    const step = (fn: () => void, ms: number) => {
+      celebrationSteps.current.push(setTimeout(fn, ms))
+    }
     // Step 2: After a brief moment, dismiss the help abacus to reveal the answer
-    setTimeout(() => {
+    step(() => {
       setHelpAbacusDismissed(true)
 
       // Step 3: After abacus fades out (300ms), answer boxes are visible with target value
       // Wait 1 second to let user see the result
-      setTimeout(() => {
+      step(() => {
         // Step 4: Start fading out the answer
         setAnswerFadingOut(true)
 
         // Step 5: After fade-out completes (300ms), clear and exit
-        setTimeout(() => {
+        step(() => {
+          celebrationSteps.current = []
+          celebrating.current = false
           clearAnswer()
           setAnswerFadingOut(false)
           exitHelpMode()
@@ -610,19 +633,23 @@ export function ArithmeticItemView({
       return
     }
     if (!phase.attempt.userAnswer) return
+    // The help target's celebration: the running total on show is not a try
+    if (phase.phase === 'helpMode' && celebrating.current) return
 
     const attemptData = phase.attempt
     const answerNum = parseInt(attemptData.userAnswer, 10)
     if (Number.isNaN(answerNum)) return
 
-    // ✓ on a running total (an intermediate prefix sum), not already in
-    // help: help for that term instead of a submit, docked or not (A40; it
-    // was the docked abacus's rule). Linear has no bead help
+    // ✓ on a running total (an intermediate prefix sum): help for that term
+    // instead of a submit, docked or not (A40; it was the docked abacus's
+    // rule), in help too, so no running total goes as a try there (A46:
+    // beads or keys can set one with the help abacus put away). Linear has
+    // no bead help
     // (`enterHelpMode` is a no-op there), so there ✓ sends it as a try.
     // NOTE: We use findMatchedPrefixIndex which correctly handles the case where an
     // intermediate prefix sum equals the final answer (e.g., 65-34-15+33-18=31 where
     // prefixSums = [65, 31, 16, 49, 31] - indexOf(31) would return 1, not 4)
-    if (phase.phase !== 'helpMode' && !isLinearActive) {
+    if (!isLinearActive) {
       const prefixMatch = findMatchedPrefixIndex(attemptData.userAnswer, prefixSums)
       // helpTermIndex >= 0 means this is an intermediate prefix sum, not the final answer
       if (prefixMatch.matchedIndex >= 0 && prefixMatch.helpTermIndex >= 0) {
@@ -796,21 +823,49 @@ export function ArithmeticItemView({
   // The answer pad (A40): ✓ always there; what a press does is this view's
   // (auto-submit of a right answer and the refusal of wrong digits stay).
   // Its abacus face (A44) for a part worked on the abacus (abacus, and
-  // linear's ramp: the planner's `useAbacus`), not Visualize, and not while
-  // the coach's help draws its own abacus over the problem: the beads are
-  // the answer, and a right one auto-submits as a typed one does
-  const offersAbacus = (activePart?.useAbacus ?? false) && !showHelpOverlay
+  // linear's ramp: the planner's `useAbacus`), not Visualize: the beads are
+  // the answer, and a right one auto-submits as a typed one does. Offered
+  // all through help (A46): covered by the help face while it shows, hers
+  // again when it is put away, and the pad the same size throughout
+  // The coach's help abacus in the keys' place (A46), from help's opening
+  // until it is dismissed (its ✕, the ⌫ cell's) or the target is reached;
+  // then the keys, while the panel and the answer's replay finish help.
+  // Only a column has it (help is never entered for Linear). Through a
+  // pause too (help's context outlives it): the abacus stays mounted
+  const helpInPad =
+    !!helpContext &&
+    !helpAbacusDismissed &&
+    !!currentPart &&
+    presentationDisplayOf(currentPart) === 'vertical'
+  const offersAbacus = activePart?.useAbacus ?? false
+  // The pad's ✕ and ✓ beside the help abacus: the bead bubble keeps off them
+  const padHelpKeys = useCallback(
+    () =>
+      Array.from(
+        document.querySelectorAll(
+          '[data-component="answer-pad"] [data-action="close-pad-help"], [data-component="answer-pad"] [data-action="submit"]'
+        )
+      ),
+    []
+  )
+  const dismissHelpAbacus = useCallback(() => {
+    setHelpAbacusDismissed(true)
+    clearAnswer()
+  }, [clearAnswer])
   useAnswerPad(
-    hidden || !showInputArea || isPaused
+    // Paused, the pad goes; but with help in it, it stays bound and dimmed,
+    // so the help abacus stays mounted, its beads as she left them (A46)
+    hidden || (isPaused ? !helpInPad : !showInputArea)
       ? null
       : {
           keys: 'full',
           // Not while the item is covered (a part transition, the end-early
           // question): the beads would take taps meant for what covers it
-          enabled: showing && canAcceptInput && !isSubmitting,
+          enabled: showing && canAcceptInput && !isSubmitting && !isPaused,
           onDigit: handleDigitWithTimerReset,
           onBackspace: handleBackspace,
           onSubmit: handleSubmit,
+          ...(helpInPad ? { slot: { kind: 'help' as const, onClose: dismissHelpAbacus } } : {}),
           ...(offersAbacus && attempt
             ? {
                 abacus: typedAbacus(
@@ -1115,31 +1170,11 @@ export function ArithmeticItemView({
                       ? matchedPrefixIndex
                       : undefined
                   }
-                  helpOverlay={
-                    // Always render overlay when in help mode (for exit transition)
-                    showHelpOverlay && helpContext ? (
-                      <PracticeHelpOverlay
-                        currentValue={helpContext.currentValue}
-                        targetValue={helpContext.targetValue}
-                        columns={Math.max(
-                          1,
-                          Math.max(helpContext.currentValue, helpContext.targetValue).toString()
-                            .length
-                        )}
-                        onTargetReached={handleTargetReached}
-                        onDismiss={() => {
-                          setHelpAbacusDismissed(true)
-                          clearAnswer()
-                        }}
-                        visible={!helpAbacusDismissed}
-                        tooltipBoundary={cardEl}
-                        tooltipAvoid={helpPanelEl}
-                      />
-                    ) : undefined
-                  }
+                  // The help abacus is the answer pad's (A46): the answer
+                  // row gives way while it shows, and comes back for the
+                  // reached target's replay
                   helpOverlayVisible={showHelpOverlay && !helpAbacusDismissed}
                   helpOverlayTransitionMs={helpAbacusDismissed ? 300 : 1000}
-                  onHelpOverlayTransitionEnd={clearAnswer}
                   answerFadingOut={answerFadingOut}
                   generationTrace={attempt.problem.generationTrace}
                   complexityBudget={currentSlot?.constraints?.maxComplexityBudgetPerTerm}
@@ -1315,6 +1350,27 @@ export function ArithmeticItemView({
             </animated.div>
           </animated.div>
         </div>
+
+        {/* The coach's help abacus, drawn in the answer pad's digit block (A46) */}
+        {helpInPad && helpContext && (
+          <AnswerPadSlot>
+            {/* The typed running total was cleared as help opened (the beads start from it) */}
+            <div data-element="help-area" data-help-term-index={helpContext.termIndex}>
+              <PracticeHelpOverlay
+                currentValue={helpContext.currentValue}
+                targetValue={helpContext.targetValue}
+                columns={Math.max(
+                  1,
+                  Math.max(helpContext.currentValue, helpContext.targetValue).toString().length
+                )}
+                onTargetReached={handleTargetReached}
+                tooltipAvoid={helpPanelEl}
+                tooltipAvoidScroller={cardEl}
+                tooltipKeepOff={padHelpKeys}
+              />
+            </div>
+          </AnswerPadSlot>
+        )}
 
         {/* The feedback message, only for incorrect */}
         {showFeedback && (

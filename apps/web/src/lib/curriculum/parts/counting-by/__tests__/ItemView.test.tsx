@@ -7,7 +7,9 @@
  * on the way (no try, the marker, the hops still to go lit), sent with the
  * try; a wrong try holds its finished trail with the right number's picture
  * until the tick, then the next stretch opens with its start's picture and
- * its clock starts at the tick; a key sent to a field is ignored.
+ * its clock starts at the tick; a key sent to a field is ignored. The held
+ * picture is the answer pad's (A46), in its keys' place, its ✓ the tick;
+ * the start's stays under the start box (A39 §1: no gate).
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render } from '@testing-library/react'
@@ -17,6 +19,7 @@ import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
 import {
+  padFace,
   padKey,
   padState,
   pressPadKey,
@@ -29,21 +32,24 @@ const spring = vi.hoisted(() => ({ onRest: null as null | (() => void) }))
 vi.mock('@react-spring/web', async () => {
   const { createElement, forwardRef } = await import('react')
   const value = (v: unknown) => ({ to: () => v, get: () => v })
+  // One spring and api for every render, as react-spring's own are stable
+  // (a new api each render would re-run the slide's effect and cancel it)
+  const stableSpring = [
+    { x: value(0), outgoingOpacity: value(1), activeOpacity: value(1) },
+    {
+      set: () => {},
+      start: (o?: { onRest?: () => void }) => {
+        if (o?.onRest) spring.onRest = o.onRest
+      },
+    },
+  ]
   return {
     animated: {
       div: forwardRef<HTMLDivElement, Record<string, unknown>>(({ style: _s, ...rest }, ref) =>
         createElement('div', { ...rest, ref })
       ),
     },
-    useSpring: () => [
-      { x: value(0), outgoingOpacity: value(1), activeOpacity: value(1) },
-      {
-        set: () => {},
-        start: (o?: { onRest?: () => void }) => {
-          if (o?.onRest) spring.onRest = o.onRest
-        },
-      },
-    ],
+    useSpring: () => stableSpring,
   }
 })
 vi.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
@@ -115,7 +121,7 @@ type Sent = {
   payload?: { kind?: string; timed?: { atMs: number; value: number }[] }
 }
 
-function renderView(chains: typeof ONE_RUN = ONE_RUN, { pad = false } = {}) {
+function renderView(chains: typeof ONE_RUN = ONE_RUN, { pad = true } = {}) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const onPause = vi.fn()
   const client = new QueryClient()
@@ -287,6 +293,10 @@ describe('CountingItemView', () => {
     expect(text('counting-answer-digits')).toBe('21')
     expect(attr('counting-struck', 'data-value')).toBe('20')
     expect(attr('counting-picture', 'data-value')).toBe('21')
+    // In the pad's keys' place (A46), not under the trail
+    expect(attr('counting-picture', 'data-picture')).toBe('held')
+    expect(padFace()).toBe('picture')
+    expect(document.querySelector('[data-element="counting-picture-row"]')).toBeNull()
     expect(all('[data-element="counting-stop"][data-filled="true"]')).toHaveLength(2)
     expect(text('counting-grown-line')).toBe(
       'Counting by 3 from 12 gets to 21. Set 21 and carry on.'
@@ -300,19 +310,24 @@ describe('CountingItemView', () => {
     expect(stage()).toBe('fix')
     expect(trailState()).toBe('held')
     expect(attr('counting-struck', 'data-value')).toBe('20')
-    const tickButton = document.querySelector('[data-action="counting-set"]')
-    expect(tickButton?.getAttribute('aria-label')).toBe("It's set")
-    expect(document.activeElement).toBe(tickButton)
+    // The tick is the pad's ✓ beside the held picture; the trail has none
+    expect(document.querySelector('[data-action="counting-set"]')).toBeNull()
+    expect(padFace()).toBe('picture')
+    expect(padKey('submit')?.getAttribute('aria-disabled')).toBeNull()
     // Digits wait for the tick
     type('30')
     expect(onAnswer).toHaveBeenCalledTimes(1)
 
     // A minute held is not the stretch's time
     tick(60_000)
-    tap('counting-set')
+    pressPadKey('submit')
     expect(stage()).toBe('trail')
     expect(attr('counting-trail-start', 'data-value')).toBe('21')
+    // The next start's picture under its start box, the keys in the pad
     expect(attr('counting-picture', 'data-value')).toBe('21')
+    expect(attr('counting-picture', 'data-picture')).toBeNull()
+    expect(document.querySelector('[data-element="counting-picture-row"]')).not.toBeNull()
+    expect(padFace()).toBe('keys')
     expect(text('counting-grown-line')).toBe('Add 3 each hop. Type what your abacus shows.')
     tick(4_000)
     type('30')
@@ -408,6 +423,39 @@ describe('CountingItemView', () => {
     expect(onAnswer).toHaveBeenCalledTimes(1)
   })
 
+  it("the start's picture hangs under the start box and the keys are the pad's: digits from the start, no tap first (A39 §1)", () => {
+    const { onAnswer } = renderView()
+    expect(document.querySelector('[data-element="counting-picture-row"]')).not.toBeNull()
+    expect(attr('counting-picture', 'data-value')).toBe('12')
+    expect(padFace()).toBe('keys')
+    pressPadKey('2')
+    pressPadKey('1')
+    expect(text('counting-answer-digits')).toBe('21')
+    pressPadKey('submit')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+  })
+
+  it('in the held stretch, Enter is the tick wherever focus is, short of a text field (A46)', () => {
+    renderView()
+    type('20')
+    press('Enter')
+    tick(1500)
+    tick(150)
+    expect(stage()).toBe('fix')
+    // Focus on a button elsewhere (a grown-up resumed from a pause, say)
+    const other = document.createElement('button')
+    document.body.appendChild(other)
+    other.focus()
+    let notPrevented = true
+    act(() => {
+      notPrevented = fireEvent.keyDown(other, { key: 'Enter' })
+    })
+    expect(stage()).toBe('trail')
+    // Its default (the button's own press) is held back
+    expect(notPrevented).toBe(false)
+    other.remove()
+  })
+
   it('the answer box takes the focus on a keyboard device', () => {
     renderView()
     expect(document.activeElement?.getAttribute('data-element')).toBe('counting-answer')
@@ -430,8 +478,8 @@ describe('CountingItemView', () => {
     tick(150)
     expect(stage()).toBe('fix')
     expect(padState()).toMatchObject({ keys: 'tick', enabled: true })
-    expect(padKey('3')?.getAttribute('aria-disabled')).toBe('true')
-    pressPadKey('3')
+    expect(padFace()).toBe('picture')
+    expect(padKey('3')).toBeNull()
     expect(text('counting-answer-digits')).toBe('21')
     pressPadKey('submit')
     expect(stage()).toBe('trail')
@@ -446,7 +494,7 @@ describe('CountingItemView', () => {
     tick(1500)
     tick(150)
     expect(stage()).toBe('fix')
-    tap('counting-set')
+    pressPadKey('submit')
     expect(stage()).toBe('trail')
     pressPadKey('3')
     expect(text('counting-answer-digits')).toBe('3')

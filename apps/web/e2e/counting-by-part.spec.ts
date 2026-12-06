@@ -154,15 +154,38 @@ async function abacusAtRest(page: Page) {
 const counting = (page: Page) =>
   page.locator('[data-component="active-session"][data-kind="counting_by"]')
 
+/** The picture drawn in the answer pad's keys' place (A46), never in the item */
+const padPicture = (page: Page) =>
+  page.locator('[data-component="answer-pad"] [data-element="counting-picture"]')
+
+/** The picture, scaled to fit, inside the pad's slot (A46) */
+async function pictureInSlot(page: Page) {
+  const slot = (await page.locator('[data-element="answer-pad-slot"]').boundingBox())!
+  await expect
+    .poll(async () => {
+      const p = await padPicture(page).boundingBox()
+      return (
+        !!p &&
+        p.x >= slot.x - 1 &&
+        p.y >= slot.y - 1 &&
+        p.x + p.width <= slot.x + slot.width + 1 &&
+        p.y + p.height <= slot.y + slot.height + 1
+      )
+    })
+    .toBe(true)
+}
+
 // One flag, saved before the file's tests and put back after them all; the
 // tests run one after another so neither can see the other's flag state
-/** A held miss on a touch screen: the pad's digits show dimmed, its ✓ does not */
+/** A held miss on a touch screen: the held picture in the digits' place, ✓ live beside it (A46) */
 async function onlyTheTickIsLive(page: Page) {
-  const key = (k: string) => page.locator(`[data-component="answer-pad"] [data-key="${k}"]`)
-  await expect(page.locator('[data-component="answer-pad"]')).toHaveAttribute('data-keys', 'tick')
+  const pad = page.locator('[data-component="answer-pad"]')
+  const key = (k: string) => pad.locator(`[data-key="${k}"]`)
+  await expect(pad).toHaveAttribute('data-keys', 'tick')
+  await expect(pad).toHaveAttribute('data-face', 'picture')
   await expect(key('submit')).toHaveCSS('opacity', '1')
-  await expect(key('7')).toHaveCSS('opacity', '0.35')
-  await expect(key('backspace')).toHaveCSS('opacity', '0.35')
+  await expect(key('7')).toHaveCount(0)
+  await expect(key('backspace')).toHaveCount(0)
 }
 
 test.describe.configure({ mode: 'serial' })
@@ -248,18 +271,40 @@ for (const view of [
           String(start)
         )
         await expect(s.locator('[data-element="counting-hop"]')).toHaveCount(hops)
+        // The start's picture under the start box (A39 §1: no gate, the box
+        // takes digits from the start); the pad shows its keys, not a picture
         await expect(s.locator('[data-element="counting-picture"]')).toHaveAttribute(
           'data-value',
           String(start)
         )
+        await expect(padPicture(page)).toHaveCount(0)
         await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)
         await expect(s.locator('[data-element="counting-grown-line"]')).toContainText('each hop.')
-        // The pad's ✓ by touch; with a keyboard, the first key hid the pad
+        // The pad's keys by touch; with a keyboard, the first key hid the pad
         // and the corner button brings it back
         await expect(
-          page.locator(view.touch ? '[data-action="submit"]' : '[data-action="show-answer-pad"]')
+          page.locator(view.touch ? '[data-key="7"]' : '[data-action="show-answer-pad"]')
         ).toBeVisible()
         await shot('1-start')
+        if (view.touch) {
+          // A reload draws the same: the start's picture under the start box,
+          // the keys in the pad
+          await page.reload()
+          const notice = page.locator('[data-component="abacus-notice-screen"]')
+          await expect(notice.or(s).first()).toBeVisible({ timeout: 30000 })
+          if (await notice.isVisible())
+            await page.locator('[data-action="continue-abacus-notice"]').click()
+          await expect(s).toHaveAttribute('data-listening', 'true', { timeout: 30000 })
+          await expect(s.locator('[data-element="counting-picture"]')).toHaveAttribute(
+            'data-value',
+            String(start)
+          )
+          await expect(padPicture(page)).toHaveCount(0)
+          await expect(page.locator('[data-component="answer-pad"]')).toHaveAttribute(
+            'data-face',
+            'keys'
+          )
+        }
         if (watched) {
           await expect(watched.locator('[data-element="counting-trail-start"]')).toHaveAttribute(
             'data-value',
@@ -314,7 +359,7 @@ for (const view of [
           String(tooMany)
         )
         await expect(s.locator('[data-element="counting-struck"]')).toHaveCount(0)
-        await expect(s.locator('[data-element="counting-picture"]')).toHaveCount(0)
+        await expect(padPicture(page)).toHaveCount(0)
         await shot('3-past-the-end')
         if (watched) {
           await expect(watched.locator('[data-element="counting-beyond"]')).toHaveAttribute(
@@ -340,7 +385,7 @@ for (const view of [
         await expect(now.locator('[data-element="counting-hop"]')).toHaveCount(
           second.count - second.from - 1
         )
-        await expect(now.locator('[data-element="counting-picture"]')).toHaveCount(0)
+        await expect(padPicture(page)).toHaveCount(0)
         await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)
         await expect(s).toHaveAttribute('data-listening', 'true')
         await shot('4-after-past')
@@ -357,6 +402,17 @@ for (const view of [
         // number and hers struck, then the next run's own start (review F1)
         const offChain = expectedOf(second) + 1
         const holds = third.run === second.run && third.from === second.count
+        // The pad's size on its keys, to hold the picture face to (A46)
+        const padBox = page.locator('[data-component="answer-pad"]')
+        const keysSize = view.touch ? await padBox.boundingBox() : null
+        const samePad = async (where: string) => {
+          if (!keysSize) return
+          const now = (await padBox.boundingBox())!
+          expect(
+            [Math.round(now.width - keysSize.width), Math.round(now.height - keysSize.height)],
+            `${where}: the pad's size as on its keys`
+          ).toEqual([0, 0])
+        }
         await type(offChain)
         await enter()
         await expect(s.locator('[data-element="counting-struck"]')).toHaveAttribute(
@@ -368,22 +424,27 @@ for (const view of [
           String(expectedOf(second))
         )
         if (holds) {
-          await expect(s.locator('[data-element="counting-picture"]')).toHaveAttribute(
-            'data-value',
-            String(expectedOf(second))
-          )
+          await expect(padPicture(page)).toHaveAttribute('data-value', String(expectedOf(second)))
+          await expect(padPicture(page)).toHaveAttribute('data-picture', 'held')
+          await expect(s.locator('[data-element="counting-picture"]')).toHaveCount(0)
           await expect(s).toHaveAttribute('data-stage', 'fix', { timeout: 15000 })
+          await pictureInSlot(page)
           await expect(s.locator('[data-element="problem-container"]')).toHaveAttribute(
             'data-item-id',
             third.itemId
           )
-          const tick = s.locator('[data-action="counting-set"]')
-          await expect(tick).toHaveAccessibleName("It's set")
+          // The tick is the pad's ✓ beside the held picture (A46)
+          await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)
+          await expect(page.locator('[data-component="answer-pad"]')).toHaveAttribute(
+            'data-face',
+            'picture'
+          )
           await expect(s).toHaveAttribute('data-listening', 'true')
           await expect(s.locator('[data-element="counting-grown-line"]')).toContainText(
             `Set ${expectedOf(second)} and carry on.`
           )
           if (view.touch) await onlyTheTickIsLive(page)
+          await samePad('the held picture')
           await shot('5-wrong-held')
           if (watched) {
             await expect(watched.locator('[data-element="counting-struck"]')).toHaveAttribute(
@@ -393,9 +454,11 @@ for (const view of [
             )
             await expect(watched.locator('[data-element="counting-picture"]')).toBeVisible()
           }
-          await tick.click()
+          await page.locator('[data-component="answer-pad"] [data-action="submit"]').click()
+          await expect(padPicture(page)).toHaveCount(0)
+          await samePad('after the tick')
         } else {
-          await expect(s.locator('[data-element="counting-picture"]')).toHaveCount(0)
+          await expect(padPicture(page)).toHaveCount(0)
           await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)
           await expect(s.locator('[data-element="counting-grown-line"]')).not.toContainText(
             'carry on'
@@ -427,6 +490,7 @@ for (const view of [
           'data-value',
           String(thirdStart)
         )
+        await expect(padPicture(page)).toHaveCount(0)
         await expect(s).toHaveAttribute('data-listening', 'true')
         await type(expectedOf(third))
         await enter()
@@ -542,8 +606,11 @@ for (const size of SIZES) {
         }
         // The picture and the tick: on screen with the card scrolled to its end
         await card.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
-        for (const sel of ['[data-element="counting-picture"]', '[data-action="counting-set"]']) {
-          const el = s.locator(sel).first()
+        for (const sel of [
+          '[data-element="counting-picture"]',
+          '[data-component="answer-pad"] [data-action="submit"]',
+        ]) {
+          const el = page.locator(sel).first()
           if ((await el.count()) === 0) continue
           const box = await el.boundingBox()
           if (!box) continue
@@ -644,7 +711,7 @@ for (const size of SIZES) {
                 if (size.touch) await onlyTheTickIsLive(page)
                 await shot('6-wrong-held')
                 await fits('wrong-held')
-                await s.locator('[data-action="counting-set"]').click()
+                await page.locator('[data-component="answer-pad"] [data-action="submit"]').click()
                 await expect(s).toHaveAttribute('data-stage', 'trail')
                 await shot('7-after-the-tick')
                 await fits('after-the-tick')
