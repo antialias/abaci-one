@@ -111,6 +111,13 @@ export interface ProblemSlot {
    * on an older bundle knows how to draw.
    */
   stretch?: { digits: number }
+  /**
+   * A Flash slot's dials (A47): how many numbers, each number's interval in
+   * ms, and the sums step its problem was made at. Written for every slot of
+   * a Flash part built from A47 on, and again when the server makes the
+   * slot's problem anew after a try; absent on any other slot.
+   */
+  flash?: { numbers: number; perTermMs: number; sums: number }
 }
 
 export interface ProblemConstraints {

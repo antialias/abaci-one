@@ -138,6 +138,13 @@ export interface Presentation<Part extends StoredPart = StoredPart, S = unknown>
    * screen shows `label` and `emoji`.
    */
   styles?: Partial<Record<PresentationStyle, PresentationName>>
+  /**
+   * The server chooses each next item when a try is recorded (A47 Flash: its
+   * kind's `afterTry` may make the next item anew), so the screen never
+   * moves ahead to the item the plan held before: it holds for the try's
+   * reply, as it holds for a skip. Absent = the screen may move ahead.
+   */
+  nextChosenAfterTry?: boolean
 }
 
 /** A presentation's settings and the check of what may be stored (A28.7). */
@@ -431,6 +438,19 @@ export interface PartKind<Content, State, Item, Part extends StoredPart = Stored
    * `state` itself when nothing changes. (Phase 3a, §10 P3a-3.)
    */
   applyTryAside(content: Content, state: State, tries: readonly KindTry[], t: KindTry): State
+  /**
+   * The part as it stands after a recorded try, for a kind that chooses what
+   * comes next during the part (A47 Flash); null = unchanged. The flow
+   * machine calls it in the try's own write, after `applyTry` (`state` is the
+   * state after the try, `tries` the part's tries before it), and writes the
+   * part it returns. Must hold no outside state: the write may run again.
+   */
+  afterTry?(
+    part: Part,
+    state: State,
+    tries: readonly KindTry[],
+    t: KindTry & KindTryRecord
+  ): Part | null
   isDone(content: Content, state: State): boolean
   progress(content: Content, state: State, tries: readonly KindTry[]): PartProgress
   /**

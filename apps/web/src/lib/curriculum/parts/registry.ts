@@ -122,7 +122,9 @@ export function partItemOf(part: StoredPart, itemId: string): unknown | null {
 /**
  * The item after `itemId` in its part's order (`items()`), as its kind holds
  * it (`itemOf`): where a first-round try mid-part goes next. Null after the
- * last item, for an item the part does not have, or for an unknown kind.
+ * last item, for an item the part does not have, or for an unknown kind;
+ * null too for a presentation whose server chooses each next item when the
+ * try is recorded (`nextChosenAfterTry`, A47): the screen holds for the reply.
  */
 export function partItemAfter(
   part: StoredPart,
@@ -130,6 +132,7 @@ export function partItemAfter(
 ): { item: unknown; itemId: string } | null {
   const kind = findPartKind(part)
   if (!kind) return null
+  if (kind.presentationOf(part).nextChosenAfterTry) return null
   const content = kind.contentOf(part)
   const refs = kind.items(content)
   const index = refs.findIndex((ref) => ref.itemId === itemId)
