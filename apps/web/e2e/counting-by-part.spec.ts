@@ -271,34 +271,40 @@ for (const view of [
           String(start)
         )
         await expect(s.locator('[data-element="counting-hop"]')).toHaveCount(hops)
-        // The start's picture in the pad's keys' place, ✓ beside it, the
-        // trail's numbers above; never in the item, and no keys with it (A46)
-        await expect(padPicture(page)).toHaveAttribute('data-value', String(start))
-        await expect(padPicture(page)).toHaveAttribute('data-picture', 'start')
-        await pictureInSlot(page)
-        await expect(s.locator('[data-element="counting-picture"]')).toHaveCount(0)
-        await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)
-        await expect(page.locator('[data-component="answer-pad"]')).toHaveAttribute(
-          'data-face',
-          'picture'
+        // The start's picture under the start box (A39 §1: no gate, the box
+        // takes digits from the start); the pad shows its keys, not a picture
+        await expect(s.locator('[data-element="counting-picture"]')).toHaveAttribute(
+          'data-value',
+          String(start)
         )
-        await expect(page.locator('[data-component="answer-pad"] [data-key="7"]')).toHaveCount(0)
-        await expect(
-          page.locator('[data-component="answer-pad"] [data-action="submit"]')
-        ).toBeVisible()
-        await expect(s.locator('[data-element="counting-grown-line"]')).toContainText('each hop.')
-        await shot('1-start')
-        // ✓ (Enter on a keyboard) says it is set: the keys come; no try
-        await enter()
         await expect(padPicture(page)).toHaveCount(0)
-        expect(
-          (await getPlan(request, playerId, sessionId)).results.filter((r) => r.partNumber === 2)
-        ).toEqual([])
-        // The pad's keys by touch; with a keyboard, the first key hid them
-        // and the corner button brings them back
+        await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)
+        await expect(s.locator('[data-element="counting-grown-line"]')).toContainText('each hop.')
+        // The pad's keys by touch; with a keyboard, the first key hid the pad
+        // and the corner button brings it back
         await expect(
           page.locator(view.touch ? '[data-key="7"]' : '[data-action="show-answer-pad"]')
         ).toBeVisible()
+        await shot('1-start')
+        if (view.touch) {
+          // A reload draws the same: the start's picture under the start box,
+          // the keys in the pad
+          await page.reload()
+          const notice = page.locator('[data-component="abacus-notice-screen"]')
+          await expect(notice.or(s).first()).toBeVisible({ timeout: 30000 })
+          if (await notice.isVisible())
+            await page.locator('[data-action="continue-abacus-notice"]').click()
+          await expect(s).toHaveAttribute('data-listening', 'true', { timeout: 30000 })
+          await expect(s.locator('[data-element="counting-picture"]')).toHaveAttribute(
+            'data-value',
+            String(start)
+          )
+          await expect(padPicture(page)).toHaveCount(0)
+          await expect(page.locator('[data-component="answer-pad"]')).toHaveAttribute(
+            'data-face',
+            'keys'
+          )
+        }
         if (watched) {
           await expect(watched.locator('[data-element="counting-trail-start"]')).toHaveAttribute(
             'data-value',
@@ -409,7 +415,9 @@ for (const view of [
         if (holds) {
           await expect(padPicture(page)).toHaveAttribute('data-value', String(expectedOf(second)))
           await expect(padPicture(page)).toHaveAttribute('data-picture', 'held')
+          await expect(s.locator('[data-element="counting-picture"]')).toHaveCount(0)
           await expect(s).toHaveAttribute('data-stage', 'fix', { timeout: 15000 })
+          await pictureInSlot(page)
           await expect(s.locator('[data-element="problem-container"]')).toHaveAttribute(
             'data-item-id',
             third.itemId
@@ -465,13 +473,11 @@ for (const view of [
           'data-value',
           String(thirdStart)
         )
-        // Its start's picture only when it starts fresh (a run's own start);
-        // after the tick, its start is the number just set (A46)
-        if (holds) await expect(padPicture(page)).toHaveCount(0)
-        else {
-          await expect(padPicture(page)).toHaveAttribute('data-value', String(thirdStart))
-          await enter()
-        }
+        await expect(now.locator('[data-element="counting-picture"]')).toHaveAttribute(
+          'data-value',
+          String(thirdStart)
+        )
+        await expect(padPicture(page)).toHaveCount(0)
         await expect(s).toHaveAttribute('data-listening', 'true')
         await type(expectedOf(third))
         await enter()
@@ -588,7 +594,7 @@ for (const size of SIZES) {
         // The picture and the tick: on screen with the card scrolled to its end
         await card.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
         for (const sel of [
-          '[data-component="answer-pad"] [data-element="counting-picture"]',
+          '[data-element="counting-picture"]',
           '[data-component="answer-pad"] [data-action="submit"]',
         ]) {
           const el = page.locator(sel).first()
@@ -629,14 +635,6 @@ for (const size of SIZES) {
         await expect(s).toHaveAttribute('data-listening', 'true', { timeout: 20_000 })
         return { ...made, content: part.content! }
       }
-      /** A start's picture in the pad (A46): ✓ says it is set */
-      const pastStart = async () => {
-        if (
-          (await page.locator('[data-component="answer-pad"]').getAttribute('data-face')) ===
-          'picture'
-        )
-          await enter()
-      }
       const onItem = async (itemId: string) => {
         await expect(s.locator('[data-element="problem-container"]')).toHaveAttribute(
           'data-item-id',
@@ -644,7 +642,6 @@ for (const size of SIZES) {
           { timeout: 15_000 }
         )
         await expect(s).toHaveAttribute('data-listening', 'true')
-        await pastStart()
       }
 
       const players: string[] = []
@@ -661,8 +658,6 @@ for (const size of SIZES) {
           const run = content.runs[a.run]
           await shot('1-start')
           await fits('start')
-          await pictureInSlot(page)
-          await pastStart()
           await type(valueAt(run, a.from + 1))
           await enter()
           await expect(s.locator('[data-element="counting-marker"]')).toBeVisible()
@@ -740,7 +735,6 @@ for (const size of SIZES) {
           )
           await shot('9-two-rows')
           await fits('two-rows')
-          await pastStart()
           const [a, b] = content.items
           if (b && b.run !== a.run) {
             await type(valueAt(content.runs[a.run], a.count) + 1)

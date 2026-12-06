@@ -361,15 +361,15 @@ test.describe("The pad's abacus face through a session (A44)", () => {
       expect(await typed(page)).toBe('')
       await setBeads(page, second!)
 
-      // The part transition covers the whole pad: its Continue is the thing
-      // under a finger, and a tap on the pad reaches the transition. Behind
-      // it Counting by's first stretch has its start's picture in the beads'
-      // place already (A46)
+      // The part transition covers the whole pad on its abacus face: its
+      // Continue is the thing under a finger, and a tap where the beads are
+      // reaches the transition and moves nothing
       const transition = page.locator('[data-component="part-transition-screen"]')
       await expect(transition).toBeVisible({ timeout: 20_000 })
-      await expect(pad(page)).toHaveAttribute('data-face', 'picture')
+      await expect(pad(page)).toHaveAttribute('data-face', 'abacus')
       const continueButton = transition.locator('[data-action="skip-transition"]')
-      const beadBox = (await pad(page).locator('[data-element="answer-pad-slot"]').boundingBox())!
+      const shown = await beadsValue(page)
+      const beadBox = (await bead(page, 0, 'heaven').boundingBox())!
       const at = { x: beadBox.x + beadBox.width / 2, y: beadBox.y + beadBox.height / 2 }
       const buttonBox = (await continueButton.boundingBox())!
       const go = { x: buttonBox.x + buttonBox.width / 2, y: buttonBox.y + buttonBox.height / 2 }
@@ -390,7 +390,7 @@ test.describe("The pad's abacus face through a session (A44)", () => {
         go: true,
       })
       await page.touchscreen.tap(at.x, at.y)
-      await expect(pad(page)).toHaveAttribute('data-face', 'picture')
+      expect(await beadsValue(page)).toBe(shown)
       await page.touchscreen.tap(go.x, go.y)
       await expect(transition).toHaveCount(0, { timeout: 10_000 })
       if (await notice.isVisible())
@@ -404,11 +404,6 @@ test.describe("The pad's abacus face through a session (A44)", () => {
       expect(landing).toBe(0)
       const s = page.locator('[data-component="active-session"][data-kind="counting_by"]')
       await expect(s).toHaveAttribute('data-listening', 'true', { timeout: 20_000 })
-      // A run's first stretch: the start's picture in the beads' place, ✓
-      // beside it (A46); ✓ says it is set, and the beads come
-      await expect(pad(page)).toHaveAttribute('data-face', 'picture')
-      await pad(page).locator('[data-key="submit"]').tap()
-      await expect(pad(page)).toHaveAttribute('data-face', 'abacus')
       await expect.poll(() => beadsValue(page)).toBe(start)
       await expect(s.locator('[data-element="counting-answer-digits"]')).toHaveCount(0)
 
@@ -450,9 +445,6 @@ test.describe("The pad's abacus face through a session (A44)", () => {
       const next = counting.items[1]
       if (next) {
         await expect(s).toHaveAttribute('data-listening', 'true', { timeout: 20_000 })
-        // A new run's start shows its picture first
-        if ((await pad(page).getAttribute('data-face')) === 'picture')
-          await pad(page).locator('[data-key="submit"]').tap()
         await expect
           .poll(() => beadsValue(page), { timeout: 15_000 })
           .toBe(chainValue(counting.runs[next.run], next.from))

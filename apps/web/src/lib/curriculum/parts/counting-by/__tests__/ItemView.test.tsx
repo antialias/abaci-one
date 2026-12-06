@@ -6,10 +6,10 @@
  * end's value as the try; a number on the trail before its end is a check-in
  * on the way (no try, the marker, the hops still to go lit), sent with the
  * try; a wrong try holds its finished trail with the right number's picture
- * until the tick, then the next stretch opens from it and its clock starts
- * at the tick; a key sent to a field is ignored. The pictures are drawn in
- * the answer pad's keys' place (A46), ✓ beside them: the start's until ✓ or
- * a digit, the held one's ✓ the tick.
+ * until the tick, then the next stretch opens with its start's picture and
+ * its clock starts at the tick; a key sent to a field is ignored. The held
+ * picture is the answer pad's (A46), in its keys' place, its ✓ the tick;
+ * the start's stays under the start box (A39 §1: no gate).
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render } from '@testing-library/react'
@@ -32,27 +32,24 @@ const spring = vi.hoisted(() => ({ onRest: null as null | (() => void) }))
 vi.mock('@react-spring/web', async () => {
   const { createElement, forwardRef } = await import('react')
   const value = (v: unknown) => ({ to: () => v, get: () => v })
-  const stableSpring = makeSpring()
+  // One spring and api for every render, as react-spring's own are stable
+  // (a new api each render would re-run the slide's effect and cancel it)
+  const stableSpring = [
+    { x: value(0), outgoingOpacity: value(1), activeOpacity: value(1) },
+    {
+      set: () => {},
+      start: (o?: { onRest?: () => void }) => {
+        if (o?.onRest) spring.onRest = o.onRest
+      },
+    },
+  ]
   return {
     animated: {
       div: forwardRef<HTMLDivElement, Record<string, unknown>>(({ style: _s, ...rest }, ref) =>
         createElement('div', { ...rest, ref })
       ),
     },
-    // One spring and api for every render, as react-spring's own are stable
-    // (a new api each render would re-run the slide's effect and cancel it)
     useSpring: () => stableSpring,
-  }
-  function makeSpring() {
-    return [
-      { x: value(0), outgoingOpacity: value(1), activeOpacity: value(1) },
-      {
-        set: () => {},
-        start: (o?: { onRest?: () => void }) => {
-          if (o?.onRest) spring.onRest = o.onRest
-        },
-      },
-    ]
   }
 })
 vi.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
@@ -203,20 +200,14 @@ describe('CountingItemView', () => {
       '+3',
       '+3',
     ])
-    // The start's picture in the pad's keys' place, ✓ beside it; no gate, no prompt
+    // The start's picture, and no gate, no prompt
     expect(attr('counting-picture', 'data-value')).toBe('12')
-    expect(attr('counting-picture', 'data-picture')).toBe('start')
-    expect(padFace()).toBe('picture')
-    expect(padKey('2')).toBeNull()
     expect(document.querySelector('[data-action="counting-set"]')).toBeNull()
     expect(text('counting-grown-line')).toBe('Add 3 each hop. Type what your abacus shows.')
     expect(attr('counting-answer', 'aria-label')).toBe('What does your abacus show?')
 
-    // A digit typed says the picture is set: the keys come
     type('21')
     expect(text('counting-answer-digits')).toBe('21')
-    expect(padFace()).toBe('keys')
-    expect(document.querySelector('[data-element="counting-picture"]')).toBeNull()
     press('Enter')
     expect(onAnswer).toHaveBeenCalledTimes(1)
     const sent = onAnswer.mock.calls[0][0]
@@ -229,10 +220,8 @@ describe('CountingItemView', () => {
     expect(document.querySelector('[data-element="counting-right-badge"]')).not.toBeNull()
   })
 
-  it("an empty box: Enter does nothing but set the start's picture", () => {
+  it('an empty box: Enter does nothing', () => {
     const { onAnswer } = renderView()
-    press('Enter')
-    expect(padFace()).toBe('keys')
     press('Enter')
     expect(onAnswer).not.toHaveBeenCalled()
     expect(trailState()).toBe('typing')
@@ -293,7 +282,7 @@ describe('CountingItemView', () => {
     expect(onAnswer.mock.calls[0][0].payload?.timed).toHaveLength(12)
   })
 
-  it('a wrong try is held with the right number and its picture until the tick; the next starts from it, not asking again; its clock starts at the tick', () => {
+  it('a wrong try is held with the right number and its picture until the tick; the next start shows its picture; its clock starts at the tick', () => {
     const { onAnswer } = renderView()
     type('20')
     press('Enter')
@@ -304,8 +293,10 @@ describe('CountingItemView', () => {
     expect(text('counting-answer-digits')).toBe('21')
     expect(attr('counting-struck', 'data-value')).toBe('20')
     expect(attr('counting-picture', 'data-value')).toBe('21')
+    // In the pad's keys' place (A46), not under the trail
     expect(attr('counting-picture', 'data-picture')).toBe('held')
     expect(padFace()).toBe('picture')
+    expect(document.querySelector('[data-element="counting-picture-row"]')).toBeNull()
     expect(all('[data-element="counting-stop"][data-filled="true"]')).toHaveLength(2)
     expect(text('counting-grown-line')).toBe(
       'Counting by 3 from 12 gets to 21. Set 21 and carry on.'
@@ -319,9 +310,8 @@ describe('CountingItemView', () => {
     expect(stage()).toBe('fix')
     expect(trailState()).toBe('held')
     expect(attr('counting-struck', 'data-value')).toBe('20')
-    // The tick is the pad's ✓, beside the picture; the trail has none
+    // The tick is the pad's ✓ beside the held picture; the trail has none
     expect(document.querySelector('[data-action="counting-set"]')).toBeNull()
-    expect(attr('counting-picture', 'data-value')).toBe('21')
     expect(padFace()).toBe('picture')
     expect(padKey('submit')?.getAttribute('aria-disabled')).toBeNull()
     // Digits wait for the tick
@@ -333,8 +323,10 @@ describe('CountingItemView', () => {
     pressPadKey('submit')
     expect(stage()).toBe('trail')
     expect(attr('counting-trail-start', 'data-value')).toBe('21')
-    // The start is the number just set: no picture again, the keys
-    expect(document.querySelector('[data-element="counting-picture"]')).toBeNull()
+    // The next start's picture under its start box, the keys in the pad
+    expect(attr('counting-picture', 'data-value')).toBe('21')
+    expect(attr('counting-picture', 'data-picture')).toBeNull()
+    expect(document.querySelector('[data-element="counting-picture-row"]')).not.toBeNull()
     expect(padFace()).toBe('keys')
     expect(text('counting-grown-line')).toBe('Add 3 each hop. Type what your abacus shows.')
     tick(4_000)
@@ -403,7 +395,6 @@ describe('CountingItemView', () => {
     expect(stage()).toBe('trail')
     expect(attr('counting-trail-start', 'data-value')).toBe('7')
     expect(attr('counting-picture', 'data-value')).toBe('7')
-    expect(attr('counting-picture', 'data-picture')).toBe('start')
     expect(document.querySelector('[data-action="counting-set"]')).toBeNull()
   })
 
@@ -432,21 +423,47 @@ describe('CountingItemView', () => {
     expect(onAnswer).toHaveBeenCalledTimes(1)
   })
 
+  it("the start's picture hangs under the start box and the keys are the pad's: digits from the start, no tap first (A39 §1)", () => {
+    const { onAnswer } = renderView()
+    expect(document.querySelector('[data-element="counting-picture-row"]')).not.toBeNull()
+    expect(attr('counting-picture', 'data-value')).toBe('12')
+    expect(padFace()).toBe('keys')
+    pressPadKey('2')
+    pressPadKey('1')
+    expect(text('counting-answer-digits')).toBe('21')
+    pressPadKey('submit')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+  })
+
+  it('in the held stretch, Enter is the tick wherever focus is, short of a text field (A46)', () => {
+    renderView()
+    type('20')
+    press('Enter')
+    tick(1500)
+    tick(150)
+    expect(stage()).toBe('fix')
+    // Focus on a button elsewhere (a grown-up resumed from a pause, say)
+    const other = document.createElement('button')
+    document.body.appendChild(other)
+    other.focus()
+    let notPrevented = true
+    act(() => {
+      notPrevented = fireEvent.keyDown(other, { key: 'Enter' })
+    })
+    expect(stage()).toBe('trail')
+    // Its default (the button's own press) is held back
+    expect(notPrevented).toBe(false)
+    other.remove()
+  })
+
   it('the answer box takes the focus on a keyboard device', () => {
     renderView()
     expect(document.activeElement?.getAttribute('data-element')).toBe('counting-answer')
   })
 
-  it("the answer pad: the start's picture with ✓ alone, then the trail's digits and ✓ (an empty ✓ sends nothing); in the fix stage the held picture, ✓ the tick", () => {
+  it("the answer pad: the trail's digits and ✓ (an empty ✓ sends nothing); in the fix stage only ✓, which is the tick", () => {
     const { onAnswer } = renderView(ONE_RUN, { pad: true })
     expect(padState()).toMatchObject({ keys: 'full', enabled: true })
-    // The start's picture in the keys' place: ✓ alone, the ⌫ cell empty
-    expect(padFace()).toBe('picture')
-    expect(padKey('backspace')).toBeNull()
-    expect(document.querySelector('[data-cell="backspace"]')).not.toBeNull()
-    pressPadKey('submit')
-    expect(padFace()).toBe('keys')
-    expect(onAnswer).not.toHaveBeenCalled()
     // ✓ is always there and pressable; on an empty box it sends nothing
     expect(padKey('submit')?.getAttribute('data-action')).toBe('submit')
     pressPadKey('submit')
@@ -467,20 +484,10 @@ describe('CountingItemView', () => {
     pressPadKey('submit')
     expect(stage()).toBe('trail')
     expect(padState()).toMatchObject({ keys: 'full', enabled: true })
-    expect(padFace()).toBe('keys')
-  })
-
-  it('without the answer pad the trail draws no picture (the pad is where it goes)', () => {
-    renderView(ONE_RUN, { pad: false })
-    expect(document.querySelector('[data-element="counting-picture-row"]')).toBeNull()
-    expect(document.querySelector('[data-element="counting-picture"]')).toBeNull()
-    expect(attr('problem-container', 'data-picture')).toBe('true')
   })
 
   it('after the tick, the pad types the next stretch', () => {
     const { onAnswer } = renderView(ONE_RUN, { pad: true })
-    // ✓ beside the start's picture: the keys
-    pressPadKey('submit')
     pressPadKey('2')
     pressPadKey('0')
     pressPadKey('submit')
