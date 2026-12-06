@@ -214,6 +214,43 @@ export interface LevelInfo {
    * kind; absent draws none. Additive: an older bundle ignores it.
    */
   rods?: AbacusRods
+  /**
+   * A level made of several dials (A47): the start screen draws one stepper
+   * row per dial in place of "Level n of m", Easier and Harder. `level`, `of`
+   * and `label` stay filled for an older bundle. Additive and kind-blind.
+   */
+  dials?: readonly LevelDial[]
+  /** One grey line under the dials when a step is not offered ("More than 5 numbers need harder sums."). */
+  dialsWhy?: string
+  /** The "find the level" switch and its words (A47); absent draws no switch */
+  finding?: LevelFinding
+}
+
+/** One stepper row of a level made of several dials (A47). */
+export interface LevelDial {
+  /** The settings key the panel writes under `settings.dials` (opaque to the panel). */
+  id: string
+  /** The row's label, as shown: 'NUMBERS'. */
+  label: string
+  /** The value now (one of `options[].value`). */
+  value: number
+  /** Every step in display order, minus side first; `offered: false` = this kid's skills cannot make it. */
+  options: readonly { value: number; label: string; offered: boolean }[]
+}
+
+/**
+ * What the switch shows: a tinted box with a heading when on, one grey line
+ * when off. The kid's name is the token `<Name>`, filled by the panel.
+ */
+export interface LevelFindingText {
+  on: boolean
+  heading?: string
+  text: string
+}
+
+export interface LevelFinding extends LevelFindingText {
+  /** What to show at once, before the server answers, after a grown-up's tap in this visit. */
+  after: { change: LevelFindingText; switchOn: LevelFindingText; switchOff: LevelFindingText }
 }
 
 /**
