@@ -1,12 +1,15 @@
 /**
- * Flash (practice-kinds K8) in a real session, for a seeded Advanced kid
- * (Flash opens on linear-ready skills): Abacus, the game break, then Flash
- * at level 3 with one wrong total on purpose. The numbers flash one at a
- * time; the server judges every try and stores the part's level on each;
- * the wrong total comes back in a retry round, which flashes it again; the
- * summary names the part and draws its cells. And a Flash part reached
- * through a part transition starts its first flash only once the kid can
- * see it.
+ * Flash (practice-kinds K8, A47) in a real session, for a seeded Advanced
+ * kid (Flash opens on linear-ready skills): Abacus, the game break, then
+ * Flash at the old level 3 (a hand change: finding at 3 numbers, 1 second
+ * each) with one wrong total on purpose. The numbers flash one at a time;
+ * the server judges every try, stores the answered slot's dials on each, and
+ * after the miss makes the next problem easier (A47); the wrong total comes
+ * back in a retry round, which flashes it again; the summary names the part
+ * and draws its cells. The server's next problem is the same after a reload
+ * and in a second tab, and the bar's dots never change count. And a Flash
+ * part reached through a part transition starts its first flash only once
+ * the kid can see it.
  *
  * Turns `practice_kinds.flash_anzan` on for the run and puts it back after (off
  * when it had no row: none is left enabled).
@@ -21,8 +24,14 @@ const FLAG = 'practice_kinds.flash_anzan'
 /** Where Watch again's screenshots go, when set */
 const SHOTS = process.env.FLASH_SHOTS_DIR
 
+interface Dials {
+  numbers: number
+  perTermMs: number
+  sums: number
+}
 interface Slot {
   problem: { terms: number[]; answer: number }
+  flash?: Dials
 }
 interface Part {
   kind?: string
@@ -30,6 +39,7 @@ interface Part {
   level?: number
   pacing?: { perTermMs: number }
   slots?: Slot[]
+  flash?: { mode: string; reason?: string; dials: Dials }
 }
 interface Result {
   partNumber: number
@@ -41,6 +51,7 @@ interface Result {
     kind?: string
     presentation?: string
     level?: number
+    flash?: Dials
     pacing?: { perTermMs: number }
     termsRevealedAtMs?: number[]
     replays?: number
@@ -266,7 +277,83 @@ test.describe('Flash in a session (K8)', () => {
     if (playerId) await request.delete(`/api/players/${playerId}`).catch(() => {})
   })
 
-  test('abacus → break → Flash at level 3 with one wrong total → summary', async ({
+  // First: the kid has no Flash history yet, so the part starts at the
+  // preset's hand change (3 numbers, 1 second each) and a miss steps it easier
+  test("the server's next problem (A47): the same after a reload and in a second tab; the dots never change count", async ({
+    page,
+    request,
+    context,
+  }) => {
+    const created = await request.post('/api/debug/practice-session', {
+      data: { preset: 'flash-no-game', playerId },
+    })
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const { sessionId, redirectUrl } = await created.json()
+    const plan = await getPlan(request, playerId, sessionId)
+    await watchFlash(page)
+    await page.goto(redirectUrl)
+    await page.waitForLoadState('networkidle')
+    for (let i = 0; i < (plan.parts[0].slots?.length ?? 0); i++) {
+      await answerArithmetic(page, request, playerId, sessionId)
+    }
+    const transition = page.locator('[data-component="part-transition-screen"]')
+    await expect(transition).toBeVisible({ timeout: 15000 })
+    await expect(transition).toBeHidden({ timeout: 20000 })
+    const notice = page.locator('[data-component="abacus-notice-screen"]')
+    if (await notice.isVisible())
+      await page.locator('[data-action="continue-abacus-notice"]').click()
+
+    const dots = page.locator(
+      '[data-component="session-progress-indicator"] [data-element="expanded-section"] [data-slot-index]'
+    )
+    const session = page.locator(
+      '[data-component="active-session"][data-presentation="flash_anzan"]'
+    )
+    await expect(session).toHaveAttribute('data-dials', '3/1000/3', { timeout: 15000 })
+    const dotsBefore = await dots.count()
+    expect(dotsBefore).toBeGreaterThan(0)
+
+    // A miss: the next item is the server's, one number fewer
+    await answerFlash(page, false)
+    await expect(session).toHaveAttribute('data-dials', '2/1000/3', { timeout: 15000 })
+    const shownAnswer = async (p: Page) =>
+      p
+        .locator(
+          '[data-component="active-session"][data-presentation="flash_anzan"] [data-element="problem-container"]'
+        )
+        .getAttribute('data-correct-answer')
+    const next = await shownAnswer(page)
+    const server = (await getPlan(request, playerId, sessionId)).parts[1].slots ?? []
+    expect(server[1].flash).toEqual({ numbers: 2, perTermMs: 1000, sums: 3 })
+    expect(next).toBe(String(server[1].problem.answer))
+    expect(await dots.count()).toBe(dotsBefore)
+
+    // A reload shows the same problem
+    await page.reload()
+    await page.waitForLoadState('networkidle')
+    await expect(session).toHaveAttribute('data-dials', '2/1000/3', { timeout: 15000 })
+    expect(await shownAnswer(page)).toBe(next)
+    expect(await dots.count()).toBe(dotsBefore)
+
+    // So does a second tab
+    const other = await context.newPage()
+    await other.goto(redirectUrl)
+    await other.waitForLoadState('networkidle')
+    await expect(
+      other.locator('[data-component="active-session"][data-presentation="flash_anzan"]')
+    ).toHaveAttribute('data-dials', '2/1000/3', { timeout: 15000 })
+    expect(await shownAnswer(other)).toBe(next)
+    await other.close()
+
+    // Left unfinished: abandoned, so the next tests start from no Flash history
+    const abandoned = await request.patch(
+      `/api/curriculum/${playerId}/sessions/plans/${sessionId}`,
+      { data: { action: 'abandon' } }
+    )
+    expect(abandoned.ok(), await abandoned.text()).toBeTruthy()
+  })
+
+  test('abacus → break → Flash at 3 numbers with one wrong total, the next easier → summary', async ({
     page,
     request,
   }) => {
@@ -280,9 +367,18 @@ test.describe('Flash in a session (K8)', () => {
     const plan = await getPlan(request, playerId, sessionId)
     expect(plan.parts.map((p) => p.presentation)).toEqual(['abacus', 'flash_anzan'])
     const flash = plan.parts[1]
-    expect(flash).toMatchObject({ level: 3, pacing: { perTermMs: 1000 } })
+    // The preset's old nudge to level 3 is a hand change at its dials (A47)
+    const START = { numbers: 3, perTermMs: 1000, sums: 3 }
+    expect(flash).toMatchObject({
+      pacing: { perTermMs: 1000 },
+      flash: { mode: 'finding', reason: 'hand', dials: START },
+    })
+    expect(flash.level).toBeUndefined()
     expect(flash.slots).toHaveLength(2)
-    for (const s of flash.slots ?? []) expect(s.problem.terms).toHaveLength(3)
+    for (const s of flash.slots ?? []) {
+      expect(s.flash).toEqual(START)
+      expect(s.problem.terms).toHaveLength(3)
+    }
 
     await page.goto(redirectUrl)
     await page.waitForLoadState('networkidle')
@@ -315,15 +411,19 @@ test.describe('Flash in a session (K8)', () => {
     const again = await answerFlash(page, true, true)
     expect(again.value).toBe(first.value)
 
-    // Each flash showed its problem's three numbers, one at a time
+    // The miss made the next problem easier: the server's slot 2, one number fewer
+    const made = (await getPlan(request, playerId, sessionId)).parts[1].slots ?? []
+    expect(made[1].flash).toEqual({ ...START, numbers: 2 })
+    expect(made[1].problem.terms).toHaveLength(2)
+    // Each flash showed its problem's numbers, one at a time
     // Slots by position, never by answer: two slots can share one (#52)
     const slots = flash.slots ?? []
-    const slotTerms = slots.map((s) => s.problem.terms.map(formatTerm))
-    expect([first.value, second.value]).toEqual(slots.map((s) => s.problem.answer))
-    expect(first.terms).toEqual(slotTerms[0])
-    expect(second.terms).toEqual(slotTerms[1])
-    // The retry flashes the first again
-    expect(again.terms).toEqual(slotTerms[0])
+    expect(first.value).toBe(slots[0].problem.answer)
+    expect(first.terms).toEqual(slots[0].problem.terms.map(formatTerm))
+    expect(second.value).toBe(made[1].problem.answer)
+    expect(second.terms).toEqual(made[1].problem.terms.map(formatTerm))
+    // The retry flashes the first again, at its own dials
+    expect(again.terms).toEqual(slots[0].problem.terms.map(formatTerm))
     // One number at a time, a blank between: never two terms on screen
     const seen = await seenSoFar(page)
     expect(seen.filter((s) => s.flash === 'term' && s.term === null)).toHaveLength(0)
@@ -339,20 +439,21 @@ test.describe('Flash in a session (K8)', () => {
     expect(server.status).toBe('completed')
     expect((server.breaks ?? []).map((b) => b.afterPartIndex)).toEqual([0])
 
-    // Every flash try: the server's verdict, the part's level and pacing on its payload
+    // Every flash try: the server's verdict, the answered slot's dials on its payload
     const tries = server.results.filter((r) => r.partNumber === 2)
     expect(tries).toHaveLength(3)
     for (const t of tries) {
       expect(t.payload).toMatchObject({
         kind: 'arithmetic',
         presentation: 'flash_anzan',
-        level: 3,
         pacing: { perTermMs: 1000 },
         replays: 0,
       })
-      expect(t.payload?.termsRevealedAtMs).toHaveLength(3)
+      expect(t.payload?.level).toBeUndefined()
+      expect(t.payload?.termsRevealedAtMs).toHaveLength(t.problem.terms.length)
       expect(t.isCorrect).toBe(t.studentAnswer === t.problem.answer)
     }
+    expect(tries.map((t) => t.payload?.flash?.numbers)).toEqual([3, 2, 3])
     expect(tries.map((t) => [t.kind, t.isCorrect])).toEqual([
       ['first', false],
       ['first', true],
@@ -397,7 +498,10 @@ test.describe('Flash in a session (K8)', () => {
     expect(created.ok(), await created.text()).toBeTruthy()
     const { sessionId, redirectUrl } = await created.json()
     const plan = await getPlan(request, playerId, sessionId)
-    expect(plan.parts[1]).toMatchObject({ presentation: 'flash_anzan', level: 3 })
+    expect(plan.parts[1]).toMatchObject({
+      presentation: 'flash_anzan',
+      flash: { dials: { numbers: 3, perTermMs: 1000, sums: 3 } },
+    })
 
     await page.goto(redirectUrl)
     await page.waitForLoadState('networkidle')
@@ -428,9 +532,9 @@ test.describe('Flash in a session (K8)', () => {
     const tries = (await getPlan(request, playerId, sessionId)).results.filter(
       (r) => r.partNumber === 2
     )
-    expect(tries.map((t) => [t.payload?.level, t.payload?.replays])).toEqual([
-      [3, 0],
-      [3, 0],
+    expect(tries.map((t) => [t.payload?.flash?.perTermMs, t.payload?.replays])).toEqual([
+      [1000, 0],
+      [1000, 0],
     ])
   })
 
@@ -517,7 +621,12 @@ test.describe('Flash in a session (K8)', () => {
     await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
     await expect(watchAgain).toBeVisible()
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/flash-again-820x1180.png` })
-    const second = String(slots[1].problem.answer)
+    // The second problem is the server's, made after the first try (A47)
+    const second =
+      (await session
+        .locator('[data-element="problem-container"]')
+        .getAttribute('data-correct-answer')) ?? ''
+    expect(second).not.toBe('')
     await expect(async () => {
       if (((await answer.textContent()) ?? '').trim() === '') await page.keyboard.press(second[0])
       await expect(answer).toHaveText(second[0], { timeout: 1000 })
