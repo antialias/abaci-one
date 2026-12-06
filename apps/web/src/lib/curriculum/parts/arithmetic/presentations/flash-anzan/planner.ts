@@ -30,6 +30,7 @@ import {
   dialsOfLegacyLevel,
   FLASH_DIALS,
   type FlashBounds,
+  type FlashDialId,
   type FlashDials,
   type FlashReason,
   legacyLevelOf,
@@ -172,14 +173,13 @@ export function flashReasonText(reason: FlashReason, gapWeeks?: number): string 
 export const FLASH_OFF_TEXT =
   'Off. Flash will run at the level below and move only a step at a time.'
 
-/** "Found on 5 December. It moves a step at a time by itself." (the day in UTC) */
+/**
+ * "Found on 5 December. It moves a step at a time by itself.": the moment as
+ * the token `<Day:ISO>`, which the panel writes as the day in the viewer's
+ * own time zone; the server cannot know the family's (review F5)
+ */
 export function flashFoundText(foundAt: string): string {
-  const day = new Date(foundAt).toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    timeZone: 'UTC',
-  })
-  return `Found on ${day}. It moves a step at a time by itself.`
+  return `Found on <Day:${foundAt}>. It moves a step at a time by itself.`
 }
 
 export const FLASH_WHY_NUMBERS = 'More than 5 numbers need harder sums.'
@@ -208,23 +208,33 @@ function levelFindingOf(start: FlashStart): LevelFinding {
   }
 }
 
-/** The one grey line under the dials when a step is not offered, else none */
-function dialsWhyOf(
-  options: ReturnType<typeof dialOptionsOf>,
-  bounds: FlashBounds
-): string | undefined {
-  const numbersHeld =
-    options.numbers.some((o) => !o.offered) || options.sums.some((o) => o.value === 1 && !o.offered)
-  if (numbersHeld) return FLASH_WHY_NUMBERS
-  if (!bounds.sums.includes(2)) return FLASH_WHY_CARRYING
-  return undefined
+type DialOption = ReturnType<typeof dialOptionsOf>[FlashDialId][number]
+
+/**
+ * Each step not offered with why (review F6): sums the kid's skills cannot
+ * carry with need a friend of 10; any other is the numbers bound (more than
+ * 5 numbers only with harder sums). The panel shows the line while the step
+ * stops a stepper.
+ */
+function withWhy(id: FlashDialId, options: DialOption[], bounds: FlashBounds) {
+  return options.map((o) =>
+    o.offered
+      ? o
+      : {
+          ...o,
+          why:
+            id === 'sums' && !(bounds.sums as readonly number[]).includes(o.value)
+              ? FLASH_WHY_CARRYING
+              : FLASH_WHY_NUMBERS,
+        }
+  )
 }
 
 /**
  * The start screen's level (A47): the three dials the next session starts
  * at, each step's label and whether this kid's skills offer it (display
- * order, minus side first: on SECONDS EACH minus is the harder side), the
- * why-line, and the find-the-level switch with its words. `level`, `of`,
+ * order, minus side first: on SECONDS EACH minus is the harder side), why a
+ * step is not offered, and the find-the-level switch with its words. `level`, `of`,
  * `label` and `labels` stay filled with the old level nearest the dials, for
  * an older bundle (whose nudge the server reads as a hand change).
  */
@@ -238,23 +248,31 @@ export function flashLevelInfo(
   const { dials } = start.run
   const options = dialOptionsOf(dials, bounds)
   const level = legacyLevelOf(dials)
-  const why = dialsWhyOf(options, bounds)
   return {
     level,
     of: FLASH_STEPS,
     label: flashLevel(level).label,
     labels: FLASH_LEVELS.map((l) => l.label),
     dials: [
-      { id: 'numbers', label: 'NUMBERS', value: dials.numbers, options: options.numbers },
+      {
+        id: 'numbers',
+        label: 'NUMBERS',
+        value: dials.numbers,
+        options: withWhy('numbers', options.numbers, bounds),
+      },
       {
         id: 'perTermMs',
         label: 'SECONDS EACH',
         value: dials.perTermMs,
-        options: [...options.perTermMs].reverse(),
+        options: withWhy('perTermMs', [...options.perTermMs].reverse(), bounds),
       },
-      { id: 'sums', label: 'SUMS LIKE', value: dials.sums, options: options.sums },
+      {
+        id: 'sums',
+        label: 'SUMS LIKE',
+        value: dials.sums,
+        options: withWhy('sums', options.sums, bounds),
+      },
     ],
-    ...(why ? { dialsWhy: why } : {}),
     finding: levelFindingOf(start),
   }
 }

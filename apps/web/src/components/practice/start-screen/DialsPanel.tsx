@@ -5,8 +5,9 @@
  * `PartPanel` in place of `LevelPanel` when the offer's level has `dials`):
  * `FIND THE LEVEL` with a switch; under it a tinted box (on) or one grey line
  * (off); then `LEVEL` and one stepper row per dial in the TIME row's style,
- * and a grey line saying why a step is not offered. Kind-blind: every word
- * comes from the server's `LevelInfo`; `<Name>` is filled from the kid.
+ * and, while a stepper is stopped by a step not offered, a grey line saying
+ * why. Kind-blind: every word comes from the server's `LevelInfo`; `<Name>`
+ * is filled from the kid and `<Day:ISO>` in the viewer's own time zone.
  */
 
 import * as Switch from '@radix-ui/react-switch'
@@ -44,9 +45,42 @@ export const stepperCircleStyle = (isDark: boolean) => ({
 /** A stepper row's value, wide enough for a dial's "23 + 50" */
 export const DIAL_VALUE_WIDTH = '4.5rem'
 
-/** The kid's name in a server text is the token `<Name>` (A47) */
-export function fillName(text: string, name: string | undefined): string {
-  return text.split('<Name>').join(name ?? 'your child')
+/**
+ * A server text's tokens filled (A47): `<Name>`, the kid's name ("your
+ * child" without one, "Your child" at a sentence's start, review F8), and
+ * `<Day:ISO>`, the moment's day and month ("5 December") in the viewer's own
+ * time zone (review F5; `timeZone` only for tests)
+ */
+export function fillName(text: string, name: string | undefined, timeZone?: string): string {
+  const days = text.replace(/<Day:([^>]+)>/g, (token, iso: string) => {
+    const at = new Date(iso)
+    if (Number.isNaN(at.getTime())) return token
+    return at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone })
+  })
+  return days.replace(/<Name>/g, (_, offset: number) => {
+    if (name) return name
+    const startsSentence = /^\s*$|[.!?]\s+$/.test(days.slice(0, offset))
+    return startsSentence ? 'Your child' : 'your child'
+  })
+}
+
+/**
+ * The grey lines under the dials (review F6): for each stepper stopped by a
+ * step not offered, that step's `why`, one line each, no repeats; none while
+ * no stepper is stopped that way (the first or last step stops none)
+ */
+export function whyLinesOf(dials: readonly LevelDial[]): string[] {
+  const lines: string[] = []
+  for (const dial of dials) {
+    const at = dial.options.findIndex((o) => o.value === dial.value)
+    if (at < 0) continue
+    for (const direction of [-1, 1] as const) {
+      if (stepOf(dial, direction) !== null) continue
+      const why = dial.options[at + direction]?.why
+      if (why && !lines.includes(why)) lines.push(why)
+    }
+  }
+  return lines
 }
 
 /** The option a step lands on: the nearest offered one that way, or none */
@@ -61,8 +95,6 @@ export function stepOf(dial: LevelDial, direction: 1 | -1): number | null {
 
 export interface DialsPanelProps {
   dials: readonly LevelDial[]
-  /** One grey line under the dials (`LevelInfo.dialsWhy`); absent draws none */
-  why?: string
   /** The switch's state and words to show; absent draws no switch */
   finding?: LevelFindingText
   /** The rods line, as `LevelPanel` draws it; absent (or no `kid`) draws none */
@@ -75,7 +107,7 @@ export interface DialsPanelProps {
   onFinding: (on: boolean) => void
 }
 
-export function DialsPanel({ dials, why, finding, rods, kid, onDial, onFinding }: DialsPanelProps) {
+export function DialsPanel({ dials, finding, rods, kid, onDial, onFinding }: DialsPanelProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
   const switchLabelId = useId()
@@ -224,15 +256,16 @@ export function DialsPanel({ dials, why, finding, rods, kid, onDial, onFinding }
           </div>
         )
       })}
-      {why && (
+      {whyLinesOf(dials).map((why) => (
         <div
+          key={why}
           data-element="dials-why"
           className={css({ fontSize: '0.8125rem', lineHeight: 1.4 })}
           style={{ color: grey }}
         >
           {why}
         </div>
-      )}
+      ))}
       {rods && kid && <RodsLine rods={rods} kid={kid} />}
     </div>
   )

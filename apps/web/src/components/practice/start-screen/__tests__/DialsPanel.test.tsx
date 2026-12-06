@@ -1,12 +1,13 @@
 /**
  * A level made of several dials on the start screen (A47): the switch with
- * its box or line, `LEVEL` and one stepper row per dial, the why-line; a tap
- * writes every dial (or the switch) on the plan part and is echoed at once
- * until the server's plan carries it; a level without dials keeps the old
- * panel.
+ * its box or line, `LEVEL` and one stepper row per dial, the why-line while
+ * a stepper is stopped; a tap writes every dial (or the switch) on the plan
+ * part and is echoed at once, whatever is stored, until the server's level
+ * answers it; a level without dials keeps the old panel.
  */
 import { fireEvent, render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { fillName, whyLinesOf } from '../DialsPanel'
 import type { PracticePlan } from '@/db/schema/player-session-preferences'
 import type { LevelFinding, LevelInfo } from '@/lib/curriculum/parts/kind'
 import type { KindOffer } from '@/lib/curriculum/plan/offers'
@@ -26,8 +27,10 @@ const TEXTS = {
   byGrownUp:
     'You turned this on. Flash will start at the level below and move after every answer until it fits <Name>.',
   off: 'Off. Flash will run at the level below and move only a step at a time.',
-  found: 'Found on 5 December. It moves a step at a time by itself.',
+  found: 'Found on <Day:2026-12-05T10:00:00.000Z>. It moves a step at a time by itself.',
 }
+const WHY_NUMBERS = 'More than 5 numbers need harder sums.'
+const WHY_CARRYING = 'Sums with carrying need a friend of 10 ready.'
 
 const after: LevelFinding['after'] = {
   change: { on: true, heading: HEADING, text: TEXTS.byHand },
@@ -35,8 +38,18 @@ const after: LevelFinding['after'] = {
   switchOff: { on: false, text: TEXTS.off },
 }
 
-const opts = (labels: string[], values: number[], offered = labels.map(() => true)) =>
-  labels.map((label, i) => ({ value: values[i], label, offered: offered[i] }))
+const opts = (
+  labels: string[],
+  values: number[],
+  offered = labels.map(() => true),
+  why: (string | undefined)[] = []
+) =>
+  labels.map((label, i) => ({
+    value: values[i],
+    label,
+    offered: offered[i],
+    ...(why[i] ? { why: why[i] } : {}),
+  }))
 
 function info(over: Partial<LevelInfo> = {}): LevelInfo {
   return {
@@ -51,7 +64,8 @@ function info(over: Partial<LevelInfo> = {}): LevelInfo {
         options: opts(
           ['2', '3', '4', '5', '6', '7'],
           [2, 3, 4, 5, 6, 7],
-          [true, true, true, true, false, false]
+          [true, true, true, true, false, false],
+          [undefined, undefined, undefined, undefined, WHY_NUMBERS, WHY_NUMBERS]
         ),
       },
       {
@@ -94,7 +108,12 @@ function viewOf(level: LevelInfo, settings?: unknown): PartView {
 const T1 = '2026-12-06T10:00:00.000Z'
 const T2 = '2026-12-06T10:00:05.000Z'
 
-function draw(view: PartView, initialPlan: PracticePlan = { parts: [] }, at = T1) {
+function draw(
+  view: PartView,
+  initialPlan: PracticePlan = { parts: [] },
+  at = T1,
+  kid: { id: string; name?: string } = { id: 'kid-1', name: 'Robin' }
+) {
   const plan = {
     draft: { parts: [view.part] },
     setSettings: vi.fn(),
@@ -107,7 +126,7 @@ function draw(view: PartView, initialPlan: PracticePlan = { parts: [] }, at = T1
       initialPlan={initialPlan}
       durationMinutes={10}
       wide={false}
-      kid={{ id: 'kid-1', name: 'Robin' }}
+      kid={kid as { id: string; name: string }}
       now={() => new Date(at)}
     />
   )
@@ -133,6 +152,29 @@ function draw(view: PartView, initialPlan: PracticePlan = { parts: [] }, at = T1
   }
 }
 
+/** The level's dials at other values (the options as `info()` has them) */
+function dialsAt(over: { numbers?: number; perTermMs?: number; sums?: number }) {
+  return info().dials!.map((d) => {
+    const value = over[d.id as keyof typeof over]
+    return value === undefined ? d : { ...d, value }
+  })
+}
+
+/** The panel as `draw` renders it, for a rerender with the server's next answer */
+function panelOf(plan: PlanDraft, view: PartView, initialPlan: PracticePlan = { parts: [] }) {
+  return (
+    <PartPanel
+      view={view}
+      plan={plan}
+      initialPlan={initialPlan}
+      durationMinutes={10}
+      wide={false}
+      kid={{ id: 'kid-1', name: 'Robin' }}
+      now={() => new Date(T1)}
+    />
+  )
+}
+
 /** The panel's rows, in document order */
 const rows = (container: HTMLElement) =>
   [
@@ -149,7 +191,7 @@ const rows = (container: HTMLElement) =>
 
 describe('the dials panel (A47)', () => {
   it('draws TIME, FIND THE LEVEL, the line, LEVEL and one row per dial, in that order', () => {
-    const p = draw(viewOf(info({ dialsWhy: 'More than 5 numbers need harder sums.' })))
+    const p = draw(viewOf(info({ dials: dialsAt({ numbers: 5, sums: 1 }) })))
     expect(rows(p.container)).toEqual([
       'part-time',
       'finding-row',
@@ -166,18 +208,66 @@ describe('the dials panel (A47)', () => {
         ...p.container.querySelectorAll('[data-element="dial-row"] [data-element="panel-label"]'),
       ].map((e) => e.textContent)
     ).toEqual(['NUMBERS', 'SECONDS EACH', 'SUMS LIKE'])
-    expect(p.values()).toEqual(['4', '1.5', '7 + 8'])
-    expect(p.q('[data-element="dials-why"]')!.textContent).toBe(
-      'More than 5 numbers need harder sums.'
-    )
+    expect(p.values()).toEqual(['5', '1.5', '3 + 5'])
+    expect(p.q('[data-element="dials-why"]')!.textContent).toBe(WHY_NUMBERS)
     // No ladder: no "Level n of m", no Easier or Harder, no fixed note
     expect(p.q('[data-element="level-panel"]')).toBeNull()
     expect(p.container.textContent).not.toContain('Level 4 of 9')
     expect(p.container.textContent).not.toContain('Moves up by itself')
   })
 
-  it('draws no why-line without dialsWhy', () => {
-    expect(draw(viewOf(info())).q('[data-element="dials-why"]')).toBeNull()
+  describe('the why-line: only while a stepper is stopped by a step not offered (F6)', () => {
+    const lines = (level: LevelInfo) =>
+      [...draw(viewOf(level)).container.querySelectorAll('[data-element="dials-why"]')].map(
+        (e) => e.textContent
+      )
+    // Sums 7 + 8 and 67 + 14 need a friend of 10 this kid has not
+    const noTens = (over: { numbers?: number; sums?: number }) =>
+      info({
+        dials: dialsAt(over).map((d) =>
+          d.id === 'sums'
+            ? {
+                ...d,
+                options: opts(
+                  ['3 + 5', '7 + 8', '23 + 50', '67 + 14'],
+                  [1, 2, 3, 4],
+                  [true, false, true, false],
+                  [undefined, WHY_CARRYING, undefined, WHY_CARRYING]
+                ),
+              }
+            : d
+        ),
+      })
+
+    it('2 numbers with 3 + 5: no line (6 and 7 are not offered, but plus still steps)', () => {
+      expect(lines(info({ dials: dialsAt({ numbers: 2, sums: 1 }) }))).toEqual([])
+    })
+
+    it('5 numbers with 3 + 5: the numbers line', () => {
+      expect(lines(info({ dials: dialsAt({ numbers: 5, sums: 1 }) }))).toEqual([WHY_NUMBERS])
+    })
+
+    it('no friend of 10 at 23 + 50: the carrying line', () => {
+      expect(lines(noTens({ numbers: 4, sums: 3 }))).toEqual([WHY_CARRYING])
+    })
+
+    it('one line each, no repeats', () => {
+      const twice = dialsAt({ numbers: 5, sums: 1 }).map((d) =>
+        d.id === 'perTermMs'
+          ? {
+              ...d,
+              value: 1000,
+              options: opts(['0.7', '1'], [700, 1000], [false, true], [WHY_NUMBERS]),
+            }
+          : d
+      )
+      expect(whyLinesOf(twice)).toEqual([WHY_NUMBERS])
+      // Two steppers stopped for two reasons: a line each
+      expect(whyLinesOf(noTens({ numbers: 5, sums: 3 }).dials!)).toEqual([
+        WHY_NUMBERS,
+        WHY_CARRYING,
+      ])
+    })
   })
 
   it('disables a button where no offered option lies that way', () => {
@@ -240,10 +330,26 @@ describe('the dials panel (A47)', () => {
       expect(p.line()).toBe(TEXTS.off)
     })
 
-    it('off and found: the found line', () => {
+    it('off and found: the found line, the day written by the panel', () => {
       const p = draw(viewOf(info()))
       expect(p.switchEl().getAttribute('aria-checked')).toBe('false')
-      expect(p.line()).toBe(TEXTS.found)
+      expect(p.line()).toMatch(/^Found on \d{1,2} December\. It moves a step at a time by itself\.$/)
+    })
+
+    it('no name: "Your child" at a sentence start, "your child" inside one (F8)', () => {
+      const p = draw(
+        viewOf(info({ finding: { on: true, heading: HEADING, text: TEXTS.never, after } })),
+        { parts: [] },
+        T1,
+        { id: 'kid-1' }
+      )
+      expect(p.box()?.text).toBe(
+        "Your child hasn't done Flash yet. Flash will start easy and climb until it finds the level."
+      )
+      expect(fillName(TEXTS.byHand, undefined)).toBe(
+        'The level was changed by hand. Flash will start there and move after every answer until it fits your child.'
+      )
+      expect(fillName('Off. <Name> chose.', undefined)).toBe('Off. Your child chose.')
     })
 
     it('without finding, no switch row', () => {
@@ -294,26 +400,73 @@ describe('the dials panel (A47)', () => {
       })
     })
 
-    it("gives way to the server's level once its plan carries the same dials", () => {
+    it("returns to the server's level once the save's refetch answers the tap", () => {
       const tapped = { dials: { numbers: 5, perTermMs: 1500, sums: 2, at: T1 } }
-      const saved: PracticePlan = {
-        parts: [
-          {
-            kind: 'arithmetic',
-            presentation: 'flash',
-            share: 1,
-            gameAfter: true,
-            settings: { dials: { numbers: 5, perTermMs: 1500, sums: 2, at: 'server-stamp' } },
-          },
-        ],
-      } as PracticePlan
-      const server = info({
-        dials: info().dials!.map((d) => (d.id === 'numbers' ? { ...d, value: 5 } : d)),
-        finding: { on: true, heading: HEADING, text: 'From the server.', after },
-      })
-      const p = draw(viewOf(server, tapped), saved)
+      // Before the save: the server's level still the old one, the tap echoed
+      const p = draw(viewOf(info(), tapped))
       expect(p.values()).toEqual(['5', '1.5', '7 + 8'])
+      expect(p.box()?.text).toContain('changed by hand')
+      // The refetch answers: the tapped dials, finding on for the hand change
+      const answered = info({
+        dials: dialsAt({ numbers: 5 }),
+        finding: { ...after.change, after },
+      })
+      p.rerender(panelOf(p.plan, viewOf(answered, tapped)))
+      expect(p.values()).toEqual(['5', '1.5', '7 + 8'])
+      // From then on the server's level is shown, whatever it says
+      const later = info({ finding: { on: true, heading: HEADING, text: 'From the server.', after } })
+      p.rerender(panelOf(p.plan, viewOf(later, tapped)))
+      expect(p.values()).toEqual(['4', '1.5', '7 + 8'])
       expect(p.box()?.text).toBe('From the server.')
+    })
+
+    describe('a tap repeating what is stored is echoed all the same (F1)', () => {
+      const LONG_AGO = '2026-10-01T09:00:00.000Z'
+      const opened = (settings: object): PracticePlan =>
+        ({
+          parts: [{ kind: 'arithmetic', presentation: 'flash', share: 1, gameAfter: true, settings }],
+        }) as PracticePlan
+
+      it('the switch stored on long ago, the level found since: turned on again', () => {
+        const p = draw(
+          viewOf(info(), { finding: { on: true, at: T1 } }),
+          opened({ finding: { on: true, at: LONG_AGO } })
+        )
+        expect(p.switchEl().getAttribute('aria-checked')).toBe('true')
+        expect(p.box()?.text).toContain('You turned this on.')
+      })
+
+      it('the switch stored off, a gap turned finding on: turned off again', () => {
+        const gap = info({
+          finding: { on: true, heading: HEADING, text: 'It has been 3 weeks.', after },
+        })
+        const p = draw(
+          viewOf(gap, { finding: { on: false, at: T1 } }),
+          opened({ finding: { on: false, at: LONG_AGO } })
+        )
+        expect(p.switchEl().getAttribute('aria-checked')).toBe('false')
+        expect(p.line()).toBe(TEXTS.off)
+      })
+
+      it('the dials stepped back to an old hand-set level', () => {
+        const OLD = { numbers: 5, perTermMs: 1500, sums: 2 }
+        const p = draw(
+          viewOf(info(), { dials: { ...OLD, at: T1 } }),
+          opened({ dials: { ...OLD, at: LONG_AGO } })
+        )
+        expect(p.values()).toEqual(['5', '1.5', '7 + 8'])
+        expect(p.box()?.text).toContain('changed by hand')
+      })
+
+      it('the settings the visit opened with, untouched: the server’s level', () => {
+        const OLD = { numbers: 5, perTermMs: 1500, sums: 2 }
+        const p = draw(
+          viewOf(info(), { dials: { ...OLD, at: LONG_AGO } }),
+          opened({ dials: { ...OLD, at: LONG_AGO } })
+        )
+        expect(p.values()).toEqual(['4', '1.5', '7 + 8'])
+        expect(p.line()).toMatch(/^Found on/)
+      })
     })
   })
 
@@ -360,5 +513,26 @@ describe('the dials panel (A47)', () => {
     expect(p.q('[data-element="dials-panel"]')).toBeNull()
     expect(p.q('[data-element="level-panel"]')).not.toBeNull()
     expect(p.q('[data-action="level-harder"]')).not.toBeNull()
+  })
+})
+
+describe('the day in a text is the viewer’s (F5)', () => {
+  // 7:30 in the evening of 6 December in Chicago is 7 December in UTC
+  const text = 'Found on <Day:2026-12-07T01:30:00.000Z>. It moves a step at a time by itself.'
+
+  it('in UTC: 7 December', () => {
+    expect(fillName(text, 'Robin', 'UTC')).toBe(
+      'Found on 7 December. It moves a step at a time by itself.'
+    )
+  })
+
+  it('in America/Chicago: 6 December', () => {
+    expect(fillName(text, 'Robin', 'America/Chicago')).toBe(
+      'Found on 6 December. It moves a step at a time by itself.'
+    )
+  })
+
+  it('in the viewer’s own zone when none is named: no token left', () => {
+    expect(fillName(text, 'Robin')).toMatch(/^Found on [67] December\./)
   })
 })

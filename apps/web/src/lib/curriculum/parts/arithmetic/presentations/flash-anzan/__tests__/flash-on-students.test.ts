@@ -276,8 +276,9 @@ describe('Flash on the skill ladder (K8)', () => {
     expect(offer.level?.dials?.map((d) => d.value)).toEqual([3, 1000, 3])
     expect(offer.level?.level).toBe(3)
     expect(offer.level?.finding).toMatchObject({ on: false })
-    expect(offer.level?.finding?.text).toMatch(
-      /^Found on \d+ \w+\. It moves a step at a time by itself\.$/
+    // The moment as a token the panel writes in the viewer's zone (F5)
+    expect(offer.level?.finding?.text).toBe(
+      `Found on <Day:${foundAt}>. It moves a step at a time by itself.`
     )
     const next = await session(playerId, [flash()], 5, 3)
     const nextPart = flashPartOf(next.parts)!

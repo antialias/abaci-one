@@ -8,6 +8,7 @@
  * dialog Time and Level sit side by side.
  */
 
+import { useEffect, useState } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { PracticePlan } from '@/db/schema/player-session-preferences'
 import { settingsPanelOf } from '@/lib/curriculum/parts/browser-registry'
@@ -121,39 +122,58 @@ function findingSettingOf(settings: unknown): FindingSetting | null {
   return typeof on === 'boolean' && typeof at === 'string' ? { on, at } : null
 }
 
-const sameValues = (a: Record<string, number>, b: Record<string, number> | undefined) =>
-  b !== undefined &&
-  Object.keys(a).length === Object.keys(b).length &&
-  Object.entries(a).every(([id, v]) => b[id] === v)
+/** The words two switch states show, as one string to compare */
+const wordsOf = (f: LevelFindingText | undefined) =>
+  f ? JSON.stringify([f.on, f.heading ?? null, f.text]) : ''
+
+/** What `shownDials` returns: what to draw, and the echo it draws, if any */
+export interface ShownDials {
+  dials: readonly LevelDial[]
+  finding?: LevelFindingText
+  rods?: AbacusRods
+  /**
+   * A tap in this visit being echoed: `key` names its taps (their `at`s), and
+   * `answered` says the server's `LevelInfo` now shows what the echo shows
+   */
+  echo: { key: string; answered: boolean } | null
+}
 
 /**
- * The dials to show (A47), for a level that has them: a grown-up's tap in
- * this visit is echoed at once (the tapped values and `finding.after.change`;
- * the switch with `after.switchOn` / `after.switchOff`, the later tap's words
- * winning), until the plan `/offers` answers with carries the same setting:
- * then the server's own `LevelInfo` shows again. A tap's time is the browser's
- * placeholder until the save stamps it, so "the same setting" is its content.
+ * The dials to show (A47), for a level that has them. A grown-up's tap in
+ * this visit (a dials or switch setting whose `at` is not the one the visit
+ * opened with) is echoed at once, whatever is stored (review F1): the tapped
+ * values and `finding.after.change`; the switch with `after.switchOn` /
+ * `after.switchOff`, the later tap's words winning. The echo ends when the
+ * save's refetch answers: once the server's `LevelInfo` shows the same
+ * values and words (`echo.answered`), the panel keeps the echo's `key` in
+ * `answered` and draws the server's own `LevelInfo` from then on.
  */
 export function shownDials(
   view: PartView,
-  initialPlan: PracticePlan
-): {
-  dials: readonly LevelDial[]
-  why?: string
-  finding?: LevelFindingText
-  rods?: AbacusRods
-} | null {
+  initialPlan: PracticePlan,
+  answered: ReadonlySet<string> = new Set()
+): ShownDials | null {
   const info = view.offer?.level
   if (!info?.dials) return null
   const before = initialPlan.parts.find(
     (p) => p.kind === view.part.kind && p.presentation === view.part.presentation
   )?.settings
   const dialsSet = dialsSettingOf(view.part.settings)
-  const dialsTapped =
-    dialsSet && !sameValues(dialsSet.values, dialsSettingOf(before)?.values) ? dialsSet : null
+  const dialsTapped = dialsSet && dialsSet.at !== dialsSettingOf(before)?.at ? dialsSet : null
   const findingSet = findingSettingOf(view.part.settings)
   const findingTapped =
-    findingSet && findingSet.on !== findingSettingOf(before)?.on ? findingSet : null
+    findingSet && findingSet.at !== findingSettingOf(before)?.at ? findingSet : null
+  const rods = info.rods === undefined ? {} : { rods: info.rods }
+  const server = info.finding ? (({ after: _, ...words }) => words)(info.finding) : undefined
+  const serverShown = {
+    dials: info.dials,
+    ...(server === undefined ? {} : { finding: server }),
+    ...rods,
+  }
+
+  if (!dialsTapped && !findingTapped) return { ...serverShown, echo: null }
+  const key = `${dialsTapped?.at ?? ''}|${findingTapped?.at ?? ''}`
+  if (answered.has(key)) return { ...serverShown, echo: { key, answered: true } }
 
   const dials = dialsTapped
     ? info.dials.map((dial) => {
@@ -164,7 +184,7 @@ export function shownDials(
 
   let finding: LevelFindingText | undefined
   if (info.finding) {
-    const { after, ...server } = info.finding
+    const { after } = info.finding
     const latest =
       dialsTapped && findingTapped
         ? findingTapped.at > dialsTapped.at
@@ -172,24 +192,18 @@ export function shownDials(
           : 'dials'
         : dialsTapped
           ? 'dials'
-          : findingTapped
-            ? 'finding'
-            : null
+          : 'finding'
     finding =
-      latest === 'dials'
-        ? after.change
-        : latest === 'finding'
-          ? findingTapped!.on
-            ? after.switchOn
-            : after.switchOff
-          : server
+      latest === 'dials' ? after.change : findingTapped!.on ? after.switchOn : after.switchOff
   }
 
+  const same =
+    dials.every((d, i) => d.value === info.dials![i].value) && wordsOf(finding) === wordsOf(server)
   return {
     dials,
-    ...(info.dialsWhy === undefined ? {} : { why: info.dialsWhy }),
     ...(finding === undefined ? {} : { finding }),
-    ...(info.rods === undefined ? {} : { rods: info.rods }),
+    ...rods,
+    echo: { key, answered: same },
   }
 }
 
@@ -208,7 +222,14 @@ export function PartPanel({
   const isDark = resolvedTheme === 'dark'
   const offer = view.offer
   const KindPanel = settingsPanelOf(view.part.kind, view.part.presentation)
-  const dialed = shownDials(view, initialPlan)
+  // The taps whose echo the server's level has answered (review F1)
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set())
+  const dialed = shownDials(view, initialPlan, answered)
+  const answeredKey = dialed?.echo?.answered ? dialed.echo.key : null
+  useEffect(() => {
+    if (answeredKey === null) return
+    setAnswered((keys) => (keys.has(answeredKey) ? keys : new Set(keys).add(answeredKey)))
+  }, [answeredKey])
   // A level of dials draws its own panel; `level` stays for the older ladder
   const level = dialed ? null : shownLevel(view, initialPlan)
   const canLess = canMoveMinute(plan.draft, view.key, -1, durationMinutes)
@@ -310,7 +331,6 @@ export function PartPanel({
   const levelPanel = dialed ? (
     <DialsPanel
       dials={dialed.dials}
-      why={dialed.why}
       finding={dialed.finding}
       rods={dialed.rods}
       kid={kid}

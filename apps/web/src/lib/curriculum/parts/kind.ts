@@ -227,8 +227,6 @@ export interface LevelInfo {
    * and `label` stay filled for an older bundle. Additive and kind-blind.
    */
   dials?: readonly LevelDial[]
-  /** One grey line under the dials when a step is not offered ("More than 5 numbers need harder sums."). */
-  dialsWhy?: string
   /** The "find the level" switch and its words (A47); absent draws no switch */
   finding?: LevelFinding
 }
@@ -241,13 +239,20 @@ export interface LevelDial {
   label: string
   /** The value now (one of `options[].value`). */
   value: number
-  /** Every step in display order, minus side first; `offered: false` = this kid's skills cannot make it. */
-  options: readonly { value: number; label: string; offered: boolean }[]
+  /**
+   * Every step in display order, minus side first; `offered: false` = this
+   * kid's skills cannot make it, and its `why` is the grey line the panel
+   * shows while that option stops a stepper ("More than 5 numbers need
+   * harder sums."; review F6).
+   */
+  options: readonly { value: number; label: string; offered: boolean; why?: string }[]
 }
 
 /**
  * What the switch shows: a tinted box with a heading when on, one grey line
- * when off. The kid's name is the token `<Name>`, filled by the panel.
+ * when off. The kid's name is the token `<Name>`, and a moment the token
+ * `<Day:ISO>`, both filled by the panel (the day and month in the viewer's
+ * own time zone, review F5).
  */
 export interface LevelFindingText {
   on: boolean

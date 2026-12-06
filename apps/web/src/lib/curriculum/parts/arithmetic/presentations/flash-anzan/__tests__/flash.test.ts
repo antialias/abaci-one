@@ -233,7 +233,23 @@ describe('the start screen (A47, decisions §5, approved spec §2)', () => {
       ['23 + 50', true],
       ['67 + 14', false],
     ])
-    expect(level.dialsWhy).toBe('More than 5 numbers need harder sums.')
+    // A step not offered carries why (F6); one offered carries none
+    expect(numbers.options.map((o) => o.why)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'More than 5 numbers need harder sums.',
+      'More than 5 numbers need harder sums.',
+    ])
+    expect(seconds.options.every((o) => o.why === undefined)).toBe(true)
+    expect(sums.options.map((o) => o.why)).toEqual([
+      undefined,
+      'Sums with carrying need a friend of 10 ready.',
+      undefined,
+      'Sums with carrying need a friend of 10 ready.',
+    ])
+    expect(level).not.toHaveProperty('dialsWhy')
     expect(level.finding).toEqual({
       on: true,
       heading: 'On for the next session',
@@ -264,7 +280,9 @@ describe('the start screen (A47, decisions §5, approved spec §2)', () => {
     expect(level.finding?.text).toBe(
       'The level was changed by hand. Flash will start there and move after every answer until it fits <Name>.'
     )
-    expect(level.dialsWhy).toBe('Sums with carrying need a friend of 10 ready.')
+    // At 23 + 50 with no friend of 10 ready, the next sums say why (F6)
+    const sums = level.dials![2]
+    expect(sums.options.find((o) => o.value === 4)).toMatchObject({ offered: false, why: 'Sums with carrying need a friend of 10 ready.' })
     const dials = { numbers: 3, perTermMs: 1000, sums: 3, at: '2026-12-06T09:00:00.000Z' }
     const byDials = info([sessionAt(DAY_BEFORE, everydayAt(FLASH_EASIEST))], { dials })
     expect(byDials.dials?.map((d) => d.value)).toEqual([3, 1000, 3])
@@ -313,8 +331,14 @@ describe('the start screen (A47, decisions §5, approved spec §2)', () => {
     const found = info([sessionAt(DAY_BEFORE, everydayAt(dials, DAY_BEFORE))])
     expect(found.finding).toMatchObject({
       on: false,
-      text: 'Found on 5 December. It moves a step at a time by itself.',
+      text: `Found on <Day:${DAY_BEFORE}>. It moves a step at a time by itself.`,
     })
+    // F5: the moment, not a day: 7:30 in the evening in Chicago is the next day in UTC
+    const evening = '2026-12-07T01:30:00.000Z'
+    const foundEvening = info([sessionAt(DAY_BEFORE, everydayAt(dials, evening))])
+    expect(foundEvening.finding?.text).toBe(
+      'Found on <Day:2026-12-07T01:30:00.000Z>. It moves a step at a time by itself.'
+    )
     expect(found.dials?.map((d) => d.value)).toEqual([4, 1500, 3])
   })
 

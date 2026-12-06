@@ -100,33 +100,44 @@ export function mergePreferences(
  * The settings a grown-up's tap stamps with a time (K6b, A47): a kind's level
  * nudge (`level`), a level of dials set by hand (`dials`), the find-the-level
  * switch (`finding`). Each is an object whose `at` is the time; the rest of
- * its fields are its value.
+ * its fields are its value. `dials` and `finding` also keep `tap`, the `at`
+ * the browser sent with the tap, which names the act (review F1).
  */
 const STAMPED_SETTINGS = ['level', 'dials', 'finding'] as const
 
-/** A part's stamped setting `key`, when it has one: its value (every field but `at`) and its `at` */
+/**
+ * A part's stamped setting `key`, when it has one: its value (every field but
+ * `at` and `tap`), its `at` and its `tap`
+ */
 function stampedSettingOf(
   part: PlanPart | undefined,
   key: (typeof STAMPED_SETTINGS)[number]
-): { value: string; at?: unknown; setting: Record<string, unknown> } | null {
+): { value: string; at?: unknown; tap?: unknown; setting: Record<string, unknown> } | null {
   const setting = (part?.settings as Record<string, unknown> | undefined)?.[key]
   if (typeof setting !== 'object' || setting === null || Array.isArray(setting)) return null
-  const { at, ...rest } = setting as Record<string, unknown>
-  if (key === 'level' && typeof rest.level !== 'number') return null
+  const { at, ...all } = setting as Record<string, unknown>
+  if (key === 'level' && typeof all.level !== 'number') return null
+  const { tap, ...rest } = key === 'level' ? { ...all, tap: undefined } : all
   const value = JSON.stringify(
     Object.keys(rest)
       .sort()
       .map((k) => [k, rest[k]])
   )
-  return { value, at, setting: setting as Record<string, unknown> }
+  return { value, at, tap, setting: setting as Record<string, unknown> }
 }
 
 /**
  * The tap times the server keeps (K7 review E2, A47), for every kind: a
  * part's `settings.level`, `settings.dials` or `settings.finding` that is new
  * or holds another value than the stored one is stamped with the server's
- * `now`; an unchanged one keeps its stored `at`. The browser's clock never
- * decides which sessions a tap outlives.
+ * `now`; an unchanged one keeps its stored `at`. A `dials` or `finding` is
+ * a new tap whenever its `at` is neither the stored `at` nor the stored `tap`,
+ * whatever its value: a grown-up turning the switch on again, or stepping
+ * back to dials stored long ago, acts now (review F1). It is stored with the
+ * browser's `at` as its `tap`, so the start screen's next saves in the same
+ * visit, which send that tap again, keep its time, and a plain re-save of
+ * the stored setting keeps it too. The browser's clock never decides which
+ * sessions a tap outlives: its `at` only names the tap.
  */
 export function stampLevelTimes(
   plan: PracticePlan,
@@ -142,9 +153,20 @@ export function stampLevelTimes(
       const set = stampedSettingOf(part, key)
       if (!set) continue
       const was = stampedSettingOf(before.get(planKey(part)), key)
-      const at = was && was.value === set.value && was.at !== undefined ? was.at : now.toISOString()
-      if (set.at === at) continue
-      settings = { ...settings, [key]: { ...set.setting, at } }
+      if (key === 'level') {
+        const at =
+          was && was.value === set.value && was.at !== undefined ? was.at : now.toISOString()
+        if (set.at === at) continue
+        settings = { ...settings, [key]: { ...set.setting, at } }
+        continue
+      }
+      const sameTap = was && (set.at === was.at || (was.tap !== undefined && set.at === was.tap))
+      const stamped =
+        was && was.value === set.value && was.at !== undefined && sameTap
+          ? { at: was.at, ...(was.tap === undefined ? {} : { tap: was.tap }) }
+          : { at: now.toISOString(), ...(typeof set.at === 'string' ? { tap: set.at } : {}) }
+      if (set.at === stamped.at && set.tap === stamped.tap) continue
+      settings = { ...settings, [key]: { ...set.setting, ...stamped } }
     }
     if (settings === part.settings) return part
     changed = true
