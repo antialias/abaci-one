@@ -261,6 +261,7 @@ async function checkHelp(page: Page, size: Size) {
 
   // Help closed (the panel's ✕, then the pad's ✕): the keys come back in
   // the same pad, no layout hop, and the card is back at its top
+  // (a real click: a hidden bubble over the ✕ must not take it)
   await page.locator('[data-action="close-help-panel"]').click()
   const close = pad.locator('[data-action="close-pad-help"]')
   if (size.touch) await close.tap()
