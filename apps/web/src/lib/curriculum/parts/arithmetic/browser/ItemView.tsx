@@ -798,9 +798,8 @@ export function ArithmeticItemView({
   // (auto-submit of a right answer and the refusal of wrong digits stay).
   // Its abacus face (A44) for a part worked on the abacus (abacus, and
   // linear's ramp: the planner's `useAbacus`), not Visualize, and not while
-  // the coach's help draws its own abacus over the problem: the beads are
+  // the coach's help is open (its own abacus is the help): the beads are
   // the answer, and a right one auto-submits as a typed one does
-  const offersAbacus = (activePart?.useAbacus ?? false) && !showHelpOverlay
   // The coach's help abacus in the keys' place (A46), from help's opening
   // until it is dismissed (its ✕, the ⌫ cell's) or the target is reached;
   // then the keys, while the panel and the answer's replay finish help.
@@ -811,6 +810,9 @@ export function ArithmeticItemView({
     !helpAbacusDismissed &&
     !!currentPart &&
     presentationDisplayOf(currentPart) === 'vertical'
+  // Still offered under the help face, which covers it: the pad keeps the
+  // swap button's room, so it is the same size as help opens and closes
+  const offersAbacus = (activePart?.useAbacus ?? false) && (!showHelpOverlay || helpInPad)
   const dismissHelpAbacus = useCallback(() => {
     setHelpAbacusDismissed(true)
     clearAnswer()

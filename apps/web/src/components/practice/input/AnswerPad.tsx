@@ -163,13 +163,19 @@ export function AnswerPad({
       data-placement={placement}
       data-keys={keys}
       data-face={face}
-      data-swap={abacus !== null && slot === null ? 'true' : undefined}
+      data-swap={abacus !== null ? 'true' : undefined}
       data-enabled={live ? 'true' : 'false'}
       data-collapsed={yields ? 'true' : undefined}
       style={themeVars}
     >
-      {abacus !== null && slot === null && (
-        <AnswerPadSwap face={onAbacus ? 'abacus' : 'keys'} onSwap={faceStore.set} />
+      {/* While a slot shows the button keeps its room, unseen: the pad's
+          size does not change between faces (A46) */}
+      {abacus !== null && (
+        <AnswerPadSwap
+          face={onAbacus ? 'abacus' : 'keys'}
+          onSwap={faceStore.set}
+          held={slot !== null}
+        />
       )}
       <div data-element="answer-pad-grid" data-face={face}>
         {slot !== null ? (
@@ -277,7 +283,7 @@ function AnswerPadSlotBox({ kind }: { kind: 'help' | 'picture' }) {
       const h = inner.offsetHeight
       if (w === 0 || h === 0 || outer.clientWidth === 0 || outer.clientHeight === 0) return
       const scale = Math.min(outer.clientWidth / w, outer.clientHeight / h, SLOT_MAX_SCALE)
-      inner.style.transform = `scale(${Math.round(scale * 1000) / 1000})`
+      inner.style.transform = `translate(-50%, -50%) scale(${Math.round(scale * 1000) / 1000})`
     }
     scaleToFit()
     if (typeof ResizeObserver === 'undefined') return
@@ -302,9 +308,12 @@ function AnswerPadSlotBox({ kind }: { kind: 'help' | 'picture' }) {
 function AnswerPadSwap({
   face,
   onSwap,
+  held = false,
 }: {
   face: AnswerPadFace
   onSwap(face: AnswerPadFace): void
+  /** A slot shows (A46): the button keeps its room, unseen and dead */
+  held?: boolean
 }) {
   const to: AnswerPadFace = face === 'abacus' ? 'keys' : 'abacus'
   return (
@@ -313,9 +322,12 @@ function AnswerPadSwap({
       tabIndex={-1}
       data-action="swap-answer-pad-face"
       data-to={to}
+      data-held={held ? 'true' : undefined}
+      aria-hidden={held ? true : undefined}
       aria-label={to === 'abacus' ? 'Use the abacus' : 'Use the number keys'}
+      style={held ? { visibility: 'hidden' } : undefined}
       onPointerDown={(e) => {
-        if (e.button !== 0) return
+        if (e.button !== 0 || held) return
         // Keep focus where it is, as the keys do
         e.preventDefault()
         onSwap(to)

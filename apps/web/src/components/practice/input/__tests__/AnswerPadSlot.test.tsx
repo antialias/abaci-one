@@ -142,15 +142,22 @@ describe('the answer pad’s help and picture face (A46)', () => {
     expect(padKey('backspace')?.textContent).toBe('⌫')
   })
 
-  it('covers the abacus the kid chose, no swap button; the abacus comes back after', () => {
+  it('covers the abacus the kid chose, the swap button held in its room; the abacus comes back after', () => {
     const page = renderView({ slot: 'help', offersAbacus: true }, memoryFace('abacus'))
     expect(padFace()).toBe('help')
     expect(padAbacus()).toBeNull()
-    expect(document.querySelector('[data-action="swap-answer-pad-face"]')).toBeNull()
+    // The swap button keeps its room (the pad's size the same), unseen and dead
+    const swap = () => document.querySelector<HTMLElement>('[data-action="swap-answer-pad-face"]')
+    expect(swap()?.getAttribute('data-held')).toBe('true')
+    expect(swap()?.style.visibility).toBe('hidden')
+    expect(answerPad()?.getAttribute('data-swap')).toBe('true')
+    fireEvent.pointerDown(swap()!, { button: 0 })
+    expect(padFace()).toBe('help')
     page.rerender({ slot: null, offersAbacus: true })
     expect(padFace()).toBe('abacus')
     expect(padAbacus()).not.toBeNull()
-    expect(document.querySelector('[data-action="swap-answer-pad-face"]')).not.toBeNull()
+    expect(swap()?.getAttribute('data-held')).toBeNull()
+    expect(swap()?.style.visibility).toBe('')
   })
 
   it('a typed key does not hide the pad while a slot shows (a keyboard has no other way to it)', () => {

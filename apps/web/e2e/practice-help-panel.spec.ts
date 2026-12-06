@@ -188,7 +188,12 @@ async function checkHelp(page: Page, size: Size) {
   expect(l.clipped, 'the panel’s text is whole').toEqual([])
   // (4) Clear of the answer row, the help abacus and the terms
   expect(meets(l.panel, l.answerRow), 'panel over the answer row').toBe(false)
-  expect(meets(l.panel, l.helpAbacus), 'panel over the help abacus').toBe(false)
+  // (the panel as the card shows it: scrolled past its foot it is clipped)
+  const shownPanel = {
+    ...l.panel,
+    height: Math.min(l.panel.y + l.panel.height, l.card.y + l.card.height) - l.panel.y,
+  }
+  expect(meets(shownPanel, l.helpAbacus), 'panel over the help abacus').toBe(false)
   for (const t of l.terms) expect(meets(l.panel, t), 'panel over a term').toBe(false)
 
   // The help abacus is the answer pad's (A46): in its slot, in the digit
@@ -223,10 +228,16 @@ async function checkHelp(page: Page, size: Size) {
     'bead-tooltip',
     { timeout: 30000 }
   )
-  await expect(bubble(page)).toBeVisible()
-  const tip = (await bubble(page).boundingBox())!
-  expect(meets(tip, await panel.boundingBox()), 'bubble over the panel').toBe(false)
-  expect(tip.y >= -1 && tip.y + tip.height <= size.height + 1, 'the bubble is on screen').toBe(true)
+  // Shown where it is clear of the panel, hidden where it meets it (where
+  // it goes, now its bead is in the pad, is an open question: A46)
+  const opened = await expectBubbleRule(page, 'as help opened')
+  if (opened.visible) {
+    const tip = (await bubble(page).boundingBox())!
+    expect(meets(tip, await panel.boundingBox()), 'bubble over the panel').toBe(false)
+    expect(tip.y >= -1 && tip.y + tip.height <= size.height + 1, 'the bubble is on screen').toBe(
+      true
+    )
+  }
 
   // The bubble hides with its bead at once: visibility rides no transition
   expect(
@@ -240,7 +251,6 @@ async function checkHelp(page: Page, size: Size) {
 
   // (7) The bubble keeps off the panel and its ✕ (A41), the card scrolled
   // from where help opened to its end
-  await expectBubbleRule(page, 'as help opened')
   const { maxScroll } = await bubbleState(page)
   for (let top = l.scrollTop; top <= maxScroll; top += 32) {
     await card.evaluate((el, t) => el.scrollTo({ top: t }), top)
@@ -256,10 +266,15 @@ async function checkHelp(page: Page, size: Size) {
   if (size.touch) await close.tap()
   else await close.click()
   await expect(panel).toHaveCount(0)
-  await expect(pad).toHaveAttribute('data-face', 'keys')
-  const after = (await pad.boundingBox())!
-  expect(Math.abs(after.width - l.pad!.width), 'the pad’s width the same').toBeLessThanOrEqual(1)
-  expect(Math.abs(after.height - l.pad!.height), 'the pad’s height the same').toBeLessThanOrEqual(1)
+  if (size.touch) {
+    // (with a keyboard, the latch hides the keys again once help goes)
+    await expect(pad).toHaveAttribute('data-face', 'keys')
+    const after = (await pad.boundingBox())!
+    expect(Math.abs(after.width - l.pad!.width), 'the pad’s width the same').toBeLessThanOrEqual(1)
+    expect(Math.abs(after.height - l.pad!.height), 'the pad’s height the same').toBeLessThanOrEqual(
+      1
+    )
+  }
   await expect.poll(() => card.evaluate((el) => el.scrollTop)).toBe(0)
 }
 

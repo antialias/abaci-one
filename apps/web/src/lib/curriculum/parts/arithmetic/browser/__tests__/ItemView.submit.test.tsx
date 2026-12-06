@@ -280,7 +280,8 @@ describe('arithmetic’s help in the pad’s keys’ place (A46)', () => {
     await tick(100)
     expect(phase()).toBe('helpMode')
     expect(padFace()).toBe('help')
-    expect(swapButton()).toBeNull()
+    // Its swap button keeps its room, unseen: the pad's size the same
+    expect(swapButton()?.getAttribute('data-held')).toBe('true')
   })
 
   it('a physical key still reaches help: Escape closes it', async () => {

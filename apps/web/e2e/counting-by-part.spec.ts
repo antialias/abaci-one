@@ -158,6 +158,23 @@ const counting = (page: Page) =>
 const padPicture = (page: Page) =>
   page.locator('[data-component="answer-pad"] [data-element="counting-picture"]')
 
+/** The picture, scaled to fit, inside the pad's slot (A46) */
+async function pictureInSlot(page: Page) {
+  const slot = (await page.locator('[data-element="answer-pad-slot"]').boundingBox())!
+  await expect
+    .poll(async () => {
+      const p = await padPicture(page).boundingBox()
+      return (
+        !!p &&
+        p.x >= slot.x - 1 &&
+        p.y >= slot.y - 1 &&
+        p.x + p.width <= slot.x + slot.width + 1 &&
+        p.y + p.height <= slot.y + slot.height + 1
+      )
+    })
+    .toBe(true)
+}
+
 // One flag, saved before the file's tests and put back after them all; the
 // tests run one after another so neither can see the other's flag state
 /** A held miss on a touch screen: the held picture in the digits' place, ✓ live beside it (A46) */
@@ -258,6 +275,7 @@ for (const view of [
         // trail's numbers above; never in the item, and no keys with it (A46)
         await expect(padPicture(page)).toHaveAttribute('data-value', String(start))
         await expect(padPicture(page)).toHaveAttribute('data-picture', 'start')
+        await pictureInSlot(page)
         await expect(s.locator('[data-element="counting-picture"]')).toHaveCount(0)
         await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)
         await expect(page.locator('[data-component="answer-pad"]')).toHaveAttribute(
@@ -643,6 +661,7 @@ for (const size of SIZES) {
           const run = content.runs[a.run]
           await shot('1-start')
           await fits('start')
+          await pictureInSlot(page)
           await pastStart()
           await type(valueAt(run, a.from + 1))
           await enter()
