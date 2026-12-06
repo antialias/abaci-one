@@ -60,7 +60,12 @@ vi.mock('../DecompositionSection', () => ({ DecompositionSection: () => null }))
 vi.mock('../AssistanceDebugPanel', () => ({ AssistanceDebugPanel: () => null }))
 vi.mock('../ProblemDebugPanel', () => ({ ProblemDebugPanel: () => null }))
 vi.mock('../PracticeHelpOverlay', () => ({
-  PracticeHelpOverlay: () => <div data-testid="help-overlay" />,
+  // Its target reached is a tap here (the real one is the beads at it)
+  PracticeHelpOverlay: ({ onTargetReached }: { onTargetReached?: () => void }) => (
+    <div data-testid="help-overlay">
+      <button type="button" data-testid="reach-target" onClick={() => onTargetReached?.()} />
+    </div>
+  ),
 }))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
@@ -92,16 +97,24 @@ function renderItem(
     slot.problem = { ...slot.problem!, terms, answer: terms.reduce((a, b) => a + b, 0) }
   }
   const onAnswer = vi.fn((_r: unknown) => new Promise<RecordReply | null>(() => {}))
-  renderWithAnswerPad(
-    <QueryClientProvider client={new QueryClient()}>
-      <SessionShell plan={plan} student={student} onAnswer={onAnswer} onEndEarly={vi.fn()} />
-    </QueryClientProvider>,
-    memoryVisibility(),
-    memoryFace(face)
+  const client = new QueryClient()
+  const shell = (manualPauseRequest = false) => (
+    <QueryClientProvider client={client}>
+      <SessionShell
+        plan={plan}
+        student={student}
+        onAnswer={onAnswer}
+        onEndEarly={vi.fn()}
+        manualPauseRequest={manualPauseRequest}
+      />
+    </QueryClientProvider>
   )
+  const page = renderWithAnswerPad(shell(), memoryVisibility(), memoryFace(face))
   const phase = () =>
     document.querySelector('[data-component="active-session"]')?.getAttribute('data-phase')
-  return { onAnswer, phase }
+  /** The HUD's pause, as the page asks it */
+  const pause = () => page.rerender(shell(true))
+  return { onAnswer, phase, pause }
 }
 
 async function tick(ms: number) {
@@ -282,6 +295,83 @@ describe('arithmetic’s help in the pad’s keys’ place (A46)', () => {
     expect(padFace()).toBe('help')
     // Its swap button keeps its room, unseen: the pad's size the same
     expect(swapButton()?.getAttribute('data-held')).toBe('true')
+  })
+
+  it('a pause keeps the help abacus as it was: still mounted, dimmed, back live on resume', async () => {
+    const { phase, pause } = renderItem()
+    await tick(0)
+    pressPadKey('1')
+    pressPadKey('3')
+    await tick(2000)
+    const overlay = inPad('[data-testid="help-overlay"]')
+    expect(overlay).not.toBeNull()
+    await act(async () => {
+      pause()
+    })
+    await tick(0)
+    expect(document.querySelector('[data-component="session-paused-modal"]')).not.toBeNull()
+    // The same node: not unmounted, so her beads and its timer are kept
+    expect(inPad('[data-testid="help-overlay"]')).toBe(overlay)
+    expect(padState()).toMatchObject({ enabled: false })
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-action="resume"]')!)
+    })
+    await tick(0)
+    expect(phase()).toBe('helpMode')
+    expect(inPad('[data-testid="help-overlay"]')).toBe(overlay)
+    expect(padState()).toMatchObject({ enabled: true })
+  })
+
+  it('✓ in help never sends a running total: not in the celebration, not from beads or keys after ✕', async () => {
+    // 3 + 4 + 5: running totals 3, 7; the answer 12
+    const { onAnswer, phase } = renderItem([3, 4, 5], { face: 'abacus' })
+    await tick(0)
+    moveBeads(3)
+    pressPadKey('submit')
+    await tick(100)
+    expect(phase()).toBe('helpMode')
+    const term = () =>
+      document.querySelector('[data-element="help-area"]')?.getAttribute('data-help-term-index')
+    expect(term()).toBe('1')
+    // The target reached: its running total shows, and ✓ takes no press
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-testid="reach-target"]')!)
+    })
+    pressPadKey('submit')
+    await tick(0)
+    expect(onAnswer).not.toHaveBeenCalled()
+    // Nor does it move help on: the celebration plays out
+    expect(term()).toBe('1')
+    await tick(600)
+    pressPadKey('submit')
+    await tick(1000)
+    pressPadKey('submit')
+    await tick(300)
+    expect(onAnswer).not.toHaveBeenCalled()
+    expect(phase()).not.toBe('helpMode')
+
+    // Help again; ✕ puts the help abacus away and her abacus comes back
+    moveBeads(3)
+    pressPadKey('submit')
+    await tick(100)
+    expect(phase()).toBe('helpMode')
+    pressPadKey('backspace')
+    await tick(0)
+    expect(padFace()).toBe('abacus')
+    // Beads at a running total, ✓: help for the next term, no try
+    moveBeads(7)
+    pressPadKey('submit')
+    await tick(100)
+    expect(onAnswer).not.toHaveBeenCalled()
+    expect(phase()).toBe('helpMode')
+    expect(term()).toBe('2')
+    // The answer itself still goes
+    pressPadKey('backspace')
+    await tick(0)
+    moveBeads(12)
+    pressPadKey('submit')
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
   })
 
   it('a physical key still reaches help: Escape closes it', async () => {

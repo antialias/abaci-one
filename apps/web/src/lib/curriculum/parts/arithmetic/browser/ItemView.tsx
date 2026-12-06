@@ -377,6 +377,10 @@ export function ArithmeticItemView({
   const [helpPanelDismissed, setHelpPanelDismissed] = useState(false)
   // Track when answer is fading out (for dream sequence)
   const [answerFadingOut, setAnswerFadingOut] = useState(false)
+  // The target reached on the help abacus: its celebration (the running
+  // total shown, then faded) plays out, and ✓ takes no press meanwhile, or
+  // that running total would go as the try (A46)
+  const celebrating = useRef(false)
   // The reveal policy the shell captured at submit, so feedback is stable
   // even if the plan advances (before any submit: reveal)
   const showCorrectAnswerOnIncorrect = feedback?.showAnswer ?? true
@@ -386,8 +390,7 @@ export function ArithmeticItemView({
   const settledResult = phase.phase === 'showingFeedback' ? phase.result : undefined
   // The assistance row keeps its room while the verdict shows and the item
   // slides off, concealed (the problem must not hop at the verdict)
-  const assistanceKeepsRoom =
-    phase.phase === 'showingFeedback' || phase.phase === 'transitioning'
+  const assistanceKeepsRoom = phase.phase === 'showingFeedback' || phase.phase === 'transitioning'
   const assistanceConcealed = !showInputArea
 
   const handleDigitWithTimerReset = useCallback(
@@ -404,6 +407,7 @@ export function ArithmeticItemView({
       setHelpAbacusDismissed(false)
       setHelpPanelDismissed(false)
       setAnswerFadingOut(false)
+      celebrating.current = false
     }
   }, [helpContext])
 
@@ -570,6 +574,7 @@ export function ArithmeticItemView({
     assistance.onHelpTermCompleted(helpContext.termIndex)
 
     // Step 1: Set the answer to the target value (shows in answer boxes behind abacus)
+    celebrating.current = true
     setAnswer(String(helpContext.targetValue))
 
     // Step 2: After a brief moment, dismiss the help abacus to reveal the answer
@@ -584,6 +589,7 @@ export function ArithmeticItemView({
 
         // Step 5: After fade-out completes (300ms), clear and exit
         setTimeout(() => {
+          celebrating.current = false
           clearAnswer()
           setAnswerFadingOut(false)
           exitHelpMode()
@@ -611,19 +617,23 @@ export function ArithmeticItemView({
       return
     }
     if (!phase.attempt.userAnswer) return
+    // The help target's celebration: the running total on show is not a try
+    if (phase.phase === 'helpMode' && celebrating.current) return
 
     const attemptData = phase.attempt
     const answerNum = parseInt(attemptData.userAnswer, 10)
     if (Number.isNaN(answerNum)) return
 
-    // ✓ on a running total (an intermediate prefix sum), not already in
-    // help: help for that term instead of a submit, docked or not (A40; it
-    // was the docked abacus's rule). Linear has no bead help
+    // ✓ on a running total (an intermediate prefix sum): help for that term
+    // instead of a submit, docked or not (A40; it was the docked abacus's
+    // rule), in help too, so no running total goes as a try there (A46:
+    // beads or keys can set one with the help abacus put away). Linear has
+    // no bead help
     // (`enterHelpMode` is a no-op there), so there ✓ sends it as a try.
     // NOTE: We use findMatchedPrefixIndex which correctly handles the case where an
     // intermediate prefix sum equals the final answer (e.g., 65-34-15+33-18=31 where
     // prefixSums = [65, 31, 16, 49, 31] - indexOf(31) would return 1, not 4)
-    if (phase.phase !== 'helpMode' && !isLinearActive) {
+    if (!isLinearActive) {
       const prefixMatch = findMatchedPrefixIndex(attemptData.userAnswer, prefixSums)
       // helpTermIndex >= 0 means this is an intermediate prefix sum, not the final answer
       if (prefixMatch.matchedIndex >= 0 && prefixMatch.helpTermIndex >= 0) {
@@ -797,34 +807,35 @@ export function ArithmeticItemView({
   // The answer pad (A40): ✓ always there; what a press does is this view's
   // (auto-submit of a right answer and the refusal of wrong digits stay).
   // Its abacus face (A44) for a part worked on the abacus (abacus, and
-  // linear's ramp: the planner's `useAbacus`), not Visualize, and not while
-  // the coach's help is open (its own abacus is the help): the beads are
-  // the answer, and a right one auto-submits as a typed one does
+  // linear's ramp: the planner's `useAbacus`), not Visualize: the beads are
+  // the answer, and a right one auto-submits as a typed one does. Offered
+  // all through help (A46): covered by the help face while it shows, hers
+  // again when it is put away, and the pad the same size throughout
   // The coach's help abacus in the keys' place (A46), from help's opening
   // until it is dismissed (its ✕, the ⌫ cell's) or the target is reached;
   // then the keys, while the panel and the answer's replay finish help.
-  // Only a column has it (help is never entered for Linear)
+  // Only a column has it (help is never entered for Linear). Through a
+  // pause too (help's context outlives it): the abacus stays mounted
   const helpInPad =
-    showHelpOverlay &&
     !!helpContext &&
     !helpAbacusDismissed &&
     !!currentPart &&
     presentationDisplayOf(currentPart) === 'vertical'
-  // Still offered under the help face, which covers it: the pad keeps the
-  // swap button's room, so it is the same size as help opens and closes
-  const offersAbacus = (activePart?.useAbacus ?? false) && (!showHelpOverlay || helpInPad)
+  const offersAbacus = activePart?.useAbacus ?? false
   const dismissHelpAbacus = useCallback(() => {
     setHelpAbacusDismissed(true)
     clearAnswer()
   }, [clearAnswer])
   useAnswerPad(
-    hidden || !showInputArea || isPaused
+    // Paused, the pad goes; but with help in it, it stays bound and dimmed,
+    // so the help abacus stays mounted, its beads as she left them (A46)
+    hidden || (isPaused ? !helpInPad : !showInputArea)
       ? null
       : {
           keys: 'full',
           // Not while the item is covered (a part transition, the end-early
           // question): the beads would take taps meant for what covers it
-          enabled: showing && canAcceptInput && !isSubmitting,
+          enabled: showing && canAcceptInput && !isSubmitting && !isPaused,
           onDigit: handleDigitWithTimerReset,
           onBackspace: handleBackspace,
           onSubmit: handleSubmit,
