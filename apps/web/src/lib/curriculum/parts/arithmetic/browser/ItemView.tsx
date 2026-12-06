@@ -822,6 +822,16 @@ export function ArithmeticItemView({
     !!currentPart &&
     presentationDisplayOf(currentPart) === 'vertical'
   const offersAbacus = activePart?.useAbacus ?? false
+  // The pad's ✕ and ✓ beside the help abacus: the bead bubble keeps off them
+  const padHelpKeys = useCallback(
+    () =>
+      Array.from(
+        document.querySelectorAll(
+          '[data-component="answer-pad"] [data-action="close-pad-help"], [data-component="answer-pad"] [data-action="submit"]'
+        )
+      ),
+    []
+  )
   const dismissHelpAbacus = useCallback(() => {
     setHelpAbacusDismissed(true)
     clearAnswer()
@@ -1340,6 +1350,7 @@ export function ArithmeticItemView({
                 onTargetReached={handleTargetReached}
                 tooltipAvoid={helpPanelEl}
                 tooltipAvoidScroller={cardEl}
+                tooltipKeepOff={padHelpKeys}
               />
             </div>
           </AnswerPadSlot>

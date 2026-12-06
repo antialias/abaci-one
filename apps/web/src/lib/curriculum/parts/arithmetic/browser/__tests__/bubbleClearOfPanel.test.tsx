@@ -6,7 +6,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import type React from 'react'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { type Box, bubbleMeetsPanel } from '../bubbleClearOfPanel'
+import { type Box, boxesMeet, bubbleMeetsPanel } from '../bubbleClearOfPanel'
 
 const box = (left: number, top: number, width: number, height: number): Box => ({
   left,
@@ -61,6 +61,17 @@ vi.mock('@/components/shared/BeadTooltipContent', () => ({
 }))
 
 const { PracticeHelpOverlay } = await import('../PracticeHelpOverlay')
+
+describe('boxesMeet (A46: the bubble keeps off the help abacus and the pad’s ✕ and ✓)', () => {
+  const abacus = box(100, 400, 180, 300)
+  it('over the rods it meets them', () => {
+    expect(boxesMeet(box(150, 450, 200, 120), abacus)).toBe(true)
+  })
+  it('beside them, edge to edge, it does not', () => {
+    expect(boxesMeet(box(0, 450, 100, 120), abacus)).toBe(false)
+    expect(boxesMeet(box(280, 450, 100, 120), abacus)).toBe(false)
+  })
+})
 
 describe('PracticeHelpOverlay: the bubble and the panel', () => {
   it('hides when a scroll brings the panel onto it, shows when scrolled back', () => {
