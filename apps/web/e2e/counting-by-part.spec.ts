@@ -402,6 +402,17 @@ for (const view of [
         // number and hers struck, then the next run's own start (review F1)
         const offChain = expectedOf(second) + 1
         const holds = third.run === second.run && third.from === second.count
+        // The pad's size on its keys, to hold the picture face to (A46)
+        const padBox = page.locator('[data-component="answer-pad"]')
+        const keysSize = view.touch ? await padBox.boundingBox() : null
+        const samePad = async (where: string) => {
+          if (!keysSize) return
+          const now = (await padBox.boundingBox())!
+          expect(
+            [Math.round(now.width - keysSize.width), Math.round(now.height - keysSize.height)],
+            `${where}: the pad's size as on its keys`
+          ).toEqual([0, 0])
+        }
         await type(offChain)
         await enter()
         await expect(s.locator('[data-element="counting-struck"]')).toHaveAttribute(
@@ -433,6 +444,7 @@ for (const view of [
             `Set ${expectedOf(second)} and carry on.`
           )
           if (view.touch) await onlyTheTickIsLive(page)
+          await samePad('the held picture')
           await shot('5-wrong-held')
           if (watched) {
             await expect(watched.locator('[data-element="counting-struck"]')).toHaveAttribute(
@@ -444,6 +456,7 @@ for (const view of [
           }
           await page.locator('[data-component="answer-pad"] [data-action="submit"]').click()
           await expect(padPicture(page)).toHaveCount(0)
+          await samePad('after the tick')
         } else {
           await expect(padPicture(page)).toHaveCount(0)
           await expect(s.locator('[data-action="counting-set"]')).toHaveCount(0)

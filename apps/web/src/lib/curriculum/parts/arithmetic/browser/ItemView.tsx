@@ -381,6 +381,16 @@ export function ArithmeticItemView({
   // total shown, then faded) plays out, and ✓ takes no press meanwhile, or
   // that running total would go as the try (A46)
   const celebrating = useRef(false)
+  // The celebration's steps, so a new help (or leaving) cancels them: the
+  // target is reported twice (the abacus at once, the overlay after its
+  // celebration), and a late step must never close the next help
+  const celebrationSteps = useRef<ReturnType<typeof setTimeout>[]>([])
+  const cancelCelebration = useCallback(() => {
+    for (const t of celebrationSteps.current) clearTimeout(t)
+    celebrationSteps.current = []
+    celebrating.current = false
+  }, [])
+  useEffect(() => cancelCelebration, [cancelCelebration])
   // The reveal policy the shell captured at submit, so feedback is stable
   // even if the plan advances (before any submit: reveal)
   const showCorrectAnswerOnIncorrect = feedback?.showAnswer ?? true
@@ -407,9 +417,9 @@ export function ArithmeticItemView({
       setHelpAbacusDismissed(false)
       setHelpPanelDismissed(false)
       setAnswerFadingOut(false)
-      celebrating.current = false
+      cancelCelebration()
     }
-  }, [helpContext])
+  }, [helpContext, cancelCelebration])
 
   // Exit help mode when both help elements are dismissed
   useEffect(() => {
@@ -569,6 +579,8 @@ export function ArithmeticItemView({
   // Sequence: show target value → dismiss abacus → show value in answer boxes → fade to empty → exit
   const handleTargetReached = useCallback(() => {
     if (phase.phase !== 'helpMode' || !helpContext) return
+    // Once per help: the second report of the same target is not a second celebration
+    if (celebrating.current) return
 
     // Notify assistance machine that a help term was completed
     assistance.onHelpTermCompleted(helpContext.termIndex)
@@ -577,18 +589,22 @@ export function ArithmeticItemView({
     celebrating.current = true
     setAnswer(String(helpContext.targetValue))
 
+    const step = (fn: () => void, ms: number) => {
+      celebrationSteps.current.push(setTimeout(fn, ms))
+    }
     // Step 2: After a brief moment, dismiss the help abacus to reveal the answer
-    setTimeout(() => {
+    step(() => {
       setHelpAbacusDismissed(true)
 
       // Step 3: After abacus fades out (300ms), answer boxes are visible with target value
       // Wait 1 second to let user see the result
-      setTimeout(() => {
+      step(() => {
         // Step 4: Start fading out the answer
         setAnswerFadingOut(true)
 
         // Step 5: After fade-out completes (300ms), clear and exit
-        setTimeout(() => {
+        step(() => {
+          celebrationSteps.current = []
           celebrating.current = false
           clearAnswer()
           setAnswerFadingOut(false)

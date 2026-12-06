@@ -278,6 +278,9 @@ describe('arithmetic’s help in the pad’s keys’ place (A46)', () => {
     expect(padFace()).toBe('keys')
     expect(inPad('[data-element="help-area"]')).toBeNull()
     expect(phase()).toBe('helpMode')
+    // and it stays open for the panel
+    await tick(5000)
+    expect(phase()).toBe('helpMode')
     // The keys type again
     pressPadKey('1')
     pressPadKey('9')
@@ -333,16 +336,21 @@ describe('arithmetic’s help in the pad’s keys’ place (A46)', () => {
     const term = () =>
       document.querySelector('[data-element="help-area"]')?.getAttribute('data-help-term-index')
     expect(term()).toBe('1')
-    // The target reached: its running total shows, and ✓ takes no press
-    await act(async () => {
-      fireEvent.click(document.querySelector('[data-testid="reach-target"]')!)
-    })
+    // The target reached (reported twice, as the abacus and the overlay
+    // each do): its running total shows, and ✓ takes no press
+    const reach = async () =>
+      act(async () => {
+        fireEvent.click(document.querySelector('[data-testid="reach-target"]')!)
+      })
+    await reach()
+    await tick(500)
+    await reach()
     pressPadKey('submit')
     await tick(0)
     expect(onAnswer).not.toHaveBeenCalled()
     // Nor does it move help on: the celebration plays out
     expect(term()).toBe('1')
-    await tick(600)
+    await tick(100)
     pressPadKey('submit')
     await tick(1000)
     pressPadKey('submit')
@@ -365,6 +373,9 @@ describe('arithmetic’s help in the pad’s keys’ place (A46)', () => {
     expect(onAnswer).not.toHaveBeenCalled()
     expect(phase()).toBe('helpMode')
     expect(term()).toBe('2')
+    // No late step of the last celebration closes this help
+    await tick(3000)
+    expect(phase()).toBe('helpMode')
     // The answer itself still goes
     pressPadKey('backspace')
     await tick(0)
