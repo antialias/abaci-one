@@ -5,10 +5,12 @@
  * Server-only: reads and writes `player_session_preferences`.
  */
 
+import { createId } from '@paralleldrive/cuid2'
 import { and, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import {
   DEFAULT_SESSION_PREFERENCES,
+  type NextSessionFocus,
   type PlanPart,
   type PlayerSessionPreferencesConfig,
   type PracticePlan,
@@ -76,6 +78,9 @@ export function planOfPreferences(prefs: PlayerSessionPreferencesConfig | null):
  * grown-up changes it.
  *
  * A part's level nudge is timed by the server (`stampLevelTimes`, `now`).
+ *
+ * `nextSessionFocus` (A57) is never the body's: the stored one is kept,
+ * whatever the body says.
  */
 export function mergePreferences(
   stored: PlayerSessionPreferencesConfig | null,
@@ -93,6 +98,11 @@ export function mergePreferences(
   if (stored?.offersPutAway || body.offersPutAway) {
     merged.offersPutAway = { ...(stored?.offersPutAway ?? {}), ...(body.offersPutAway ?? {}) }
   }
+  // The focus request (A57) is its own route's: a body never sets, drops or
+  // brings back one, so a tab that saves back what it read cannot resurrect a
+  // request that was used or taken off
+  if (stored?.nextSessionFocus) merged.nextSessionFocus = stored.nextSessionFocus
+  else delete merged.nextSessionFocus
   return merged
 }
 
@@ -195,13 +205,30 @@ export async function savePreferences(
   playerId: string,
   body: Partial<PlayerSessionPreferencesConfig>
 ): Promise<PlayerSessionPreferencesConfig> {
+  const saved = await writePreferences(playerId, (stored) => mergePreferences(stored, body))
+  return saved as PlayerSessionPreferencesConfig
+}
+
+/**
+ * The one writer of the row: `next` maps what is stored to what to write
+ * (null: write nothing), and the write is a compare-and-swap on the stored
+ * text, redone on what landed when another write got there first (a bounded
+ * number of times, no waiting). Answers what was written, or what was read
+ * when nothing was.
+ */
+async function writePreferences(
+  playerId: string,
+  next: (stored: PlayerSessionPreferencesConfig | null) => PlayerSessionPreferencesConfig | null
+): Promise<PlayerSessionPreferencesConfig | null> {
   for (let attempt = 0; attempt < MERGE_ATTEMPTS; attempt++) {
     const row = await db
       .select({ config: playerSessionPreferences.config })
       .from(playerSessionPreferences)
       .where(eq(playerSessionPreferences.playerId, playerId))
       .get()
-    const merged = mergePreferences(row ? parsePreferences(row.config) : null, body)
+    const stored = row ? parsePreferences(row.config) : null
+    const merged = next(stored)
+    if (merged === null) return stored
     const config = JSON.stringify(merged)
     const now = Date.now()
     if (!row) {
@@ -226,4 +253,52 @@ export async function savePreferences(
     if (updated.length > 0) return merged
   }
   throw new PreferencesConflictError()
+}
+
+/** The kid's stored "Make it the focus" request (A57), or null */
+export async function loadNextSessionFocus(playerId: string): Promise<NextSessionFocus | null> {
+  return (await loadPreferences(playerId))?.nextSessionFocus ?? null
+}
+
+/**
+ * Store a new request (A57), replacing any stored one: a fresh id, the
+ * server's time. The caller has checked the skill id and the user's right.
+ */
+export async function setNextSessionFocus(
+  playerId: string,
+  skillId: string,
+  requestedBy: string,
+  now: Date = new Date()
+): Promise<NextSessionFocus> {
+  const focus: NextSessionFocus = {
+    id: createId(),
+    skillId,
+    requestedBy,
+    requestedAt: now.toISOString(),
+  }
+  // A kid with no row gets the defaults beside it: a reader that finds a row
+  // spreads it over nothing (the Settings tab), so a row must be whole
+  await writePreferences(playerId, (stored) => ({
+    ...(stored ?? DEFAULT_SESSION_PREFERENCES),
+    nextSessionFocus: focus,
+  }))
+  return focus
+}
+
+/**
+ * Take a request off (A57). With `id`, only when the stored request is that
+ * one (a session start clears the request it was planned for, never a newer
+ * one); without, whatever is stored. Answers whether one was cleared.
+ */
+export async function clearNextSessionFocus(playerId: string, id?: string): Promise<boolean> {
+  let cleared = false
+  await writePreferences(playerId, (stored) => {
+    cleared = false
+    const focus = stored?.nextSessionFocus
+    if (!stored || !focus || (id !== undefined && focus.id !== id)) return null
+    const { nextSessionFocus: _taken, ...rest } = stored
+    cleared = true
+    return rest as PlayerSessionPreferencesConfig
+  })
+  return cleared
 }

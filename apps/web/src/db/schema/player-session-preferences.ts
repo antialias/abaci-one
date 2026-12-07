@@ -64,6 +64,25 @@ export interface PlayerSessionPreferencesConfig {
   plan?: PracticePlan
   /** Offers put away, by `${kind}:${presentation}:${'ready' | 'mastered'}` (A28.6) */
   offersPutAway?: Record<string, OfferPutAway>
+  /**
+   * A grown-up's "Make it the focus" (practice-kinds A57): the kid's next
+   * session leans on this one move. Written only by its own route
+   * (`next-session-focus`); the general preferences PUT neither sets nor
+   * drops it. Cleared when a session planned for it starts.
+   */
+  nextSessionFocus?: NextSessionFocus
+}
+
+/** One "Make it the focus" request (A57) */
+export interface NextSessionFocus {
+  /** Names this request; a started plan clears the stored one only when its ids match */
+  id: string
+  /** A known skill id, e.g. `tenComplements.6=10-4` */
+  skillId: string
+  /** The user who asked */
+  requestedBy: string
+  /** ISO time, the server's */
+  requestedAt: string
 }
 
 export type KidLanguageStyle = 'simple' | 'standard' | 'classical'
