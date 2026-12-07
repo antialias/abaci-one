@@ -14,7 +14,7 @@ import {
 } from '../../../../../scripts/kid-report'
 import type { StoredSession } from '../answers'
 import { type KidReport, kidReportAsOf, walkKidReport } from '../reading'
-import { kidReportGlance, kidReportWords } from '../words'
+import { clockWords, dayWords, kidReportGlance, kidReportWords } from '../words'
 import {
   type AnswerSpec,
   DAY,
@@ -69,8 +69,12 @@ describe('the made-up kids', () => {
     expectHonestWords(text)
     expect(text).toContain('5 of the 20 sessions we can judge were off days')
     expect(text).toContain(
-      'Next session: The lowest line is Steady day to day (getting there). Look at when the off days were: late in the day, after something else, a long session?'
+      'Next session: The lowest line is Steady day to day (getting there). Look at when the off days were: late in the day, after something else, a long session?\nWhy this and not more: The report knows the day went badly, not what was going on that day.'
     )
+    // The off days are named, so the advice has something to look at
+    expect(r.steady.offDaysAt).toHaveLength(5)
+    const named = r.steady.offDaysAt.map((t) => `${dayWords(t)} (finished ${clockWords(t)})`)
+    expect(text).toContain(`The off days: ${named.join(', ')}. `)
   })
 
   it('stuck on one move: that move stands out and is the focus', () => {
@@ -99,7 +103,7 @@ describe('the made-up kids', () => {
     expectHonestWords(text)
     expect(text).toMatch(/took about 1\d seconds a number/)
     expect(text).toContain(
-      'Next session: The lowest line is Quick (not yet). Leave speed alone this week. Speed comes when the moves stop needing thought.'
+      'Next session: The lowest line is Quick (not yet). Leave speed alone this week. Speed comes when the moves stop needing thought.\nWhy this and not more: Asking a kid to hurry makes more wrong answers, not faster right ones.'
     )
   })
 
@@ -340,7 +344,7 @@ describe('the words say only what the numbers hold', () => {
   it('a move that stands out is said as what was counted, no cause', () => {
     const text = kidReportWords(reportAtEnd(KIDS.stuckOnOneMove()))
     expect(text).toContain(
-      "Knows the moves: getting there. Sums that need Adding 7 when there's no room came out wrong"
+      "Knows the moves: getting there. Sums that need “Adding 7 when there's no room” came out wrong"
     )
     expect(text).toContain("came out wrong much more often than this kid's other sums")
     expect(text).not.toMatch(/makes sums|make sums|knows all|is quick|\btakes about/)

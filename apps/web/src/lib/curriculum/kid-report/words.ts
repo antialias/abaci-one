@@ -105,6 +105,19 @@ export function dayWords(seconds: number, options: WordsOptions = UTC): string {
   return `${d} ${MONTHS[m - 1]} ${y}`
 }
 
+/** A moment's time of day in the reader's time zone: "7:42 pm" */
+export function clockWords(seconds: number, options: WordsOptions = UTC): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: options.timeZone,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+    .format(new Date(seconds * 1000))
+    .replace(/\u202f|\s/g, ' ')
+    .replace(/ (AM|PM)$/, (_, ap: string) => ` ${ap.toLowerCase()}`)
+}
+
 /** A share in tenths, never a percentage: "about 7 in 10", "all", "almost none" */
 export function inTen(t: Tally): string {
   if (t.of === 0 || t.right === 0) return 'none'
@@ -180,9 +193,17 @@ function getsItRight(r: KidReport, o: WordsOptions): [string, string] {
   return [say, from]
 }
 
-function listMoves(names: readonly string[]): string {
-  if (names.length <= 3) return names.join(', ')
-  return `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`
+/** A move's plain name inside a sentence, in curly quotes: “Adding 6 when there's no room” */
+export function quotedMoveName(skillId: string): string {
+  return `“${moveName(skillId)}”`
+}
+
+/** Quoted names as a list: “A”, “B” and “C”; past three, “A”, “B”, “C” and 2 more */
+export function listMoves(names: readonly string[]): string {
+  const q = names.map((n) => `“${n}”`)
+  if (q.length <= 1) return q.join('')
+  if (q.length <= 3) return `${q.slice(0, -1).join(', ')} and ${q[q.length - 1]}`
+  return `${q.slice(0, 3).join(', ')} and ${q.length - 3} more`
 }
 
 function knowsTheMoves(r: KidReport, o: WordsOptions): [string, string] {
@@ -191,7 +212,7 @@ function knowsTheMoves(r: KidReport, o: WordsOptions): [string, string] {
   const compared = `${count(j, 'move', 'moves')} compared`
   let say: string
   if (l.standingOut.length === 1) {
-    say = `Sums that need ${moveName(l.standingOut[0].skillId)} came out wrong much more often than this kid's other sums (${compared}).`
+    say = `Sums that need ${quotedMoveName(l.standingOut[0].skillId)} came out wrong much more often than this kid's other sums (${compared}).`
   } else if (l.standingOut.length > 1) {
     const names = listMoves(l.standingOut.map((m) => moveName(m.skillId)))
     say = `For ${l.standingOut.length} moves, sums that need the move came out wrong much more often than this kid's other sums: ${names} (${compared}).`
@@ -209,7 +230,9 @@ function knowsTheMoves(r: KidReport, o: WordsOptions): [string, string] {
   const biggest = l.judged
     .filter((m) => m.gap > 0)
     .slice(0, 3)
-    .map((m) => `${moveName(m.skillId)}: ${of(m.with)} right with it, ${of(m.without)} without`)
+    .map(
+      (m) => `${quotedMoveName(m.skillId)}: ${of(m.with)} right with it, ${of(m.without)} without`
+    )
     .join('; ')
   const half = (t: { judged: number; standingOut: number }) =>
     t.judged === 0 ? 'none compared' : `${t.judged} compared, ${t.standingOut} far behind`
@@ -245,9 +268,16 @@ function steady(r: KidReport, o: WordsOptions): [string, string] {
       : 'no sums'
   const half = (t: { judged: number; offDays: number }) =>
     t.judged === 0 ? 'none judged' : `${t.judged} judged, ${t.offDays} off`
+  const when =
+    l.offDaysAt.length > 0
+      ? `The off ${l.offDaysAt.length === 1 ? 'day' : 'days'}: ${l.offDaysAt
+          .map((t) => `${dayWords(t, o)} (finished ${clockWords(t, o)})`)
+          .join(', ')}. `
+      : ''
   const from =
     `The usual: ${usual}. A session is judged when it has ${STEADY_MIN_SUMS_PER_SESSION} or more sums; ` +
     'an off day is one whose share right is more than 2 in 10 below the usual. ' +
+    when +
     newerOlder(r, o, half(l.newer), half(l.older))
   return [say, from]
 }
@@ -311,6 +341,11 @@ export function focusWords(focus: Focus): string {
   }
 }
 
+/** Why the "Next session" advice is that and not more, or null (only a line's advice has one) */
+export function focusWhy(focus: Focus): string | null {
+  return focus.kind === 'line' ? LINE_ADVICE[focus.line].why : null
+}
+
 /** The focus move's card, or null (no move is the focus, or it has no card) */
 export function focusCard(focus: Focus): MoveCard | null {
   return focus.kind === 'move' ? moveCard(focus.move.skillId) : null
@@ -368,7 +403,10 @@ export function kidReportWords(report: KidReport, options: WordsOptions = UTC): 
   for (const [id, [say]] of lines) {
     out.push(`${LINE_NAMES[id]}: ${STATE_WORDS[report[id].state]}. ${say}`)
   }
-  out.push('', `Next session: ${focusWords(report.focus)}`, '', 'Where this comes from')
+  out.push('', `Next session: ${focusWords(report.focus)}`)
+  const why = focusWhy(report.focus)
+  if (why) out.push(`Why this and not more: ${why}`)
+  out.push('', 'Where this comes from')
   const unread =
     report.unreadableSessions > 0
       ? ` ${count(report.unreadableSessions, 'session could not be read and is', 'sessions could not be read and are')} left out.`

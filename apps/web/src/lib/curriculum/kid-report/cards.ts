@@ -5,10 +5,8 @@
  * try, the abacus value after each step with a caption per step, what is
  * happening (for the grown-up) and the short thing to say to the kid.
  *
- * A card's sum needs exactly its move, by the app's own skill analysis, and
- * its values are the app's own instruction steps for that sum; the travelling
- * carry and borrow also need one easier move by that analysis
- * (`__tests__/cards.test.ts` checks both).
+ * Each card is checked against the app's own analysis and instruction steps
+ * (`__tests__/cards.test.ts` says exactly what is checked).
  *
  * Pure data and the few helpers that write it; no picture (a page draws the
  * values with the app's static abacus).

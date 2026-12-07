@@ -12,14 +12,24 @@ import { MOVE_CARDS, MOVE_FAMILIES, type MoveCard, moveCard, sumWords } from '..
 import { focusWords, LINE_ADVICE, moveName } from '../words'
 
 const TRAVELLING = 'Carries and borrows that travel'
+/** The plain moves: beads on or off with nothing in the way */
+const PLAIN = MOVE_FAMILIES[0].skillIds
+/** The five and ten families, whose last step is on the ones rod alone */
+const INNER_FAMILIES = [1, 2, 3, 4]
 
 const familyIndex = (skillId: string) =>
   MOVE_FAMILIES.findIndex((f) => f.skillIds.includes(skillId))
 
 /**
- * What is wrong with a card, by the app's own analysis: its sum must need its
- * move and nothing else (a travelling card: only easier moves besides), and
- * its values must be the app's own instruction steps for that sum
+ * What is wrong with a card, by the app's own analysis:
+ * - its sum must need its move and nothing else; a travelling card, its move
+ *   and exactly the ten move for the same number (99 + 1 needs adding 1 with
+ *   ten on; 100 − 1 taking away 1 with ten off);
+ * - its values must be the app's own instruction steps for that sum;
+ * - a five or ten card's last step, on the ones rod alone (the "M off", "M
+ *   on" or small-bead part), must need only plain moves. The whole sum's
+ *   analysis cannot see a five-bead move hidden there: 7 + 6 reads as only
+ *   adding 6 with ten on, yet its "4 off" from 7 needs the five bead.
  */
 function cardProblems(card: MoveCard): string[] {
   const problems: string[] = []
@@ -30,12 +40,24 @@ function cardProblems(card: MoveCard): string[] {
   if (card.family !== TRAVELLING) {
     if (others.length > 0) problems.push(`${card.sum} also needs ${others.join(', ')}`)
   } else {
-    const own = familyIndex(card.skillId)
-    const harder = others.filter((s) => {
-      const i = familyIndex(s)
-      return i < 0 || i >= own
-    })
-    if (harder.length > 0) problems.push(`${card.sum} also needs ${harder.join(', ')}`)
+    const tens = MOVE_FAMILIES[card.term > 0 ? 3 : 4].skillIds
+    const partner = tens.find((id) => MOVE_CARDS[id].term === card.term)
+    if (JSON.stringify(others) !== JSON.stringify(partner ? [partner] : [])) {
+      problems.push(`${card.sum} needs ${others.join(', ') || 'nothing'} besides, not ${partner}`)
+    }
+  }
+  if (INNER_FAMILIES.includes(familyIndex(card.skillId))) {
+    const from = card.values[card.values.length - 2]
+    const step = card.values[card.values.length - 1] - from
+    const rod = from % 10
+    const inner = analyzeStepSkills(rod, step, rod + step)
+    if (Math.abs(step) > 9 || rod + step < 0 || rod + step > 9) {
+      problems.push(`${card.sum}: last step ${step} leaves the ones rod`)
+    } else if (inner.length === 0 || inner.some((s) => !PLAIN.includes(s))) {
+      problems.push(
+        `${card.sum}: its last step, ${rod} to ${rod + step}, needs ${inner.join(', ')}`
+      )
+    }
   }
   const steps = generateUnifiedInstructionSequence(card.start, end).steps.map(
     (s) => s.expectedValue
@@ -68,6 +90,40 @@ describe('every card is true', () => {
     expect(cardProblems(wrongSteps).join('; ')).toMatch(/steps/)
     const wrongMove: MoveCard = { ...right, skillId: 'tenComplements.7=10-3' }
     expect(cardProblems(wrongMove).join('; ')).toMatch(/does not need/)
+  })
+
+  it('a wrong card fails: a five-bead move hidden in the last step (7 + 6, 12 − 6)', () => {
+    // The app's own steps for each sum, so only the hidden move is wrong
+    const seven: MoveCard = {
+      ...MOVE_CARDS['tenComplements.6=10-4'],
+      start: 7,
+      sum: '7 + 6',
+      values: [7, 17, 13],
+    }
+    expect(analyzeStepSkills(7, 6, 13)).toEqual(['tenComplements.6=10-4'])
+    expect(cardProblems(seven)).toEqual([
+      '7 + 6: its last step, 7 to 3, needs fiveComplementsSub.-4=-5+1',
+    ])
+    const twelve: MoveCard = {
+      ...MOVE_CARDS['tenComplementsSub.-6=+4-10'],
+      start: 12,
+      sum: '12 − 6',
+      values: [12, 2, 6],
+    }
+    expect(cardProblems(twelve).join('; ')).toMatch(
+      /its last step, 2 to 6, needs fiveComplements\./
+    )
+  })
+
+  it('a travelling card fails with any move besides its own ten move', () => {
+    const carry = MOVE_CARDS['advanced.cascadingCarry']
+    // 91 + 19 needs two ten moves besides the carry; the app's own steps, so only that is wrong
+    const values = [
+      91,
+      ...generateUnifiedInstructionSequence(91, 110).steps.map((x) => x.expectedValue),
+    ]
+    const wrong: MoveCard = { ...carry, start: 91, term: 19, sum: '91 + 19', values }
+    expect(cardProblems(wrong).join('; ')).toMatch(/besides/)
   })
 })
 
@@ -138,8 +194,8 @@ describe('moveName and the Next session words', () => {
   })
 })
 
-describe('no one is named', () => {
-  it('every capitalised word in the cards and the advice is an ordinary word', () => {
+describe('the card and advice text', () => {
+  it('has no capitalised word outside this list, so a name added to it fails here', () => {
     const ordinary = new Set(
       "A Adding Ask Asking Beads Both Can't Carries Don't Empty Five Flash Full Go It Leave Look More No Not Nothing Play Push Shown Sit So Speed Take Taking Ten The There This".split(
         ' '
