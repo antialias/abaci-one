@@ -345,16 +345,16 @@ export function PracticeHelpOverlay({
   // Handle target reached - show celebration then notify
   // One timer at a time (A55): while one is pending, reaching the target
   // again starts none (the first report keeps main's moment); a changed
-  // callback starts none either, the pending timer calls the latest one
-  const onTargetReachedRef = useRef(onTargetReached)
-  onTargetReachedRef.current = onTargetReached
+  // callback starts none either. The timer calls the callback it captured
+  // when it started, bound to its number, never a newer one
   useEffect(() => {
     if (!isAtTarget || celebrationTimerRef.current) return
+    const report = onTargetReached
     celebrationTimerRef.current = setTimeout(() => {
       celebrationTimerRef.current = null
-      onTargetReachedRef.current?.()
+      report?.()
     }, timing.celebrationDurationMs)
-  }, [isAtTarget, timing])
+  }, [isAtTarget, timing, onTargetReached])
 
   // Handle abacus value change
   const handleValueChange = useCallback(

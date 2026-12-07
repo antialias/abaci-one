@@ -473,4 +473,32 @@ describe('the help overlay names its number (A55 review)', () => {
     expect(reached[0]).not.toHaveBeenCalled()
     page.unmount()
   })
+
+  // An update that is not an input event (a timer, a socket message) can
+  // commit help's new number, and with it a callback bound to that number,
+  // before the old number's timer is cleared by the effect that follows the
+  // commit. Drawn here as that gap: the callback rebound, the timer pending
+  it('a celebration pending for number 1 reports to number 1 even when the callback is rebound to number 2 before its cleanup', async () => {
+    const reached = { 1: vi.fn(), 2: vi.fn() }
+    const draw = (bound: 1 | 2) => (
+      <PracticeHelpOverlay
+        currentValue={3}
+        targetValue={8}
+        columns={1}
+        termIndex={1}
+        onTargetReached={reached[bound]}
+        debugTiming={false}
+      />
+    )
+    const page = render(draw(1))
+    await tick(100)
+    await tap(0, 'heaven')
+    expect(helpBeads()).toBe(8)
+    await tick(100)
+    page.rerender(draw(2))
+    await tick(3000)
+    expect(reached[2]).not.toHaveBeenCalled()
+    expect(reached[1]).toHaveBeenCalled()
+    page.unmount()
+  })
 })

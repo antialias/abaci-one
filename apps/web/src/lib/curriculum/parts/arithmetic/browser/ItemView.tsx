@@ -422,7 +422,11 @@ export function ArithmeticItemView({
   // The number help is on, as last drawn (A55): a report that arrives later
   // is checked against it, never against the closure it was made in
   const helpOn = useRef<typeof helpContext>(null)
-  helpOn.current = phase.phase === 'helpMode' ? helpContext : null
+  const helpOnNow = phase.phase === 'helpMode' ? helpContext : null
+  // Set in a layout effect: it only ever holds a committed number
+  useLayoutEffect(() => {
+    helpOn.current = helpOnNow
+  }, [helpOnNow])
   // The celebration's steps, so a new help (or leaving) cancels them: the
   // target is reported twice (the abacus at once, the overlay after its
   // celebration), and a late step must never close the next help
@@ -678,7 +682,7 @@ export function ArithmeticItemView({
   // longer on, it does nothing (its timers are cancelled at the move anyway)
   const handleTargetReached = useCallback(
     (termIndex: number) => {
-      // The number help is on now, from the last state drawn, not this closure
+      // The number help is on now, from the last committed state, not this closure
       const on = helpOn.current
       if (!on || on.termIndex !== termIndex) return
       // Once per help: the second report of the same target is not a second celebration
