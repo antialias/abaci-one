@@ -429,7 +429,8 @@ async function answerFlash(page: Page, right: boolean, last = false) {
 async function throughToFlash(
   page: Page,
   request: APIRequestContext,
-  playerId: string
+  playerId: string,
+  { touch = false }: { touch?: boolean } = {}
 ): Promise<{ sessionId: string; plan: Plan }> {
   const created = await request.post('/api/debug/practice-session', {
     data: { preset: 'flash-no-game', playerId },
@@ -440,7 +441,8 @@ async function throughToFlash(
   await page.goto(redirectUrl)
   await page.waitForLoadState('networkidle')
   for (let i = 0; i < (plan.parts[0].slots?.length ?? 0); i++) {
-    await answerArithmetic(page, request, playerId, sessionId)
+    // On a touch device the pad's keys answer, so the pad stays showing (a key would put it away)
+    await answerArithmetic(page, request, playerId, sessionId, { touch })
   }
   const transition = page.locator('[data-component="part-transition-screen"]')
   await expect(transition).toBeVisible({ timeout: 15000 })
@@ -480,24 +482,69 @@ async function giveUpLayout(page: Page) {
       ),
       again: rect(document.querySelector('[data-action="flash-again"]')),
       card: rect(document.querySelector('[data-section="problem-area"]')),
+      pad: rect(
+        Array.from(document.querySelectorAll('[data-component="answer-pad"]')).find((el) =>
+          el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+        ) ?? null
+      ),
+      nav: rect(document.querySelector('[data-component="practice-sub-nav"]')),
+      // What a tap at the button's middle reaches: the button, unless something covers it
+      reached: (() => {
+        const r = button?.getBoundingClientRect()
+        const at = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null
+        return !!(at && button?.contains(at))
+      })(),
     }
   })
 }
 
-/** The character beside the answer, never over it, wholly inside the card */
-async function expectGiveUpFits(page: Page) {
+type Rect = { left: number; right: number; top: number; bottom: number }
+const meets = (a: Rect, b: Rect) =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+
+/**
+ * The character beside the answer, never over it, wholly inside the card;
+ * with the answer pad showing (a touch device, as the kids'), nothing of it
+ * over the pad or the top bar and nothing over it. Returns the answer box,
+ * so a caller can check it never moves
+ */
+async function expectGiveUpFits(page: Page): Promise<Rect> {
   const at = await giveUpLayout(page)
-  expect(at.body && at.drawn && at.answer && at.card, JSON.stringify(at)).toBeTruthy()
+  const said = JSON.stringify(at)
+  expect(at.body && at.drawn && at.answer && at.card, said).toBeTruthy()
   // Mirrored to Watch again: the answer's right, the same height
   expect(at.body!.left).toBeGreaterThan(at.answer!.right)
-  expect(at.drawn!.left, JSON.stringify(at)).toBeGreaterThanOrEqual(at.answer!.right)
-  expect(at.drawn!.right, JSON.stringify(at)).toBeLessThanOrEqual(at.card!.right)
+  expect(at.drawn!.left, said).toBeGreaterThanOrEqual(at.answer!.right)
+  expect(at.drawn!.right, said).toBeLessThanOrEqual(at.card!.right)
+  expect(at.drawn!.top, said).toBeGreaterThanOrEqual(at.card!.top)
+  expect(at.drawn!.bottom, said).toBeLessThanOrEqual(at.card!.bottom)
   expect(at.body!.right - at.body!.left).toBeGreaterThanOrEqual(48)
   if (at.again) {
     const middle = (r: { top: number; bottom: number }) => (r.top + r.bottom) / 2
     expect(Math.abs(middle(at.again) - middle(at.body!))).toBeLessThan(1)
   }
+  // The pad shows, and nothing meets it or the top bar; nothing covers the button
+  expect(at.pad, said).toBeTruthy()
+  expect(meets(at.drawn!, at.pad!), said).toBe(false)
+  expect(meets(at.answer!, at.pad!), said).toBe(false)
+  if (at.nav) expect(meets(at.drawn!, at.nav), said).toBe(false)
+  expect(at.reached, said).toBe(true)
+  return at.answer!
 }
+
+/** The answer box where it was: it never moves for the character */
+function expectSameBox(now: Rect, before: Rect) {
+  for (const side of ['left', 'right', 'top', 'bottom'] as const) {
+    expect(
+      Math.abs(now[side] - before[side]),
+      `${side}: ${JSON.stringify({ now, before })}`
+    ).toBeLessThan(0.5)
+  }
+}
+
+/** A key on the answer pad, tapped */
+const padKey = (page: Page, key: string) =>
+  page.locator(`[data-component="answer-pad"] [data-key="${key}"]:visible`).first()
 
 test.describe('Flash in a session (K8)', () => {
   test.describe.configure({ mode: 'serial' })
@@ -1026,6 +1073,8 @@ test.describe('Flash in a session (K8)', () => {
   // The give-up (A48), for a kid of its own with no Flash history: its
   // first Flash part starts at the preset's hand change
   test.describe('give up (A48)', () => {
+    // A touch device, as the kids' phones and tablets: the answer pad shows
+    test.use({ hasTouch: true, isMobile: true })
     let giveUpKid = ''
     test.beforeAll(async ({ request }) => {
       test.setTimeout(300_000)
@@ -1041,7 +1090,7 @@ test.describe('Flash in a session (K8)', () => {
       request,
     }) => {
       await page.setViewportSize({ width: 390, height: 844 })
-      const { sessionId } = await throughToFlash(page, request, giveUpKid)
+      const { sessionId } = await throughToFlash(page, request, giveUpKid, { touch: true })
       const session = page.locator(
         '[data-component="active-session"][data-presentation="flash_anzan"]'
       )
@@ -1060,14 +1109,19 @@ test.describe('Flash in a session (K8)', () => {
       await expect(session.locator('[data-action="flash-again"]')).toBeVisible()
       await expect(giveUp).toHaveAttribute('data-pose', 'shrug')
       await expect(giveUp).toHaveAttribute('aria-label', 'I give up')
+      const box = await expectGiveUpFits(page)
+      // Left alone, it shrugs bigger once on the stall cue: still clear of all of it
+      await expect(giveUp).toHaveAttribute('data-pose', 'bigger', { timeout: 60_000 })
       await expectGiveUpFits(page)
+      await expect(giveUp).toHaveAttribute('data-pose', 'shrug', { timeout: 5000 })
       const value = await session
         .locator('[data-element="problem-container"]')
         .getAttribute('data-correct-answer')
 
       // The tap: hands up at once, the total in the box with no verdict's colour
-      await giveUp.click()
+      await giveUp.tap()
       await expect(giveUp).toHaveAttribute('data-pose', 'up')
+      expectSameBox(await expectGiveUpFits(page), box)
       await expect(answer).toHaveText(String(value))
       await expect(answer).toHaveAttribute('data-verdict', 'none')
       await expect(session).toHaveAttribute('data-gave-up', 'true')
@@ -1075,7 +1129,7 @@ test.describe('Flash in a session (K8)', () => {
       await expect(session.locator('[data-verdict="incorrect"]')).toHaveCount(0)
       // Then it looks at the total
       await expect(giveUp).toHaveAttribute('data-pose', 'look', { timeout: 2000 })
-      await expectGiveUpFits(page)
+      expectSameBox(await expectGiveUpFits(page), box)
 
       // The next item is the server's, one number fewer (a miss), at the shrug
       await expect(session).toHaveAttribute('data-dials', '2/1000/3', { timeout: 15000 })
@@ -1086,12 +1140,9 @@ test.describe('Flash in a session (K8)', () => {
         (await session
           .locator('[data-element="problem-container"]')
           .getAttribute('data-correct-answer')) ?? ''
-      await expect(async () => {
-        if (((await answer.textContent()) ?? '').trim() === '') await page.keyboard.press(second[0])
-        await expect(answer).toHaveText(second[0], { timeout: 1000 })
-      }).toPass({ timeout: 10000 })
-      for (const digit of second.slice(1)) await page.keyboard.press(digit)
-      await page.keyboard.press('Enter')
+      for (const digit of second) await padKey(page, digit).tap()
+      await expect(answer).toHaveText(second)
+      await padKey(page, 'submit').tap()
 
       // No retry round brings the given-up problem back: the session ends
       await expect(page.locator('[data-component="practice-summary-page"]')).toBeVisible({
@@ -1108,22 +1159,21 @@ test.describe('Flash in a session (K8)', () => {
       ])
     })
 
-    test('give up (A48): ✓ with nothing typed plays it again, then gives up; it fits at 360 and 1180', async ({
+    test('give up (A48): ✓ with nothing typed plays it again, then gives up; it fits at 360x740, 1180x820 and 820x1180', async ({
       page,
       request,
     }) => {
       await page.setViewportSize({ width: 360, height: 740 })
-      const { sessionId } = await throughToFlash(page, request, giveUpKid)
+      const { sessionId } = await throughToFlash(page, request, giveUpKid, { touch: true })
       const session = page.locator(
         '[data-component="active-session"][data-presentation="flash_anzan"]'
       )
       const giveUp = session.locator('[data-action="give-up"]')
-      // ✓ is Enter here: a desktop browser has no touch, so its pad is put away
-      // (the pad's own ✓ takes the same path: FlashGiveUp.test.tsx)
-      const check = { click: () => page.keyboard.press('Enter') }
+      // The pad's own ✓
+      const check = { click: () => padKey(page, 'submit').tap() }
       await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 30000 })
       await expect(giveUp).toBeVisible()
-      await expectGiveUpFits(page)
+      const box = await expectGiveUpFits(page)
 
       // The first empty ✓: Watch again
       await check.click()
@@ -1137,6 +1187,8 @@ test.describe('Flash in a session (K8)', () => {
       await expect(
         session.locator('[data-element="problem-container"] [data-element="flash-answer"]')
       ).toHaveAttribute('data-verdict', 'none')
+      await expect(giveUp).toHaveAttribute('data-pose', 'look', { timeout: 2000 })
+      expectSameBox(await expectGiveUpFits(page), box)
 
       // The next item at a tablet's width
       await page.setViewportSize({ width: 1180, height: 820 })
@@ -1144,6 +1196,10 @@ test.describe('Flash in a session (K8)', () => {
       await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
       await expect(giveUp).toBeVisible()
       await expectGiveUpFits(page)
+      // And held upright
+      await page.setViewportSize({ width: 820, height: 1180 })
+      await expect(giveUp).toBeVisible()
+      await expect(async () => expectGiveUpFits(page)).toPass({ timeout: 5000 })
 
       const tries = (await getPlan(request, giveUpKid, sessionId)).results.filter(
         (r) => r.partNumber === 2

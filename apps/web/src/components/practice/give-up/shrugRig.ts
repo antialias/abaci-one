@@ -83,10 +83,12 @@ export const POSE_PARAMS: Record<ShrugPose, RigParams> = {
     mouthH: 0,
     ticks: 0,
   },
-  // Higher and further out, brows high, the ticks showing
+  // Higher, the hands turned further up, brows high, the ticks showing; no
+  // wider than the shrug, so it never reaches over the answer nor past the
+  // card's edge on the narrowest phone (A48, the pad showing)
   bigger: {
-    right: arm(56.5, 19, -32, -1.5),
-    left: arm(56.5, 19, -32, -1.5),
+    right: arm(51, 17, -40, -1.5),
+    left: arm(51, 17, -40, -1.5),
     pupilX: -1.5,
     pupilY: -2.4,
     eyes: 1,

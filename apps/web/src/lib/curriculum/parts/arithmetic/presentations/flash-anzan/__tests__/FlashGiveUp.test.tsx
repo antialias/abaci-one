@@ -12,13 +12,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { UP_MS } from '@/components/practice/give-up/useShrugMoments'
+import { pressPadKey, renderWithAnswerPad } from '@/components/practice/input/__tests__/testPad'
 import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { ActiveRedo } from '@/components/practice/session/types'
-import { UP_MS } from '@/components/practice/give-up/useShrugMoments'
 import type { SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
-import { pressPadKey, renderWithAnswerPad } from '@/components/practice/input/__tests__/testPad'
 
 vi.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
 vi.mock('@/contexts/MyAbacusContext', () => ({
