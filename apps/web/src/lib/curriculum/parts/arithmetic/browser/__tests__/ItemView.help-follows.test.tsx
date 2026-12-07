@@ -216,3 +216,140 @@ describe('the help abacus follows help moved by a key (A54)', () => {
     })
   })
 })
+
+describe('a help celebration belongs to its number (A55)', () => {
+  const answerRow = () =>
+    (document.querySelector('[data-element="answer-row"]')?.textContent ?? '').replace(/\s/g, '')
+
+  /** Help on "+ 5" (3 → 8), the beads to 8: the target met */
+  async function meetFive() {
+    pressPadKey('3')
+    await tick(2000)
+    expect(term()).toBe('1')
+    await tap(0, 'heaven')
+    expect(helpBeads()).toBe(8)
+  }
+
+  /** Help on "+ 2" (8 → 10), the beads to 10 */
+  async function meetTwo() {
+    expect(term()).toBe('2')
+    expect(helpBeads()).toBe(8)
+    await tap(1, 'earth-pos-0') // 18
+    await tap(0, 'heaven') // 13
+    await tap(0, 'earth-pos-0') // 10
+    expect(helpBeads()).toBe(10)
+  }
+
+  for (const gap of [100, 500]) {
+    it(`"+ 5" met, then within ${gap} ms a key moves help to "+ 2": "+ 2" stays open, untouched; the try says [1]`, async () => {
+      const { onAnswer, phase } = renderItem([3, 5, 2])
+      await tick(0)
+      await meetFive()
+      await tick(gap)
+      typeKey('8')
+      await tick(50)
+      expect(term()).toBe('2')
+      // Long past "+ 5"'s celebration: none of it lands on "+ 2"
+      for (let ms = 0; ms < 4000; ms += 100) {
+        await tick(100)
+        expect(phase()).toBe('helpMode')
+        expect(term()).toBe('2')
+        expect(answerRow()).toBe('=')
+      }
+      expect(helpBeads()).toBe(8)
+      // The kid puts help away and answers
+      await act(async () => {
+        fireEvent.keyDown(document, { key: 'Escape' })
+      })
+      await tick(100)
+      pressPadKey('1')
+      pressPadKey('0')
+      await tick(100)
+      expect(onAnswer).toHaveBeenCalledTimes(1)
+      expect(sent(onAnswer)).toMatchObject({
+        studentAnswer: 10,
+        hadHelp: true,
+        payload: { helpedTerms: [1] },
+      })
+    })
+  }
+
+  it('the same race, then the beads meet "+ 2" too: [1, 2]', async () => {
+    const { onAnswer, phase } = renderItem([3, 5, 2])
+    await tick(0)
+    await meetFive()
+    await tick(100)
+    typeKey('8')
+    await tick(50)
+    await meetTwo()
+    await tick(4000)
+    expect(phase()).not.toBe('helpMode')
+    pressPadKey('1')
+    pressPadKey('0')
+    await tick(100)
+    expect(sent(onAnswer)).toMatchObject({
+      studentAnswer: 10,
+      hadHelp: true,
+      payload: { helpedTerms: [1, 2] },
+    })
+  })
+
+  it('pin (passes before and after A55): uninterrupted help on "+ 5" celebrates, closes and records as before', async () => {
+    const { onAnswer, phase } = renderItem([3, 5, 2])
+    await tick(0)
+    await meetFive()
+    // What the screen shows, sampled every 50 ms, each change with its time
+    // after the beads met 8: as on main before A55
+    const seen: string[] = []
+    let last = ''
+    for (let ms = 0; ms <= 4000; ms += 50) {
+      const abacus = document.querySelector('[data-component="help-abacus"]') ? 'abacus' : '-'
+      const now = `${phase()}|${term()}|${answerRow()}|${abacus}`
+      if (now !== last) seen.push(`${ms}:${now}`)
+      last = now
+      await tick(50)
+    }
+    expect(seen).toEqual([
+      '0:helpMode|1|=|abacus',
+      '800:helpMode|1|=8|abacus',
+      '1400:helpMode|undefined|=8|-',
+      '2700:inputting|undefined|=|-',
+    ])
+    pressPadKey('1')
+    pressPadKey('0')
+    await tick(100)
+    expect(sent(onAnswer)).toMatchObject({
+      studentAnswer: 10,
+      hadHelp: true,
+      incorrectAttempts: 0,
+      usedOnScreenAbacus: false,
+      payload: { helpedTerms: [1] },
+    })
+  })
+
+  it('help closed inside the delay: nothing lands later (as before), and "+ 5" is recorded, its beads having met 8 (new in A55)', async () => {
+    const { onAnswer, phase } = renderItem([3, 5, 2])
+    await tick(0)
+    await meetFive()
+    await tick(100)
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'Escape' })
+    })
+    await tick(50)
+    expect(phase()).not.toBe('helpMode')
+    pressPadKey('1')
+    for (let ms = 0; ms < 4000; ms += 100) {
+      await tick(100)
+      expect(phase()).not.toBe('helpMode')
+      expect(answerRow()).toBe('=1')
+    }
+    pressPadKey('0')
+    await tick(100)
+    // The beads met 8 before help closed: "+ 5" was helped
+    expect(sent(onAnswer)).toMatchObject({
+      studentAnswer: 10,
+      hadHelp: true,
+      payload: { helpedTerms: [1] },
+    })
+  })
+})

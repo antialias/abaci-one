@@ -114,6 +114,17 @@ export function HelpAbacus({
     [onValueChange, targetValue]
   )
 
+  // The exit's timers, cleared on unmount: a help abacus put away (help
+  // moved to another number, closed, the problem changed) reports nothing (A55)
+  const exitTimers = useRef<ReturnType<typeof setTimeout>[]>([])
+  useEffect(
+    () => () => {
+      for (const t of exitTimers.current) clearTimeout(t)
+      exitTimers.current = []
+    },
+    []
+  )
+
   // Handle value change complete (called after animations settle)
   const handleValueChangeComplete = useCallback(
     (newValue: number | bigint) => {
@@ -121,13 +132,17 @@ export function HelpAbacus({
       // Only trigger dismissal after animation completes
       if (numValue === targetValue) {
         // Wait a moment to let user see the completed state, then start exit animation
-        setTimeout(() => {
-          setVisibilityState('exiting')
-          // After exit animation completes, notify parent
+        exitTimers.current.push(
           setTimeout(() => {
-            onTargetReached?.()
-          }, 300) // Match CSS transition duration
-        }, 600) // Delay before starting exit
+            setVisibilityState('exiting')
+            // After exit animation completes, notify parent
+            exitTimers.current.push(
+              setTimeout(() => {
+                onTargetReached?.()
+              }, 300) // Match CSS transition duration
+            )
+          }, 600) // Delay before starting exit
+        )
       }
     },
     [targetValue, onTargetReached]

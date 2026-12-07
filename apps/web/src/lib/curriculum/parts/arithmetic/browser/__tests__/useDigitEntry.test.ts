@@ -1505,7 +1505,7 @@ describe('useInteractionPhase', () => {
         result.current.enterHelpMode(1)
       })
       act(() => {
-        result.current.showHelpTarget('42') // help's target: the running total 42
+        result.current.showHelpTarget('42', 1) // help's target: the running total 42
       })
       act(() => {
         result.current.clearAnswer()
@@ -1527,7 +1527,7 @@ describe('useInteractionPhase', () => {
         result.current.enterHelpMode(1)
       })
       act(() => {
-        result.current.showHelpTarget('42')
+        result.current.showHelpTarget('42', 1)
       })
       backspace(result) // the box held the target, not the kid's keys
       act(() => {
@@ -1551,14 +1551,14 @@ describe('useInteractionPhase', () => {
         result.current.enterHelpMode(2)
       })
       act(() => {
-        result.current.showHelpTarget('52')
+        result.current.showHelpTarget('52', 2)
       })
       act(() => {
         result.current.enterHelpMode(1)
       })
       expect(result.current.attempt?.helpedTerms).toEqual([2]) // opened only: not yet
       act(() => {
-        result.current.showHelpTarget('42')
+        result.current.showHelpTarget('42', 1)
       })
       expect(result.current.attempt?.helpedTerms).toEqual([1, 2])
       next(result, 1, 0)

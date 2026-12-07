@@ -31,8 +31,13 @@ export interface PracticeHelpOverlayProps {
   targetValue: number
   /** Number of columns in the abacus */
   columns?: number
-  /** Called when kid reaches the target value */
+  /** Called when kid reaches the target value, after the celebration */
   onTargetReached?: () => void
+  /**
+   * Called the moment the beads meet the target (A55), before any
+   * celebration: the fact of help reaching it, recorded when it happens
+   */
+  onTargetMet?: () => void
   /** Called when abacus value changes */
   onValueChange?: (value: number) => void
   /** Called when user dismisses the help abacus */
@@ -78,6 +83,7 @@ export function PracticeHelpOverlay({
   targetValue,
   columns = 3,
   onTargetReached,
+  onTargetMet,
   onValueChange,
   onDismiss,
   debugTiming,
@@ -317,6 +323,15 @@ export function PracticeHelpOverlay({
     }
   }, [timing])
 
+  // The celebration belongs to the number it started for (A55): when help
+  // moves to another number (a new start) its timer goes with it
+  useEffect(
+    () => () => {
+      if (celebrationTimerRef.current) clearTimeout(celebrationTimerRef.current)
+    },
+    [start]
+  )
+
   // Handle target reached - show celebration then notify
   useEffect(() => {
     if (isAtTarget) {
@@ -331,8 +346,9 @@ export function PracticeHelpOverlay({
     (newValue: number) => {
       setAbacusValue(newValue)
       onValueChange?.(newValue)
+      if (newValue === targetValue) onTargetMet?.()
     },
-    [onValueChange]
+    [onValueChange, onTargetMet, targetValue]
   )
 
   // Handle bead highlights change from HelpAbacus
