@@ -9,7 +9,9 @@
  * and draws its cells. The server's next problem is the same after a reload
  * and in a second tab, and the bar's dots never change count. And a Flash
  * part reached through a part transition starts its first flash only once
- * the kid can see it.
+ * the kid can see it. The verdict shows before the server's reply (review
+ * F7: the reply is held by a route handler until the verdict is on screen),
+ * and each try says the dials the screen showed (review F2).
  *
  * Turns `practice_kinds.flash_anzan` on for the run and puts it back after (off
  * when it had no row: none is left enabled).
@@ -52,6 +54,7 @@ interface Result {
     presentation?: string
     level?: number
     flash?: Dials
+    dialsShown?: Dials
     pacing?: { perTermMs: number }
     termsRevealedAtMs?: number[]
     replays?: number
@@ -402,8 +405,36 @@ test.describe('Flash in a session (K8)', () => {
     )
     await page.locator('[data-action="continue-abacus-notice"]').click()
 
-    // Item 1 wrong, item 2 right, then item 1 again in the retry round
+    // Item 1 wrong, item 2 right, then item 1 again in the retry round.
+    // Item 1's reply is held until its verdict is on screen (F7): the
+    // feedback shows at once, only the move to the next problem waits
+    let release: () => void = () => {}
+    const released = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let held = 0
+    // The held write, sent on once released; awaited before the route goes
+    let forwarded: Promise<void> = Promise.resolve()
+    const tryRoute = `**/api/curriculum/${playerId}/sessions/plans/${sessionId}`
+    await page.route(tryRoute, (route) => {
+      const body = route.request().postData() ?? ''
+      if (route.request().method() === 'PATCH' && body.includes('"record_try"') && held === 0) {
+        held++
+        forwarded = released.then(() => route.continue())
+        return forwarded
+      }
+      return route.continue()
+    })
     const first = await answerFlash(page, false)
+    // The verdict is on screen, the reply still held, the item not moved on
+    expect(held).toBe(1)
+    const shownItem = page.locator(
+      '[data-component="active-session"][data-presentation="flash_anzan"] [data-element="problem-container"]'
+    )
+    await expect(shownItem.first()).toHaveAttribute('data-correct-answer', String(first.value))
+    release()
+    await forwarded
+    await page.unroute(tryRoute)
     const second = await answerFlash(page, true)
     await expect(page.locator('[data-element="retry-indicator"]')).toBeVisible({
       timeout: 15000,
@@ -452,6 +483,8 @@ test.describe('Flash in a session (K8)', () => {
       expect(t.payload?.level).toBeUndefined()
       expect(t.payload?.termsRevealedAtMs).toHaveLength(t.problem.terms.length)
       expect(t.isCorrect).toBe(t.studentAnswer === t.problem.answer)
+      // The screen said the dials it showed: the answered slot's (F2)
+      expect(t.payload?.dialsShown).toEqual(t.payload?.flash)
     }
     expect(tries.map((t) => t.payload?.flash?.numbers)).toEqual([3, 2, 3])
     expect(tries.map((t) => [t.kind, t.isCorrect])).toEqual([

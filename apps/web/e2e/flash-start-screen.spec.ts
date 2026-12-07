@@ -4,9 +4,12 @@
  * FIND THE LEVEL with its switch, the tinted box, LEVEL and three stepper
  * rows (NUMBERS, SECONDS EACH, SUMS LIKE), in that order; on a first Flash
  * the switch is on with the first-Flash words. For a kid whose level was
- * found yesterday the switch is off with the "Found on" line; a stepper tap
- * turns it on with the hand words, the save keeps it, and a reload shows the
- * same.
+ * found yesterday the switch is off with the "Found on" line, its day in the
+ * browser's own time zone (review F5); a stepper tap turns it on with the
+ * hand words, the save keeps it, and a reload shows the same. No grey
+ * why-line while no stepper is stopped by a step not offered (review F6).
+ * Every seeded kid is renamed Robin, a made-up name, so the words read as a
+ * family's will.
  *
  * Turns `practice_kinds.flash_anzan` on for the run and puts it back after.
  *
@@ -183,6 +186,13 @@ async function addFoundSession(
   return at
 }
 
+/** The seeded kid renamed Robin (made up), as a family's kid has a short name */
+async function nameRobin(playerId: string): Promise<void> {
+  const db = createClient({ url: 'file:./data/sqlite.db' })
+  await db.execute({ sql: 'UPDATE players SET name = ? WHERE id = ?', args: ['Robin', playerId] })
+  db.close()
+}
+
 async function playerName(playerId: string): Promise<string> {
   const db = createClient({ url: 'file:./data/sqlite.db' })
   const { rows } = await db.execute({
@@ -278,6 +288,7 @@ test.describe("Flash's level on the start screen (A47)", () => {
     const playerId = await seedStudent(request, 'Advanced')
     made.push(playerId)
     await answerEverythingRight(playerId)
+    await nameRobin(playerId)
     const name = await playerName(playerId)
 
     const panel = await openFlash(page, playerId)
@@ -306,6 +317,9 @@ test.describe("Flash's level on the start screen (A47)", () => {
     await expect(rowValue(panel, 'numbers')).toHaveText('2')
     await expect(rowValue(panel, 'perTermMs')).toHaveText('2')
     await expect(rowValue(panel, 'sums')).toHaveText('3 + 5')
+    // 2 numbers with 3 + 5: no stepper is stopped by a step not offered (F6)
+    await expect(panel.locator('[data-element="dials-why"]')).toHaveCount(0)
+    expect(name).toBe('Robin')
   })
 
   test('found yesterday: off with its date; a stepper tap turns it on by hand, kept after a reload', async ({
@@ -316,15 +330,14 @@ test.describe("Flash's level on the start screen (A47)", () => {
     const playerId = await seedStudent(request, 'Advanced')
     made.push(playerId)
     await answerEverythingRight(playerId)
+    await nameRobin(playerId)
     const name = await playerName(playerId)
     const foundAt = await addFoundSession(playerId, { numbers: 4, perTermMs: 1000, sums: 3 })
-    const day = foundAt.toLocaleDateString('en-GB', {
-      day: 'numeric',
-      month: 'long',
-      timeZone: 'UTC',
-    })
 
     const panel = await openFlash(page, playerId)
+    // The day as the browser's own zone has it (F5)
+    const timeZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
+    const day = foundAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone })
     const switchOf = panel.locator('[data-action="finding-switch"]')
     await expect(switchOf).toHaveAttribute('data-state', 'unchecked')
     await expect(panel.locator('[data-element="finding-line"]')).toHaveText(
@@ -356,6 +369,7 @@ test.describe("Flash's level on the start screen (A47)", () => {
       const playerId = await seedStudent(request, 'Advanced')
       made.push(playerId)
       await answerEverythingRight(playerId)
+      await nameRobin(playerId)
       const open = async () => {
         const context = await browser.newContext({
           ...(width < 600 ? devices['iPhone 13'] : {}),
@@ -397,6 +411,7 @@ test.describe("Flash's level on the start screen (A47)", () => {
       const found = await seedStudent(request, 'Advanced')
       made.push(found)
       await answerEverythingRight(found)
+      await nameRobin(found)
       await addFoundSession(found, { numbers: 4, perTermMs: 1000, sums: 3 })
       const context = await browser.newContext({
         ...(width < 600 ? devices['iPhone 13'] : {}),
@@ -414,6 +429,7 @@ test.describe("Flash's level on the start screen (A47)", () => {
       const darkKid = await seedStudent(request, 'Advanced')
       made.push(darkKid)
       await answerEverythingRight(darkKid)
+      await nameRobin(darkKid)
       const darkContext = await browser.newContext({
         ...(width < 600 ? devices['iPhone 13'] : {}),
         viewport: { width, height: width < 600 ? 844 : 820 },
