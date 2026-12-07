@@ -171,6 +171,47 @@ async function answerEverythingRight(playerId: string) {
   db.close()
 }
 
+/**
+ * The kid's sessions left unfinished, removed as an adult removes one
+ * (`deleted`, its status kept for a restore): an unfinished session's Flash
+ * tries move the next start (A49), and the next tests start from none
+ */
+async function forgetUnfinished(playerId: string): Promise<void> {
+  const db = createClient({ url: 'file:./data/sqlite.db' })
+  await db.execute({
+    sql: `UPDATE session_plans SET status_before_deletion = status, status = 'deleted', deleted_at = ?
+      WHERE player_id = ? AND status IN ('abandoned', 'in_progress')`,
+    args: [Math.floor(Date.now() / 1000), playerId],
+  })
+  db.close()
+}
+
+/** The start screen open, Flash in the plan and its panel open (as flash-start-screen's) */
+async function openFlashPanel(page: Page, playerId: string) {
+  await page.goto(`/practice/${playerId}/dashboard?startPractice=true`)
+  await page.waitForLoadState('networkidle')
+  await expect(page.locator('[data-component="start-practice-modal"]')).toBeVisible({
+    timeout: 15000,
+  })
+  const expand = page.locator('[data-action="expand-config"]')
+  if (await expand.isVisible()) await expand.click()
+  await expect(page.locator('[data-section="config-expanded"]')).toHaveCSS('opacity', '1', {
+    timeout: 5000,
+  })
+  const FLASH = 'arithmetic:flash_anzan'
+  const tile = page.locator(`[data-element="part-tile"][data-part="${FLASH}"]`)
+  if ((await tile.count()) === 0) {
+    await page.locator('[data-action="add-part"]').click()
+    await page
+      .locator(`[data-element="add-row"][data-part="${FLASH}"] [data-action="add-kind"]`)
+      .click()
+  }
+  await tile.locator('[data-action="select-part"]').click()
+  const panel = page.locator(`[data-element="part-panel"][data-part="${FLASH}"]`)
+  await expect(panel.locator('[data-element="dials-panel"]')).toBeVisible()
+  return panel
+}
+
 /** The seeded kid renamed Robin (made up), as a family's kid has a short name */
 async function nameRobin(playerId: string): Promise<void> {
   const db = createClient({ url: 'file:./data/sqlite.db' })
@@ -630,12 +671,71 @@ test.describe('Flash in a session (K8)', () => {
     expect(await shownAnswer(other)).toBe(next)
     await other.close()
 
-    // Left unfinished: abandoned, so the next tests start from no Flash history
+    // Left unfinished, still finding the level: abandoned (the next test reads it)
     const abandoned = await request.patch(
       `/api/curriculum/${playerId}/sessions/plans/${sessionId}`,
       { data: { action: 'abandon' } }
     )
     expect(abandoned.ok(), await abandoned.text()).toBeTruthy()
+  })
+
+  // A49: the session the last test left unfinished, one miss at 3 numbers
+  // and still finding, moves where Flash starts next time
+  test('left unfinished while finding (A49): the start screen says still finding, and the next Flash starts where it stopped', async ({
+    page,
+    request,
+  }) => {
+    const STOPPED = { numbers: 2, perTermMs: 1000, sums: 3 }
+    const panel = await openFlashPanel(page, playerId)
+    await expect(panel.locator('[data-action="finding-switch"]')).toHaveAttribute(
+      'data-state',
+      'checked'
+    )
+    await expect(panel.locator('[data-element="finding-text"]')).toHaveText(
+      'Still finding the level from last time.'
+    )
+    const value = (dial: string) =>
+      panel.locator(`[data-element="dial-row"][data-dial="${dial}"] [data-element="dial-value"]`)
+    await expect(value('numbers')).toHaveText('2')
+    await expect(value('perTermMs')).toHaveText('1')
+    await expect(value('sums')).toHaveText('23 + 50')
+
+    // The next session (the preset's hand change is older than that try):
+    // Flash carries on, its first problem at the dials the last one stopped at
+    const created = await request.post('/api/debug/practice-session', {
+      data: { preset: 'flash-no-game', playerId },
+    })
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const { sessionId, redirectUrl } = await created.json()
+    const plan = await getPlan(request, playerId, sessionId)
+    expect(plan.parts[1].flash).toMatchObject({
+      mode: 'finding',
+      reason: 'unfinished',
+      dials: STOPPED,
+    })
+    expect(plan.parts[1].slots?.[0].flash).toEqual(STOPPED)
+    await page.goto(redirectUrl)
+    await page.waitForLoadState('networkidle')
+    for (let i = 0; i < (plan.parts[0].slots?.length ?? 0); i++) {
+      await answerArithmetic(page, request, playerId, sessionId)
+    }
+    const transition = page.locator('[data-component="part-transition-screen"]')
+    await expect(transition).toBeVisible({ timeout: 15000 })
+    await expect(transition).toBeHidden({ timeout: 20000 })
+    const notice = page.locator('[data-component="abacus-notice-screen"]')
+    if (await notice.isVisible())
+      await page.locator('[data-action="continue-abacus-notice"]').click()
+    await expect(
+      page.locator('[data-component="active-session"][data-presentation="flash_anzan"]')
+    ).toHaveAttribute('data-dials', '2/1000/3', { timeout: 15000 })
+
+    // Both sessions put away, so the next tests start from no Flash history
+    const abandoned = await request.patch(
+      `/api/curriculum/${playerId}/sessions/plans/${sessionId}`,
+      { data: { action: 'abandon' } }
+    )
+    expect(abandoned.ok(), await abandoned.text()).toBeTruthy()
+    await forgetUnfinished(playerId)
   })
 
   test('abacus → break → Flash at 3 numbers with one wrong total, the next easier → summary', async ({

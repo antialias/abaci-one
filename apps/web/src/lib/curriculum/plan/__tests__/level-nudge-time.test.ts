@@ -140,7 +140,8 @@ describe("the server stamps Flash's dials and switch (A47)", () => {
     const BOUNDS = boundsOf(['basic.directAddition', 'tenComplements.9=10-1'])
     const FOUND = { numbers: 6, perTermMs: 700, sums: 3 } as const
     const foundSession = {
-      completedAt: FINISHED,
+      at: FINISHED,
+      finished: true,
       run: {
         ...everydayRunOf(FOUND, BOUNDS, { lastHarder: null, next: 'numbers', foundAt: FINISHED }),
       },
@@ -148,7 +149,9 @@ describe("the server stamps Flash's dials and switch (A47)", () => {
       gaveUp: false,
     }
     const startAfter = (before: FlashSettings, sent: FlashSettings, history = [foundSession]) => {
-      const saved = flashOf(mergePreferences(stored(flashPlan(before)), { plan: flashPlan(sent) }, SERVER_NOW))
+      const saved = flashOf(
+        mergePreferences(stored(flashPlan(before)), { plan: flashPlan(sent) }, SERVER_NOW)
+      )
       return findingOf(history, saved, BOUNDS, SERVER_NOW)
     }
 
@@ -160,7 +163,7 @@ describe("the server stamps Flash's dials and switch (A47)", () => {
     })
 
     it('the switch stored off, a three-week gap turned finding on: turned off again, it is off', () => {
-      const gapSession = { ...foundSession, completedAt: '2026-11-01T18:00:00.000Z' }
+      const gapSession = { ...foundSession, at: '2026-11-01T18:00:00.000Z' }
       const before = { finding: { on: false, at: LONG_AGO } }
       expect(startAfter(before, before, [gapSession]).reason).toBe('gap')
       const start = startAfter(before, { finding: { on: false, at: TAPPED } }, [gapSession])

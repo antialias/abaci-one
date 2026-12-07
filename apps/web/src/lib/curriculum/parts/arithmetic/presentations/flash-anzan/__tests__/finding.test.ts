@@ -32,11 +32,11 @@ function d(numbers: number, perTermMs: number, sums: number): FlashDials {
 }
 
 function session(
-  completedAt: string,
+  at: string,
   run: FlashRun | null,
   extra: Partial<FlashHistorySession> = {}
 ): FlashHistorySession {
-  return { completedAt, run, level: null, gaveUp: false, ...extra }
+  return { at, finished: true, run, level: null, gaveUp: false, ...extra }
 }
 
 const FOUND_AT = '2026-11-20T12:00:00.000Z'

@@ -29,6 +29,7 @@ function session(
 ) {
   return {
     id,
+    status: 'completed' as const,
     completedAt,
     parts: [
       { kind: 'arithmetic', partNumber: 1, type: presentation, presentation },

@@ -5,8 +5,8 @@
  * about why a dial stopped: the rules record that in the step that finds the
  * dial (`how` in `./dials`), and the card reads it. Pure, client-safe.
  *
- * - Only a completed session's parts (the next start reads only those, so
- *   the last line is true of them alone), and only a part that looked this
+ * - Only a completed session's parts (an unfinished one's next start moves
+ *   too, A49, but its report gets no new words), and only a part that looked this
  *   session: its run still finding, or everyday with `foundBy` (set only on
  *   the part where finding ended). A run whose shape is not one the rules
  *   store has no card.
@@ -285,9 +285,8 @@ export function flashFindingSummaryOf(
 
 /**
  * Every Flash part's summary in a plan, in part order, for a completed
- * session only: an abandoned or running one has none (the next start reads
- * completed sessions alone, so "it carries on next time" and "moves a step
- * at a time by itself" would not be true of it)
+ * session only: an abandoned or running one has none (A49: its Flash tries
+ * do move the next start, but no screen gains words for it)
  */
 export function flashFindingSummariesOf(
   plan: Pick<SessionPlan, 'status' | 'parts' | 'results'>

@@ -225,7 +225,9 @@ describe('the next start reads it from the stored tries (A47 §4)', () => {
     } as SlotResult
   }
   const historyOf = (part: SessionPart, results: SlotResult[]) =>
-    flashHistoryOf([{ id: 's1', completedAt: new Date(AT), parts: [part], results }])
+    flashHistoryOf([
+      { id: 's1', status: 'completed', completedAt: new Date(AT), parts: [part], results },
+    ])
   const NEXT_DAY = '2026-12-07T10:00:00.000Z'
   /** A session whose level is found, so only a give-up can turn finding on */
   const foundPart = () =>

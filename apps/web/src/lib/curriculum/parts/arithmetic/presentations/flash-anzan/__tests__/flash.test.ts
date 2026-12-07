@@ -154,11 +154,11 @@ describe('the presentation (§5.1, K8)', () => {
 })
 
 const sessionAt = (
-  completedAt: string,
+  at: string,
   run: FlashRun | null,
   level: number | null = null,
   gaveUp = false
-): FlashHistorySession => ({ completedAt, run, level, gaveUp })
+): FlashHistorySession => ({ at, finished: true, run, level, gaveUp })
 
 const everydayAt = (dials: FlashDials, foundAt: string | null = null) =>
   everydayRunOf(dials, boundsOf(READY), { lastHarder: null, next: 'numbers', foundAt })
@@ -179,6 +179,29 @@ describe('the standing (C44 = C41, A47 §3.6)', () => {
       state: 'looks-mastered',
       detail: 'At the top level for three sessions in a row.',
     })
+  })
+
+  it('a session left unfinished is no evidence of the top, and a newer one below it takes the standing away (A49)', () => {
+    const topDials = { numbers: 7, perTermMs: 700, sums: 3 } as FlashDials
+    const top = sessionAt(AT, everydayAt(topDials))
+    const left = (dials: FlashDials): FlashHistorySession => ({
+      ...sessionAt(AT, everydayAt(dials)),
+      finished: false,
+    })
+    const mastered = {
+      state: 'looks-mastered',
+      detail: 'At the top level for three sessions in a row.',
+    }
+    // Two finished at the top and one left unfinished there: not three
+    expect(flashStanding(flashCtx([left(topDials), top, top]))).toEqual({ state: 'ready' })
+    // Three finished at the top, then one left at the top: still mastered
+    expect(flashStanding(flashCtx([left(topDials), top, top, top]))).toEqual(mastered)
+    // Three finished at the top, then one left a step below: the next start
+    // is below the top, so the screen must not also offer "mastered"
+    const below = left({ numbers: 7, perTermMs: 1000, sums: 3 } as FlashDials)
+    expect(flashStanding(flashCtx([below, top, top, top]))).toEqual({ state: 'ready' })
+    // An older unfinished one below the top does not: the newest is at the top
+    expect(flashStanding(flashCtx([top, below, top, top]))).toEqual(mastered)
   })
 
   it("not yet with the frontier's sentence and progress", () => {
@@ -282,7 +305,10 @@ describe('the start screen (A47, decisions §5, approved spec §2)', () => {
     )
     // At 23 + 50 with no friend of 10 ready, the next sums say why (F6)
     const sums = level.dials![2]
-    expect(sums.options.find((o) => o.value === 4)).toMatchObject({ offered: false, why: 'Sums with carrying need a friend of 10 ready.' })
+    expect(sums.options.find((o) => o.value === 4)).toMatchObject({
+      offered: false,
+      why: 'Sums with carrying need a friend of 10 ready.',
+    })
     const dials = { numbers: 3, perTermMs: 1000, sums: 3, at: '2026-12-06T09:00:00.000Z' }
     const byDials = info([sessionAt(DAY_BEFORE, everydayAt(FLASH_EASIEST))], { dials })
     expect(byDials.dials?.map((d) => d.value)).toEqual([3, 1000, 3])
@@ -385,11 +411,7 @@ describe('the part (A47)', () => {
   it('everyday: the first problem is one number fewer (decisions)', () => {
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
     const dials = { numbers: 5, perTermMs: 1000, sums: 3 } as FlashDials
-    const part = buildFlashPart(
-      spec(),
-      flashCtx([sessionAt(yesterday, everydayAt(dials))]),
-      3
-    )
+    const part = buildFlashPart(spec(), flashCtx([sessionAt(yesterday, everydayAt(dials))]), 3)
     expect(part.flash).toMatchObject({ mode: 'everyday', dials })
     expect(part.slots.map((s) => s.flash)).toEqual([{ ...dials, numbers: 4 }, dials, dials])
     for (const slot of part.slots) expect(fits(slot.problem!, slot.flash as FlashDials)).toBe(true)

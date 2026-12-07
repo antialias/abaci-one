@@ -3,13 +3,17 @@
  * planner's one query (the slim parts keep a Flash part's run, A47):
  *
  * - `flashHistoryOf`: the next session's start (`findingOf`, A47 §4): each
- *   completed session that ran Flash with a counted first try, newest first,
- *   with the run its part ended with (null before A47, its old level then)
- *   and whether its counted first tries held `FLASH_FINDING.giveUps`
- *   give-ups or more (A48 §6).
+ *   session that ran Flash with a counted first try, newest first, with the
+ *   run its part ended with (null before A47, its old level then) and
+ *   whether its counted first tries held `FLASH_FINDING.giveUps` give-ups or
+ *   more (A48 §6). A session the kid left unfinished (`abandoned`, or still
+ *   `in_progress`) counts too (A49), at the time of its newest counted Flash
+ *   first try, so the start screen (the old session still open) and the
+ *   session made a moment later (it abandoned) read the same history.
  * - `flashLevelSessionsOf`: the shared ladder's sessions, which Listening
- *   reads for its "opens when Flash reaches level 3" (K10). A session from
- *   A47 on reads as the old level nearest the dials it ended at.
+ *   reads for its "opens when Flash reaches level 3" (K10). Completed
+ *   sessions only. A session from A47 on reads as the old level nearest the
+ *   dials it ended at.
  *
  * A try that used Watch again is right or wrong as judged (A43.1). Pure.
  */
@@ -17,7 +21,12 @@
 import { isCountedTry, isExcludedTry } from '@/db/schema/session-plan-helpers'
 import { normalizeTries } from '@/db/schema/session-plan-normalize'
 import type { LevelSession } from '../../../ladder'
-import { HISTORY_SESSIONS, type PacedHistoryRow, pacedLevelSessionsOf } from '../paced/history'
+import {
+  HISTORY_SESSIONS,
+  isCompletedRow,
+  type PacedHistoryRow,
+  pacedLevelSessionsOf,
+} from '../paced/history'
 import { FLASH_FINDING, legacyLevelOf } from './dials'
 import type { FlashHistorySession } from './finding'
 import { flashPartOf, flashRunOf, isFlashPart } from './presentation'
@@ -44,12 +53,21 @@ function isoOf(value: Date | string): string {
   return typeof value === 'string' ? new Date(value).toISOString() : value.toISOString()
 }
 
-/** Rows newest first → Flash's sessions as the next start reads them, at most 12 */
+/** A try's stored time, ms; NaN when it has none that parses */
+function msOf(value: unknown): number {
+  if (value instanceof Date) return value.getTime()
+  return typeof value === 'string' || typeof value === 'number' ? new Date(value).getTime() : NaN
+}
+
+/**
+ * Rows (A49: completed and unfinished) → Flash's sessions as the next start
+ * reads them, newest first by `at`, at most 12
+ */
 export function flashHistoryOf(rows: readonly FlashHistoryRow[]): FlashHistorySession[] {
   const sessions: FlashHistorySession[] = []
   for (const row of rows) {
-    if (sessions.length >= HISTORY_SESSIONS) break
-    if (!row.completedAt) continue
+    const finished = isCompletedRow(row)
+    if (!finished && row.status !== 'abandoned' && row.status !== 'in_progress') continue
     const partIndex = row.parts.findIndex(
       (p) => ((p as { kind?: string }).kind ?? 'arithmetic') === 'arithmetic' && isFlashPart(p)
     )
@@ -62,10 +80,22 @@ export function flashHistoryOf(rows: readonly FlashHistoryRow[]): FlashHistorySe
         !isExcludedTry(t.result)
     )
     if (counted.length === 0) continue
+    // A completed session's time is when it completed; an unfinished one's,
+    // its newest counted Flash first try (never its `completedAt`, which is
+    // when the next session was made, or none while it is open)
+    let at: string
+    if (finished) {
+      at = isoOf(row.completedAt)
+    } else {
+      const times = counted.map((t) => msOf(t.result.timestamp)).filter((ms) => !Number.isNaN(ms))
+      if (times.length === 0) continue
+      at = new Date(Math.max(...times)).toISOString()
+    }
     const run = flashRunOf(row.parts[partIndex])
     const level = (counted[0].result.payload as { level?: unknown } | undefined)?.level
     sessions.push({
-      completedAt: isoOf(row.completedAt),
+      at,
+      finished,
       run,
       level: run ? null : typeof level === 'number' ? flashPartOf({ level }).level : 1,
       gaveUp:
@@ -74,5 +104,5 @@ export function flashHistoryOf(rows: readonly FlashHistoryRow[]): FlashHistorySe
         ).length >= FLASH_FINDING.giveUps,
     })
   }
-  return sessions
+  return sessions.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, HISTORY_SESSIONS)
 }

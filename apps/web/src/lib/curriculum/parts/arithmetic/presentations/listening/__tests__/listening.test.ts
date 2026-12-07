@@ -216,6 +216,7 @@ describe('the level and the part', () => {
     const history = listeningLevelSessionsOf([
       {
         id: 's1',
+        status: 'completed',
         completedAt: AT,
         parts: [
           { kind: 'arithmetic', partNumber: 1, type: 'flash_anzan', presentation: 'flash_anzan' },
