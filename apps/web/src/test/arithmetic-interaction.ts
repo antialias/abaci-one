@@ -111,6 +111,7 @@ export interface UseInteractionPhaseReturn {
   setAnswer: (value: string) => void
   /** Set the answer off the digit keys (the beads): the try's record of its digits goes (A51) */
   setAnswerOffKeys: (value: string) => void
+  showHelpTarget: (value: string) => void
   /** Submit answer (inputting/helpMode → submitting) */
   startSubmit: () => void
   /** Handle submit result (submitting → showingFeedback) */
@@ -213,6 +214,7 @@ export function useInteractionPhase(
     clearAnswer: entry.clearAnswer,
     setAnswer: entry.setAnswer,
     setAnswerOffKeys: entry.setAnswerOffKeys,
+    showHelpTarget: entry.showHelpTarget,
     startSubmit: lifecycle.startSubmit,
     completeSubmit: lifecycle.completeSubmit,
     settleSubmit: lifecycle.settleSubmit,

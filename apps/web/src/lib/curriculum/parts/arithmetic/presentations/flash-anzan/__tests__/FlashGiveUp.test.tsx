@@ -13,7 +13,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UP_MS } from '@/components/practice/give-up/useShrugMoments'
-import { pressPadKey, renderWithAnswerPad } from '@/components/practice/input/__tests__/testPad'
+import { moveBeads } from '@/components/practice/input/__tests__/abacusDockStub'
+import {
+  memoryFace,
+  memoryVisibility,
+  pressPadKey,
+  renderWithAnswerPad,
+} from '@/components/practice/input/__tests__/testPad'
 import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { ActiveRedo } from '@/components/practice/session/types'
@@ -34,6 +40,9 @@ vi.mock('@/contexts/MyAbacusContext', () => ({
 }))
 vi.mock('@/hooks/useSessionPlan', () => ({
   useSetRemoteCameraSession: () => ({ mutate: vi.fn() }),
+}))
+vi.mock('@/components/practice/input/AbacusDock', async () => ({
+  AbacusDock: (await import('@/components/practice/input/__tests__/abacusDockStub')).AbacusDockStub,
 }))
 
 const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
@@ -111,7 +120,10 @@ function afterAWrongFirst(): { plan: SessionPlan; redo: ActiveRedo } {
   }
 }
 
-function renderView(redoOf?: { plan: SessionPlan; redo: ActiveRedo }) {
+function renderView(
+  redoOf?: { plan: SessionPlan; redo: ActiveRedo },
+  face: 'keys' | 'abacus' = 'keys'
+) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
   const onRecordRedo = vi.fn(() => new Promise<RecordReply | null>(() => {}))
   const onCancelRedo = vi.fn()
@@ -128,7 +140,9 @@ function renderView(redoOf?: { plan: SessionPlan; redo: ActiveRedo }) {
         onManualPauseHandled={() => {}}
         {...(redoOf ? { redoState: redoOf.redo, onRecordRedo, onCancelRedo } : {})}
       />
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    memoryVisibility(),
+    memoryFace(face)
   )
   return { onAnswer, onRecordRedo, onCancelRedo }
 }
@@ -320,6 +334,22 @@ describe('Flash: the give-up button (A48)', () => {
     pressPadKey('9')
     pressPadKey('submit')
     expect(onAnswer.mock.calls[0][0].payload?.entry).toEqual({ refused: [], backspaces: 1 })
+  })
+
+  it('an answer set on the beads carries none, even after an erasure on the keys (A51)', () => {
+    const { onAnswer } = renderView(undefined, 'abacus')
+    flashEnds()
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: '8', bubbles: true }))
+    })
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }))
+    })
+    moveBeads(9)
+    pressPadKey('submit')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({ studentAnswer: 9 })
+    expect(onAnswer.mock.calls[0][0].payload?.entry).toBeUndefined()
   })
 
   it('a give-up carries the record of what was typed and erased before it (A51)', () => {

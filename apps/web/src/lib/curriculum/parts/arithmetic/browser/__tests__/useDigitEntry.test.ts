@@ -1406,8 +1406,8 @@ describe('useInteractionPhase', () => {
       expect(result.current.attempt?.userAnswer).toBe('42')
       expect(result.current.attempt?.entry).toEqual({
         refused: [
-          { after: '', digit: '9' },
-          { after: '1', digit: '3' },
+          { step: 0, after: '', digit: '9' },
+          { step: 0, after: '1', digit: '3' },
         ],
         backspaces: 1,
       })
@@ -1457,7 +1457,88 @@ describe('useInteractionPhase', () => {
         result.current.enterHelpMode(1)
       })
       type(result, '9')
-      expect(result.current.attempt?.entry?.refused).toEqual([{ after: '', digit: '9' }])
+      // step: help is on term 1 (from the running total 15)
+      expect(result.current.attempt?.entry?.refused).toEqual([{ step: 1, after: '', digit: '9' }])
+    })
+
+    it('12 + 34: a 7 refused after the running total 12 says step 1, not a wrong first key', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(createTestProblem([12, 34]), 0, 0)
+      })
+      type(result, '12') // the running total 12, accepted: the box cleared
+      expect(result.current.attempt?.userAnswer).toBe('')
+      type(result, '7') // refused
+      type(result, '46')
+      expect(result.current.attempt?.userAnswer).toBe('46')
+      expect(result.current.attempt?.entry).toEqual({
+        refused: [{ step: 1, after: '', digit: '7' }],
+        backspaces: 0,
+      })
+    })
+
+    it('says step 0 for a refusal before any running total, and the position of a total jumped to', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      // [15, 27, 10]: running totals 15, 42, 52
+      act(() => {
+        result.current.loadProblem(createTestProblem([15, 27, 10]), 0, 0)
+      })
+      type(result, '9') // refused at the start
+      type(result, '42') // straight to the second running total: help on term 2
+      type(result, '9') // refused
+      expect(result.current.attempt?.entry?.refused).toEqual([
+        { step: 0, after: '', digit: '9' },
+        { step: 2, after: '', digit: '9' },
+      ])
+    })
+
+    it('says the term help is on, and the next running total once help’s target is reached', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(createTestProblem([15, 27, 10]), 0, 0)
+      })
+      act(() => {
+        result.current.enterHelpMode(1)
+      })
+      type(result, '9') // refused, help on term 1
+      act(() => {
+        result.current.enterHelpMode(1)
+      })
+      act(() => {
+        result.current.showHelpTarget('42') // help's target: the running total 42
+      })
+      act(() => {
+        result.current.clearAnswer()
+        result.current.exitHelpMode()
+      })
+      type(result, '9') // refused, after the running total 42
+      expect(result.current.attempt?.entry?.refused).toEqual([
+        { step: 1, after: '', digit: '9' },
+        { step: 2, after: '', digit: '9' },
+      ])
+    })
+
+    it('counts no erasure of help’s replayed target, only of digits typed with the keys', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(twoDigitProblem, 0, 0)
+      })
+      act(() => {
+        result.current.enterHelpMode(1)
+      })
+      act(() => {
+        result.current.showHelpTarget('42')
+      })
+      backspace(result) // the box held the target, not the kid's keys
+      act(() => {
+        result.current.setAnswer('1')
+      })
+      backspace(result) // set whole: still not the kid's
+      expect(result.current.attempt?.userAnswer).toBe('')
+      expect(result.current.attempt?.entry?.backspaces).toBe(0)
+      type(result, '4')
+      backspace(result) // the kid's own digit
+      expect(result.current.attempt?.entry?.backspaces).toBe(1)
     })
 
     it('Linear (scaffolding off) refuses nothing, so records no refusal', () => {
@@ -1499,7 +1580,7 @@ describe('useInteractionPhase', () => {
       act(() => {
         result.current.setAnswer('15')
       })
-      expect(result.current.attempt?.entry?.refused).toEqual([{ after: '', digit: '9' }])
+      expect(result.current.attempt?.entry?.refused).toEqual([{ step: 0, after: '', digit: '9' }])
     })
   })
 

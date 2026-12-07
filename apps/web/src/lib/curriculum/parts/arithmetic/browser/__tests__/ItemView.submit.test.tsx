@@ -29,7 +29,9 @@ import {
 import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
+import type { ReceivedAbacusControl } from '@/hooks/useSessionBroadcast'
 import { liveMidPartOneSession } from '@/test/fixtures/session-report'
+import { entryMarkerKey } from '../entryMarker'
 
 vi.mock('@/contexts/MyAbacusContext', () => ({
   useMyAbacus: () => ({
@@ -73,7 +75,7 @@ const student = { id: 'kid-1', name: 'Kid', emoji: '🦊', color: 'blue' }
 /** Part 1, slot 3 of the fixture: 13 + 6 (running totals 13, 19), or the terms given */
 function renderItem(
   terms?: number[],
-  { linear = false, visualize = false, face = 'keys' as 'keys' | 'abacus' } = {}
+  { linear = false, visualize = false, face = 'keys' as 'keys' | 'abacus', debug = false } = {}
 ) {
   const plan: SessionPlan = liveMidPartOneSession().plan
   if (visualize) {
@@ -98,7 +100,7 @@ function renderItem(
   }
   const onAnswer = vi.fn((_r: unknown) => new Promise<RecordReply | null>(() => {}))
   const client = new QueryClient()
-  const shell = (manualPauseRequest = false) => (
+  const shell = (manualPauseRequest = false, teacherControl?: ReceivedAbacusControl) => (
     <QueryClientProvider client={client}>
       <SessionShell
         plan={plan}
@@ -106,6 +108,8 @@ function renderItem(
         onAnswer={onAnswer}
         onEndEarly={vi.fn()}
         manualPauseRequest={manualPauseRequest}
+        teacherControl={teacherControl ?? null}
+        debug={debug}
       />
     </QueryClientProvider>
   )
@@ -114,7 +118,17 @@ function renderItem(
     document.querySelector('[data-component="active-session"]')?.getAttribute('data-phase')
   /** The HUD's pause, as the page asks it */
   const pause = () => page.rerender(shell(true))
-  return { onAnswer, phase, pause }
+  /** A teacher's control, as the broadcast hands it over */
+  const teach = (control: ReceivedAbacusControl) => page.rerender(shell(false, control))
+  /** The try's marker for an interrupted try (A51) */
+  const markerKey = entryMarkerKey({
+    planId: plan.id,
+    partIndex: 0,
+    slotId: slot.slotId,
+    round: 0,
+    doOver: false,
+  })
+  return { onAnswer, phase, pause, teach, markerKey }
 }
 
 async function tick(ms: number) {
@@ -209,7 +223,7 @@ describe('the try’s record of its digits on the wire (A51)', () => {
       studentAnswer: 19,
       payload: {
         kind: 'arithmetic',
-        entry: { refused: [{ after: '', digit: '5' }], backspaces: 0 },
+        entry: { refused: [{ step: 0, after: '', digit: '5' }], backspaces: 0 },
       },
     })
   })
@@ -236,6 +250,93 @@ describe('the try’s record of its digits on the wire (A51)', () => {
     expect(onAnswer).toHaveBeenCalledTimes(1)
     const sent = onAnswer.mock.calls[0][0] as { payload?: Record<string, unknown> }
     expect(sent.payload?.entry).toBeUndefined()
+  })
+
+  const entryOf = (onAnswer: { mock: { calls: unknown[][] } }) =>
+    (onAnswer.mock.calls[0][0] as { payload?: Record<string, unknown> }).payload?.entry
+
+  it('an answer the teacher sets carries none, even after a refused key', async () => {
+    const { onAnswer, teach } = renderItem()
+    await tick(0)
+    pressPadKey('5')
+    teach({ type: 'set-value', value: 19 })
+    await tick(100)
+    pressPadKey('submit')
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({ studentAnswer: 19 })
+    expect(entryOf(onAnswer)).toBeUndefined()
+  })
+
+  it('the debug submit (?debug=1) carries none, even after a refused key', async () => {
+    const { onAnswer } = renderItem(undefined, { debug: true })
+    await tick(0)
+    pressPadKey('5')
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-action="debug-submit-correct"]')!)
+    })
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({ studentAnswer: 19 })
+    expect(entryOf(onAnswer)).toBeUndefined()
+  })
+
+  describe('a try already on screen before this page load (its marker)', () => {
+    beforeEach(() => {
+      sessionStorage.clear()
+    })
+    afterEach(() => {
+      vi.restoreAllMocks()
+      sessionStorage.clear()
+    })
+
+    it('a fresh try marks itself at its first key, sends its record, and clears the marker', async () => {
+      const { onAnswer, markerKey } = renderItem()
+      await tick(0)
+      pressPadKey('5')
+      expect(sessionStorage.getItem(markerKey)).not.toBeNull()
+      pressPadKey('1')
+      pressPadKey('9')
+      await tick(100)
+      expect(entryOf(onAnswer)).toEqual({
+        refused: [{ step: 0, after: '', digit: '5' }],
+        backspaces: 0,
+      })
+      expect(sessionStorage.getItem(markerKey)).toBeNull()
+    })
+
+    it('a try whose marker an earlier page load left sends none', async () => {
+      const { onAnswer, markerKey } = renderItem()
+      sessionStorage.setItem(markerKey, 'an-earlier-page-load')
+      await tick(0)
+      pressPadKey('1')
+      pressPadKey('9')
+      await tick(100)
+      expect(onAnswer).toHaveBeenCalledTimes(1)
+      expect(onAnswer.mock.calls[0][0]).toMatchObject({ studentAnswer: 19 })
+      expect(entryOf(onAnswer)).toBeUndefined()
+      expect(sessionStorage.getItem(markerKey)).toBeNull()
+    })
+
+    it('storage that throws changes nothing: the record goes as before', async () => {
+      const boom = () => {
+        throw new Error('storage unavailable')
+      }
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(boom)
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(boom)
+      vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(boom)
+      const { onAnswer } = renderItem()
+      await tick(0)
+      pressPadKey('5')
+      pressPadKey('1')
+      pressPadKey('9')
+      await tick(100)
+      expect(onAnswer).toHaveBeenCalledTimes(1)
+      expect(entryOf(onAnswer)).toEqual({
+        refused: [{ step: 0, after: '', digit: '5' }],
+        backspaces: 0,
+      })
+    })
   })
 })
 

@@ -25,6 +25,8 @@ import {
   getCurrentEphemeralDb,
   setCurrentEphemeralDb,
 } from '@/test/journey-simulator/EphemeralDatabase'
+import { type FlashDials, type FlashRun, findingRunOf } from '../presentations/flash-anzan/dials'
+import { flashProblemAt } from '../presentations/flash-anzan/make'
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/db', () => ({
@@ -88,6 +90,35 @@ function listeningPart(): SessionPart {
     useAbacus: false,
     level: 3,
     pacing: { gapMs: 500, perTermMs: 1400 },
+  } as unknown as SessionPart
+}
+
+const HAND = { numbers: 3, perTermMs: 1500, sums: 3 } as FlashDials
+const BOUNDS = { numbersMaxAtSums: [5, 7, 7, 7], sums: [1, 3] } as FlashRun['bounds']
+const ALLOWED = {
+  basic: { directAddition: true, heavenBead: true, simpleCombinations: true },
+} as ProblemSlot['constraints']['allowedSkills']
+
+/** A Flash part (A47): each slot made at the hand's dials */
+function flashPart(): SessionPart {
+  return {
+    ...abacusPart(),
+    type: 'flash_anzan',
+    presentation: 'flash_anzan',
+    useAbacus: false,
+    pacing: { perTermMs: HAND.perTermMs },
+    flash: findingRunOf('hand', HAND, BOUNDS),
+    slots: [0, 1, 2].map((index): ProblemSlot => {
+      const made = flashProblemAt(HAND, { allowedSkills: ALLOWED }, BOUNDS)!
+      return {
+        slotId: `p0s${index}`,
+        index,
+        purpose: 'focus',
+        constraints: made.constraints,
+        problem: made.problem,
+        flash: made.dials,
+      } as ProblemSlot
+    }),
   } as unknown as SessionPart
 }
 
@@ -157,27 +188,41 @@ async function send(planId: string, verdict: Verdict, entry?: unknown) {
 
 const WELL_FORMED = {
   refused: [
-    { after: '', digit: '9' },
-    { after: '1', digit: '3' },
+    { step: 0, after: '', digit: '9' },
+    { step: 1, after: '', digit: '7' },
+    { step: 1, after: '4', digit: '3' },
   ],
   backspaces: 2,
 }
 
 /** What a tab might send that is not a record: every one stores none */
 const MALFORMED: Array<[string, unknown]> = [
-  ['too many refusals', { refused: Array(9).fill({ after: '1', digit: '2' }), backspaces: 0 }],
-  ['a non-digit after', { refused: [{ after: '1a', digit: '2' }], backspaces: 0 }],
-  ['an after too long', { refused: [{ after: '1234567890123', digit: '2' }], backspaces: 0 }],
-  ['two digits', { refused: [{ after: '1', digit: '23' }], backspaces: 0 }],
-  ['no digit', { refused: [{ after: '1', digit: '' }], backspaces: 0 }],
-  ['a number for a digit', { refused: [{ after: '1', digit: 2 }], backspaces: 0 }],
-  ['an object for a digit', { refused: [{ after: '1', digit: { d: '2' } }], backspaces: 0 }],
+  [
+    'too many refusals',
+    { refused: Array(9).fill({ step: 0, after: '1', digit: '2' }), backspaces: 0 },
+  ],
+  ['a non-digit after', { refused: [{ step: 0, after: '1a', digit: '2' }], backspaces: 0 }],
+  [
+    'an after too long',
+    { refused: [{ step: 0, after: '1234567890123', digit: '2' }], backspaces: 0 },
+  ],
+  ['two digits', { refused: [{ step: 0, after: '1', digit: '23' }], backspaces: 0 }],
+  ['no digit', { refused: [{ step: 0, after: '1', digit: '' }], backspaces: 0 }],
+  ['a number for a digit', { refused: [{ step: 0, after: '1', digit: 2 }], backspaces: 0 }],
+  [
+    'an object for a digit',
+    { refused: [{ step: 0, after: '1', digit: { d: '2' } }], backspaces: 0 },
+  ],
+  ['no step', { refused: [{ after: '1', digit: '2' }], backspaces: 0 }],
+  ['a negative step', { refused: [{ step: -1, after: '1', digit: '2' }], backspaces: 0 }],
+  ['a step past 20', { refused: [{ step: 21, after: '1', digit: '2' }], backspaces: 0 }],
+  ['a fraction for a step', { refused: [{ step: 1.5, after: '1', digit: '2' }], backspaces: 0 }],
+  ['a string for a step', { refused: [{ step: '1', after: '1', digit: '2' }], backspaces: 0 }],
   ['a refusal that is not an object', { refused: ['12'], backspaces: 0 }],
   ['refused not a list', { refused: 'x', backspaces: 0 }],
   ['negative backspaces', { refused: [], backspaces: -1 }],
   ['a string for the count', { refused: [], backspaces: '2' }],
   ['a fraction for the count', { refused: [], backspaces: 1.5 }],
-  ['too many backspaces', { refused: [], backspaces: 100 }],
   ['no count', { refused: [] }],
   ['null', null],
   ['a list', []],
@@ -221,13 +266,45 @@ describe('the pad’s record of a try’s digits through recordTry (A51)', () =>
   it('stores only the fields it names', async () => {
     const planId = await insertPlan(playerId)
     const plan = await send(planId, 'right', {
-      refused: [{ after: '1', digit: '3', extra: 'x' }],
+      refused: [{ step: 0, after: '1', digit: '3', extra: 'x' }],
       backspaces: 0,
       extra: true,
     })
     expect(lastRow(plan).payload?.entry).toEqual({
-      refused: [{ after: '1', digit: '3' }],
+      refused: [{ step: 0, after: '1', digit: '3' }],
       backspaces: 0,
+    })
+  })
+
+  it('holds too many erasures to 99 and keeps the refusals', async () => {
+    const planId = await insertPlan(playerId)
+    const refused = [{ step: 1, after: '', digit: '7' }]
+    const plan = await send(planId, 'right', { refused, backspaces: 150 })
+    expect(lastRow(plan).payload?.entry).toEqual({ refused, backspaces: 99 })
+  })
+
+  it('keeps a stretch slot’s record beside its size', async () => {
+    const part = abacusPart()
+    part.size = { level: 2, digits: 2, stretch: { digits: 3, count: 1 } }
+    part.slots[0] = { ...part.slots[0], stretch: { digits: 3 } }
+    const planId = await insertPlan(playerId, part)
+    const plan = await send(planId, 'right', WELL_FORMED)
+    expect(lastRow(plan).payload).toEqual({
+      kind: 'arithmetic',
+      size: { level: 2, digits: 3 },
+      entry: WELL_FORMED,
+    })
+  })
+
+  it('keeps a Flash try’s record beside its dials', async () => {
+    const planId = await insertPlan(playerId, flashPart())
+    const entry = { refused: [], backspaces: 2 }
+    const plan = await send(planId, 'right', entry)
+    expect(lastRow(plan).payload).toMatchObject({
+      kind: 'arithmetic',
+      presentation: 'flash_anzan',
+      flash: HAND,
+      entry,
     })
   })
 
@@ -260,7 +337,7 @@ describe('the pad’s record of a try’s digits through recordTry (A51)', () =>
 
   it('keeps a skip’s record', async () => {
     const planId = await insertPlan(playerId)
-    const entry = { refused: [{ after: '', digit: '7' }], backspaces: 1 }
+    const entry = { refused: [{ step: 0, after: '', digit: '7' }], backspaces: 1 }
     const plan = await send(planId, 'skip', entry)
     expect(lastRow(plan)).toMatchObject({ outcome: 'skipped', payload: { entry } })
   })

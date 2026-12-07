@@ -193,9 +193,58 @@ test.describe("The try's record of its digits (A51)", () => {
       expect(stored.isCorrect).toBe(true)
       expect(stored.studentAnswer).toBe(46)
       expect(stored.payload?.entry).toEqual({
-        refused: [{ after: '4', digit: '7' }],
+        refused: [{ step: 0, after: '4', digit: '7' }],
         backspaces: 0,
       })
+    } finally {
+      await request.delete(`/api/players/${playerId}`).catch(() => {})
+    }
+  })
+
+  test('a try interrupted by a reload stores no record (it started again with the page)', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(90_000)
+    const created = await page.request.post(
+      '/api/debug/practice-session?kind=arithmetic&presentation=abacus',
+      {
+        data: { preset: 'minimal', breaks: false, overrideProblemTerms: TERMS },
+      }
+    )
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const body = await created.json()
+    const playerId = String(body.playerId)
+    const ready = async () => {
+      const notice = page.locator('[data-component="abacus-notice-screen"]')
+      const session = page.locator('[data-component="active-session"]')
+      await expect(notice.or(session).first()).toBeVisible({ timeout: 20_000 })
+      if (await notice.isVisible())
+        await page.locator('[data-action="continue-abacus-notice"]').click()
+      await expect(pad(page)).toHaveAttribute('data-enabled', 'true', { timeout: 20_000 })
+    }
+    try {
+      await page.goto(body.redirectUrl)
+      await ready()
+      const key = (k: string) => pad(page).locator(`[data-key="${k}"]`).tap()
+      await key('4')
+      await key('7') // refused
+      await expect.poll(() => typed(page)).toBe('4')
+      await page.reload()
+      await ready()
+      // The same problem, its record started again with the page
+      await expect.poll(() => typed(page)).toBe('')
+      await key('4')
+      await key('6')
+      await expect
+        .poll(async () => (await getPlan(request, playerId, body.sessionId)).results.length, {
+          timeout: 15_000,
+        })
+        .toBe(1)
+      const [stored] = (await getPlan(request, playerId, body.sessionId)).results
+      expect(stored.isCorrect).toBe(true)
+      expect(stored.studentAnswer).toBe(46)
+      expect(stored.payload?.entry).toBeUndefined()
     } finally {
       await request.delete(`/api/players/${playerId}`).catch(() => {})
     }
