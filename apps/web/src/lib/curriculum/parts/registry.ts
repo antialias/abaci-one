@@ -13,7 +13,7 @@ import { arithmeticKind } from './arithmetic/server'
 import { countingKind } from './counting-by/server'
 import { divideKind } from './divide/server'
 import { friendsKind } from './friends/server'
-import type { AnyPartKind, ItemRef, StoredPart } from './kind'
+import type { AnyPartKind, ItemRef, StoredPart, TryReading } from './kind'
 import { multiplyKind } from './multiply/server'
 import { readAbacusKind } from './read-abacus/server'
 import { timesTablesKind } from './times-tables/server'
@@ -151,4 +151,19 @@ export function partItemAfter(
   const next = refs[index + 1].itemId
   const item = kind.itemOf(content, next)
   return item === null || item === undefined ? null : { item, itemId: next }
+}
+
+/**
+ * What a report reads off one stored try (its kind's `tryReadingOf`): the
+ * pad's record and the setting it was shown at. Neither for a kind without
+ * it, a part this image does not know, or a row with no part.
+ */
+export function tryReadingOf(part: StoredPart | undefined, row: SlotResult): TryReading {
+  const kind = part ? findPartKind(part) : undefined
+  if (!part || !kind?.tryReadingOf) return { entry: null, setting: null }
+  return kind.tryReadingOf(part, {
+    result: row,
+    outcome: row.outcome ?? 'answered',
+    payload: kind.payloadOf(row),
+  })
 }

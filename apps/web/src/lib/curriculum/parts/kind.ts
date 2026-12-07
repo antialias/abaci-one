@@ -540,6 +540,33 @@ export interface PartKind<Content, State, Item, Part extends StoredPart = Stored
    * before its content was made). For the song (K5b).
    */
   itemPurposes?(content: Content): Array<string | undefined>
+  /**
+   * What a report reads off one stored try beyond its evidence (the per-kid
+   * report): whether the try carries the answer pad's record and how many
+   * digits it refused, and for a try shown at a setting (Flash) that setting
+   * in plain words, with a key to group by and whether it is the kind's
+   * starting setting. A legacy row reads the same way. Absent: the kind's
+   * tries carry neither.
+   */
+  tryReadingOf?(part: Part, t: KindTryRecord): TryReading
+}
+
+/** What a report reads off one stored try (`PartKind.tryReadingOf`) */
+export interface TryReading {
+  /** The pad's record, when the try carries one: how many digits it refused */
+  entry: { refused: number } | null
+  /** The setting the try was shown at, when its presentation has one */
+  setting: TrySetting | null
+}
+
+/** A setting a try was shown at, as a report names and groups it */
+export interface TrySetting {
+  /** One key per distinct setting */
+  key: string
+  /** The setting in full, in plain words ("2 numbers, 2 seconds each, sums like 3 + 5") */
+  words: string
+  /** Whether it is the presentation's starting setting, where every kid begins */
+  isStart: boolean
 }
 
 /** Any registered kind, as structure holds it. */

@@ -397,9 +397,9 @@ describe("Holds numbers in the head: the first setting is Flash's own starting d
     )
     expect(r.holdsNumbers.everPastFirstSetting).toBe(false)
     expect(r.holdsNumbers.state).toBe('not-enough-yet')
-    expect(r.holdsNumbers.settings.map((s) => [s.setting, s.of])).toEqual([
-      [{ dials: EASIEST }, 10],
-      [{ level: 1 }, 10],
+    expect(r.holdsNumbers.settings.map((s) => [s.setting.key, s.setting.words, s.of])).toEqual([
+      ['dials:2:2000:1', '2 numbers, 2 seconds each, sums like 3 + 5', 10],
+      ['level:1', '2 numbers, 1.5 seconds each', 10],
     ])
   })
 
@@ -427,9 +427,9 @@ describe("Holds numbers in the head: the first setting is Flash's own starting d
       FAR
     )
     expect(kidReportWords(r)).toContain(
-      'In these sessions: 2 numbers, 2 seconds each, sums like 3 + 5: 3 of 3 right; old level 1, 2 numbers, 1.5 seconds each: 0 of 2 right.'
+      'In these sessions: 2 numbers, 2 seconds each, sums like 3 + 5: 3 of 3 right; 2 numbers, 1.5 seconds each: 0 of 2 right.'
     )
-    expect(kidReportWords(r)).not.toMatch(/first setting/)
+    expect(kidReportWords(r)).not.toMatch(/first setting|old level|level 1/)
   })
 
   it('"ever" reaches back past the window', () => {

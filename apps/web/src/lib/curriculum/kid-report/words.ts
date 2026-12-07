@@ -9,10 +9,7 @@
  * Pure: the words of a `KidReport`, nothing else read.
  */
 
-import { flashDialLabel } from '../parts/arithmetic/presentations/flash-anzan/dials'
-import { flashLevel } from '../parts/arithmetic/presentations/flash-anzan/levels'
 import { getSkillTutorialConfig } from '../skill-tutorial-config'
-import type { FlashSetting } from './answers'
 import type { Focus, KidReport, LineId, LineState, Span, Tally } from './reading'
 import {
   MIN_ANSWERS,
@@ -102,17 +99,6 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 const of = (t: Tally) => `${t.right} of ${t.of}`
 /** A half's tally: "3 of 4 right", or "none yet" */
 const tallyWords = (t: Tally) => (t.of === 0 ? 'none yet' : `${of(t)} right`)
-
-/** A Flash setting in full, in plain words */
-export function settingWords(s: FlashSetting): string {
-  if ('dials' in s) {
-    const { numbers, perTermMs, sums } = s.dials
-    const secs = flashDialLabel('perTermMs', perTermMs)
-    return `${numbers} numbers, ${secs} ${secs === '1' ? 'second' : 'seconds'} each, sums like ${flashDialLabel('sums', sums)}`
-  }
-  const l = flashLevel(s.level)
-  return `old level ${s.level}, ${l.terms} numbers, ${secondsWords(l.perTermMs / 1000)} each`
-}
 
 function spanWords(span: Span, o: WordsOptions): string {
   if (span.first === null || span.last === null) return 'no sessions'
@@ -260,7 +246,7 @@ function quick(r: KidReport, o: WordsOptions): [string, string] {
 
 function holdsNumbers(r: KidReport, o: WordsOptions): [string, string] {
   const l = r.holdsNumbers
-  const seen = l.settings.map((s) => `${settingWords(s.setting)}: ${of(s)} right`).join('; ')
+  const seen = l.settings.map((s) => `${s.setting.words}: ${of(s)} right`).join('; ')
   let say: string
   if (l.tally.of === 0) {
     say = l.answersEver === 0 ? 'No Flash answers yet.' : 'No Flash answers in these sessions.'

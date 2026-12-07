@@ -50,10 +50,9 @@ export const QUICK_MIN_TRY_SECONDS = 1
 export const QUICK_MAX_TRY_SECONDS = 300
 
 /*
- * Holds numbers in the head: Flash's first setting is Flash's own starting
- * dials (`FLASH_EASIEST` in the Flash code, every dial at once), or on a row
- * from before the dials, the old ladder's level 1 (`isFirstFlashSetting` in
- * `answers.ts`). Not copied here.
+ * Holds numbers in the head: Flash's first setting is where Flash starts
+ * every kid, as Flash's own kind says it (`TrySetting.isStart`, through the
+ * registry's `tryReadingOf`). Not copied here.
  */
 
 /**

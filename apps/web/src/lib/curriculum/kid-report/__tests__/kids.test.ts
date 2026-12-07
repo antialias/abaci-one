@@ -55,7 +55,7 @@ describe('the made-up kids', () => {
     expectHonestWords(text)
     expect(text).toContain('Next session: Nothing to fix')
     expect(text).toContain(
-      'No mark until Flash moves past where it starts. In these sessions: old level 1, 2 numbers, 1.5 seconds each: '
+      'No mark until Flash moves past where it starts. In these sessions: 2 numbers, 1.5 seconds each: '
     )
   })
 

@@ -16,13 +16,12 @@
 
 import {
   type Answer,
-  type FlashSetting,
-  isFirstFlashSetting,
   isUnreadable,
   type ReadSession,
   readSession,
   type StoredSession,
 } from './answers'
+import type { TrySetting } from '../parts/kind'
 import {
   ALWAYS_CLEAN_PRESENTATION,
   BAR_GETTING_THERE,
@@ -146,7 +145,7 @@ export interface QuickLine {
 }
 
 export interface FlashSettingTally extends Tally {
-  setting: FlashSetting
+  setting: TrySetting
 }
 
 export interface HoldsNumbersLine {
@@ -391,23 +390,11 @@ function quickTally(sessions: readonly ReadSession[]): QuickTally {
 const flashAnswersOf = (sessions: readonly ReadSession[]) =>
   answersOf(sessions).filter((a) => a.presentation === HOLDS_PRESENTATION)
 
-/** Whether a Flash answer was shown past the first setting */
-export function isPastFirstSetting(setting: FlashSetting): boolean {
-  return !isFirstFlashSetting(setting)
-}
-
-/** A setting's key: one per distinct setting */
-function settingKey(setting: FlashSetting): string {
-  return 'dials' in setting
-    ? `dials:${setting.dials.numbers}:${setting.dials.perTermMs}:${setting.dials.sums}`
-    : `level:${setting.level}`
-}
-
 function flashSettings(answers: readonly Answer[]): FlashSettingTally[] {
   const by = new Map<string, FlashSettingTally>()
   for (const a of answers) {
-    const setting = a.flashSetting as FlashSetting
-    const key = settingKey(setting)
+    const setting = a.flashSetting as TrySetting
+    const key = setting.key
     const t = by.get(key) ?? { setting, right: 0, of: 0 }
     t.of++
     if (a.right) t.right++
@@ -415,12 +402,7 @@ function flashSettings(answers: readonly Answer[]): FlashSettingTally[] {
   }
   return [...by.values()].sort(
     (a, b) =>
-      b.of - a.of ||
-      (settingKey(a.setting) < settingKey(b.setting)
-        ? -1
-        : settingKey(a.setting) > settingKey(b.setting)
-          ? 1
-          : 0)
+      b.of - a.of || (a.setting.key < b.setting.key ? -1 : a.setting.key > b.setting.key ? 1 : 0)
   )
 }
 
@@ -524,10 +506,7 @@ function step(
   const lastSession = window[window.length - 1]
   const everPastFirstSetting =
     before.everPastFirstSetting ||
-    (lastSession?.answers.some(
-      (a) => a.flashSetting !== null && isPastFirstSetting(a.flashSetting)
-    ) ??
-      false)
+    (lastSession?.answers.some((a) => a.flashSetting !== null && !a.flashSetting.isStart) ?? false)
   const flashTally = tallyOf(flash)
   const flashAnswersEver =
     before.flashAnswersEver + (lastSession ? flashAnswersOf([lastSession]).length : 0)

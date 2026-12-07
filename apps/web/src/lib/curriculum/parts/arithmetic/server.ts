@@ -279,3 +279,8 @@ export const arithmeticKind: PartKind<
     }
   },
 }
+
+// The per-kid report's reading of a try (`tryReadingOf`), in its own file
+import { arithmeticTryReadingOf } from './try-reading'
+
+arithmeticKind.tryReadingOf = arithmeticTryReadingOf
