@@ -1,0 +1,441 @@
+/**
+ * @vitest-environment node
+ *
+ * "Make it the focus" (practice-kinds A57), the half nobody sees yet: the
+ * stored request, its route, the planner's lean, the record on the plan and
+ * the once-only clear, on a made-up kid seeded with several weak moves
+ * (`TEST_PROFILES`' Multi-Weak Remediation; no real data), through the real
+ * planner on `EphemeralDatabase`.
+ */
+
+import { createHash } from 'node:crypto'
+import { eq } from 'drizzle-orm'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as schema from '@/db/schema'
+import type { PracticePlan } from '@/db/schema/player-session-preferences'
+import type { ProblemSlot, SessionPlan } from '@/db/schema/session-plans'
+import { SeededRandom } from '@/lib/SeededRandom'
+import { createTestStudent as seedStudent } from '@/lib/seed/create-student'
+import { TEST_PROFILES } from '@/lib/seed/profiles'
+import {
+  createEphemeralDatabase,
+  type EphemeralDbResult,
+  getCurrentEphemeralDb,
+  setCurrentEphemeralDb,
+} from '@/test/journey-simulator/EphemeralDatabase'
+
+vi.mock('server-only', () => ({}))
+vi.mock('@/db', () => ({
+  get db() {
+    return getCurrentEphemeralDb()
+  },
+  schema,
+}))
+vi.mock('@/lib/feature-flags', () => ({
+  getFlag: async (key: string) =>
+    key === 'practice_kinds.read_abacus' ? { enabled: true, config: null } : null,
+  getFlagEnabled: async (key: string) => key === 'practice_kinds.read_abacus',
+  getFlagConfig: async <T,>(_key: string, defaultValue: T) => defaultValue,
+}))
+const auth = { userId: 'focus-user', allowed: true }
+vi.mock('@/lib/auth/withAuth', () => ({ withAuth: (handler: unknown) => handler }))
+vi.mock('@/lib/viewer', () => ({ getUserId: async () => auth.userId }))
+vi.mock('@/lib/classroom', () => ({ canPerformAction: async () => auth.allowed }))
+
+const { generateSessionPlan, startSessionPlan } = await import('@/lib/curriculum/session-planner')
+const { traceOf } = await import('../trace')
+const { loadNextSessionFocus, setNextSessionFocus, clearNextSessionFocus } = await import(
+  '../preferences'
+)
+const focusRoute = await import('@/app/api/curriculum/[playerId]/next-session-focus/route')
+const prefsRoute = await import('@/app/api/curriculum/[playerId]/session-preferences/route')
+
+const FROZEN_NOW = new Date('2026-06-01T12:00:00.000Z')
+/** Weak by BKT in the seeded kid and open in Abacus (checked below) */
+const MOVE = 'fiveComplements.3=5-2'
+/** A known move the kid does not practise: open in no part */
+const CLOSED_MOVE = 'tenComplements.9=10-1'
+
+const ABACUS_ONLY: PracticePlan = {
+  parts: [{ kind: 'arithmetic', presentation: 'abacus', share: 1, gameAfter: true }],
+}
+
+async function call(
+  handler: unknown,
+  playerId: string,
+  init?: { method: string; body?: unknown }
+): Promise<{ status: number; json: Record<string, unknown> }> {
+  const req = new Request(`http://test/api/curriculum/${playerId}/x`, {
+    method: init?.method ?? 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    ...(init?.body !== undefined && { body: JSON.stringify(init.body) }),
+  })
+  const res = await (handler as (r: Request, c: unknown) => Promise<Response>)(req, {
+    params: Promise.resolve({ playerId }),
+  })
+  return { status: res.status, json: (await res.json()) as Record<string, unknown> }
+}
+
+/** One plan with `Math.random` pinned to `seed`; the caller deletes it unless `keep` */
+async function planWith(
+  playerId: string,
+  seed: number,
+  extra: Record<string, unknown> = {}
+): Promise<SessionPlan> {
+  const originalRandom = Math.random
+  Math.random = new SeededRandom(seed).createMathRandomMock()
+  try {
+    return await generateSessionPlan({
+      playerId,
+      durationMinutes: 10,
+      problemGenerationMode: 'adaptive-bkt',
+      ...extra,
+    } as Parameters<typeof generateSessionPlan>[0])
+  } finally {
+    Math.random = originalRandom
+  }
+}
+
+async function dropPlan(id: string) {
+  await getCurrentEphemeralDb().delete(schema.sessionPlans).where(eq(schema.sessionPlans.id, id))
+}
+
+/** Plan, read, drop */
+async function planned(playerId: string, seed: number, extra: Record<string, unknown> = {}) {
+  const plan = await planWith(playerId, seed, extra)
+  await dropPlan(plan.id)
+  return plan
+}
+
+const slotsOf = (plan: SessionPlan, type: string): ProblemSlot[] =>
+  plan.parts.filter((p) => p.type === type).flatMap((p) => p.slots)
+
+const targetsOf = (slot: ProblemSlot): string[] =>
+  Object.entries(slot.constraints.targetSkills ?? {}).flatMap(([cat, keys]) =>
+    Object.entries(keys as Record<string, boolean>)
+      .filter(([, on]) => on)
+      .map(([k]) => `${cat}.${k}`)
+  )
+
+const usesMove = (slot: ProblemSlot, move = MOVE) =>
+  (slot.problem?.skillsRequired ?? []).includes(move)
+
+/** Today's fields of a plan, ids masked (as the golden plan reads them) */
+function pinHash(plan: SessionPlan): string {
+  const parts = plan.parts.map((part) => ({
+    ...part,
+    slots: part.slots.map(({ slotId: _slotId, ...rest }) => rest),
+  }))
+  const { composition, ...summary } = plan.summary as typeof plan.summary & {
+    composition?: Record<string, unknown>
+  }
+  const { plan: _plan, ...trace } = composition ?? {}
+  return createHash('sha256')
+    .update(JSON.stringify({ parts, summary, trace, n: plan.estimatedProblemCount }))
+    .digest('hex')
+    .slice(0, 16)
+}
+
+describe('Make it the focus (A57)', () => {
+  let eph: EphemeralDbResult
+  let kid: string
+  let otherKid: string
+  /** A broad-set made-up kid: the Advanced rung's slow twin, every L1 move and four tens */
+  let broadKid: string
+
+  beforeAll(async () => {
+    vi.setSystemTime(FROZEN_NOW)
+    eph = createEphemeralDatabase()
+    setCurrentEphemeralDb(eph.db)
+    await eph.db
+      .insert(schema.users)
+      .values({ id: 'focus-user', guestId: 'guest-focus', createdAt: FROZEN_NOW })
+    const profile = TEST_PROFILES.find((p) => p.name.includes('Multi-Weak'))!
+    const originalRandom = Math.random
+    try {
+      Math.random = new SeededRandom(5701).createMathRandomMock()
+      kid = (await seedStudent(profile, 'focus-user')).playerId
+      Math.random = new SeededRandom(5702).createMathRandomMock()
+      // Seeding replaces a kid of the same name
+      otherKid = (await seedStudent({ ...profile, name: 'Made-up second kid' }, 'focus-user'))
+        .playerId
+      Math.random = new SeededRandom(5703).createMathRandomMock()
+      const broad = TEST_PROFILES.find((p) => p.name === 'Advanced (slow & inaccurate)')!
+      broadKid = (await seedStudent(broad, 'focus-user')).playerId
+    } finally {
+      Math.random = originalRandom
+    }
+  }, 300_000)
+
+  afterAll(() => {
+    vi.useRealTimers()
+    setCurrentEphemeralDb(null)
+    eph.cleanup()
+  })
+
+  beforeEach(async () => {
+    auth.allowed = true
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    await clearNextSessionFocus(kid)
+    await clearNextSessionFocus(otherKid)
+    await clearNextSessionFocus(broadKid)
+  })
+
+  describe('the planner', () => {
+    it('a leaning part aims its focus and reinforce slots at the move alone; review and challenge are unchanged', async () => {
+      const before = await planned(kid, 11, { plan: ABACUS_ONLY })
+      const focus = await setNextSessionFocus(kid, MOVE, 'focus-user')
+      const after = await planned(kid, 11, { plan: ABACUS_ONLY })
+
+      // Without the request the kid's several weak moves are the targets
+      const aimedBefore = slotsOf(before, 'abacus').filter(
+        (s) => s.purpose === 'focus' || s.purpose === 'reinforce'
+      )
+      expect(aimedBefore.length).toBeGreaterThan(0)
+      expect(aimedBefore.every((s) => targetsOf(s).length > 1)).toBe(true)
+
+      const slots = slotsOf(after, 'abacus')
+      const aimed = slots.filter((s) => s.purpose === 'focus' || s.purpose === 'reinforce')
+      expect(aimed.length).toBe(aimedBefore.length)
+      for (const slot of aimed) expect(targetsOf(slot)).toEqual([MOVE])
+
+      const others = (p: SessionPlan) =>
+        slotsOf(p, 'abacus')
+          .filter((s) => s.purpose === 'review' || s.purpose === 'challenge')
+          .map((s) => ({ purpose: s.purpose, constraints: s.constraints }))
+      expect(others(after)).toEqual(others(before))
+      expect(others(after).length).toBeGreaterThan(0)
+
+      // The record, counted from the slots
+      const record = traceOf(after.summary)?.focusRequest
+      expect(record).toMatchObject({
+        id: focus.id,
+        skillId: MOVE,
+        requestedBy: 'focus-user',
+        requestedAt: FROZEN_NOW.toISOString(),
+      })
+      expect(record?.parts).toEqual([
+        {
+          part: 'arithmetic:abacus',
+          type: 'abacus',
+          sessionParts: [1],
+          leaned: true,
+          targetedSlots: aimed.length,
+          slotsUsingMove: slots.filter((s) => usesMove(s)).length,
+          slots: slots.length,
+        },
+      ])
+      expect(slots.filter((s) => usesMove(s)).length).toBeGreaterThan(0)
+    })
+
+    it('a part whose skills lack the move does not lean, keeps its weak skills and says why; a kind without a lean says so', async () => {
+      const plan: PracticePlan = {
+        parts: [
+          { kind: 'arithmetic', presentation: 'abacus', share: 2, gameAfter: true },
+          { kind: 'read_abacus', presentation: 'static', share: 1, gameAfter: true },
+        ],
+      }
+      const before = await planned(kid, 12, { plan })
+      await setNextSessionFocus(kid, CLOSED_MOVE, 'focus-user')
+      const after = await planned(kid, 12, { plan })
+
+      const aimed = (p: SessionPlan) =>
+        slotsOf(p, 'abacus')
+          .filter((s) => s.purpose === 'focus' || s.purpose === 'reinforce')
+          .map(targetsOf)
+      expect(aimed(after)).toEqual(aimed(before))
+
+      const record = traceOf(after.summary)?.focusRequest
+      const abacus = record?.parts.find((p) => p.type === 'abacus')
+      expect(abacus).toMatchObject({ leaned: false, reason: 'not-open', targetedSlots: 0 })
+      expect(abacus?.slotsUsingMove).toBe(0)
+      const read = record?.parts.find((p) => p.part.startsWith('read_abacus:'))
+      expect(read, 'the read-the-abacus part runs').toBeDefined()
+      expect(read).toMatchObject({ leaned: false, reason: 'kind-cannot-lean', targetedSlots: 0 })
+    })
+
+    it('with no request the plan is the one today makes (pinned) and carries no record', async () => {
+      const plan = await planned(kid, 13)
+      expect(traceOf(plan.summary)?.focusRequest).toBeUndefined()
+      expect(pinHash(plan)).toBe(NO_REQUEST_PIN)
+    })
+
+    it('a caller cannot hand the planner a focus: not in the options, not in sessionMode', async () => {
+      const base = await planned(kid, 14, { plan: ABACUS_ONLY })
+      const injected = await planned(kid, 14, {
+        plan: ABACUS_ONLY,
+        focusMove: MOVE,
+        focusRequest: { id: 'x', skillId: MOVE },
+        nextSessionFocus: { id: 'x', skillId: MOVE },
+        sessionMode: {
+          type: 'maintenance',
+          focusDescription: 'x',
+          skillCount: 1,
+          nextSessionFocus: { id: 'x', skillId: MOVE },
+          focusMove: MOVE,
+        },
+      })
+      expect(traceOf(injected.summary)?.focusRequest).toBeUndefined()
+      const aimed = (p: SessionPlan) =>
+        slotsOf(p, 'abacus')
+          .filter((s) => s.purpose === 'focus')
+          .map(targetsOf)
+      // Maintenance names no weak skills: nothing aimed, as without the options
+      expect(aimed(injected).every((t) => t.length === 0)).toBe(true)
+      expect(aimed(base).every((t) => t.length > 1)).toBe(true)
+
+      // With a stored request, a client's remediation list does not displace the move
+      await setNextSessionFocus(kid, MOVE, 'focus-user')
+      const stored = await planned(kid, 14, {
+        plan: ABACUS_ONLY,
+        sessionMode: {
+          type: 'remediation',
+          weakSkills: [{ skillId: 'basic.heavenBead', displayName: 'x', pKnown: 0.1 }],
+          focusDescription: 'x',
+        },
+      })
+      for (const t of aimed(stored)) expect(t).toEqual([MOVE])
+    })
+  })
+
+  describe('used once', () => {
+    it('an unstarted draft leaves the request; starting the plan made with it clears it', async () => {
+      const focus = await setNextSessionFocus(kid, MOVE, 'focus-user')
+      const draft = await planWith(kid, 21, { plan: ABACUS_ONLY })
+      expect(traceOf(draft.summary)?.focusRequest?.id).toBe(focus.id)
+      expect(await loadNextSessionFocus(kid)).toEqual(focus)
+      await startSessionPlan(draft.id)
+      expect(await loadNextSessionFocus(kid)).toBeNull()
+      await dropPlan(draft.id)
+    })
+
+    it('a stale id does not clear a newer request; a plan made before any request uses none up', async () => {
+      const older = await setNextSessionFocus(kid, MOVE, 'focus-user')
+      const plan = await planWith(kid, 22, { plan: ABACUS_ONLY })
+      expect(traceOf(plan.summary)?.focusRequest?.id).toBe(older.id)
+      const newer = await setNextSessionFocus(kid, 'basic.heavenBead', 'focus-user')
+      await startSessionPlan(plan.id)
+      expect(await loadNextSessionFocus(kid)).toEqual(newer)
+      await dropPlan(plan.id)
+
+      await clearNextSessionFocus(kid)
+      const before = await planWith(kid, 23, { plan: ABACUS_ONLY })
+      const later = await setNextSessionFocus(kid, MOVE, 'focus-user')
+      await startSessionPlan(before.id)
+      expect(await loadNextSessionFocus(kid)).toEqual(later)
+      await dropPlan(before.id)
+    })
+  })
+
+  describe('the route', () => {
+    it('sets and clears; refuses an unknown skill and a user without the right', async () => {
+      const set = await call(focusRoute.PUT, kid, { method: 'PUT', body: { skillId: MOVE } })
+      expect(set.status).toBe(200)
+      const focus = set.json.focus as Record<string, unknown>
+      expect(focus).toMatchObject({ skillId: MOVE, requestedBy: 'focus-user' })
+      expect(await loadNextSessionFocus(kid)).toEqual(focus)
+
+      for (const body of [{ skillId: 'fiveComplements.nope' }, { skillId: 7 }, {}]) {
+        const bad = await call(focusRoute.PUT, kid, { method: 'PUT', body })
+        expect(bad.status).toBe(400)
+      }
+      expect(await loadNextSessionFocus(kid)).toEqual(focus)
+
+      auth.allowed = false
+      expect((await call(focusRoute.PUT, kid, { method: 'PUT', body: { skillId: MOVE } })).status).toBe(403)
+      expect((await call(focusRoute.DELETE, kid, { method: 'DELETE' })).status).toBe(403)
+      expect(await loadNextSessionFocus(kid)).toEqual(focus)
+      auth.allowed = true
+
+      const cleared = await call(focusRoute.DELETE, kid, { method: 'DELETE' })
+      expect(cleared).toEqual({ status: 200, json: { cleared: true } })
+      expect(await loadNextSessionFocus(kid)).toBeNull()
+    })
+
+    it('a kid with no preferences row gets whole defaults beside the request', async () => {
+      await getCurrentEphemeralDb()
+        .delete(schema.playerSessionPreferences)
+        .where(eq(schema.playerSessionPreferences.playerId, otherKid))
+      await call(focusRoute.PUT, otherKid, { method: 'PUT', body: { skillId: MOVE } })
+      const got = await call(prefsRoute.GET, otherKid)
+      const prefs = got.json.preferences as Record<string, unknown>
+      expect(prefs.durationMinutes).toBe(10)
+      expect(prefs.nextSessionFocus).toMatchObject({ skillId: MOVE })
+    })
+
+    it('the general preferences PUT can neither set, drop nor bring back a request', async () => {
+      const put = (preferences: Record<string, unknown>) =>
+        call(prefsRoute.PUT, kid, { method: 'PUT', body: { preferences } })
+      const forged = { id: 'forged', skillId: MOVE, requestedBy: 'x', requestedAt: 'x' }
+
+      // Cannot set
+      expect((await put({ durationMinutes: 12, nextSessionFocus: forged })).status).toBe(200)
+      expect(await loadNextSessionFocus(kid)).toBeNull()
+
+      // Cannot drop, by null or by omission
+      const focus = await setNextSessionFocus(kid, MOVE, 'focus-user')
+      await put({ durationMinutes: 13, nextSessionFocus: null })
+      await put({ durationMinutes: 14 })
+      expect(await loadNextSessionFocus(kid)).toEqual(focus)
+
+      // A tab that read the request and saves its config back after it was used
+      const read = (await call(prefsRoute.GET, kid)).json.preferences as Record<string, unknown>
+      expect(read.nextSessionFocus).toEqual(focus)
+      await clearNextSessionFocus(kid, focus.id)
+      expect((await put({ ...read, durationMinutes: 15 })).status).toBe(200)
+      expect(await loadNextSessionFocus(kid)).toBeNull()
+      const after = (await call(prefsRoute.GET, kid)).json.preferences as Record<string, unknown>
+      expect(after.durationMinutes).toBe(15)
+    })
+  })
+
+  it('measures the lean: the share of the Abacus part’s sums that need the move, over 200 plans', async () => {
+    /** Over 200 plans (seeds 9000–9199, the stored or default plan, 10 minutes) */
+    const measure = async (playerId: string, move: string, withRequest: boolean) => {
+      if (withRequest) await setNextSessionFocus(playerId, move, 'focus-user')
+      else await clearNextSessionFocus(playerId)
+      let using = 0
+      let sums = 0
+      let aimedUsing = 0
+      let aimed = 0
+      const targets = new Set<string>()
+      for (let i = 0; i < 200; i++) {
+        const plan = await planned(playerId, 9000 + i)
+        for (const slot of slotsOf(plan, 'abacus')) {
+          sums++
+          if (usesMove(slot, move)) using++
+          if (slot.purpose === 'focus' || slot.purpose === 'reinforce') {
+            aimed++
+            if (usesMove(slot, move)) aimedUsing++
+            for (const t of targetsOf(slot)) targets.add(t)
+          }
+        }
+      }
+      return { share: using / sums, sums, aimedShare: aimedUsing / aimed, targets: [...targets] }
+    }
+    const pct = (x: number) => `${(x * 100).toFixed(1)}%`
+    const results = []
+    for (const [name, playerId, move] of [
+      ['broad kid', broadKid, 'tenComplements.6=10-4'],
+      ['small-set kid', kid, MOVE],
+    ] as const) {
+      const without = await measure(playerId, move, false)
+      const withIt = await measure(playerId, move, true)
+      // The measurement for the written record (A57)
+      process.stdout.write(
+        `[A57 lean] ${name}, ${move}: Abacus sums needing it without ${pct(without.share)} of ${without.sums}, with ${pct(withIt.share)} of ${withIt.sums}; focus+reinforce slots: without ${pct(without.aimedShare)} (aimed at ${without.targets.join(' ')}), with ${pct(withIt.aimedShare)}\n`
+      )
+      expect(without.targets, 'the move is weak by BKT: today it is among the targets').toContain(
+        move
+      )
+      results.push({ without, withIt })
+    }
+    for (const { without, withIt } of results) {
+      expect(withIt.share).toBeGreaterThan(without.share)
+      expect(withIt.aimedShare).toBeGreaterThan(0.9)
+    }
+  }, 600_000)
+})
+
+/** `pinHash` of seed 13's plan for the seeded kid, recorded on main (`b5e4e2557`) before A57 */
+const NO_REQUEST_PIN = 'record-me'
