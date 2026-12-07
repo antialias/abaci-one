@@ -526,8 +526,6 @@ resource "kubernetes_ingress_v1" "dev_artifacts" {
       }
     }
   }
-
-  depends_on = [null_resource.cert_manager_issuers]
 }
 
 # HTTP to HTTPS redirect for dev subdomain

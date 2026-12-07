@@ -251,6 +251,63 @@ test.describe("The try's record of its digits (A51)", () => {
   })
 })
 
+test.describe('Which numbers help was used on (A52)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  test('beads at 12, ✓ opens help on "+ 34"; help put away, the beads answer 46: the stored try says [1]', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(90_000)
+    const created = await page.request.post(
+      '/api/debug/practice-session?kind=arithmetic&presentation=abacus',
+      { data: { preset: 'minimal', breaks: false, overrideProblemTerms: TERMS } }
+    )
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const body = await created.json()
+    const playerId = String(body.playerId)
+    try {
+      await page.goto(body.redirectUrl)
+      const notice = page.locator('[data-component="abacus-notice-screen"]')
+      const session = page.locator('[data-component="active-session"]')
+      await expect(notice.or(session).first()).toBeVisible({ timeout: 20_000 })
+      if (await notice.isVisible())
+        await page.locator('[data-action="continue-abacus-notice"]').click()
+      await expect(pad(page)).toHaveAttribute('data-enabled', 'true', { timeout: 20_000 })
+      if ((await pad(page).getAttribute('data-face')) !== 'abacus') await swap(page).tap()
+      await expect(padAbacus(page)).toBeVisible({ timeout: 10_000 })
+
+      // The running total 12 on the beads; ✓ opens help on the second number
+      await setBeads(page, 12)
+      await pad(page).locator('[data-key="submit"]').tap()
+      await expect(pad(page)).toHaveAttribute('data-face', 'help', { timeout: 10_000 })
+      await expect(page.locator('[data-element="help-area"]')).toHaveAttribute(
+        'data-help-term-index',
+        '1'
+      )
+      // ✕ puts the help abacus away (help stays on); the kid's beads answer
+      await pad(page).locator('[data-key="backspace"]').tap()
+      await expect(pad(page)).toHaveAttribute('data-face', 'abacus')
+      await setBeads(page, 40)
+      await bead(page, 0, 'heaven').tap()
+      await bead(page, 0, 'earth-pos-0').tap() // 46: the answer, sent at once
+      await expect
+        .poll(async () => (await getPlan(request, playerId, body.sessionId)).results.length, {
+          timeout: 15_000,
+        })
+        .toBe(1)
+      const [stored] = (await getPlan(request, playerId, body.sessionId)).results
+      expect(stored.studentAnswer).toBe(46)
+      expect(stored.usedOnScreenAbacus).toBe(true)
+      expect(stored.payload?.helpedTerms).toEqual([1])
+      // set on the beads: no record of the digits (A51)
+      expect(stored.payload?.entry).toBeUndefined()
+    } finally {
+      await request.delete(`/api/players/${playerId}`).catch(() => {})
+    }
+  })
+})
+
 /** The number the pad's beads show, read off the beads themselves */
 const beadsValue = (page: Page) =>
   pad(page)
@@ -331,7 +388,8 @@ async function getPlan(request: APIRequestContext, playerId: string, planId: str
       partNumber: number
       isCorrect: boolean
       studentAnswer: number
-      payload?: { kind: string; entry?: unknown }
+      usedOnScreenAbacus?: boolean
+      payload?: { kind: string; entry?: unknown; helpedTerms?: unknown }
     }[]
   }
 }

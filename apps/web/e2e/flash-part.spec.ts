@@ -64,6 +64,7 @@ interface Result {
     level?: number
     flash?: Dials
     dialsShown?: Dials
+    finding?: boolean
     pacing?: { perTermMs: number }
     termsRevealedAtMs?: number[]
     replays?: number
@@ -865,6 +866,8 @@ test.describe('Flash in a session (K8)', () => {
       expect(t.isCorrect).toBe(t.studentAnswer === t.problem.answer)
       // The screen said the dials it showed: the answered slot's (F2)
       expect(t.payload?.dialsShown).toEqual(t.payload?.flash)
+      // Asked while the run was finding the level: the server says so (A52)
+      expect(t.payload?.finding).toBe(true)
     }
     expect(tries.map((t) => t.payload?.flash?.numbers)).toEqual([3, 2])
     expect(tries.map((t) => [t.kind, t.isCorrect])).toEqual([

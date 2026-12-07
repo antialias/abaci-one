@@ -2,9 +2,7 @@
 
 ## Shared Infrastructure — CRITICAL
 
-`infra/terraform/` still declares **shared k8s infrastructure** used by many projects, not just this app: ArgoCD, cert-manager and the monitoring stack. This is known organizational debt (platform#25); shared pieces move to the platform repo when they are next touched, and are never edited here.
-
-**Gitea and Woodpecker are no longer here.** Gitea, its registry, their volumes and the `gitea` namespace moved to platform `k8s/gitea` on 2026-10-05, and the Woodpecker server, its volume and its LAN gRPC port to platform `k8s/woodpecker` on 2026-10-11 (git.dev.abaci.one/antialias/platform). Change them there. `claude-issue-bot.tf` still puts objects in the `gitea` namespace and names its PVC and `gitea-admin` Secret as literals.
+`infra/terraform/` declares this app's own infrastructure only. The shared k8s infrastructure it once held is in the platform repo (git.dev.abaci.one/antialias/platform, platform#25): Gitea (`k8s/gitea`), the Woodpecker server (`k8s/woodpecker`), the monitoring stack (`k8s/monitoring`), ArgoCD (`k8s/argocd`), cert-manager and its ClusterIssuers (`k8s/cert-manager`) and the Gitea issue bot (`k8s/claude-issue-bot`). Change them there. This root keeps abaci-app's ArgoCD Application, argocd-image-updater and its `ghcr-registry` Secret, and names the `argocd` namespace and the `letsencrypt-*` ClusterIssuers as literals.
 
 ### Applying terraform changes
 

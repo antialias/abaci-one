@@ -85,9 +85,8 @@ This directory contains Terraform configuration for deploying the Abaci.one appl
 infra/terraform/
 ├── main.tf           # Providers and namespace
 ├── app.tf            # Main app StatefulSet, Services, Ingress
-├── argocd.tf         # Argo CD GitOps deployment
+├── argocd.tf         # abaci-app's Argo CD Application and image updater
 ├── redis.tf          # Redis deployment for sessions/cache
-├── cert-manager.tf   # SSL certificate management
 ├── storage.tf        # PVC for vision training data
 ├── variables.tf      # Input variables
 ├── outputs.tf        # Terraform outputs
@@ -115,6 +114,19 @@ When you modify Terraform files:
 cd infra/terraform
 terraform plan        # Review changes
 terraform apply       # Apply changes
+```
+
+### State
+
+Terraform state is not a local file. It is the Secret `tfstate-default-abaci-one`
+in the cluster's `abaci-one-tfstate` namespace (the kubernetes backend, in
+`versions.tf`), locked by a Lease beside it, so every machine sees one state and
+two runs cannot overlap. The backend reads its kubeconfig from `KUBE_CONFIG_PATH`;
+the providers read `var.kubeconfig_path`, which defaults to the same file:
+
+```bash
+export KUBE_CONFIG_PATH=~/.kube/k3s-config
+terraform init
 ```
 
 ### Manual Pod Restart
@@ -331,6 +343,9 @@ probe monitor to netwatch, which already declared its scrape and dashboard; thei
 state records were removed from this root's state. The platform root creates the
 `monitoring` namespace used by the resources that stay.
 
-ArgoCD and cert-manager remain here. Gitea moved to platform `k8s/gitea` on 2026-10-05 and the
-Woodpecker server to platform `k8s/woodpecker` on 2026-10-11 (b8337c4b4).
+Gitea moved to platform `k8s/gitea` on 2026-10-05 and the Woodpecker server to platform
+`k8s/woodpecker` on 2026-10-11 (b8337c4b4). ArgoCD, cert-manager with its two ClusterIssuers,
+and the Gitea issue bot moved to platform `k8s/argocd`, `k8s/cert-manager` and
+`k8s/claude-issue-bot` on 2026-12-07, by moving their state records; nothing was applied. This
+root keeps abaci-app's Application, argocd-image-updater and its `ghcr-registry` Secret.
 Apps own their wiring; platform owns the shared capability and contract.

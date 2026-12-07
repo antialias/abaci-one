@@ -1,7 +1,6 @@
 # Copy this to terraform.tfvars and fill in values
 
 # Required
-letsencrypt_email = "your-email@example.com"
 auth_secret       = "generate-with-openssl-rand-base64-32"
 # auth_secret_previous = "the-old-auth-secret"  # only during a rotation: keeps guest tokens valid for their 30 days (see variables.tf before using it for a disclosed secret)
 # kid_songs_sync_token      = "set-a-secret-of-at-least-16-characters"

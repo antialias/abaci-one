@@ -200,8 +200,6 @@ resource "kubernetes_manifest" "app_ingressroute" {
       }
     }
   }
-
-  depends_on = [null_resource.cert_manager_issuers]
 }
 
 # HSTS middleware

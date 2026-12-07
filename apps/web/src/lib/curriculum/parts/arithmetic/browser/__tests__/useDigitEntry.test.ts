@@ -1541,6 +1541,30 @@ describe('useInteractionPhase', () => {
       expect(result.current.attempt?.entry?.backspaces).toBe(1)
     })
 
+    it('A52: a number whose help reaches its target is one help was used on; a new attempt starts empty', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(createTestProblem([15, 27, 10]), 0, 0)
+      })
+      expect(result.current.attempt?.helpedTerms).toEqual([])
+      act(() => {
+        result.current.enterHelpMode(2)
+      })
+      act(() => {
+        result.current.showHelpTarget('52')
+      })
+      act(() => {
+        result.current.enterHelpMode(1)
+      })
+      expect(result.current.attempt?.helpedTerms).toEqual([2]) // opened only: not yet
+      act(() => {
+        result.current.showHelpTarget('42')
+      })
+      expect(result.current.attempt?.helpedTerms).toEqual([1, 2])
+      next(result, 1, 0)
+      expect(result.current.attempt?.helpedTerms).toEqual([])
+    })
+
     it('Linear (scaffolding off) refuses nothing, so records no refusal', () => {
       const { result } = renderHook(() => useInteractionPhase({ disableAbacusScaffolding: true }))
       act(() => {

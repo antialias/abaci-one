@@ -25,6 +25,7 @@ import {
   formatProblemExpression,
 } from './describe'
 import { type TryEntryPayload, tryEntryOf } from './entry'
+import { type HelpedTermsPayload, helpedTermsOf } from './helped'
 import { arithmeticPresentationOf, arithmeticPresentations } from './presentations'
 import { FLASH_ANZAN, flashAgainOf, isFlashPart } from './presentations/flash-anzan/presentation'
 import { flashAfterTry, flashPayloadOf } from './presentations/flash-anzan/server'
@@ -40,6 +41,7 @@ import {
   expectedArithmeticItem,
   MAX_RETRY_EPOCHS,
 } from './state'
+import { arithmeticTryReadingOf } from './try-reading'
 
 /**
  * A do-over's effect without settling: a correct do-over of an item whose
@@ -127,6 +129,16 @@ export function stretchPayloadOf(
 export function entryFieldOf(sent: TryPayload): TryEntryPayload {
   const entry = tryEntryOf(sent.entry)
   return entry ? { entry } : {}
+}
+
+/**
+ * Which numbers in the sum help was used on (A52) as the row keeps it: the
+ * tab's `helpedTerms` when well formed and each under the slot's own number
+ * of terms, else nothing (never an empty default). Never refuses the try.
+ */
+export function helpedTermsFieldOf(sent: TryPayload, termCount: number): HelpedTermsPayload {
+  const helpedTerms = helpedTermsOf(sent.helpedTerms, termCount)
+  return helpedTerms ? { helpedTerms } : {}
 }
 
 export const arithmeticKind: PartKind<
@@ -267,20 +279,23 @@ export const arithmeticKind: PartKind<
       // a stretch slot's carries the part's size level and its width (number size N2),
       // from the stored slot and part, never from what the tab sent.
       // Every one keeps the pad's record of the try's digits when the tab sent
-      // it well formed (A51): evidence only, read by nothing that judges
+      // it well formed (A51), and Abacus, Visualize and Linear which numbers
+      // help was used on (A52; the paced cards have no help on a number):
+      // evidence only, read by nothing that judges
       payload: {
         ...(part && isFlashPart(part)
           ? flashPayloadOf(part, t.payload, slots[slotIndex], t.outcome)
           : part && isListeningPart(part)
             ? listeningPayloadOf(part, t.payload)
-            : stretchPayloadOf(part, slots[slotIndex])),
+            : {
+                ...stretchPayloadOf(part, slots[slotIndex]),
+                ...helpedTermsFieldOf(t.payload, problem.terms.length),
+              }),
         ...entryFieldOf(t.payload),
       },
     }
   },
+
+  // The per-kid report's reading of a try (A53), in its own file
+  tryReadingOf: arithmeticTryReadingOf,
 }
-
-// The per-kid report's reading of a try (`tryReadingOf`), in its own file
-import { arithmeticTryReadingOf } from './try-reading'
-
-arithmeticKind.tryReadingOf = arithmeticTryReadingOf
