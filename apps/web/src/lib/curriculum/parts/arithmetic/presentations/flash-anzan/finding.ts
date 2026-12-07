@@ -8,7 +8,8 @@
  * table's order, then `new-dials`). A grown-up's off (`settings.finding =
  * { on: false, at }`) silences every reason that arose at or before it,
  * until a new one arises. A hand change and a grown-up's on stand until a
- * Flash session completes after them. Pure, client-safe.
+ * Flash session happens after them (a session left unfinished happened at
+ * its last Flash try, A49). Pure, client-safe.
  */
 
 import {
@@ -27,10 +28,15 @@ import {
   stepDial,
 } from './dials'
 
-/** One completed session that ran Flash, as the next start reads it (newest first) */
+/** One session that ran Flash, as the next start reads it (newest first) */
 export interface FlashHistorySession {
-  /** When it completed (ISO) */
-  completedAt: string
+  /**
+   * When it happened (ISO): a completed session's `completedAt`; one left
+   * unfinished, its newest counted Flash first try (A49)
+   */
+  at: string
+  /** Whether it completed (false: abandoned or still open, A49) */
+  finished: boolean
   /** The part's run as it stood at the end; null for a session from before A47 */
   run: FlashRun | null
   /** A session from before A47: the old level it ran (its tries' `payload.level`) */
@@ -125,7 +131,7 @@ export function findingOf(
 ): FlashStart {
   const nowMs = typeof now === 'string' ? Date.parse(now) : now.getTime()
   const newest = history[0] ?? null
-  const newestAt = newest ? Date.parse(newest.completedAt) : Number.NEGATIVE_INFINITY
+  const newestAt = newest ? Date.parse(newest.at) : Number.NEGATIVE_INFINITY
   const hand = handOf(settings)
   const handStands = hand !== null && hand.at > newestAt
   const switchAt = Date.parse(settings?.finding?.at ?? '')

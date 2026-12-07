@@ -7,11 +7,12 @@
  * - Standing: ready when some skill is linear-ready before the teacher's
  *   vetoes (`explainLinearReadiness`), whatever `linear_readiness.enabled`
  *   says; else not-yet with C44 (= C41), the frontier's sentence. Looks
- *   mastered when the newest three Flash sessions all ended at the top of
- *   every dial this kid's skills offer (A47 §3.6).
+ *   mastered when the newest three finished Flash sessions all ended at the
+ *   top of every dial this kid's skills offer (A47 §3.6).
  * - Problems use only those skills, at the dials of each slot (`./build.ts`).
  * - The start of the next session (`flashStartOf`) is `findingOf` over the
- *   kid's Flash sessions and the grown-up's settings: whether finding the
+ *   kid's Flash sessions, finished or left unfinished (A49), and the
+ *   grown-up's settings: whether finding the
  *   level is on and why, and the dials the part starts at. The start
  *   screen's `LevelInfo` shows the same start (`flashLevelInfo`).
  */
@@ -121,7 +122,8 @@ export function flashStanding(flash: FlashContext | null): Standing {
   if (flash && flash.readySkillIds.size > 0) {
     // At the top of every dial three sessions running: Read the abacus's offer and words
     const top = topOf(flash.bounds)
-    const recent = flash.sessions.slice(0, 3)
+    // Finished sessions only: one left unfinished moves the start (A49), not this
+    const recent = flash.sessions.filter((s) => s.finished).slice(0, 3)
     return recent.length === 3 && recent.every((s) => endedAtTop(s, top))
       ? { state: 'looks-mastered', detail: HELD_TOP_DETAIL }
       : { state: 'ready' }

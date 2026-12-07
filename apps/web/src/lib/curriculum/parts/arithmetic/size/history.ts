@@ -5,7 +5,8 @@
  * is one whose stored `payload.size` has a numeric `level` (the server
  * writes it from the slot, whatever the tab sent); the session's level is
  * its first stretch try's, clamped to the ladder. A session with none is
- * skipped, as a session ended before the part is. Pure: the planner's one
+ * skipped, as a session ended before the part is; an unfinished session in
+ * the rows is never read (A49: only Flash's next start reads those). Pure: the planner's one
  * history query (`loadPacedHistoryRows`) hands it the rows; the slim parts
  * carry no `size`, which is why the payload does.
  */
@@ -16,7 +17,7 @@ import type { SlotResult } from '@/db/schema/session-plans'
 import type { LevelSession } from '../../ladder'
 import { arithmeticPresentationOf } from '../presentations'
 import type { PacedHistoryRow } from '../presentations/paced/history'
-import { HISTORY_SESSIONS } from '../presentations/paced/history'
+import { HISTORY_SESSIONS, isCompletedRow } from '../presentations/paced/history'
 import type { SizePresentation } from './entry'
 import { SIZE_STEPS } from './levels'
 
@@ -40,7 +41,7 @@ export function sizeLevelSessionsOf(
   const sessions: LevelSession[] = []
   for (const row of rows) {
     if (sessions.length >= HISTORY_SESSIONS) break
-    if (!row.completedAt) continue
+    if (!isCompletedRow(row)) continue
     // Every arithmetic part of the presentation (Linear's half-and-half is two)
     const partIndexes = new Set<number>()
     row.parts.forEach((p, i) => {

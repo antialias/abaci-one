@@ -120,6 +120,7 @@ function row(
 ) {
   return {
     id,
+    status: 'completed' as const,
     completedAt: AT,
     parts: [
       { kind: 'arithmetic', partNumber: 1, type: presentation, presentation },
