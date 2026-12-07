@@ -38,7 +38,7 @@ import { useTheme } from '@/contexts/ThemeContext'
 import type { ProblemSlot, SessionPart, SessionPlan, TryPayload } from '@/db/schema/session-plans'
 import { useSetRemoteCameraSession } from '@/hooks/useSessionPlan'
 import { css } from '../../../../../../styled-system/css'
-import { withHelpedTerm } from '../helped'
+import { hadHelpOf, helpedOnSendOf } from '../helped'
 import { arithmeticPresentationOf } from '../presentations'
 import { arithmeticSlotAt, arithmeticSlotOf } from '../session-view'
 import type { ArithmeticItem } from '../state'
@@ -103,13 +103,11 @@ export function tryPayloadOf(
   helpTermOnSend?: number
 ): { payload?: TryPayload } {
   if (interrupted) return {}
-  const helped = attempt.helpedTerms ?? []
   return {
     payload: {
       kind: 'arithmetic',
       ...(attempt.entry ? { entry: attempt.entry } : {}),
-      helpedTerms:
-        helpTermOnSend === undefined ? [...helped] : withHelpedTerm(helped, helpTermOnSend),
+      helpedTerms: helpedOnSendOf(attempt.helpedTerms, helpTermOnSend),
     },
   }
 }
@@ -754,9 +752,13 @@ export function ArithmeticItemView({
 
     const inHelpMode = phase.phase === 'helpMode'
     // A52: the number help is on when the answer goes is one help was used on
-    const entryPayload = sendingEntry(
-      attemptData,
-      phase.phase === 'helpMode' ? phase.helpContext.termIndex : undefined
+    const helpTermOnSend = phase.phase === 'helpMode' ? phase.helpContext.termIndex : undefined
+    const entryPayload = sendingEntry(attemptData, helpTermOnSend)
+    // A54: help used by the machine's word or the list's, never false beside
+    // a number help was used on (the list kept even when the payload is not)
+    const hadHelp = hadHelpOf(
+      inHelpMode || assistance.machineState.context.helpedTermIndices.size > 0,
+      helpedOnSendOf(attemptData.helpedTerms, helpTermOnSend)
     )
     await channel.submit(attemptData, {
       answer: answerNum,
@@ -782,7 +784,7 @@ export function ArithmeticItemView({
         skillsExercised: attemptData.problem.skillsRequired,
         usedOnScreenAbacus: inHelpMode,
         incorrectAttempts: assistance.machineState.context.wrongAttemptCount,
-        hadHelp: inHelpMode || assistance.machineState.context.helpedTermIndices.size > 0,
+        hadHelp,
         ...entryPayload,
       }),
     })

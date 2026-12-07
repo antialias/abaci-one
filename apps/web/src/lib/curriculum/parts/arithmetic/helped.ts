@@ -42,6 +42,30 @@ export function withHelpedTerm(terms: readonly number[] | undefined, term: numbe
 }
 
 /**
+ * The numbers help was used on as the try goes (A52's one rule): those whose
+ * help reached its target, and the one help is on when it goes, if any
+ */
+export function helpedOnSendOf(
+  terms: readonly number[] | undefined,
+  helpTermOnSend?: number
+): number[] {
+  return helpTermOnSend === undefined ? [...(terms ?? [])] : withHelpedTerm(terms, helpTermOnSend)
+}
+
+/**
+ * A try's `hadHelp` (A54): the assistance machine's word (in help at send,
+ * or a help term it counted, carried over on the same item after a resync)
+ * OR any number help was used on (`helpedOnSendOf`). A union, so nothing
+ * that stored true before stores false, and `hadHelp` is never false beside
+ * a non-empty list: the machine counts a help term only in its `inHelp`
+ * state, and help moved from one number to the next by a key leaves it idle
+ * (3 + 5 + 2), where the list still has the number.
+ */
+export function hadHelpOf(machineSays: boolean, helpedOnSend: readonly number[]): boolean {
+  return machineSays || helpedOnSend.length > 0
+}
+
+/**
  * The tab's `helpedTerms` when well formed, else undefined (the row stores
  * none): an array of at most 20 integers, each 0..19, ascending, no repeats,
  * and each under `termCount` (the slot's own number of terms) when given
