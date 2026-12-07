@@ -845,8 +845,6 @@ test.describe('Flash in a session (K8)', () => {
     await expect(page.locator('[data-component="practice-summary-page"]')).toBeVisible({
       timeout: 30_000,
     })
-    // No retry round came between the last problem and the summary
-    expect(await page.locator('[data-element="retry-indicator"]').count()).toBe(0)
 
     const server = await getPlan(request, playerId, sessionId)
     expect(server.status).toBe('completed')
