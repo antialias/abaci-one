@@ -405,7 +405,7 @@ export function kidReportWords(report: KidReport, options: WordsOptions = UTC): 
   }
   out.push('', `Next session: ${focusWords(report.focus)}`)
   const why = focusWhy(report.focus)
-  if (why) out.push(`Why this and not more: ${why}`)
+  if (why) out.push(`Why: ${why}`)
   out.push('', 'Where this comes from')
   const unread =
     report.unreadableSessions > 0

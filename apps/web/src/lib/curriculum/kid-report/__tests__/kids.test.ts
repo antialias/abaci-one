@@ -69,7 +69,7 @@ describe('the made-up kids', () => {
     expectHonestWords(text)
     expect(text).toContain('5 of the 20 sessions we can judge were off days')
     expect(text).toContain(
-      'Next session: The lowest line is Steady day to day (getting there). Look at when the off days were: late in the day, after something else, a long session?\nWhy this and not more: The report knows the day went badly, not what was going on that day.'
+      'Next session: The lowest line is Steady day to day (getting there). Look at when the off days were: late in the day, after something else, a long session?\nWhy: The report knows the day went badly, not what was going on that day.'
     )
     // The off days are named, so the advice has something to look at
     expect(r.steady.offDaysAt).toHaveLength(5)
@@ -103,7 +103,7 @@ describe('the made-up kids', () => {
     expectHonestWords(text)
     expect(text).toMatch(/took about 1\d seconds a number/)
     expect(text).toContain(
-      'Next session: The lowest line is Quick (not yet). Leave speed alone this week. Speed comes when the moves stop needing thought.\nWhy this and not more: Asking a kid to hurry makes more wrong answers, not faster right ones.'
+      'Next session: The lowest line is Quick (not yet). Leave speed alone this week. Speed comes when the moves stop needing thought.\nWhy: Asking a kid to hurry makes more wrong answers, not faster right ones.'
     )
   })
 
