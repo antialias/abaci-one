@@ -361,6 +361,134 @@ describe('the try’s record of its digits on the wire (A51)', () => {
   })
 })
 
+describe('which numbers help was used on, on the wire (A52)', () => {
+  type Sent = { payload?: Record<string, unknown>; hadHelp?: boolean; usedOnScreenAbacus?: boolean }
+  const sent = (onAnswer: { mock: { calls: unknown[][] } }) => onAnswer.mock.calls[0][0] as Sent
+  const reachTarget = async () =>
+    act(async () => {
+      fireEvent.click(document.querySelector('[data-testid="reach-target"]')!)
+    })
+
+  beforeEach(() => {
+    sessionStorage.clear()
+  })
+  afterEach(() => {
+    sessionStorage.clear()
+  })
+
+  it('no help: an empty list (present means recorded)', async () => {
+    const { onAnswer } = renderItem()
+    await tick(0)
+    pressPadKey('1')
+    pressPadKey('9')
+    await tick(100)
+    expect(sent(onAnswer)).toMatchObject({ hadHelp: false, payload: { helpedTerms: [] } })
+  })
+
+  it('help on the second number, its target reached, then the answer: [1]', async () => {
+    // 13 + 6: typing 13 opens help on "+ 6", the second number
+    const { onAnswer, phase } = renderItem()
+    await tick(0)
+    pressPadKey('1')
+    pressPadKey('3')
+    await tick(2000)
+    expect(phase()).toBe('helpMode')
+    await reachTarget()
+    await tick(2000) // the celebration plays out and help closes
+    expect(phase()).not.toBe('helpMode')
+    pressPadKey('1')
+    pressPadKey('9')
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(sent(onAnswer)).toMatchObject({
+      studentAnswer: 19,
+      hadHelp: true,
+      payload: { helpedTerms: [1] },
+    })
+  })
+
+  it('the answer on the beads while help is on a number (usedOnScreenAbacus): that number', async () => {
+    // 3 + 4 + 5: beads at 3, ✓ opens help on "+ 4"; ✕ puts it away, the beads answer
+    const { onAnswer, phase } = renderItem([3, 4, 5], { face: 'abacus' })
+    await tick(0)
+    moveBeads(3)
+    pressPadKey('submit')
+    await tick(100)
+    expect(phase()).toBe('helpMode')
+    pressPadKey('backspace')
+    await tick(0)
+    moveBeads(12)
+    pressPadKey('submit')
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(sent(onAnswer)).toMatchObject({
+      studentAnswer: 12,
+      hadHelp: true,
+      usedOnScreenAbacus: true,
+      payload: { helpedTerms: [1] },
+    })
+    // the beads set the answer: no record of digits (A51), the help list still goes
+    expect(sent(onAnswer).payload?.entry).toBeUndefined()
+  })
+
+  it('help opened and put away before its target: not recorded, as hadHelp does not count it', async () => {
+    const { onAnswer, phase } = renderItem()
+    await tick(0)
+    pressPadKey('1')
+    pressPadKey('3')
+    await tick(2000)
+    expect(phase()).toBe('helpMode')
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'Escape' })
+    })
+    pressPadKey('1')
+    pressPadKey('9')
+    await tick(100)
+    expect(sent(onAnswer)).toMatchObject({ hadHelp: false, payload: { helpedTerms: [] } })
+  })
+
+  it('a skip sends what help reached before it, nothing of its own', async () => {
+    const { onAnswer } = renderItem()
+    await tick(0)
+    pressPadKey('1')
+    pressPadKey('3')
+    await tick(2000)
+    await reachTarget() // help on "+ 6" reached its target, then closed
+    await tick(2000)
+    // (Skip is not offered while help is open)
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-action="skip"]')!)
+    })
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(sent(onAnswer)).toMatchObject({
+      outcome: 'skipped',
+      hadHelp: true,
+      payload: { helpedTerms: [1] },
+    })
+  })
+
+  it('opening help marks the try, so a try built afresh after it sends no list', async () => {
+    // The beads (no key) at the running total 13, ✓: help opens and marks the item
+    const first = renderItem(undefined, { face: 'abacus' })
+    await tick(0)
+    moveBeads(13)
+    pressPadKey('submit')
+    await tick(100)
+    expect(first.phase()).toBe('helpMode')
+    expect(sessionStorage.getItem(first.markerKey)).not.toBeNull()
+    first.unmount()
+
+    const { onAnswer } = renderItem()
+    await tick(0)
+    pressPadKey('1')
+    pressPadKey('9')
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(sent(onAnswer).payload).toBeUndefined()
+  })
+})
+
 describe('arithmetic on the pad’s abacus face (A44)', () => {
   it('an abacus part offers the face; beads at the right answer send it at once', async () => {
     const { onAnswer } = renderItem(undefined, { face: 'abacus' })

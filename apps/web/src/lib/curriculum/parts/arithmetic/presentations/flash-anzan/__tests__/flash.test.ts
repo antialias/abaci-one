@@ -486,6 +486,7 @@ describe('a try (recorded, not counted)', () => {
     ).toEqual({
       kind: 'arithmetic',
       presentation: 'flash_anzan',
+      finding: false,
       level: 3,
       pacing: { perTermMs: 1000 },
       termsRevealedAtMs: [700, 1700, 2700],
@@ -496,6 +497,7 @@ describe('a try (recorded, not counted)', () => {
     ).toEqual({
       kind: 'arithmetic',
       presentation: 'flash_anzan',
+      finding: false,
       level: 3,
       pacing: { perTermMs: 1000 },
     })
@@ -512,6 +514,7 @@ describe('a try (recorded, not counted)', () => {
     ).toEqual({
       kind: 'arithmetic',
       presentation: 'flash_anzan',
+      finding: false,
       flash: dials,
       pacing: { perTermMs: 700 },
       replays: 0,
@@ -529,6 +532,7 @@ describe('a try (recorded, not counted)', () => {
     expect(snapshot.payload).toEqual({
       kind: 'arithmetic',
       presentation: 'flash_anzan',
+      finding: false,
       flash: dials,
       pacing: { perTermMs: 700 },
     })
@@ -549,6 +553,7 @@ describe('a try (recorded, not counted)', () => {
     expect(snapshot.payload).toEqual({
       kind: 'arithmetic',
       presentation: 'flash_anzan',
+      finding: false,
       level: 3,
       pacing: { perTermMs: 1000 },
       replays: 0,

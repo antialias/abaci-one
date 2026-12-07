@@ -38,6 +38,7 @@ import { useTheme } from '@/contexts/ThemeContext'
 import type { ProblemSlot, SessionPart, SessionPlan, TryPayload } from '@/db/schema/session-plans'
 import { useSetRemoteCameraSession } from '@/hooks/useSessionPlan'
 import { css } from '../../../../../../styled-system/css'
+import { withHelpedTerm } from '../helped'
 import { arithmeticPresentationOf } from '../presentations'
 import { arithmeticSlotAt, arithmeticSlotOf } from '../session-view'
 import type { ArithmeticItem } from '../state'
@@ -87,19 +88,30 @@ export function answeredProblemIdentity(parts: SessionPlan['parts'], attempt: At
 }
 
 /**
- * The try's payload with the pad's record of its digits (A51), sent on every
- * try answered through the digit keys, empty too (present means recorded);
- * none once the answer was set off the keys (the beads), and none for a try
- * whose record started again before it was sent (`interrupted`: a page load,
- * or the attempt built afresh for the same item)
+ * The try's payload (A51, A52): the pad's record of its digits, sent on every
+ * try answered through the digit keys, empty too (present means recorded),
+ * none once the answer was set off the keys (the beads); and the numbers help
+ * was used on (`helpedTerms`), on every try, empty too: the ones whose help
+ * reached its target, and the one help is on when the answer goes
+ * (`helpTermOnSend`; a skip passes none, A52). Neither goes for a try whose
+ * record started again before it was sent (`interrupted`: a page load, or
+ * the attempt built afresh for the same item): the payload is then left out.
  */
-export function entryPayloadOf(
+export function tryPayloadOf(
   attempt: AttemptInput,
-  interrupted = false
+  interrupted = false,
+  helpTermOnSend?: number
 ): { payload?: TryPayload } {
-  return attempt.entry && !interrupted
-    ? { payload: { kind: 'arithmetic', entry: attempt.entry } }
-    : {}
+  if (interrupted) return {}
+  const helped = attempt.helpedTerms ?? []
+  return {
+    payload: {
+      kind: 'arithmetic',
+      ...(attempt.entry ? { entry: attempt.entry } : {}),
+      helpedTerms:
+        helpTermOnSend === undefined ? [...helped] : withHelpedTerm(helped, helpTermOnSend),
+    },
+  }
 }
 
 /** How each presentation draws its problem. */
@@ -464,15 +476,21 @@ export function ArithmeticItemView({
     isInterrupted(attempt)
     markEntry(entryKeyOf(attempt), attempt.tryId)
   }, [attempt, isInterrupted, entryKeyOf])
-  /** The try goes out: whether its record goes with it; its marker cleared */
+  /** The try goes out: whether its records go with it; its marker cleared */
   const sendingEntry = useCallback(
-    (at: AttemptInput) => {
+    (at: AttemptInput, helpTermOnSend?: number) => {
       const interrupted = isInterrupted(at)
       clearEntryMarker(entryKeyOf(at))
-      return entryPayloadOf(at, interrupted)
+      return tryPayloadOf(at, interrupted, helpTermOnSend)
     },
     [isInterrupted, entryKeyOf]
   )
+  // A52: opening help touches the try as a key does, so the numbers it
+  // helps on are not sent for a try that started again
+  const inHelp = phase.phase === 'helpMode'
+  useEffect(() => {
+    if (inHelp) touchEntry()
+  }, [inHelp, touchEntry])
 
   const handleDigitWithTimerReset = useCallback(
     (digit: string) => {
@@ -735,7 +753,11 @@ export function ArithmeticItemView({
     }
 
     const inHelpMode = phase.phase === 'helpMode'
-    const entryPayload = sendingEntry(attemptData)
+    // A52: the number help is on when the answer goes is one help was used on
+    const entryPayload = sendingEntry(
+      attemptData,
+      phase.phase === 'helpMode' ? phase.helpContext.termIndex : undefined
+    )
     await channel.submit(attemptData, {
       answer: answerNum,
       // The capture-time timing guard (#156) caps at this child's auto-pause threshold

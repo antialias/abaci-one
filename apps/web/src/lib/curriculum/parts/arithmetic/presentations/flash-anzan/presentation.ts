@@ -46,6 +46,13 @@ export type FlashPart = SessionPart & {
 export interface FlashPayload extends TryPayload, TryEntryPayload {
   kind: 'arithmetic'
   presentation: typeof FLASH_ANZAN
+  /**
+   * Whether the try was part of finding the kid's level (A52): the server's
+   * own reading of the part's run as stored when the try came in (`mode`
+   * `finding`), never the screen's. On every Flash try stored from A52,
+   * false too; a row without it is older
+   */
+  finding?: boolean
   /** The part's old level: only on a try of a part from before A47 */
   level?: number
   pacing: FlashPacing

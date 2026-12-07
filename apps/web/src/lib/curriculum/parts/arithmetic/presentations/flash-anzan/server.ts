@@ -47,6 +47,10 @@ function revealTimesOf(value: unknown): number[] | undefined {
  * from its slot; an older bundle sends none) are kept when well formed. A
  * give-up (`gaveUp`, A48) is kept only on a try with no answer (`outcome`
  * not `answered`), which the server judges wrong whatever the screen says.
+ * `finding` (A52) is the server's own: whether the part's run, as stored
+ * when the try comes in (before the try moves it), is finding the level;
+ * a part without a run (from before A47) never finds it. Whatever the
+ * screen sends for it is ignored.
  */
 export function flashPayloadOf(
   part: object,
@@ -66,6 +70,7 @@ export function flashPayloadOf(
   return {
     kind: 'arithmetic',
     presentation: 'flash_anzan',
+    finding: flashRunOf(part)?.mode === 'finding',
     ...(dials ? { flash: dials, pacing: { perTermMs: dials.perTermMs } } : { level, pacing }),
     ...(termsRevealedAtMs ? { termsRevealedAtMs } : {}),
     ...(replays !== undefined ? { replays } : {}),

@@ -25,7 +25,12 @@ import {
   getCurrentEphemeralDb,
   setCurrentEphemeralDb,
 } from '@/test/journey-simulator/EphemeralDatabase'
-import { type FlashDials, type FlashRun, findingRunOf } from '../presentations/flash-anzan/dials'
+import {
+  everydayRunOf,
+  type FlashDials,
+  type FlashRun,
+  findingRunOf,
+} from '../presentations/flash-anzan/dials'
 import { flashProblemAt } from '../presentations/flash-anzan/make'
 
 vi.mock('server-only', () => ({}))
@@ -99,15 +104,15 @@ const ALLOWED = {
   basic: { directAddition: true, heavenBead: true, simpleCombinations: true },
 } as ProblemSlot['constraints']['allowedSkills']
 
-/** A Flash part (A47): each slot made at the hand's dials */
-function flashPart(): SessionPart {
+/** A Flash part (A47): each slot made at the hand's dials, its run finding the level unless `everyday` */
+function flashPart(everyday = false): SessionPart {
   return {
     ...abacusPart(),
     type: 'flash_anzan',
     presentation: 'flash_anzan',
     useAbacus: false,
     pacing: { perTermMs: HAND.perTermMs },
-    flash: findingRunOf('hand', HAND, BOUNDS),
+    flash: everyday ? everydayRunOf(HAND, BOUNDS) : findingRunOf('hand', HAND, BOUNDS),
     slots: [0, 1, 2].map((index): ProblemSlot => {
       const made = flashProblemAt(HAND, { allowedSkills: ALLOWED }, BOUNDS)!
       return {
@@ -162,9 +167,14 @@ type Verdict = 'right' | 'wrong' | 'skip'
 /**
  * The try the screen sends for what is shown now (`handleSubmit` /
  * `handleSkip`), through the screen's own wire; `entry` goes on the payload
- * as `ItemView`'s `entryPayloadOf` puts it, or not at all
+ * as `ItemView`'s `tryPayloadOf` puts it, or not at all
  */
 async function send(planId: string, verdict: Verdict, entry?: unknown) {
+  return sendWith(planId, verdict, entry !== undefined ? { entry } : undefined)
+}
+
+/** The same, with these fields on the try's payload (none: no payload) */
+async function sendWith(planId: string, verdict: Verdict, fields?: Record<string, unknown>) {
   const plan = await planOf(planId)
   const at = getCurrentProblemInfo(plan)!
   const skip = verdict === 'skip'
@@ -179,7 +189,7 @@ async function send(planId: string, verdict: Verdict, entry?: unknown) {
       incorrectAttempts: 0,
       hadHelp: skip,
       ...(skip ? { helpTrigger: 'manual' as const, outcome: 'skipped' as const } : {}),
-      ...(entry !== undefined ? { payload: { kind: 'arithmetic', entry } } : {}),
+      ...(fields !== undefined ? { payload: { kind: 'arithmetic', ...fields } } : {}),
     },
     { mode: 'first_or_retry', partIndex: plan.currentPartIndex }
   )
@@ -375,5 +385,159 @@ describe('the pad’s record of a try’s digits through recordTry (A51)', () =>
     )
     expect(a!.results.every((r) => r.payload?.entry !== undefined)).toBe(true)
     expect(b!.results.some((r) => r.payload?.entry !== undefined)).toBe(false)
+  })
+})
+
+/** A row without its payload's `helpedTerms` and what differs between two plans' writes */
+function comparableHelped(r: SlotResult) {
+  const { tryId: _t, timestamp: _ts, payload, ...rest } = r
+  const { helpedTerms: _h, ...payloadRest } = (payload ?? {}) as Record<string, unknown>
+  return { ...rest, payload: payloadRest }
+}
+
+/** What a tab might send for `helpedTerms` that is not a list of positions: each stores none */
+const MALFORMED_HELPED: Array<[string, unknown]> = [
+  ['not an array', { 0: 1 }],
+  ['a string', '1'],
+  ['a string in the list', ['1']],
+  ['a fraction', [0.5]],
+  ['a negative', [-1]],
+  ['20 or more', [20]],
+  ['out of order', [1, 0]],
+  ['a repeat', [1, 1]],
+  ['too many', Array.from({ length: 21 }, (_, i) => i)],
+  ['at the slot’s term count (two numbers)', [2]],
+  ['null', null],
+]
+
+describe('which numbers help was used on, through recordTry (A52)', () => {
+  let eph: EphemeralDbResult
+  let playerId: string
+
+  beforeEach(async () => {
+    eph = createEphemeralDatabase()
+    setCurrentEphemeralDb(eph.db)
+    ;({ playerId } = await createTestStudent(eph.db, 'helped-record'))
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    eph.cleanup?.()
+  })
+
+  it('stores a well-formed list on the row’s payload, beside the record of digits', async () => {
+    const planId = await insertPlan(playerId)
+    const entry = { refused: [], backspaces: 0 }
+    const plan = await sendWith(planId, 'right', { entry, helpedTerms: [1] })
+    expect(lastRow(plan).payload).toEqual({ kind: 'arithmetic', entry, helpedTerms: [1] })
+    expect(lastRow(await planOf(planId)).payload?.helpedTerms).toEqual([1])
+  })
+
+  it('stores an empty list as empty: present means recorded', async () => {
+    const planId = await insertPlan(playerId)
+    const plan = await sendWith(planId, 'right', { helpedTerms: [] })
+    expect(lastRow(plan).payload).toEqual({ kind: 'arithmetic', helpedTerms: [] })
+  })
+
+  it('stores none for a try that sent none (an older tab)', async () => {
+    const planId = await insertPlan(playerId)
+    const plan = await sendWith(planId, 'right', {})
+    expect(lastRow(plan).payload).toEqual({ kind: 'arithmetic' })
+  })
+
+  it.each(
+    MALFORMED_HELPED
+  )('stores none for %s, and keeps the try as it is without', async (_, helpedTerms) => {
+    const withBad = await insertPlan(playerId)
+    const without = await insertPlan(playerId)
+    const a = await sendWith(withBad, 'wrong', { helpedTerms })
+    const b = await sendWith(without, 'wrong')
+    expect(a.results).toHaveLength(1)
+    expect(lastRow(a).payload).toEqual({ kind: 'arithmetic' })
+    expect(comparableHelped(lastRow(a))).toEqual(comparableHelped(lastRow(b)))
+    expect(a.partStates).toEqual(b.partStates)
+  })
+
+  it('keeps a skip’s list', async () => {
+    const planId = await insertPlan(playerId)
+    const plan = await sendWith(planId, 'skip', { helpedTerms: [0, 1] })
+    expect(lastRow(plan)).toMatchObject({
+      outcome: 'skipped',
+      hadHelp: true,
+      payload: { helpedTerms: [0, 1] },
+    })
+  })
+
+  it('keeps none on a paced card (they have no help on a number)', async () => {
+    const planId = await insertPlan(playerId, flashPart())
+    const plan = await sendWith(planId, 'right', { helpedTerms: [1] })
+    expect(lastRow(plan).payload).not.toHaveProperty('helpedTerms')
+  })
+
+  it('moves nothing: verdicts, outcomes, the retry queue, skills and evidence match a walk without it', async () => {
+    const withHelped = await insertPlan(playerId)
+    const without = await insertPlan(playerId)
+    const walk: Verdict[] = ['wrong', 'right', 'skip', 'right', 'wrong', 'right']
+    let a: SessionPlan | undefined
+    let b: SessionPlan | undefined
+    for (const verdict of walk) {
+      a = await sendWith(withHelped, verdict, { helpedTerms: [1] })
+      b = await sendWith(without, verdict)
+      expect(a.partStates).toEqual(b.partStates)
+    }
+    expect(a!.results).toHaveLength(walk.length)
+    expect(a!.results.map(comparableHelped)).toEqual(b!.results.map(comparableHelped))
+    expect(a!.results.map((r) => [r.isCorrect, r.outcome, r.skillsExercised, r.evidence])).toEqual(
+      b!.results.map((r) => [r.isCorrect, r.outcome, r.skillsExercised, r.evidence])
+    )
+    expect(a!.results.every((r) => r.payload?.helpedTerms !== undefined)).toBe(true)
+  })
+})
+
+describe('whether a Flash try was finding the level, decided by the server (A52)', () => {
+  let eph: EphemeralDbResult
+  let playerId: string
+
+  beforeEach(async () => {
+    eph = createEphemeralDatabase()
+    setCurrentEphemeralDb(eph.db)
+    ;({ playerId } = await createTestStudent(eph.db, 'finding-record'))
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    eph.cleanup?.()
+  })
+
+  it('a try while the run is finding the level stores finding: true, whatever the tab says', async () => {
+    const planId = await insertPlan(playerId, flashPart())
+    const plan = await sendWith(planId, 'wrong', { finding: false })
+    expect(lastRow(plan).payload).toMatchObject({ presentation: 'flash_anzan', finding: true })
+  })
+
+  it('a try at the found level stores finding: false, whatever the tab says', async () => {
+    const planId = await insertPlan(playerId, flashPart(true))
+    const plan = await sendWith(planId, 'wrong', { finding: true })
+    expect(lastRow(plan).payload).toMatchObject({ presentation: 'flash_anzan', finding: false })
+  })
+
+  it('a give-up while finding stores finding: true beside gaveUp', async () => {
+    const planId = await insertPlan(playerId, flashPart())
+    const plan = await sendWith(planId, 'skip', { gaveUp: true })
+    expect(lastRow(plan).payload).toMatchObject({ gaveUp: true, finding: true })
+  })
+
+  it('an older tab’s try (no payload) still carries it: the server’s own', async () => {
+    const planId = await insertPlan(playerId, flashPart())
+    const plan = await sendWith(planId, 'right')
+    expect(lastRow(plan).payload).toMatchObject({ finding: true })
+  })
+
+  it('an Abacus try carries none', async () => {
+    const planId = await insertPlan(playerId)
+    const plan = await sendWith(planId, 'right', { finding: true })
+    expect(lastRow(plan).payload).not.toHaveProperty('finding')
   })
 })

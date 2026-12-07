@@ -29,6 +29,7 @@ import {
 } from '@/components/practice/session/useTryLifecycle'
 import type { GeneratedProblem } from '@/db/schema/session-plans'
 import { emptyTryEntry, type TryEntry } from '../entry'
+import { withHelpedTerm } from '../helped'
 
 // =============================================================================
 // Types
@@ -95,6 +96,12 @@ export interface AttemptInput extends TryClock {
    * (help's replay of its target) sets it to 0. Absent = 0
    */
   entryKeyed?: number
+  /**
+   * The numbers in the sum whose help reached its target in this try (A52,
+   * `helpedTerms`: 0-based positions, ascending). Made empty with the
+   * attempt; the term help is on when the answer goes is added as it is sent
+   */
+  helpedTerms?: number[]
   /** A paced card's (Flash K8, Listening K10): absent on every other presentation */
   flash?: FlashShown
 }
@@ -226,6 +233,7 @@ export function createAttemptInput(
     entry: emptyTryEntry(),
     entryStep: 0,
     entryKeyed: 0,
+    helpedTerms: [],
   }
 }
 
@@ -470,7 +478,8 @@ export interface UseDigitEntryReturn {
   setAnswerOffKeys: (value: string) => void
   /**
    * Help's target reached (help mode only): the box shows it, set whole (A51:
-   * no digit of it typed), and the record's step moves to the next running total
+   * no digit of it typed), the record's step moves to the next running
+   * total, and the number help was on is one help was used on (A52)
    */
   showHelpTarget: (value: string) => void
 }
@@ -865,6 +874,8 @@ export function useDigitEntry(
             entryKeyed: 0,
             // A51: help's target reached, the kid is at the next running total
             entryStep: prev.helpContext.termIndex + 1,
+            // A52: help was used on this number
+            helpedTerms: withHelpedTerm(prev.attempt.helpedTerms, prev.helpContext.termIndex),
           },
           helpContext: prev.helpContext,
         }
