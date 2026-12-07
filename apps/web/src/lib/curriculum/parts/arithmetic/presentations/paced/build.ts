@@ -1,21 +1,20 @@
 /**
- * The part a paced presentation runs (Flash K8, Listening K10): problems of
- * exactly the level's numbers, one or two digits, on the kid's ready skills
- * only, sized by the level's seconds an item, stepping down a level when the
- * skills cannot make one (A33 F1). One function for both; each presentation
- * names its ladder and what its part stores of a level. Server-only (the
- * problem generator).
+ * The part a paced presentation runs on a ladder (Listening K10; Flash until
+ * A47, which builds its own part at its dials, `flash-anzan/build.ts`):
+ * problems of exactly the level's numbers, one or two digits, on the kid's
+ * ready skills only, sized by the level's seconds an item, stepping down a
+ * level when the skills cannot make one (A33 F1). The presentation names its
+ * ladder and what its part stores of a level. Server-only (the problem
+ * generator).
  */
 
 import type { PlayerSkillMastery } from '@/db/schema/player-skill-mastery'
 import type { ProblemSlot, SessionPart } from '@/db/schema/session-plans'
 import type { SkillCostCalculator } from '@/utils/skillComplexity'
-import {
-  generateProblemFromConstraints,
-  ProblemGenerationError,
-} from '../../../../problem-generator'
+import { ProblemGenerationError } from '../../../../problem-generator'
 import type { PlannedPart, PlanSpec } from '../../../planner-registry'
 import { buildConstraintsFromPracticingSkills } from '../../plan'
+import { problemOf } from './problem'
 
 /** A presentation's ladder, as its part is built */
 export interface PacedLadder<Extra extends object> {
@@ -40,22 +39,6 @@ export function pacedItemCount<Extra extends object>(
   override?: number
 ): number {
   return override ?? Math.max(2, Math.floor((spec.minutes * 60) / ladder.secondsPerItemAt(level)))
-}
-
-/** Generator calls a slot gets before its level is judged too long for the kid's skills */
-const CALLS_PER_SLOT = 4
-
-function problemOf(
-  constraints: ProblemSlot['constraints'],
-  costCalculator: SkillCostCalculator | undefined
-) {
-  for (let call = 1; ; call++) {
-    try {
-      return generateProblemFromConstraints(constraints, costCalculator)
-    } catch (error) {
-      if (!(error instanceof ProblemGenerationError) || call >= CALLS_PER_SLOT) throw error
-    }
-  }
 }
 
 /** The part at one level: `count` problems of exactly its numbers, or a generation error */

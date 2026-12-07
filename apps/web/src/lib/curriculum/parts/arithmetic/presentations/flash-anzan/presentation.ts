@@ -2,16 +2,24 @@
  * Flash (flash anzan; practice-kinds §5.1, A28.7, A28.8, K8): a presentation
  * of arithmetic. Numbers flash one at a time and the kid types the total.
  * Its part is an arithmetic part (slots of problems) that also stores its
- * level and its pacing; its tries are recorded, not counted (`masteryMode`
- * null; the kind's `evidenceOf` is null for them): a kind's results stay
- * inside it, and no reader of arithmetic's evidence sees them. Its only
- * setting is a grown-up's nudge of the level. Pure, client-safe.
+ * pacing and, from A47 on, the dials engine's run (`flash`) and each slot's
+ * dials (`slot.flash`); a part from before A47 stores its level instead.
+ * Its tries are recorded, not counted (`masteryMode` null; the kind's
+ * `evidenceOf` is null for them): a kind's results stay inside it, and no
+ * reader of arithmetic's evidence sees them. Its settings are a grown-up's
+ * dials, the find-the-level switch and the old level nudge (`./settings`).
+ * The server chooses each next problem when a try is recorded
+ * (`nextChosenAfterTry`). Pure, client-safe.
  */
 
-import type { SessionPart, TryPayload } from '@/db/schema/session-plans'
+import type { ProblemSlot, SessionPart, TryPayload } from '@/db/schema/session-plans'
 import type { Presentation } from '../../../kind'
-import { type PacedSettings, pacedLevelOf, parsePacedSettings } from '../paced/settings'
+import { pacedLevelOf } from '../paced/settings'
+import { type FlashDials, type FlashRun, parseFlashDials } from './dials'
 import { FLASH_STEPS } from './levels'
+import { type FlashSettings, parseFlashSettings } from './settings'
+
+export { type FlashSettings, parseFlashSettings }
 
 export const FLASH_ANZAN = 'flash_anzan'
 
@@ -20,25 +28,40 @@ export interface FlashPacing {
   perTermMs: number
 }
 
-/** A Flash part as stored: arithmetic's, with its level and pacing */
+/**
+ * A Flash part as stored: arithmetic's, with its pacing (from A47, the start
+ * dials' seconds, for an older bundle) and the engine's run as it stands
+ * (`flash`, rewritten with each counted first try); a part from before A47
+ * has its level instead of a run
+ */
 export type FlashPart = SessionPart & {
   presentation: typeof FLASH_ANZAN
-  level: number
+  level?: number
   pacing: FlashPacing
+  flash?: FlashRun
 }
 
 /** A Flash try's payload, built by the server from its part (`snapshotOf`) */
 export interface FlashPayload extends TryPayload {
   kind: 'arithmetic'
   presentation: typeof FLASH_ANZAN
-  level: number
+  /** The part's old level: only on a try of a part from before A47 */
+  level?: number
   pacing: FlashPacing
+  /** The answered slot's dials (A47): a try's row stands alone */
+  flash?: FlashDials
   /** When each term appeared, ms after the flash began (its last run) */
   termsRevealedAtMs?: number[]
   /** How many times the flash started again from its first term (a pause mid-flash) */
   replays?: number
   /** How many times the kid tapped Watch again (A43): an integer 1 to 99, absent for none */
   again?: number
+  /**
+   * The dials the screen says it showed, read from its slot (review F2); only
+   * a try whose dials are the answered slot's moves the run. An older bundle
+   * sends none.
+   */
+  dialsShown?: FlashDials
 }
 
 /** The most taps on Watch again a stored try says; more are held to it (A43, as A38's) */
@@ -55,8 +78,6 @@ export function flashAgainOf(payload: unknown): number | undefined {
     ? Math.min(again as number, MAX_FLASH_AGAIN)
     : undefined
 }
-
-export type FlashSettings = PacedSettings
 
 /** Whether a stored part (or a part-like value) is a Flash part */
 export function isFlashPart(part: { presentation?: unknown } | null | undefined): boolean {
@@ -77,9 +98,21 @@ export function flashPartOf(part: object): {
   }
 }
 
-/** A stored value as the settings, or null when it is not one (the server keeps the defaults) */
-export function parseFlashSettings(value: unknown): FlashSettings | null {
-  return parsePacedSettings(value, FLASH_STEPS)
+/** A Flash part's run (A47), when it has one; null for a part from before A47 */
+export function flashRunOf(part: object | null | undefined): FlashRun | null {
+  const run = (part as { flash?: unknown } | null | undefined)?.flash
+  if (typeof run !== 'object' || run === null) return null
+  const { mode, dials, bounds } = run as { mode?: unknown; dials?: unknown; bounds?: unknown }
+  if (mode !== 'finding' && mode !== 'everyday') return null
+  if (!parseFlashDials(dials) || typeof bounds !== 'object' || bounds === null) return null
+  return run as FlashRun
+}
+
+/** A slot's dials (A47), when it has them */
+export function flashSlotDialsOf(
+  slot: Pick<ProblemSlot, 'flash'> | null | undefined
+): FlashDials | null {
+  return parseFlashDials(slot?.flash)
 }
 
 export const flashAnzan: Presentation<SessionPart, FlashSettings> = {
@@ -96,4 +129,6 @@ export const flashAnzan: Presentation<SessionPart, FlashSettings> = {
   needsPhysicalAbacus: () => false,
   // Timed: the screen never auto-pauses mid-flash
   autoPause: false,
+  // A47: the server makes the next problem when a try is recorded
+  nextChosenAfterTry: true,
 }

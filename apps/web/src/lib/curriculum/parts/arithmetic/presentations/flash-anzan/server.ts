@@ -1,15 +1,37 @@
 /**
- * The server's half of a Flash try (K8): the payload it stores, built from
- * the part (its level and pacing, never the client's) and the screen's own
- * observations (the reveal times, the replays, the taps on Watch again,
- * A43), kept only when they are well formed. Pure.
+ * The server's half of a Flash try (K8, A47):
+ *
+ * - The payload it stores, built from the part and the answered slot (from
+ *   A47 the slot's dials and the seconds it flashed at; a part from before
+ *   A47 its level and pacing; never the client's) and the screen's own
+ *   observations (the reveal times, the replays, the taps on Watch again,
+ *   A43), kept only when they are well formed.
+ * - The step after a try (`flashAfterTry`, the kind's `afterTry` for a Flash
+ *   part with a run): a counted first try on the cursor, from a screen that
+ *   says it showed the answered slot's dials, moves the dials engine, and
+ *   when the next first-pass slot's dials differ from the engine's, that
+ *   slot's problem is made anew at them, in the try's write; the run settles
+ *   on the dials it was made at (review F3).
+ *
+ * Pure: the problem generator holds no outside state, so the write may run
+ * again (it then makes another problem; either is a problem at the dials).
  */
 
-import type { TryPayload } from '@/db/schema/session-plans'
+import type { ProblemSlot, SessionPart, TryPayload } from '@/db/schema/session-plans'
+import type { KindTry, KindTryRecord } from '../../../kind'
+import type { ArithmeticState } from '../../state'
 import { replaysOf } from '../paced/settings'
-import { type FlashPayload, flashAgainOf, flashPartOf } from './presentation'
+import { type FlashRun, flashVerdictOf, parseFlashDials, sameDials, stepDials } from './dials'
+import { flashSlotOf } from './make'
+import {
+  type FlashPayload,
+  flashAgainOf,
+  flashPartOf,
+  flashRunOf,
+  flashSlotDialsOf,
+} from './presentation'
 
-/** At most this many reveal times (the ladder's longest flash is 7 terms) */
+/** At most this many reveal times (the longest flash is 7 terms) */
 const MAX_TERMS = 20
 
 function revealTimesOf(value: unknown): number[] | undefined {
@@ -18,21 +40,110 @@ function revealTimesOf(value: unknown): number[] | undefined {
   return value.map((v) => Math.round(v as number))
 }
 
-/** A Flash try's stored payload */
-export function flashPayloadOf(part: object, sent: TryPayload): FlashPayload {
+/**
+ * A Flash try's stored payload. A slot with dials (A47) gives its dials and
+ * the seconds it flashed at; a part from before A47 its level and pacing.
+ * The dials the screen says it showed (`dialsShown`, read by the screen
+ * from its slot; an older bundle sends none) are kept when well formed.
+ */
+export function flashPayloadOf(
+  part: object,
+  sent: TryPayload,
+  slot?: Pick<ProblemSlot, 'flash'>
+): FlashPayload {
+  const dials = flashSlotDialsOf(slot)
   const { level, pacing } = flashPartOf(part)
   const termsRevealedAtMs = revealTimesOf(sent.termsRevealedAtMs)
   const replays = replaysOf(sent.replays)
   // The taps on Watch again (A43), kept only when well formed; a malformed
   // count is dropped, not refused (the answer is still the kid's)
   const again = flashAgainOf(sent)
+  const dialsShown = parseFlashDials((sent as { dialsShown?: unknown }).dialsShown)
   return {
     kind: 'arithmetic',
     presentation: 'flash_anzan',
-    level,
-    pacing,
+    ...(dials ? { flash: dials, pacing: { perTermMs: dials.perTermMs } } : { level, pacing }),
     ...(termsRevealedAtMs ? { termsRevealedAtMs } : {}),
     ...(replays !== undefined ? { replays } : {}),
     ...(again !== undefined ? { again } : {}),
+    ...(dialsShown ? { dialsShown } : {}),
   }
+}
+
+function isoOf(value: unknown): string {
+  if (value instanceof Date) return value.toISOString()
+  const ms = typeof value === 'string' ? Date.parse(value) : Number.NaN
+  return Number.isNaN(ms) ? new Date(0).toISOString() : new Date(ms).toISOString()
+}
+
+/**
+ * The Flash part after a recorded try (A47), or null when nothing changes.
+ * Only a counted first try of round 0 moves the run (a retry, a do-over and
+ * a practice-only try change nothing), and only from a screen that holds
+ * for the reply: its try says the dials it showed, and they must be the
+ * answered slot's (review F2). An older bundle says none: it shows each next
+ * slot as built, so the part plays as built and the run stays as it was.
+ * The verdict is the engine's (`flashVerdictOf`: right, quick, a give-up).
+ * `state` is the cursor after the try: its `slotIndex` is the next
+ * first-pass slot, parked past the end during retry rounds. That slot, when
+ * its dials are not the run's now, gets a problem made at them, down the
+ * fallback chain, and the run settles on the dials it was made at
+ * (`flashSlotOf`); when even the easiest fails the slot keeps its problem
+ * (the part stays playable), the run takes its dials, and the failure is
+ * logged.
+ */
+export function flashAfterTry(
+  part: SessionPart,
+  state: ArithmeticState,
+  t: KindTry & KindTryRecord
+): SessionPart | null {
+  const run = flashRunOf(part)
+  if (!run) return null
+  // Counted (`isCountedTry`, read here without `@/db`: the server half's gate)
+  if (t.kind !== 'first' || t.round !== 0 || t.practiceOnly || t.result.voided === true) return null
+  // The screen showed the answered slot's dials: it held for the reply
+  const payload = t.payload as { flash?: unknown; dialsShown?: unknown }
+  const answered = parseFlashDials(payload.flash)
+  const shown = parseFlashDials(payload.dialsShown)
+  if (!answered || !shown || !sameDials(answered, shown)) return null
+
+  const verdict = flashVerdictOf({
+    isCorrect: t.isCorrect,
+    responseTimeMs: t.result.responseTimeMs,
+    again: flashAgainOf(t.payload),
+    wasIdleCapped: t.result.wasIdleCapped,
+    gaveUp: (t.payload as { gaveUp?: unknown }).gaveUp === true,
+  })
+  const at = isoOf(t.result.timestamp)
+  const stepped: FlashRun = stepDials(run, verdict, at)
+
+  let next = stepped
+  let slots = part.slots
+  const index = state.slotIndex
+  const slot = slots[index]
+  if (slot) {
+    const settled = flashSlotOf(
+      stepped,
+      { allowedSkills: slot.constraints?.allowedSkills },
+      at,
+      flashSlotDialsOf(slot)
+    )
+    next = settled.run
+    const { made } = settled
+    if (made) {
+      slots = slots.map((s, i) =>
+        i === index
+          ? { ...s, problem: made.problem, constraints: made.constraints, flash: made.dials }
+          : s
+      )
+    } else if (settled.failed) {
+      console.error('[flashAfterTry] no problem at the dials nor any easier; the slot stays', {
+        slotId: slot.slotId,
+        dials: stepped.dials,
+      })
+    }
+  }
+
+  if (slots === part.slots && JSON.stringify(next) === JSON.stringify(run)) return null
+  return { ...part, slots, flash: next } as SessionPart
 }

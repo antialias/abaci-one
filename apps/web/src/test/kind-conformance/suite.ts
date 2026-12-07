@@ -74,8 +74,8 @@ export interface KindFixtures {
   part(items: number, partNumber: number): StoredPart
   /** An answer to `item` (the kind's `itemOf`), right or wrong by the kind's judge */
   answer(item: unknown, correct: boolean): unknown
-  /** The payload the kind's client sends with a try of `item` */
-  payload(item: unknown): TryPayload
+  /** The payload the kind's client sends with a try of `item`, shown from `part` as it stands */
+  payload(item: unknown, part: SessionPart): TryPayload
   /** The skills a try of `item` is evidence of (what the skill-attempt bump receives) */
   skillsOf(item: unknown): string[]
   /** Retry rounds after the first pass (0 = none); the suite checks the kind agrees */
@@ -200,7 +200,7 @@ function envelope(
     mode: t.mode,
     outcome: answered ? 'answered' : 'skipped',
     answer: answered ? fx.answer(item, t.verdict === 'right') : null,
-    payload: fx.payload(item),
+    payload: fx.payload(item, plan.parts[t.partIndex]),
     timing: { responseTimeMs: 3000 },
     help: { hadHelp: !answered, incorrectAttempts: 0 },
   }

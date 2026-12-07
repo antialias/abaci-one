@@ -8,12 +8,14 @@
  * dialog Time and Level sit side by side.
  */
 
+import { useEffect, useState } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
 import type { PracticePlan } from '@/db/schema/player-session-preferences'
 import { settingsPanelOf } from '@/lib/curriculum/parts/browser-registry'
 import { canMoveMinute, settingsOf } from '@/lib/curriculum/plan/practice-plan'
 import { css } from '../../../../styled-system/css'
-import type { AbacusRods } from '@/lib/curriculum/parts/kind'
+import type { AbacusRods, LevelDial, LevelFindingText } from '@/lib/curriculum/parts/kind'
+import { DIAL_VALUE_WIDTH, DialsPanel, stepperCircle, stepperCircleStyle } from './DialsPanel'
 import { LevelPanel, type LevelPanelKid } from './LevelPanel'
 import { PanelLabel } from './PanelCard'
 import { type PartView, tileMinutes } from './plan-view'
@@ -89,6 +91,122 @@ function levelSettingOf(settings: unknown): LevelSetting | null {
   return typeof n === 'number' && typeof at === 'string' ? { level: n, at } : null
 }
 
+/** What a grown-up's stepper tap stores on the plan part (A47): every dial's value */
+export interface DialsSetting {
+  values: Record<string, number>
+  at: string
+}
+
+/** What a grown-up's switch stores on the plan part (A47) */
+export interface FindingSetting {
+  on: boolean
+  at: string
+}
+
+function dialsSettingOf(settings: unknown): DialsSetting | null {
+  if (!settings || typeof settings !== 'object') return null
+  const dials = (settings as { dials?: unknown }).dials
+  if (!dials || typeof dials !== 'object') return null
+  const { at, ...rest } = dials as Record<string, unknown>
+  if (typeof at !== 'string') return null
+  const values: Record<string, number> = {}
+  for (const [id, v] of Object.entries(rest)) if (typeof v === 'number') values[id] = v
+  return { values, at }
+}
+
+function findingSettingOf(settings: unknown): FindingSetting | null {
+  if (!settings || typeof settings !== 'object') return null
+  const finding = (settings as { finding?: unknown }).finding
+  if (!finding || typeof finding !== 'object') return null
+  const { on, at } = finding as { on?: unknown; at?: unknown }
+  return typeof on === 'boolean' && typeof at === 'string' ? { on, at } : null
+}
+
+/** The words two switch states show, as one string to compare */
+const wordsOf = (f: LevelFindingText | undefined) =>
+  f ? JSON.stringify([f.on, f.heading ?? null, f.text]) : ''
+
+/** What `shownDials` returns: what to draw, and the echo it draws, if any */
+export interface ShownDials {
+  dials: readonly LevelDial[]
+  finding?: LevelFindingText
+  rods?: AbacusRods
+  /**
+   * A tap in this visit being echoed: `key` names its taps (their `at`s), and
+   * `answered` says the server's `LevelInfo` now shows what the echo shows
+   */
+  echo: { key: string; answered: boolean } | null
+}
+
+/**
+ * The dials to show (A47), for a level that has them. A grown-up's tap in
+ * this visit (a dials or switch setting whose `at` is not the one the visit
+ * opened with) is echoed at once, whatever is stored (review F1): the tapped
+ * values and `finding.after.change`; the switch with `after.switchOn` /
+ * `after.switchOff`, the later tap's words winning. The echo ends when the
+ * save's refetch answers: once the server's `LevelInfo` shows the same
+ * values and words (`echo.answered`), the panel keeps the echo's `key` in
+ * `answered` and draws the server's own `LevelInfo` from then on.
+ */
+export function shownDials(
+  view: PartView,
+  initialPlan: PracticePlan,
+  answered: ReadonlySet<string> = new Set()
+): ShownDials | null {
+  const info = view.offer?.level
+  if (!info?.dials) return null
+  const before = initialPlan.parts.find(
+    (p) => p.kind === view.part.kind && p.presentation === view.part.presentation
+  )?.settings
+  const dialsSet = dialsSettingOf(view.part.settings)
+  const dialsTapped = dialsSet && dialsSet.at !== dialsSettingOf(before)?.at ? dialsSet : null
+  const findingSet = findingSettingOf(view.part.settings)
+  const findingTapped =
+    findingSet && findingSet.at !== findingSettingOf(before)?.at ? findingSet : null
+  const rods = info.rods === undefined ? {} : { rods: info.rods }
+  const server = info.finding ? (({ after: _, ...words }) => words)(info.finding) : undefined
+  const serverShown = {
+    dials: info.dials,
+    ...(server === undefined ? {} : { finding: server }),
+    ...rods,
+  }
+
+  if (!dialsTapped && !findingTapped) return { ...serverShown, echo: null }
+  const key = `${dialsTapped?.at ?? ''}|${findingTapped?.at ?? ''}`
+  if (answered.has(key)) return { ...serverShown, echo: { key, answered: true } }
+
+  const dials = dialsTapped
+    ? info.dials.map((dial) => {
+        const value = dialsTapped.values[dial.id]
+        return dial.options.some((o) => o.value === value) ? { ...dial, value } : dial
+      })
+    : info.dials
+
+  let finding: LevelFindingText | undefined
+  if (info.finding) {
+    const { after } = info.finding
+    const latest =
+      dialsTapped && findingTapped
+        ? findingTapped.at > dialsTapped.at
+          ? 'finding'
+          : 'dials'
+        : dialsTapped
+          ? 'dials'
+          : 'finding'
+    finding =
+      latest === 'dials' ? after.change : findingTapped!.on ? after.switchOn : after.switchOff
+  }
+
+  const same =
+    dials.every((d, i) => d.value === info.dials![i].value) && wordsOf(finding) === wordsOf(server)
+  return {
+    dials,
+    ...(finding === undefined ? {} : { finding }),
+    ...rods,
+    echo: { key, answered: same },
+  }
+}
+
 const currentTime = () => new Date()
 
 export function PartPanel({
@@ -104,7 +222,16 @@ export function PartPanel({
   const isDark = resolvedTheme === 'dark'
   const offer = view.offer
   const KindPanel = settingsPanelOf(view.part.kind, view.part.presentation)
-  const level = shownLevel(view, initialPlan)
+  // The taps whose echo the server's level has answered (review F1)
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set())
+  const dialed = shownDials(view, initialPlan, answered)
+  const answeredKey = dialed?.echo?.answered ? dialed.echo.key : null
+  useEffect(() => {
+    if (answeredKey === null) return
+    setAnswered((keys) => (keys.has(answeredKey) ? keys : new Set(keys).add(answeredKey)))
+  }, [answeredKey])
+  // A level of dials draws its own panel; `level` stays for the older ladder
+  const level = dialed ? null : shownLevel(view, initialPlan)
   const canLess = canMoveMinute(plan.draft, view.key, -1, durationMinutes)
   const canMore = canMoveMinute(plan.draft, view.key, 1, durationMinutes)
 
@@ -119,27 +246,30 @@ export function PartPanel({
     })
   }
 
-  const circle = css({
-    width: '2.5rem',
-    height: '2.5rem',
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 0,
-    borderRadius: '50%',
-    border: '1px solid',
-    background: 'none',
-    fontSize: '1.25rem',
-    fontWeight: '300',
-    lineHeight: 1,
-    cursor: 'pointer',
-    _disabled: { opacity: 0.35, cursor: 'not-allowed' },
-  })
-  const circleStyle = {
-    borderColor: isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.15)',
-    color: isDark ? '#d1d5db' : '#4b5563',
+  // A47: a stepper tap stores every dial's value; the switch its state.
+  // The `at`s are placeholders the save stamps, as a level nudge's is.
+  const setDial = (id: string, value: number) => {
+    if (!dialed) return
+    const settings = settingsOf<Record<string, unknown>>(view.part) ?? {}
+    plan.setSettings(view.key, {
+      ...settings,
+      dials: {
+        ...Object.fromEntries(dialed.dials.map((d) => [d.id, d.value])),
+        [id]: value,
+        at: now().toISOString(),
+      },
+    })
   }
+  const setFinding = (on: boolean) => {
+    const settings = settingsOf<Record<string, unknown>>(view.part) ?? {}
+    plan.setSettings(view.key, {
+      ...settings,
+      finding: { on, at: now().toISOString() } satisfies FindingSetting,
+    })
+  }
+
+  const circle = stepperCircle
+  const circleStyle = stepperCircleStyle(isDark)
 
   const time = (
     <div
@@ -175,7 +305,11 @@ export function PartPanel({
             fontSize: '1.0625rem',
             fontWeight: '500',
           })}
-          style={{ color: isDark ? '#f3f4f6' : '#1f2937' }}
+          // Beside the dials, as wide as their values so the buttons line up
+          style={{
+            color: isDark ? '#f3f4f6' : '#1f2937',
+            ...(dialed ? { minWidth: DIAL_VALUE_WIDTH } : {}),
+          }}
         >
           {tileMinutes(view)} min
         </span>
@@ -194,17 +328,28 @@ export function PartPanel({
     </div>
   )
 
-  const levelPanel = level && (
-    <LevelPanel
-      level={level.level}
-      of={level.of}
-      label={level.label ?? ''}
-      note={level.note}
-      max={level.max}
-      rods={level.rods}
+  const levelPanel = dialed ? (
+    <DialsPanel
+      dials={dialed.dials}
+      finding={dialed.finding}
+      rods={dialed.rods}
       kid={kid}
-      onNudge={nudgeLevel}
+      onDial={setDial}
+      onFinding={setFinding}
     />
+  ) : (
+    level && (
+      <LevelPanel
+        level={level.level}
+        of={level.of}
+        label={level.label ?? ''}
+        note={level.note}
+        max={level.max}
+        rods={level.rods}
+        kid={kid}
+        onNudge={nudgeLevel}
+      />
+    )
   )
 
   return (
@@ -237,7 +382,7 @@ export function PartPanel({
           </div>
         )}
       </div>
-      {wide && levelPanel ? (
+      {wide && level && levelPanel ? (
         <div
           data-element="part-panel-columns"
           className={css({

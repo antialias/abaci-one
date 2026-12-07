@@ -25,7 +25,7 @@ import {
   cursorDotsIndexOf,
   itemNumberOf,
 } from '@/lib/curriculum/parts/browser-registry'
-import { partItemAfter, partItemOf } from '@/lib/curriculum/parts/registry'
+import { nextChosenAfterTry, partItemAfter, partItemOf } from '@/lib/curriculum/parts/registry'
 import { mintGlitchRef } from '@/lib/glitch-ref'
 import { css } from '../../../../styled-system/css'
 import { BrowseModeView } from '../BrowseModeView'
@@ -1090,6 +1090,46 @@ function KindSession({
         lightOn(isCorrect)
         completeSubmit(isCorrect ? 'correct' : 'incorrect')
         armAdvance(attemptData.tryId, run, isCorrect ? 500 : 1500)
+        return
+      }
+
+      if (answered.round === 0 && part && nextChosenAfterTry(part)) {
+        // A47 (review F7): the server chooses the part's next item when it
+        // records the try. The feedback shows at once, as for any first-round
+        // try; only the move waits for the reply, which has normally come by
+        // the time the feedback has shown. A feedback time that runs out first
+        // holds (the hold line) until the reply comes, then moves at once; a
+        // disagreeing reply settles the feedback and moves 1500 ms from the
+        // reply (a wrong try's pacing). The next item is the reply's plan's,
+        // through the same pure call as the held path's (null when the outbox
+        // dropped the write: the page resyncs).
+        let reply: RecordReply | null = null
+        let arrived = false
+        const move = () =>
+          advanceAfterFeedback(
+            tryItemOfTarget(chooseAdvanceTarget(answered, reply?.plan ?? null))
+          )()
+        lightOn(isCorrect)
+        completeSubmit(isCorrect ? 'correct' : 'incorrect')
+        armAdvance(
+          attemptData.tryId,
+          () => (arrived ? move() : setHolding(true)),
+          isCorrect ? 500 : 1500
+        )
+        reply = await onAnswer(submission)
+        arrived = true
+        const armed = advanceRef.current
+        // The feedback's own time has not run out (or a pause holds it)
+        const showing = armed?.tryId === attemptData.tryId ? armed : null
+        const settled = settleFeedback(reply, settleContext, false)
+        if (settled && !settled.agreed) {
+          if (showing?.timer) clearTimeout(showing.timer)
+          setHolding(false)
+          armAdvance(attemptData.tryId, move, 1500)
+        } else if (!showing) {
+          setHolding(false)
+          armAdvance(attemptData.tryId, move, 0)
+        }
         return
       }
 

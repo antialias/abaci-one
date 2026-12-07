@@ -407,6 +407,30 @@ describe('dev route presets name (kind, presentation) (K4)', () => {
     expect(listeningLevelSessionsOf(rows).map((s) => s.level)).toEqual([8])
   })
 
+  it('seedPacedHistory seeds a Flash session on the dials, its level found (A47)', async () => {
+    const dials = { numbers: 4, perTermMs: 1000, sums: 3 }
+    const { status, json } = await post({
+      preset: 'flash',
+      setupOnly: true,
+      seedPacedHistory: [{ presentation: 'flash_anzan', dials }],
+    })
+    expect(status, JSON.stringify(json)).toBe(200)
+    const { loadPacedHistoryRows } = await import(
+      '@/lib/curriculum/parts/arithmetic/presentations/paced/history-query'
+    )
+    const { flashHistoryOf } = await import(
+      '@/lib/curriculum/parts/arithmetic/presentations/flash-anzan/history'
+    )
+    const [session] = flashHistoryOf(await loadPacedHistoryRows(json.playerId as string))
+    expect(session.run).toMatchObject({ mode: 'everyday', dials, foundAt: expect.any(String) })
+    const bad = await post({
+      preset: 'flash',
+      setupOnly: true,
+      seedPacedHistory: [{ presentation: 'flash_anzan', dials: { ...dials, numbers: 9 } }],
+    })
+    expect(bad.status).toBe(400)
+  })
+
   it('seedPacedHistory into a named existing player is refused, and writes nothing', async () => {
     const first = await post({ preset: 'minimal', setupOnly: true })
     const kid = first.json.playerId as string

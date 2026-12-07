@@ -23,6 +23,7 @@ import {
   arithmeticFixtures,
   countingFixtures,
   divideFixtures,
+  flashDialsFixtures,
   flashFixtures,
   friendsFixtures,
   listeningFixtures,
@@ -65,6 +66,8 @@ const readAbacus = readAbacusKind as unknown as AnyPartKind
 conformanceSuite(arithmetic, arithmeticFixtures, recordSkillAttemptsWithHelp)
 // Arithmetic's Flash (K8): recorded, not counted
 conformanceSuite(arithmetic, flashFixtures, recordSkillAttemptsWithHelp, 'Flash')
+// Flash on the dials (A47): the server makes the next item after each try
+conformanceSuite(arithmetic, flashDialsFixtures, recordSkillAttemptsWithHelp, 'Flash dials')
 // Arithmetic's Listening (K10): recorded, not counted
 conformanceSuite(arithmetic, listeningFixtures, recordSkillAttemptsWithHelp, 'Listening')
 conformanceSuite(readAbacus, readAbacusFixtures, recordSkillAttemptsWithHelp)

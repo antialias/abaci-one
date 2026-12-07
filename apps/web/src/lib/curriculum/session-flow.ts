@@ -97,6 +97,7 @@ export type FlowPatch = Partial<
     | 'breaks'
     | 'results'
     | 'adjustments'
+    | 'parts'
   >
 >
 
@@ -474,6 +475,9 @@ export function applyFlowEvent(plan: SessionPlan, event: SessionFlowEvent): Appl
  *   (`applyTryAside`) and the flow does not move.
  * - When the part is done: `part_transition` if parts remain (every part, with
  *   or without breaks), else `completed` with `status` and `completedAt`.
+ * - A kind whose part changes during the part (`afterTry`, A47 Flash: the
+ *   next item made anew) returns it, and the machine writes `parts` with the
+ *   try; any other kind's tries never write `parts`.
  */
 function applyTryRecorded(
   plan: SessionPlan,
@@ -521,9 +525,28 @@ function applyTryRecorded(
   const nextPartIndex =
     changed && onCursor && kind.isDone(content, next) ? t.partIndex + 1 : plan.currentPartIndex
 
+  // A kind that chooses what comes next during the part (A47 Flash) answers
+  // the part as it stands after this try, written in this same write
+  const after =
+    onCursor && kind.afterTry
+      ? kind.afterTry(part, next, partTries, {
+          ...t,
+          result: event.row,
+          outcome: event.row.outcome ?? 'answered',
+          payload: kind.payloadOf(event.row),
+        })
+      : null
+
   const patch: FlowPatch = {
     results: [...plan.results, event.row],
     ...partStatesPatch(plan, t.partIndex, changed ? next : undefined, nextPartIndex),
+    ...(after
+      ? {
+          parts: plan.parts.map((p, i) =>
+            i === t.partIndex ? (after as SessionPlan['parts'][number]) : p
+          ),
+        }
+      : {}),
   }
   // A first/retry try always settles the position; a do-over only when it
   // finished the part (it never steps past an item).

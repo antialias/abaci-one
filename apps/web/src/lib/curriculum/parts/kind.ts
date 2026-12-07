@@ -138,6 +138,13 @@ export interface Presentation<Part extends StoredPart = StoredPart, S = unknown>
    * screen shows `label` and `emoji`.
    */
   styles?: Partial<Record<PresentationStyle, PresentationName>>
+  /**
+   * The server chooses each next item when a try is recorded (A47 Flash: its
+   * kind's `afterTry` may make the next item anew), so the screen never
+   * moves ahead to the item the plan held before: it holds for the try's
+   * reply, as it holds for a skip. Absent = the screen may move ahead.
+   */
+  nextChosenAfterTry?: boolean
 }
 
 /** A presentation's settings and the check of what may be stored (A28.7). */
@@ -214,6 +221,48 @@ export interface LevelInfo {
    * kind; absent draws none. Additive: an older bundle ignores it.
    */
   rods?: AbacusRods
+  /**
+   * A level made of several dials (A47): the start screen draws one stepper
+   * row per dial in place of "Level n of m", Easier and Harder. `level`, `of`
+   * and `label` stay filled for an older bundle. Additive and kind-blind.
+   */
+  dials?: readonly LevelDial[]
+  /** The "find the level" switch and its words (A47); absent draws no switch */
+  finding?: LevelFinding
+}
+
+/** One stepper row of a level made of several dials (A47). */
+export interface LevelDial {
+  /** The settings key the panel writes under `settings.dials` (opaque to the panel). */
+  id: string
+  /** The row's label, as shown: 'NUMBERS'. */
+  label: string
+  /** The value now (one of `options[].value`). */
+  value: number
+  /**
+   * Every step in display order, minus side first; `offered: false` = this
+   * kid's skills cannot make it, and its `why` is the grey line the panel
+   * shows while that option stops a stepper ("More than 5 numbers need
+   * harder sums."; review F6).
+   */
+  options: readonly { value: number; label: string; offered: boolean; why?: string }[]
+}
+
+/**
+ * What the switch shows: a tinted box with a heading when on, one grey line
+ * when off. The kid's name is the token `<Name>`, and a moment the token
+ * `<Day:ISO>`, both filled by the panel (the day and month in the viewer's
+ * own time zone, review F5).
+ */
+export interface LevelFindingText {
+  on: boolean
+  heading?: string
+  text: string
+}
+
+export interface LevelFinding extends LevelFindingText {
+  /** What to show at once, before the server answers, after a grown-up's tap in this visit. */
+  after: { change: LevelFindingText; switchOn: LevelFindingText; switchOff: LevelFindingText }
 }
 
 /**
@@ -394,6 +443,19 @@ export interface PartKind<Content, State, Item, Part extends StoredPart = Stored
    * `state` itself when nothing changes. (Phase 3a, §10 P3a-3.)
    */
   applyTryAside(content: Content, state: State, tries: readonly KindTry[], t: KindTry): State
+  /**
+   * The part as it stands after a recorded try, for a kind that chooses what
+   * comes next during the part (A47 Flash); null = unchanged. The flow
+   * machine calls it in the try's own write, after `applyTry` (`state` is the
+   * state after the try, `tries` the part's tries before it), and writes the
+   * part it returns. Must hold no outside state: the write may run again.
+   */
+  afterTry?(
+    part: Part,
+    state: State,
+    tries: readonly KindTry[],
+    t: KindTry & KindTryRecord
+  ): Part | null
   isDone(content: Content, state: State): boolean
   progress(content: Content, state: State, tries: readonly KindTry[]): PartProgress
   /**

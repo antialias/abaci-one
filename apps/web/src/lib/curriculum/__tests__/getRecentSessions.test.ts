@@ -385,6 +385,8 @@ describe('getRecentSessions', () => {
         partNumber: 1,
         type: 'abacus',
         presentation: null,
+        // A47: a Flash part's run; null on any other part
+        flash: null,
         slots: [0, 1, 2].map((i) => ({
           slotId: `slot-${i}`,
           index: i,

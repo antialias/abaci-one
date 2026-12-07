@@ -73,7 +73,7 @@ import {
   findSkillsNeedingReview,
   identifyWeakSkills,
 } from './plan'
-import { flashLevelSessionsOf } from './presentations/flash-anzan/history'
+import { flashHistoryOf, flashLevelSessionsOf } from './presentations/flash-anzan/history'
 import {
   buildFlashPart,
   FLASH_FLAG,
@@ -261,7 +261,9 @@ async function loadPaced(
           abacusSettings: params.size.abacusSettings,
         })
       : null,
-    flash: params.flashOn ? flashContextOf(flashHistory, explanation, params.skillMastery) : null,
+    flash: params.flashOn
+      ? flashContextOf(flashHistoryOf(rows), explanation, params.skillMastery)
+      : null,
     listening: params.listeningOn
       ? listeningContextOf(
           listeningLevelSessionsOf(rows),
@@ -813,7 +815,7 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
 
   outline(spec, ctx, request): PartOutline[] {
     if (spec.part.presentation === FLASH_ANZAN) {
-      return flashOutline(spec, request.overrideProblemsPerPart)
+      return flashOutline(spec, ctx.flash, request.overrideProblemsPerPart)
     }
     if (spec.part.presentation === LISTENING) {
       return listeningOutline(spec, request.overrideProblemsPerPart)
@@ -834,12 +836,7 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
     if (spec.part.presentation === FLASH_ANZAN) {
       if (!ctx.flash) throw new Error("arithmetic's planner: Flash needs its context (flag on)")
       const start = performance.now()
-      const part = buildFlashPart(
-        spec,
-        ctx.flash,
-        session.costCalculator,
-        request.overrideProblemsPerPart
-      )
+      const part = buildFlashPart(spec, ctx.flash, request.overrideProblemsPerPart)
       onProgress?.({
         type: 'plan_part_complete',
         partType: FLASH_ANZAN,
