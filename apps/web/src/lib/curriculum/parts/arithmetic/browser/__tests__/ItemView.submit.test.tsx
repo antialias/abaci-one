@@ -100,7 +100,11 @@ function renderItem(
   }
   const onAnswer = vi.fn((_r: unknown) => new Promise<RecordReply | null>(() => {}))
   const client = new QueryClient()
-  const shell = (manualPauseRequest = false, teacherControl?: ReceivedAbacusControl) => (
+  const shell = (
+    manualPauseRequest = false,
+    teacherControl?: ReceivedAbacusControl,
+    resyncRequest = 0
+  ) => (
     <QueryClientProvider client={client}>
       <SessionShell
         plan={plan}
@@ -110,6 +114,7 @@ function renderItem(
         manualPauseRequest={manualPauseRequest}
         teacherControl={teacherControl ?? null}
         debug={debug}
+        resyncRequest={resyncRequest}
       />
     </QueryClientProvider>
   )
@@ -128,7 +133,9 @@ function renderItem(
     round: 0,
     doOver: false,
   })
-  return { onAnswer, phase, pause, teach, markerKey, unmount: page.unmount }
+  /** The outbox drained and the server's plan applied (the same plan): a resync */
+  const resync = (n: number) => page.rerender(shell(false, undefined, n))
+  return { onAnswer, phase, pause, teach, resync, markerKey, unmount: page.unmount }
 }
 
 async function tick(ms: number) {
@@ -363,7 +370,17 @@ describe('the try’s record of its digits on the wire (A51)', () => {
 
 describe('which numbers help was used on, on the wire (A52)', () => {
   type Sent = { payload?: Record<string, unknown>; hadHelp?: boolean; usedOnScreenAbacus?: boolean }
-  const sent = (onAnswer: { mock: { calls: unknown[][] } }) => onAnswer.mock.calls[0][0] as Sent
+  /**
+   * The try sent (the first, or the `at`th), checked for A54's invariant on
+   * every path: `hadHelp` is never false beside a number help was used on
+   */
+  const sent = (onAnswer: { mock: { calls: unknown[][] } }, at = 0) => {
+    const t = onAnswer.mock.calls[at][0] as Sent
+    if (((t.payload?.helpedTerms as number[] | undefined) ?? []).length > 0) {
+      expect(t.hadHelp).toBe(true)
+    }
+    return t
+  }
   const reachTarget = async () =>
     act(async () => {
       fireEvent.click(document.querySelector('[data-testid="reach-target"]')!)
@@ -467,11 +484,11 @@ describe('which numbers help was used on, on the wire (A52)', () => {
     })
   })
 
-  it('3 + 5 + 2, help moved on by a key: helpedTerms [2] while hadHelp says false (hadHelp undercounts; pinned)', async () => {
+  it('3 + 5 + 2, help moved on by a key: hadHelp true beside helpedTerms [2] (A54)', async () => {
     // The kid types 3: help opens on "+ 5". The kid types 8: one key moves
-    // help straight to "+ 2", the assistance machine idle. The target 10 is
-    // reached, help closes, the kid types 10. helpedTerms is the fuller
-    // record; the day hadHelp counts this help, this test says so
+    // help straight to "+ 2", the assistance machine idle (it counts no
+    // help term there). The target 10 is reached, help closes, the kid
+    // types 10. Before A54 this stored hadHelp: false
     const { onAnswer, phase } = renderItem([3, 5, 2])
     await tick(0)
     pressPadKey('3')
@@ -495,8 +512,39 @@ describe('which numbers help was used on, on the wire (A52)', () => {
     expect(onAnswer).toHaveBeenCalledTimes(1)
     expect(sent(onAnswer)).toMatchObject({
       studentAnswer: 10,
-      hadHelp: false,
+      hadHelp: true,
       payload: { helpedTerms: [2] },
+    })
+  })
+
+  it('help reached its target, the attempt built afresh on the same item (a resync): hadHelp carries over (pinned, as before A54)', async () => {
+    // Pins what main already did before A54: the machine's count carries
+    // over on the same item key (the union keeps it); a resync rebuilds
+    // only after the answer went
+    const { onAnswer, phase, resync } = renderItem()
+    await tick(0)
+    pressPadKey('1')
+    pressPadKey('3')
+    await tick(2000)
+    await reachTarget()
+    await tick(2000)
+    pressPadKey('1')
+    pressPadKey('9')
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    resync(1)
+    await tick(100)
+    expect(phase()).toBe('inputting')
+    pressPadKey('1')
+    pressPadKey('9')
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(2)
+    // The first try went, so this one's record is its own (not interrupted):
+    // no help in it, an empty list beside the machine's carried-over word
+    expect(sent(onAnswer, 1)).toMatchObject({
+      studentAnswer: 19,
+      hadHelp: true,
+      payload: { helpedTerms: [] },
     })
   })
 

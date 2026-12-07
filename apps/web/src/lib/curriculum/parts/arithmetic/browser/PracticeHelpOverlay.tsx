@@ -101,6 +101,19 @@ export function PracticeHelpOverlay({
   const [abacusValue, setAbacusValue] = useState(currentValue)
   const [beadHighlights, setBeadHighlights] = useState<StepBeadHighlight[] | undefined>()
 
+  // The number help is on can change while help stays open (a key moves it
+  // to another running total, forward or back, A54): the help abacus then
+  // starts over at the running total that number starts from, and so does
+  // everything drawn from its beads. Only its beads moving meet a target.
+  // The escalation (the bead tooltip) carries on as it was
+  const start = `${currentValue}->${targetValue}`
+  const [shownStart, setShownStart] = useState(start)
+  if (shownStart !== start) {
+    setShownStart(start)
+    setAbacusValue(currentValue)
+    setBeadHighlights(undefined)
+  }
+
   // Refs for timers
   const beadTooltipTimerRef = useRef<NodeJS.Timeout | null>(null)
   const celebrationTimerRef = useRef<NodeJS.Timeout | null>(null)
@@ -341,6 +354,7 @@ export function PracticeHelpOverlay({
     >
       {/* Interactive abacus with bead arrows - just the abacus, no extra UI */}
       <HelpAbacus
+        key={start}
         currentValue={currentValue}
         targetValue={targetValue}
         columns={columns}
