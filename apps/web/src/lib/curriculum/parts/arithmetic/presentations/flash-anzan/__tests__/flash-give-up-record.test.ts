@@ -12,7 +12,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as schema from '@/db/schema'
-import type { ProblemSlot, SessionPart, SessionPlan } from '@/db/schema/session-plans'
+import type {
+  ProblemSlot,
+  SessionPart,
+  SessionPlan,
+  SlotResultSubmission,
+} from '@/db/schema/session-plans'
 import {
   createEphemeralDatabase,
   createTestStudent,
@@ -266,5 +271,72 @@ describe('a Flash give-up through recordTry (A48)', () => {
     expect(pending?.map((p) => p.slotId)).toEqual(['p1s0'])
     const { try: redone } = await recordTry(planId, redo(slot0))
     expect(redone).toMatchObject({ isCorrect: true })
+  })
+
+  it('a legacy body (a hand-made or very old client) on a Flash part is refused, nothing stored (A50 §1)', async () => {
+    const planId = await insertPlan(playerId)
+    const slot0 = partOf((await getSessionPlan(planId))!).slots[0]
+    const problem = slot0.problem!
+    // The legacy `record` body: no envelope, no payload, so no presentation
+    const legacy = {
+      tryId: tryId(),
+      slotId: slot0.slotId,
+      slotIndex: 0,
+      epochNumber: 0,
+      problem,
+      studentAnswer: problem.answer + 1,
+      isCorrect: false,
+      responseTimeMs: 3000,
+      skillsExercised: problem.skillsRequired,
+      usedOnScreenAbacus: false,
+      incorrectAttempts: 1,
+      hadHelp: false,
+      partIndex: 0,
+    } as SlotResultSubmission
+    await expect(recordTry(planId, { action: 'record', result: legacy })).rejects.toMatchObject({
+      name: 'SlotResultMismatchError',
+      reason: 'not_accepted',
+    })
+    // A legacy do-over, after a real wrong answer: refused the same way
+    await recordTry(planId, answered(slot0, false))
+    await expect(
+      recordTry(planId, {
+        action: 'record_redo',
+        result: { ...legacy, tryId: tryId(), studentAnswer: problem.answer, isCorrect: true },
+        redoContext: { originalPartIndex: 0, originalSlotIndex: 0, itemId: slot0.slotId },
+      } as Parameters<typeof recordTry>[1])
+    ).rejects.toMatchObject({ name: 'SlotResultMismatchError', reason: 'not_accepted' })
+    const plan = (await getSessionPlan(planId))!
+    expect(plan.results).toHaveLength(1)
+    expect(answerShownIn(plan.parts, plan.results, 0, slot0.slotId)).toBe(true)
+  })
+
+  it('a legacy body on a Listening part is still taken, and queued as before', async () => {
+    const planId = await insertPlan(playerId, listeningPart())
+    const slot0 = partOf((await getSessionPlan(planId))!).slots[0]
+    const problem = slot0.problem!
+    await recordTry(planId, {
+      action: 'record',
+      result: {
+        tryId: tryId(),
+        slotId: slot0.slotId,
+        slotIndex: 0,
+        epochNumber: 0,
+        problem,
+        studentAnswer: problem.answer + 1,
+        isCorrect: false,
+        responseTimeMs: 3000,
+        skillsExercised: problem.skillsRequired,
+        usedOnScreenAbacus: false,
+        incorrectAttempts: 1,
+        hadHelp: false,
+        partIndex: 0,
+      } as SlotResultSubmission,
+    })
+    const plan = (await getSessionPlan(planId))!
+    const pending = (
+      plan.partStates as Record<string, { retry?: { pendingRetries: { slotId: string }[] } }>
+    )['0'].retry?.pendingRetries
+    expect(pending?.map((p) => p.slotId)).toEqual(['p1s0'])
   })
 })
