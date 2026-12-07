@@ -9,6 +9,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { findTryIndex, tryIdOf } from '@/db/schema/session-plan-normalize'
+import type { SlotResult } from '@/db/schema/session-plans'
 import { tryCellsOf as itemCells } from '@/lib/curriculum/parts/browser-registry'
 import type { ItemStatus } from '@/lib/curriculum/parts/item-cells'
 import type { SessionReport } from '@/lib/curriculum/session-report'
@@ -219,6 +220,51 @@ describe('AllProblemsSection: counts and marks from the report', () => {
     const wrong = document.querySelector('[data-component="problem-detail-overlay"]') as HTMLElement
     expect(wrong.textContent).toContain('Student answered')
     expect(wrong.innerHTML).toMatch(/red\.(50|700)/)
+  })
+
+  it('a give-up\'s detail says "Gave up", not help used, and prints no answer of the kid\'s (A50 §2)', () => {
+    const fixture = gridSession()
+    const results = fixture.plan.results.map((r) =>
+      r.isCorrect
+        ? r
+        : ({
+            ...r,
+            outcome: 'skipped',
+            hadHelp: true,
+            helpTrigger: 'manual',
+            payload: {
+              ...r.payload,
+              kind: 'arithmetic',
+              presentation: 'flash_anzan',
+              gaveUp: true,
+            },
+          } as SlotResult)
+    )
+    renderGrid({ ...fixture, plan: { ...fixture.plan, results } })
+    fireEvent.click(document.querySelector('[data-status="incorrect"]') as HTMLElement)
+    const overlay = document.querySelector(
+      '[data-component="problem-detail-overlay"]'
+    ) as HTMLElement
+    expect(overlay.textContent).toContain('Gave up:')
+    expect(overlay.textContent).not.toContain('Help used')
+    expect(overlay.textContent).not.toContain('Student answered')
+  })
+
+  it('any other skip: "Help used" and "Skipped", no answer of the kid\'s', () => {
+    const fixture = gridSession()
+    const results = fixture.plan.results.map((r) =>
+      r.isCorrect
+        ? r
+        : ({ ...r, outcome: 'skipped', hadHelp: true, helpTrigger: 'manual' } as SlotResult)
+    )
+    renderGrid({ ...fixture, plan: { ...fixture.plan, results } })
+    fireEvent.click(document.querySelector('[data-status="incorrect"]') as HTMLElement)
+    const overlay = document.querySelector(
+      '[data-component="problem-detail-overlay"]'
+    ) as HTMLElement
+    expect(overlay.textContent).toContain('Help used:')
+    expect(overlay.textContent).toContain('Skipped')
+    expect(overlay.textContent).not.toContain('Student answered')
   })
 
   it('the ten-problem session: every cell right after its retries', () => {

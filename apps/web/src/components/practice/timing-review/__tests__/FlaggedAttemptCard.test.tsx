@@ -320,3 +320,33 @@ describe('FlaggedAttemptCard — a try without an arithmetic problem (K7)', () =
     expect(document.querySelector('[data-element="problem"]')?.textContent).toBe('')
   })
 })
+
+describe('FlaggedAttemptCard: a try with no answer (A50 §2)', () => {
+  const withResult = (over: Partial<SerializedSlotResult>): FlaggedAttempt => ({
+    ...legacyAttempt,
+    result: { ...legacyResult, isCorrect: false, ...over } as SerializedSlotResult,
+  })
+
+  it('a skip says so, not "Answered" with the right answer it stores', () => {
+    render(
+      <FlaggedAttemptCard
+        playerId="player-1"
+        attempt={withResult({ outcome: 'skipped', hadHelp: true, studentAnswer: 46 })}
+      />,
+      { wrapper }
+    )
+    expect(screen.getByText('Skipped')).toBeInTheDocument()
+    expect(screen.queryByText(/Answered/)).toBeNull()
+  })
+
+  it('a wrong answer still says what was typed', () => {
+    render(
+      <FlaggedAttemptCard
+        playerId="player-1"
+        attempt={withResult({ outcome: 'answered', studentAnswer: 45 })}
+      />,
+      { wrapper }
+    )
+    expect(screen.getByText('Answered 45')).toBeInTheDocument()
+  })
+})

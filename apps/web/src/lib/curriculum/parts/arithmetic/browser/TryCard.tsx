@@ -8,6 +8,7 @@
  */
 
 import { AnnotatedProblem } from '@/components/practice/AnnotatedProblem'
+import { tryAnsweredOf } from '@/db/schema/session-plan-helpers'
 import type { SlotResult } from '@/db/schema/session-plans'
 
 export interface ArithmeticTryCardProps {
@@ -23,7 +24,7 @@ export function ArithmeticTryCard({ result, presentation, isDark }: ArithmeticTr
       <AnnotatedProblem
         terms={result.problem.terms}
         answer={result.problem.answer}
-        studentAnswer={result.studentAnswer}
+        studentAnswer={tryAnsweredOf(result) ? result.studentAnswer : undefined}
         isCorrect={result.isCorrect}
         trace={result.problem.generationTrace}
         isDark={isDark}

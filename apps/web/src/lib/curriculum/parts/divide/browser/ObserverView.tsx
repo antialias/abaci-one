@@ -53,7 +53,7 @@ export function DivideObserverView({ state, isDark, aside, itemRef, note }: Obse
       ? { quotient: Number(quotient), remainder: remainder === '' ? 0 : Number(remainder) }
       : null
   const slipLine = problem && slip && typed ? slipLineOf(slip, problem, typed) : null
-  // What the kid sees: a miss in the last round shows the answer (the shell's `round >= maxRounds`)
+  // What the kid sees: a miss in the last round shows the answer (the shell's `round >= roundsOf(part)`)
   const showAnswer = state.item.round >= DIVIDE_MAX_ROUNDS
   const head = problem ? divideFeedbackOf(problem, typed, showAnswer, shows !== false).head : ''
   return (

@@ -12,7 +12,11 @@
 import { useState } from 'react'
 import { retryRoundOfRow } from '@/db/schema/legacy-try-fields'
 import type { SlotResult } from '@/db/schema/session-plans'
-import { tryAnswerTextOf } from '@/lib/curriculum/parts/browser-registry'
+import {
+  tryAnswerTextOf,
+  tryHelpLabelOf,
+  tryNoAnswerLabelOf,
+} from '@/lib/curriculum/parts/browser-registry'
 import { reviewTryPath } from '@/lib/curriculum/review-try-path'
 import { evidenceWeightOf, type WeighedRow } from '@/lib/curriculum/try-weight'
 import { css } from '../../../styled-system/css'
@@ -203,6 +207,7 @@ export function AttemptHistoryPanel({
           // A do-over of a problem already answered right (the server's stamp):
           // a try, listed, that counts toward nothing
           const isPracticeOnly = result.practiceOnly === true
+          const helpLabel = tryHelpLabelOf(result)
 
           return (
             <div
@@ -366,7 +371,7 @@ export function AttemptHistoryPanel({
                         : 'red.700',
                   })}
                 >
-                  {tryAnswerTextOf(result)}
+                  {tryAnswerTextOf(result) ?? tryNoAnswerLabelOf(result)}
                 </span>
                 {!result.isCorrect && (
                   <span
@@ -398,7 +403,7 @@ export function AttemptHistoryPanel({
                 >
                   {masteryWeight.value}
                 </span>
-                {result.hadHelp && (
+                {helpLabel && (
                   <span
                     className={css({
                       padding: '0.125rem 0.375rem',
@@ -408,7 +413,7 @@ export function AttemptHistoryPanel({
                       color: isDark ? 'yellow.300' : 'yellow.700',
                     })}
                   >
-                    Used help
+                    {helpLabel}
                   </span>
                 )}
               </div>

@@ -39,6 +39,7 @@ import {
 import { sanitizeResultTiming } from '../../timing/response-time-guard'
 import type { LegacyLocated, LegacyTry, LegacyWire } from '../legacy-wire'
 import { findPartKind, kindIdOf } from '../registry'
+import { isFlashPart } from './presentations/flash-anzan/presentation'
 import type { ArithmeticItem } from './state'
 
 // ============================================================================
@@ -357,6 +358,7 @@ function locateFirstOrRetry(
   // A part this image cannot record into
   const named = plan.parts[match.partIndex ?? plan.currentPartIndex]
   if (named) knownKindOf(named)
+  refuseFlashPart(currentPart, match.slotId)
   if (!expected || !isExpectedItem || !currentPart || !currentKind) {
     throw new SlotResultMismatchError(match.slotId, expected?.slotId ?? null, 'not_current')
   }
@@ -383,6 +385,18 @@ function locateFirstOrRetry(
 }
 
 /**
+ * A Flash part takes no legacy body (A50 §1): the body cannot say what a
+ * Flash try carries (its presentation, the dials shown, when each number
+ * showed), and every reader of a Flash try's rounds (no retry rounds) reads
+ * them from its payload's presentation, which the legacy wire does not
+ * write. No client sends one: Flash's screen has always sent the envelope.
+ * Refused as `not_accepted` (409): nothing is recorded.
+ */
+function refuseFlashPart(part: SessionPart | undefined, slotId: string | undefined): void {
+  if (isFlashPart(part)) throw new SlotResultMismatchError(slotId, null, 'not_accepted')
+}
+
+/**
  * Locate a do-over sent in a legacy body: the slot `redoContext` names, by
  * `itemId` when sent (indices sent beside it must agree, else
  * MalformedDoOverError, a 400), else by its indices. A do-over of an unknown
@@ -402,6 +416,7 @@ function locateDoOver(
   }
   const part = plan.parts[partIndex]
   const kind = knownKindOf(part)
+  refuseFlashPart(part, n.slotId)
   const slot = part.slots?.[slotIndex]
   if (!slot) throw new SlotResultMismatchError(n.slotId, null, 'unknown_item')
   const tries = normalizeTries(plan.id, plan.parts, plan.results || [])

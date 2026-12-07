@@ -45,7 +45,7 @@ import {
 import { FlashFindingCard } from './presentations/flash-anzan/browser/FlashFindingCard'
 import { FlashItemView } from './presentations/flash-anzan/browser/FlashItemView'
 import { FlashObserverView } from './presentations/flash-anzan/browser/FlashObserverView'
-import { FLASH_ANZAN, isFlashPart } from './presentations/flash-anzan/presentation'
+import { FLASH_ANZAN, isFlashGiveUp, isFlashPart } from './presentations/flash-anzan/presentation'
 import { flashFindingSummariesOf } from './presentations/flash-anzan/summary'
 import { ListeningItemView } from './presentations/listening/browser/ListeningItemView'
 import { ListeningObserverView } from './presentations/listening/browser/ListeningObserverView'
@@ -57,7 +57,7 @@ import {
   arithmeticSlotOf,
   arithmeticSlotOfProblem,
 } from './session-view'
-import { type ArithmeticItem, MAX_RETRY_EPOCHS } from './state'
+import { type ArithmeticItem, arithmeticRoundsOf } from './state'
 
 /** What the check reads of an item: its problem (an item on the plan, or an attempt at one). */
 type Checked = { problem?: Pick<GeneratedProblem, 'answer'> }
@@ -218,7 +218,9 @@ export const arithmeticSessionKind: SessionKind<
 > = {
   id: 'arithmetic',
   check,
-  maxRounds: MAX_RETRY_EPOCHS,
+  roundsOf: arithmeticRoundsOf,
+  // A Flash give-up (A48), read by Flash's own reader: "Gave up" on the grown-up's pages
+  gaveUpOf: isFlashGiveUp,
   tryItems: arithmeticTryItems,
 
   tryItemOf({ partIndex, item }, { doOver }) {

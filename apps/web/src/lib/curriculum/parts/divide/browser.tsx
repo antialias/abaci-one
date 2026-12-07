@@ -142,7 +142,7 @@ export const divideSessionKind: SessionKind<
 > = {
   id: DIVIDE_KIND,
   check,
-  maxRounds: DIVIDE_MAX_ROUNDS,
+  roundsOf: () => DIVIDE_MAX_ROUNDS,
   tryItems: {
     attemptOf: (item) => ({
       ...item,

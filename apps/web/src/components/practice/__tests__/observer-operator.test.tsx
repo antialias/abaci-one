@@ -7,7 +7,13 @@
 import { fireEvent, render, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { observedResultsFromReport, saidOf } from '@/lib/curriculum/observer-report'
-import { fixtureParts, tenProblemSessionReport } from '@/test/fixtures/session-report'
+import type { SlotResult } from '@/db/schema/session-plans'
+import {
+  fixtureParts,
+  reportOf,
+  tenProblemSession,
+  tenProblemSessionReport,
+} from '@/test/fixtures/session-report'
 import { answerText, CompactLinearProblem, equationText } from '../CompactProblemDisplay'
 import { LiveResultsPanel } from '../LiveResultsPanel'
 import { LiveSessionReportInline } from '../LiveSessionReportModal'
@@ -181,5 +187,58 @@ describe("the kid's answer as typed (TryRow.answerText)", () => {
       fixtureParts()
     )
     expect(rows.find((r) => r.tryId === report.tries[0].tryId)?.studentAnswer).toBe('21 r 6')
+  })
+})
+
+describe('a try with no answer prints no "said" (A50 §2)', () => {
+  /** The ten-problem session with its first wrong try stored as a skip */
+  function skippedReport() {
+    const fixture = tenProblemSession()
+    const at = fixture.plan.results.findIndex((r) => !r.isCorrect)
+    const results = fixture.plan.results.map((r, i) =>
+      i === at
+        ? ({ ...r, outcome: 'skipped', hadHelp: true, helpTrigger: 'manual' } as SlotResult)
+        : r
+    )
+    return { report: reportOf({ ...fixture, plan: { ...fixture.plan, results } }), at }
+  }
+
+  it('the report marks the skip from its outcome; an answered try carries no mark', () => {
+    const { report } = skippedReport()
+    expect(report.tries.filter((t) => t.noAnswer)).toHaveLength(1)
+    for (const row of tenProblemSessionReport().tries) expect(row).not.toHaveProperty('noAnswer')
+  })
+
+  it('the live list and the report list: no "said" for the skip, "said" for a wrong answer', () => {
+    const { report } = skippedReport()
+    const rows = observedResultsFromReport(report, fixtureParts())
+    const skipped = rows.find((r) => report.tries.find((t) => t.tryId === r.tryId)?.noAnswer)
+    expect(skipped?.studentAnswer).toBe('')
+    const wrongAnswered = rows.filter((r) => !r.isCorrect && r !== skipped)
+    expect(wrongAnswered.length).toBeGreaterThan(0)
+    const only = (keep: typeof rows) => rows.filter((r) => keep.includes(r))
+
+    const live = render(
+      <LiveResultsPanel report={report} results={only([skipped!])} isDark={false} />
+    )
+    // The row and its detail (drawn closed) are there; neither says what the kid typed
+    expect(live.container.querySelectorAll('[data-element="expanded-details"]')).toHaveLength(1)
+    expect(textOf(live.container)).not.toContain('said')
+    expect(textOf(live.container)).not.toContain('Student answered')
+    const inline = render(
+      <LiveSessionReportInline
+        report={report}
+        results={only([skipped!])}
+        isDark={false}
+        onBack={vi.fn()}
+      />
+    )
+    expect(textOf(inline.container)).not.toContain('said')
+
+    const answered = render(
+      <LiveResultsPanel report={report} results={only(wrongAnswered)} isDark={false} />
+    )
+    expect(textOf(answered.container)).toContain('said')
+    expect(textOf(answered.container)).toContain('Student answered')
   })
 })

@@ -180,7 +180,7 @@ export const countingSessionKind: SessionKind<
 > = {
   id: COUNTING_KIND,
   check,
-  maxRounds: MAX_ROUNDS,
+  roundsOf: () => MAX_ROUNDS,
   tryItems: {
     attemptOf: (item) => ({
       ...item,

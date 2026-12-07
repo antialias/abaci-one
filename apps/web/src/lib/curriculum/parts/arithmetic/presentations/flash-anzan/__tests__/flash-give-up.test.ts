@@ -168,13 +168,49 @@ describe('the flow machine (A48)', () => {
     expect(pendingOf(patch)).toEqual([])
   })
 
-  it('a wrong answer, by contrast, is queued for the rounds', () => {
+  it('a wrong answer, since A50, is not queued either: a Flash part has no rounds', () => {
     const part = flashPart(findingRunOf('hand', HAND, BOUNDS))
     const { patch } = applyFlowEvent(
       planOf(part),
       recorded(part, 'answered', { dialsShown: HAND, replays: 0 })
     )
-    expect(pendingOf(patch).map((p) => p.slotId)).toEqual(['slot-0'])
+    expect(pendingOf(patch)).toEqual([])
+  })
+
+  it('a retry queued before A50 (a stored session) is served; a miss there ends it, its answer shown', () => {
+    const part = flashPart(findingRunOf('hand', HAND, BOUNDS))
+    const slot0 = part.slots[0]
+    const queued = {
+      slotId: slot0.slotId,
+      originalSlotIndex: 0,
+      problem: slot0.problem!,
+      epochNumber: 1,
+      originalPurpose: slot0.purpose,
+    }
+    const stored = {
+      slotIndex: 3,
+      retry: {
+        currentEpoch: 1,
+        pendingRetries: [],
+        currentEpochItems: [queued],
+        currentRetryIndex: 0,
+      },
+    }
+    // The stored round still shows its retry
+    expect(arithmeticKind.expectedItem(part.slots, stored)).toMatchObject({
+      slotId: slot0.slotId,
+      epochNumber: 1,
+    })
+    const plan = { ...planOf(part), partStates: { '0': stored } } as SessionPlan
+    const event = recorded(part, 'answered', { dialsShown: HAND, replays: 0 })
+    const retryTry = { ...event.try, kind: 'retry' as const, round: 1 }
+    const row = { ...event.row, kind: 'retry', round: 1, epochNumber: 1, isRetry: true }
+    const { patch } = applyFlowEvent(plan, { ...event, row: row as SlotResult, try: retryTry })
+    const after = (patch.partStates as Record<string, typeof stored>)['0']
+    expect(pendingOf(patch)).toEqual([])
+    expect(arithmeticKind.expectedItem(part.slots, after)).toBeNull()
+    const tries = [{ ...retryTry, payload: row.payload }]
+    expect(arithmeticKind.answerShown(tries, slot0.slotId)).toBe(true)
   })
 
   it('an abacus part’s skip is queued as before (the rule reads Flash’s own payload)', () => {

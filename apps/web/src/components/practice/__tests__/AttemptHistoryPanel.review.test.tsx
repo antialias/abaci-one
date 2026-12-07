@@ -101,3 +101,51 @@ describe('AttemptHistoryPanel review actions (P6b1-12)', () => {
     expect(onResultEdited).not.toHaveBeenCalled()
   })
 })
+
+describe('AttemptHistoryPanel: a give-up says so (A50 §2)', () => {
+  const skip = {
+    hadHelp: true,
+    outcome: 'skipped',
+    helpTrigger: 'manual',
+  } as Partial<SlotResult>
+
+  it('a Flash give-up: "Gave up", not "Used help"', () => {
+    renderPanel([
+      {
+        result: row({
+          ...skip,
+          payload: { kind: 'arithmetic', presentation: 'flash_anzan', gaveUp: true },
+        } as Partial<SlotResult>),
+        globalIndex: 0,
+        tryId: STORED_ID,
+      },
+    ])
+    // The badge, and in the answer's place: no number the kid never typed
+    expect(screen.getAllByText('Gave up')).toHaveLength(2)
+    expect(screen.queryByText('Used help')).toBeNull()
+  })
+
+  it('any other skip: "Used help", as before', () => {
+    renderPanel([
+      {
+        result: row({
+          ...skip,
+          payload: { kind: 'arithmetic', presentation: 'abacus' },
+        } as Partial<SlotResult>),
+        globalIndex: 0,
+        tryId: STORED_ID,
+      },
+    ])
+    expect(screen.getByText('Used help')).toBeInTheDocument()
+    expect(screen.queryByText('Gave up')).toBeNull()
+    expect(screen.getByText('Skipped')).toBeInTheDocument()
+  })
+
+  it('a wrong answer still shows what the kid typed (A50 §2)', () => {
+    renderPanel([
+      { result: row({ studentAnswer: 9, outcome: 'answered' }), globalIndex: 0, tryId: STORED_ID },
+    ])
+    expect(screen.getByText('9')).toBeInTheDocument()
+    expect(screen.queryByText('Skipped')).toBeNull()
+  })
+})

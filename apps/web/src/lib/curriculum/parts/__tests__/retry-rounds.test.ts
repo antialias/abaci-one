@@ -194,21 +194,24 @@ describe('retryRoundsCursor over a non-arithmetic item', () => {
   })
 })
 
-describe('requeues: a kind may keep a wrong try out of the rounds (A48)', () => {
-  const kept = retryRoundsCursor((c: Content) => c.words, {
-    requeues: (tr) => (tr.payload as { stay?: boolean } | undefined)?.stay !== true,
+describe("roundsOf: a part's rounds, read per try (A48, A50)", () => {
+  /** A try of a part with no rounds says so in its payload; any other has the kind's */
+  const perPart = retryRoundsCursor((c: Content) => c.words, {
+    roundsOf: (tr) => ((tr.payload as { none?: boolean } | undefined)?.none === true ? 0 : 2),
   })
+  const none = (tr: KindTry) => ({ ...tr, payload: { kind: 'words', none: true } })
+  const some = (tr: KindTry) => ({ ...tr, payload: { kind: 'words' } })
 
-  it('a wrong try whose record says so is not asked again; one that does not is', () => {
-    let s = kept.initialState(content)
-    s = kept.applyTry(content, s, [], { ...t('w0', false), payload: { kind: 'words', stay: true } })
-    s = kept.applyTry(content, s, [], { ...t('w1', false), payload: { kind: 'words' } })
-    s = kept.applyTry(content, s, [], t('w2', false))
+  it('a miss in a part with no rounds is not asked again; one in a part with rounds is', () => {
+    let s = perPart.initialState(content)
+    s = perPart.applyTry(content, s, [], none(t('w0', false)))
+    s = perPart.applyTry(content, s, [], some(t('w1', false)))
+    s = perPart.applyTry(content, s, [], t('w2', false))
     const again: string[] = []
-    while (!kept.isDone(content, s)) {
-      const shown = kept.expectedItem(content, s)!
+    while (!perPart.isDone(content, s)) {
+      const shown = perPart.expectedItem(content, s)!
       again.push(shown.itemId)
-      s = kept.applyTry(
+      s = perPart.applyTry(
         content,
         s,
         [],
@@ -218,32 +221,55 @@ describe('requeues: a kind may keep a wrong try out of the rounds (A48)', () => 
     expect(again).toEqual(['w1', 'w2'])
   })
 
-  it('a wrong try kept out of the rounds has shown its answer: no do-over (A17, A48)', () => {
-    const stays = { ...t('w0', false), payload: { kind: 'words', stay: true } }
-    const plain = { ...t('w1', false), payload: { kind: 'words' } }
-    const tries = [stays, plain] as KindTry[]
-    expect(kept.answerShown(tries, 'w0')).toBe(true)
-    expect(kept.answerShown(tries, 'w1')).toBe(false)
-    let s = kept.initialState(content)
-    s = kept.applyTry(content, s, [], stays)
-    expect(kept.acceptsDoOver(content, s, tries, 'w0')).toBe(false)
-    expect(kept.whyNotDoOver(content, s, tries, 'w0')).toBe('divulged')
-    expect(kept.acceptsDoOver(content, s, tries, 'w1')).toBe(true)
-    // A right try is never kept out, whatever it says
-    expect(kept.answerShown([{ ...stays, isCorrect: true }] as KindTry[], 'w0')).toBe(false)
-    // Without the option, a first-round wrong shows nothing, as before
-    expect(cursor.answerShown(tries, 'w0')).toBe(false)
+  it('a part with no rounds: every miss alone, the part ends after its first pass', () => {
+    let s = perPart.initialState(content)
+    for (const w of content.words) s = perPart.applyTry(content, s, [], none(t(w.itemId, false)))
+    expect(perPart.isDone(content, s)).toBe(true)
+    expect(s.retry).toBeUndefined()
+  })
+
+  it('a miss in a part with no rounds has shown its answer: no do-over for credit (A17)', () => {
+    const shownMiss = none(t('w0', false))
+    const plain = some(t('w1', false))
+    const tries = [shownMiss, plain] as KindTry[]
+    expect(perPart.answerShown(tries, 'w0')).toBe(true)
+    expect(perPart.answerShown(tries, 'w1')).toBe(false)
+    let s = perPart.initialState(content)
+    s = perPart.applyTry(content, s, [], shownMiss)
+    expect(perPart.acceptsDoOver(content, s, tries, 'w0')).toBe(false)
+    expect(perPart.whyNotDoOver(content, s, tries, 'w0')).toBe('divulged')
+    expect(perPart.acceptsDoOver(content, s, tries, 'w1')).toBe(true)
+    // A right try never shows it, whatever its part
+    expect(perPart.answerShown([{ ...shownMiss, isCorrect: true }] as KindTry[], 'w0')).toBe(false)
+    // A part with rounds: shown only by a miss in its last round, as before
+    expect(perPart.answerShown([some(t('w1', false, { kind: 'retry', round: 1 }))], 'w1')).toBe(
+      false
+    )
+    expect(perPart.answerShown([some(t('w1', false, { kind: 'retry', round: 2 }))], 'w1')).toBe(
+      true
+    )
+  })
+
+  it('a queue stored before its part lost its rounds is served; a miss there is not queued again', () => {
+    // Stored while the part had rounds: w0 queued for round 1, now running
+    let s = perPart.initialState(content)
+    s = perPart.applyTry(content, s, [], some(t('w0', false)))
+    s = perPart.applyTry(content, s, [], some(t('w1', true)))
+    s = perPart.applyTry(content, s, [], some(t('w2', true)))
+    const shown = perPart.expectedItem(content, s)!
+    expect([shown.itemId, shown.round]).toEqual(['w0', 1])
+    // Its part has none now: the miss ends the part and shows its answer
+    const miss = none(t('w0', false, { kind: 'retry', round: 1 }))
+    s = perPart.applyTry(content, s, [], miss)
+    expect(perPart.isDone(content, s)).toBe(true)
+    expect(perPart.answerShown([miss], 'w0')).toBe(true)
   })
 
   it('without the option every wrong try is queued, as before', () => {
     let s = cursor.initialState(content)
-    for (const w of content.words) {
-      s = cursor.applyTry(content, s, [], {
-        ...t(w.itemId, false),
-        payload: { kind: 'words', stay: true },
-      })
-    }
+    for (const w of content.words) s = cursor.applyTry(content, s, [], none(t(w.itemId, false)))
     expect(cursor.expectedItem(content, s)?.itemId).toBe('w0')
     expect(cursor.expectedItem(content, s)?.round).toBe(1)
+    expect(cursor.answerShown([none(t('w0', false))], 'w0')).toBe(false)
   })
 })

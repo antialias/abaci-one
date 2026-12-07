@@ -287,6 +287,18 @@ describe('Flash: the give-up button (A48)', () => {
     expect(onRecordRedo).not.toHaveBeenCalled()
   })
 
+  it('a wrong answer (A50): the right total shows at once, as a last round’s miss shows it', () => {
+    const { onAnswer } = renderView()
+    flashEnds()
+    pressPadKey('8')
+    pressPadKey('submit')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(q('[data-gave-up="true"]')).toBeNull()
+    expect(answerBox()?.getAttribute('data-verdict')).toBe('incorrect')
+    const feedback = q('[data-element="practice-feedback"]')
+    expect(feedback?.textContent).toBe('The answer was 9')
+  })
+
   it('with digits typed, ✓ is a plain answer', () => {
     const { onAnswer } = renderView()
     flashEnds()

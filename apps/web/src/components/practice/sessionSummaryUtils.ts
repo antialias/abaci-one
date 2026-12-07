@@ -9,6 +9,7 @@ import type { ProblemSlot, SessionPart, SessionPlan, SlotResult } from '@/db/sch
 import {
   itemDotsIndexOf,
   summarySlotsOf,
+  tryGaveUpOf,
   trySlipOnTheWayOf,
 } from '@/lib/curriculum/parts/browser-registry'
 import { isSelfPacedTry } from '@/lib/curriculum/parts/presentations'
@@ -37,7 +38,7 @@ export interface ProblemWithContext {
 /**
  * Reason why a problem needs attention
  */
-export type AttentionReason = 'incorrect' | 'slow' | 'help-used' | 'slip-on-the-way'
+export type AttentionReason = 'incorrect' | 'slow' | 'help-used' | 'gave-up' | 'slip-on-the-way'
 
 /**
  * A problem that needs the student's attention
@@ -168,8 +169,10 @@ export function filterProblemsNeedingAttention(
       reasons.push('slow')
     }
 
-    // Check if used help
-    if (problem.result.hadHelp) {
+    // A give-up (A48) says so (A50 §2); any other try with help, help used
+    if (tryGaveUpOf(problem.result)) {
+      reasons.push('gave-up')
+    } else if (problem.result.hadHelp) {
       reasons.push('help-used')
     }
 

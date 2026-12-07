@@ -192,7 +192,7 @@ export function LinearProblem({
           {boxValue || (isFocused ? '?' : '')}
         </span>
       </div>
-      {revealCorrect && (
+      {revealCorrect && userAnswer !== '' && (
         <div
           data-element="user-answer"
           className={css({

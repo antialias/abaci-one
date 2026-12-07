@@ -274,7 +274,7 @@ function ObservedResultItem({ result, isDark }: { result: ObservedResult; isDark
             </div>
 
             {/* If incorrect, show student's answer */}
-            {!result.isCorrect && (
+            {!result.isCorrect && result.studentAnswer !== '' && (
               <div
                 className={css({
                   padding: '0.375rem',

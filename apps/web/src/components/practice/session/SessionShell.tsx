@@ -636,29 +636,39 @@ function KindSession({
   // kind's view draws it, K5a-3c reconciles it to the server's verdict): the
   // verdict (the kind's optimistic check, A11) and whether the answer shows
   // with it. The answer shows with a right answer, a skip, and a wrong try with
-  // no retry round left; never with a do-over's wrong try — the kid chose to
-  // retry voluntarily and shouldn't get a free look at the answer (its round
-  // is 0).
+  // no retry round left in its part (`kind.roundsOf`, the fact the server's
+  // queue reads); never with a do-over's wrong try in a part with rounds —
+  // the kid chose to retry voluntarily and shouldn't get a free look at the
+  // answer (its round is 0).
   // ==========================================================================
+  const answerShowsAfter = useCallback(
+    (partIndex: number, round: number) => {
+      const part = plan.parts[partIndex]
+      return part !== undefined && round >= kind.roundsOf(part)
+    },
+    [kind, plan.parts]
+  )
   const decideFeedback = useCallback(
     ({
       isCorrect,
+      partIndex,
       round,
       skipped,
       tryId,
     }: {
       isCorrect: boolean
+      partIndex: number
       round: number
       skipped: boolean
       tryId: string
     }) =>
       setFeedback({
         verdict: isCorrect ? 'correct' : 'incorrect',
-        showAnswer: skipped || isCorrect || round >= kind.maxRounds,
+        showAnswer: skipped || isCorrect || answerShowsAfter(partIndex, round),
         tryId,
         settled: null,
       }),
-    [kind]
+    [answerShowsAfter]
   )
 
   // ==========================================================================
@@ -691,7 +701,10 @@ function KindSession({
           ? {
               ...f,
               verdict,
-              showAnswer: ctx.pending.skipped || stored || ctx.pending.round >= kind.maxRounds,
+              showAnswer:
+                ctx.pending.skipped ||
+                stored ||
+                answerShowsAfter(ctx.pending.partIndex, ctx.pending.round),
               settled: { verdict, agreed: false, ref },
             }
           : f
@@ -723,7 +736,7 @@ function KindSession({
       )
       return { stored, agreed: false }
     },
-    [kind, plan, settleSubmit, onGlitch, pendingTries.length]
+    [plan, answerShowsAfter, settleSubmit, onGlitch, pendingTries.length]
   )
 
   // Round interlude state - the screen between retry rounds
@@ -965,6 +978,7 @@ function KindSession({
 
       decideFeedback({
         isCorrect,
+        partIndex: answered.partIndex,
         round: answered.round,
         skipped: false,
         tryId: attemptData.tryId,
@@ -1232,6 +1246,7 @@ function KindSession({
       lightVerdict(false, lightTryOf({ ...result, isCorrect: false }, answered.partIndex))
       decideFeedback({
         isCorrect: false,
+        partIndex: answered.partIndex,
         round: answered.round,
         skipped: true,
         tryId: attemptData.tryId,

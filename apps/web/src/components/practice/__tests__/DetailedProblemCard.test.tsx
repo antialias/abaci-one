@@ -319,6 +319,79 @@ describe('DetailedProblemCard', () => {
     expect(screen.getByText('Used help')).toBeInTheDocument()
   })
 
+  // A50 §2: a give-up is stored as a skip with help; the page names it
+  const gaveUpRow = {
+    hadHelp: true,
+    isCorrect: false,
+    outcome: 'skipped',
+    helpTrigger: 'manual',
+    payload: { kind: 'arithmetic', presentation: 'flash_anzan', gaveUp: true },
+  } as Partial<SlotResult>
+  const skippedRow = {
+    hadHelp: true,
+    isCorrect: false,
+    outcome: 'skipped',
+    helpTrigger: 'manual',
+    payload: { kind: 'arithmetic', presentation: 'abacus' },
+  } as Partial<SlotResult>
+
+  it('shows "Gave up", not "Used help", for a give-up (A50 §2)', () => {
+    render(
+      <DetailedProblemCard
+        slot={createSlot()}
+        part={createPart()}
+        isDark={false}
+        problemNumber={1}
+        result={createResult(gaveUpRow)}
+      />
+    )
+    // The help line, and the wrong answer's pill in place of "You said"
+    expect(screen.getAllByText('Gave up')).toHaveLength(2)
+    expect(screen.queryByText('Used help')).toBeNull()
+  })
+
+  it('a try with no answer: no "You said", its own word instead (A50 §2)', () => {
+    // A skip stores the right answer as its studentAnswer: never the kid's
+    render(
+      <DetailedProblemCard
+        slot={createSlot()}
+        part={createPart()}
+        isDark={false}
+        problemNumber={1}
+        result={createResult({ ...gaveUpRow, studentAnswer: 7 })}
+      />
+    )
+    expect(screen.queryByText(/You said/)).toBeNull()
+    expect(screen.getAllByText('Gave up').length).toBeGreaterThan(0)
+  })
+
+  it('a wrong answer still says "You said N"', () => {
+    render(
+      <DetailedProblemCard
+        slot={createSlot()}
+        part={createPart()}
+        isDark={false}
+        problemNumber={1}
+        result={createResult({ isCorrect: false, studentAnswer: 8, outcome: 'answered' })}
+      />
+    )
+    expect(screen.getByText('You said 8')).toBeInTheDocument()
+  })
+
+  it('still shows "Used help" for any other skip', () => {
+    render(
+      <DetailedProblemCard
+        slot={createSlot()}
+        part={createPart()}
+        isDark={false}
+        problemNumber={1}
+        result={createResult(skippedRow)}
+      />
+    )
+    expect(screen.getByText('Used help')).toBeInTheDocument()
+    expect(screen.queryByText('Gave up')).toBeNull()
+  })
+
   it('shows incorrect answer in the result display', () => {
     const result = createResult({
       isCorrect: false,

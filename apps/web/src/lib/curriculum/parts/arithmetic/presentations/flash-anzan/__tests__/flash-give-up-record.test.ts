@@ -5,13 +5,19 @@
  * skip whose payload says `gaveUp`, judged wrong, as a counted first try;
  * the run steps easier; the item is not asked again in the retry rounds;
  * its answer counts as shown (A17), so the dot offers no redo and the
- * server refuses one (409 `divulged`), whatever the screen sends. A plain
- * wrong answer, by contrast, is queued and may be redone.
+ * server refuses one (409 `divulged`), whatever the screen sends. Since A50
+ * a plain wrong answer goes the same way (a Flash part has no retry rounds);
+ * a Listening part's wrong answer, by contrast, is queued and may be redone.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as schema from '@/db/schema'
-import type { ProblemSlot, SessionPart, SessionPlan } from '@/db/schema/session-plans'
+import type {
+  ProblemSlot,
+  SessionPart,
+  SessionPlan,
+  SlotResultSubmission,
+} from '@/db/schema/session-plans'
 import {
   createEphemeralDatabase,
   createTestStudent,
@@ -50,6 +56,18 @@ const ALLOWED = {
   basic: { directAddition: true, heavenBead: true, simpleCombinations: true },
 } as ProblemSlot['constraints']['allowedSkills']
 
+/** A Listening part of the same slots: a paced presentation that keeps its rounds */
+function listeningPart(): SessionPart {
+  return {
+    ...flashPart(),
+    type: 'listening',
+    presentation: 'listening',
+    level: 3,
+    pacing: { gapMs: 500, perTermMs: 1400 },
+    flash: undefined,
+  } as unknown as SessionPart
+}
+
 function flashPart(): SessionPart {
   return {
     kind: 'arithmetic',
@@ -75,7 +93,7 @@ function flashPart(): SessionPart {
   } as unknown as SessionPart
 }
 
-async function insertPlan(playerId: string) {
+async function insertPlan(playerId: string, part: SessionPart = flashPart()) {
   const id = `flash-give-up-${Math.random().toString(36).slice(2, 10)}`
   await getCurrentEphemeralDb()
     .insert(schema.sessionPlans)
@@ -91,7 +109,7 @@ async function insertPlan(playerId: string) {
         selectionMode: 'kid-chooses',
         selectedGame: null,
       },
-      parts: [flashPart()],
+      parts: [part],
       summary: {} as SessionPlan['summary'],
       masteredSkillIds: [],
       status: 'in_progress',
@@ -205,11 +223,47 @@ describe('a Flash give-up through recordTry (A48)', () => {
     expect(plan.currentPartIndex).toBe(1)
   })
 
-  it('a plain wrong answer, by contrast: queued for the rounds and open to a redo', async () => {
+  it('a plain wrong answer (A50): wrong, the run steps easier, never asked again, no redo', async () => {
     const planId = await insertPlan(playerId)
+    const before = (await getSessionPlan(planId))!
+    const slot0 = partOf(before).slots[0]
+    await recordTry(planId, answered(slot0, false))
+    let plan = (await getSessionPlan(planId))!
+    const [stored] = normalizeTries(plan.id, plan.parts, plan.results)
+    expect(stored).toMatchObject({ kind: 'first', isCorrect: false, outcome: 'answered' })
+    expect(partOf(plan).flash.dials.numbers).toBeLessThan(HAND.numbers)
+    // Not queued; its answer was shown: no redo for credit, whatever the screen sends
+    const state = (plan.partStates as Record<string, { retry?: { pendingRetries: unknown[] } }>)[
+      '0'
+    ]
+    expect(state.retry?.pendingRetries ?? []).toEqual([])
+    expect(answerShownIn(plan.parts, plan.results, 0, slot0.slotId)).toBe(true)
+    await expect(recordTry(planId, redo(slot0))).rejects.toMatchObject({
+      name: 'SlotResultMismatchError',
+      reason: 'divulged',
+    })
+    // The rest of the part, right: it ends with no retry round
+    for (const index of [1, 2]) {
+      await recordTry(planId, answered(partOf(plan).slots[index], true))
+      plan = (await getSessionPlan(planId))!
+    }
+    const tries = normalizeTries(plan.id, plan.parts, plan.results)
+    expect(tries.map((t) => [t.itemId, t.kind])).toEqual([
+      ['p1s0', 'first'],
+      ['p1s1', 'first'],
+      ['p1s2', 'first'],
+    ])
+    expect(plan.currentPartIndex).toBe(1)
+  })
+
+  it('a Listening wrong answer, by contrast: queued for the rounds and open to a redo', async () => {
+    const planId = await insertPlan(playerId, listeningPart())
     const slot0 = partOf((await getSessionPlan(planId))!).slots[0]
     await recordTry(planId, answered(slot0, false))
     const plan = (await getSessionPlan(planId))!
+    expect(normalizeTries(plan.id, plan.parts, plan.results)[0].payload).toMatchObject({
+      presentation: 'listening',
+    })
     expect(answerShownIn(plan.parts, plan.results, 0, slot0.slotId)).toBe(false)
     const pending = (
       plan.partStates as Record<string, { retry?: { pendingRetries: { slotId: string }[] } }>
@@ -217,5 +271,72 @@ describe('a Flash give-up through recordTry (A48)', () => {
     expect(pending?.map((p) => p.slotId)).toEqual(['p1s0'])
     const { try: redone } = await recordTry(planId, redo(slot0))
     expect(redone).toMatchObject({ isCorrect: true })
+  })
+
+  it('a legacy body (a hand-made or very old client) on a Flash part is refused, nothing stored (A50 §1)', async () => {
+    const planId = await insertPlan(playerId)
+    const slot0 = partOf((await getSessionPlan(planId))!).slots[0]
+    const problem = slot0.problem!
+    // The legacy `record` body: no envelope, no payload, so no presentation
+    const legacy = {
+      tryId: tryId(),
+      slotId: slot0.slotId,
+      slotIndex: 0,
+      epochNumber: 0,
+      problem,
+      studentAnswer: problem.answer + 1,
+      isCorrect: false,
+      responseTimeMs: 3000,
+      skillsExercised: problem.skillsRequired,
+      usedOnScreenAbacus: false,
+      incorrectAttempts: 1,
+      hadHelp: false,
+      partIndex: 0,
+    } as SlotResultSubmission
+    await expect(recordTry(planId, { action: 'record', result: legacy })).rejects.toMatchObject({
+      name: 'SlotResultMismatchError',
+      reason: 'not_accepted',
+    })
+    // A legacy do-over, after a real wrong answer: refused the same way
+    await recordTry(planId, answered(slot0, false))
+    await expect(
+      recordTry(planId, {
+        action: 'record_redo',
+        result: { ...legacy, tryId: tryId(), studentAnswer: problem.answer, isCorrect: true },
+        redoContext: { originalPartIndex: 0, originalSlotIndex: 0, itemId: slot0.slotId },
+      } as Parameters<typeof recordTry>[1])
+    ).rejects.toMatchObject({ name: 'SlotResultMismatchError', reason: 'not_accepted' })
+    const plan = (await getSessionPlan(planId))!
+    expect(plan.results).toHaveLength(1)
+    expect(answerShownIn(plan.parts, plan.results, 0, slot0.slotId)).toBe(true)
+  })
+
+  it('a legacy body on a Listening part is still taken, and queued as before', async () => {
+    const planId = await insertPlan(playerId, listeningPart())
+    const slot0 = partOf((await getSessionPlan(planId))!).slots[0]
+    const problem = slot0.problem!
+    await recordTry(planId, {
+      action: 'record',
+      result: {
+        tryId: tryId(),
+        slotId: slot0.slotId,
+        slotIndex: 0,
+        epochNumber: 0,
+        problem,
+        studentAnswer: problem.answer + 1,
+        isCorrect: false,
+        responseTimeMs: 3000,
+        skillsExercised: problem.skillsRequired,
+        usedOnScreenAbacus: false,
+        incorrectAttempts: 1,
+        hadHelp: false,
+        partIndex: 0,
+      } as SlotResultSubmission,
+    })
+    const plan = (await getSessionPlan(planId))!
+    const pending = (
+      plan.partStates as Record<string, { retry?: { pendingRetries: { slotId: string }[] } }>
+    )['0'].retry?.pendingRetries
+    expect(pending?.map((p) => p.slotId)).toEqual(['p1s0'])
   })
 })

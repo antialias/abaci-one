@@ -7,9 +7,10 @@
  *   run its part ended with (null before A47, its old level then) and
  *   whether its counted first tries held `FLASH_FINDING.giveUps` give-ups or
  *   more (A48 §6). A session the kid left unfinished (`abandoned`, or still
- *   `in_progress`) counts too (A49), at the time of its newest counted Flash
- *   first try, so the start screen (the old session still open) and the
- *   session made a moment later (it abandoned) read the same history.
+ *   `in_progress`) counts too (A49), so the start screen (the old session
+ *   still open) and the session made a moment later (it abandoned) read the
+ *   same history. Every session is timed at its newest counted Flash first
+ *   try (A50 §3; a completed one with no time that parses, its `completedAt`).
  * - `flashLevelSessionsOf`: the shared ladder's sessions, which Listening
  *   reads for its "opens when Flash reaches level 3" (K10). Completed
  *   sessions only. A session from A47 on reads as the old level nearest the
@@ -80,17 +81,16 @@ export function flashHistoryOf(rows: readonly FlashHistoryRow[]): FlashHistorySe
         !isExcludedTry(t.result)
     )
     if (counted.length === 0) continue
-    // A completed session's time is when it completed; an unfinished one's,
-    // its newest counted Flash first try (never its `completedAt`, which is
-    // when the next session was made, or none while it is open)
+    // A session's time is its newest counted Flash first try, finished or
+    // not (A50 §3): a grown-up's change after the kid's last Flash answer
+    // stands either way. Never an unfinished one's `completedAt` (when the
+    // next session was made, or none while it is open); a completed one
+    // whose tries carry no time that parses falls back to its `completedAt`
+    const times = counted.map((t) => msOf(t.result.timestamp)).filter((ms) => !Number.isNaN(ms))
     let at: string
-    if (finished) {
-      at = isoOf(row.completedAt)
-    } else {
-      const times = counted.map((t) => msOf(t.result.timestamp)).filter((ms) => !Number.isNaN(ms))
-      if (times.length === 0) continue
-      at = new Date(Math.max(...times)).toISOString()
-    }
+    if (times.length > 0) at = new Date(Math.max(...times)).toISOString()
+    else if (finished) at = isoOf(row.completedAt)
+    else continue
     const run = flashRunOf(row.parts[partIndex])
     const level = (counted[0].result.payload as { level?: unknown } | undefined)?.level
     sessions.push({

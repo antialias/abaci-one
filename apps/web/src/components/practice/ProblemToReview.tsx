@@ -18,7 +18,7 @@
 
 import { useState } from 'react'
 import type { SkillBktResult } from '@/lib/curriculum/bkt'
-import { TryReviewProblem } from '@/lib/curriculum/parts/browser-registry'
+import { TryReviewProblem, tryHelpLabelOf } from '@/lib/curriculum/parts/browser-registry'
 import { partPresentationLabelOf } from '@/lib/curriculum/parts/presentations'
 import { css } from '../../../styled-system/css'
 import { calculateAutoPauseInfo, formatMs } from './autoPauseCalculator'
@@ -55,6 +55,7 @@ function ReasonBadge({
     incorrect: { label: 'Incorrect', color: 'red', emoji: '❌' },
     slow: { label: 'Slow', color: 'yellow', emoji: '⏱️' },
     'help-used': { label: 'Help used', color: 'orange', emoji: '💡' },
+    'gave-up': { label: 'Gave up', color: 'orange', emoji: '🤷' },
     'slip-on-the-way': { label: slipOnTheWay ?? '', color: 'gray', emoji: '⏱' },
   }[reason]
 
@@ -143,6 +144,7 @@ export function ProblemToReview({
   const [isExpanded, setIsExpanded] = useState(false)
 
   const { result, slot, part, problemNumber, reasons } = problem
+  const helpLabel = tryHelpLabelOf(result)
   const partName = partPresentationLabelOf(part, 'summary')
   const isIncorrect = !result.isCorrect
   // Listed only for a slip on the way: greyed, not a miss (Counting by, CB8)
@@ -429,13 +431,13 @@ export function ProblemToReview({
                     🧮 Used on-screen abacus
                   </span>
                 )}
-                {result.hadHelp && (
+                {helpLabel && (
                   <span
                     className={css({
                       color: isDark ? 'orange.400' : 'orange.600',
                     })}
                   >
-                    💡 Used help
+                    {helpLabel === 'Gave up' ? '🤷' : '💡'} {helpLabel}
                   </span>
                 )}
               </div>

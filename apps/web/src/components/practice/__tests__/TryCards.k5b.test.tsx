@@ -92,14 +92,18 @@ describe('tryAnswerTextOf: the answer a try shows', () => {
     expect(tryAnswerTextOf(resultOf({ payload: { kind: 'arithmetic' } }))).toBe('9')
   })
 
-  it('a skip still shows its stored answer, the correct one (S4, the frozen legacy projection)', () => {
+  it("a skip has no answer to show: its stored one is the correct answer, not the kid's (S4, A50 §2)", () => {
     const skip = resultOf({
       studentAnswer: 7,
       hadHelp: true,
       helpTrigger: 'manual',
       outcome: 'skipped',
     })
-    expect(tryAnswerTextOf(skip)).toBe('7')
+    expect(tryAnswerTextOf(skip)).toBeNull()
+  })
+
+  it('a row from before outcomes was answered: it shows its stored answer', () => {
+    expect(tryAnswerTextOf(resultOf({ studentAnswer: 7, outcome: undefined }))).toBe('7')
   })
 
   it("is '?' for a try another kind recorded", () => {

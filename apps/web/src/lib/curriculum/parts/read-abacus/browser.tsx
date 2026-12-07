@@ -80,7 +80,7 @@ export const readAbacusSessionKind: SessionKind<
 > = {
   id: READ_ABACUS_KIND,
   check,
-  maxRounds: MAX_ROUNDS,
+  roundsOf: () => MAX_ROUNDS,
   tryItems: {
     attemptOf: (item) => ({ ...item, ...startTryClock(), userAnswer: '' }),
     outgoingOf: (attempt: ReadAttempt, result: TryResult) => ({

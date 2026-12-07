@@ -386,7 +386,7 @@
           5
         ],
         "answer": 27,
-        "studentAnswer": "27",
+        "studentAnswer": "",
         "isCorrect": false,
         "purpose": "focus",
         "responseTimeMs": 4000,

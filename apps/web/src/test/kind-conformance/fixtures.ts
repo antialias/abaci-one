@@ -108,7 +108,8 @@ export const arithmeticFixtures: KindFixtures = {
  * Arithmetic's Flash (K8): a flash_anzan part of slots with fixed problems
  * (`p<part>s<slot>`), level 3. Its tries are recorded and not counted
  * (evidence null), so no try bumps a skill; the server builds the payload's
- * level and pacing from the part; no legacy rows.
+ * level and pacing from the part; no retry rounds (A50: a miss shows its
+ * total and is not asked again); no legacy rows.
  */
 export const flashFixtures: KindFixtures = {
   part(items, partNumber) {
@@ -125,7 +126,7 @@ export const flashFixtures: KindFixtures = {
   answer: arithmeticFixtures.answer,
   payload: () => ({ kind: 'arithmetic', termsRevealedAtMs: [700, 1700, 2700], replays: 0 }),
   skillsOf: () => [],
-  retryRounds: 2,
+  retryRounds: 0,
   doOverAfterDivulged: 'refused',
   legacyRow: null,
 }

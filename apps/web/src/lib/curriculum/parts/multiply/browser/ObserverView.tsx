@@ -6,7 +6,7 @@
  * it). The broadcast is the shared `BroadcastState`: the factors as
  * `currentProblem.terms` `[a, b]`, the product as its `answer`. The watcher
  * sees what the kid sees: a miss in the last round shows the answer, as the
- * shell decides it for the kid (`round >= maxRounds`).
+ * shell decides it for the kid (`round >= roundsOf(part)`).
  */
 
 import type { ObserverViewProps } from '@/components/practice/session/sessionKind'

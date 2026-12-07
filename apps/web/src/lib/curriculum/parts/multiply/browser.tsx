@@ -105,7 +105,7 @@ export const multiplySessionKind: SessionKind<
 > = {
   id: MULTIPLY_KIND,
   check,
-  maxRounds: MULTIPLY_MAX_ROUNDS,
+  roundsOf: () => MULTIPLY_MAX_ROUNDS,
   tryItems: {
     attemptOf: (item) => ({ ...item, ...startTryClock(), userAnswer: '' }),
     outgoingOf: (attempt: MultiplyAttempt, result: TryResult) => ({

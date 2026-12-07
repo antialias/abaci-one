@@ -22,6 +22,8 @@ import {
   type TryCellStatus,
   triesBeforeCell,
   tryAnswerTextOf,
+  tryHelpLabelOf,
+  tryNoAnswerLabelOf,
   tryCellEquationOf,
   tryCellsOf,
 } from '@/lib/curriculum/parts/browser-registry'
@@ -226,6 +228,7 @@ function ProblemDetailPopover({
   // Green / red only for a verdict the report counts; a try that counts nowhere is neutral
   const verdict = isCounted(info.status) ? result : undefined
   const uncountedNote = STATUS_TITLE[info.status]
+  const helpLabel = result ? tryHelpLabelOf(result) : null
 
   // The auto-pause threshold in force when the problem was first answered
   // (counted tries only: `calculateAutoPauseInfo` reads through `isCountedTry`)
@@ -430,7 +433,13 @@ function ProblemDetailPopover({
                 color: isDark ? 'red.300' : 'red.700',
               })}
             >
-              Student answered: <strong>{tryAnswerTextOf(verdict)}</strong>
+              {tryAnswerTextOf(verdict) === null ? (
+                <strong>{tryNoAnswerLabelOf(verdict)}</strong>
+              ) : (
+                <>
+                  Student answered: <strong>{tryAnswerTextOf(verdict)}</strong>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -513,15 +522,17 @@ function ProblemDetailPopover({
             </span>
           </div>
 
-          {/* Help used */}
-          {result?.hadHelp && (
+          {/* Help used; a give-up says so (A50 §2) */}
+          {helpLabel && (
             <div
               className={css({
                 display: 'flex',
                 justifyContent: 'space-between',
               })}
             >
-              <span className={css({ color: isDark ? 'gray.400' : 'gray.600' })}>Help used:</span>
+              <span className={css({ color: isDark ? 'gray.400' : 'gray.600' })}>
+                {helpLabel === 'Gave up' ? 'Gave up:' : 'Help used:'}
+              </span>
               <span
                 className={css({
                   fontWeight: 'bold',

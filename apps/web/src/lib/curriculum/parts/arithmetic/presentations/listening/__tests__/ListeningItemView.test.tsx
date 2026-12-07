@@ -290,6 +290,19 @@ describe('ListeningItemView', () => {
     })
   })
 
+  it('a first wrong answer keeps its rounds (A50 is Flash’s alone): the total stays hidden', async () => {
+    const { onAnswer } = renderView()
+    await tapStart()
+    advance(60)
+    expect(step()).toBe('done')
+    press('2')
+    press('4')
+    press('Enter')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(q('[data-element="practice-feedback"]')?.textContent).toBe('Not quite.')
+    noNumberShown()
+  })
+
   it('the answer pad: drawn dimmed while the numbers are said, live once the last word ends', async () => {
     const { onAnswer } = renderView({}, { pad: true })
     expect(padState()).toEqual({ keys: 'full', enabled: false, collapsed: false })

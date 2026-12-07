@@ -11,6 +11,7 @@ import { AnnotatedProblem } from '@/components/practice/AnnotatedProblem'
 import type { AnySessionKind, SummaryKid } from '@/components/practice/session/sessionKind'
 import type { BroadcastState } from '@/components/practice/session/types'
 import type { PlanPart } from '@/db/schema/player-session-preferences'
+import { tryAnsweredOf } from '@/db/schema/session-plan-helpers'
 import { type PartStateSource, partStateOf } from '@/db/schema/session-plan-normalize'
 import type { ProblemSlot, SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import type {
@@ -350,14 +351,49 @@ function tryKindIdOf(row: Pick<SlotResult, 'payload'>): string {
 
 /**
  * What the kid answered on a stored try, as text ("You said …", "Answered:
- * …"): arithmetic's top-level `studentAnswer` (a skip's is the correct
- * answer, the legacy projection, S4); '?' for a try another kind recorded.
+ * …"): arithmetic's top-level `studentAnswer`; '?' for a try another kind
+ * recorded; null for a try with no answer (`tryAnsweredOf`, A50 §2), whose
+ * stored `studentAnswer` is the right answer, never the kid's.
  */
-export function tryAnswerTextOf(row: Pick<SlotResult, 'payload' | 'studentAnswer'>): string {
+export function tryAnswerTextOf(
+  row: Pick<SlotResult, 'payload' | 'studentAnswer' | 'outcome'>
+): string | null {
+  if (!tryAnsweredOf(row)) return null
   if (tryKindIdOf(row) !== arithmeticSessionKind.id) return '?'
   return row.studentAnswer === undefined || row.studentAnswer === null
     ? ''
     : String(row.studentAnswer)
+}
+
+/**
+ * Whether the kid gave up on a stored try (A48), by its kind's reading of
+ * its row (`SessionKind.gaveUpOf`); false for a kind that has no give-up.
+ */
+export function tryGaveUpOf(row: SlotResult): boolean {
+  return browserKinds.get(tryKindIdOf(row))?.gaveUpOf?.(row) === true
+}
+
+/**
+ * The words a grown-up's page shows for a try with help or a give-up (A50
+ * §2): "Gave up" for a give-up, "Used help" for any other try with help
+ * (every other skip included), null for neither.
+ */
+export function tryHelpLabelOf(row: SlotResult): 'Gave up' | 'Used help' | null {
+  if (tryGaveUpOf(row)) return 'Gave up'
+  return row.hadHelp ? 'Used help' : null
+}
+
+/**
+ * The words for a wrong try with no answer, where an answered one says
+ * "Answered: N": "Gave up" for a give-up, "Skipped" for any other; null for
+ * an answered try.
+ */
+export function tryNoAnswerLabelOf(
+  row: Pick<SlotResult, 'payload' | 'outcome'>
+): 'Gave up' | 'Skipped' | null {
+  if (tryAnsweredOf(row)) return null
+  // A kind's `gaveUpOf` reads the row's outcome and payload only
+  return tryGaveUpOf(row as SlotResult) ? 'Gave up' : 'Skipped'
 }
 
 /**
@@ -423,7 +459,8 @@ export function TryReviewProblem({
   return createElement(AnnotatedProblem, {
     terms: problem.terms,
     answer: problem.answer,
-    studentAnswer: result.studentAnswer,
+    // A try with no answer stores the right one there: no "said" (A50 §2)
+    studentAnswer: tryAnsweredOf(result) ? result.studentAnswer : undefined,
     isCorrect: result.isCorrect,
     trace: problem.generationTrace,
     skillMasteries,

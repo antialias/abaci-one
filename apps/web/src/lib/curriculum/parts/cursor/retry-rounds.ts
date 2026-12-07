@@ -105,11 +105,14 @@ export interface RetryRoundsOptions<Item, Q extends QueuedRetry> {
    */
   queuedItemOf?(list: readonly Item[], queued: Q): Item | undefined
   /**
-   * Whether a wrong try queues its item for the next round. Default: every
-   * wrong try does. A kind may keep out of the rounds an item whose try says
-   * so in its record (A48: a Flash try the kid gave up, whose answer showed).
+   * The retry rounds of the part a try belongs to, read from the try's
+   * record, for a kind whose parts differ in them (A50: a part of one
+   * presentation may have none). Default: `maxRounds`;
+   * held to `maxRounds`. The one fact the queue (`applyTry`) and the redo
+   * rule (`answerShown`) read; the screen reads the same fact from the part
+   * (`SessionKind.roundsOf`).
    */
-  requeues?(t: KindTry & Partial<KindTryRecord>): boolean
+  roundsOf?(t: KindTry & Partial<KindTryRecord>): number
 }
 
 /**
@@ -119,31 +122,28 @@ export interface RetryRoundsOptions<Item, Q extends QueuedRetry> {
  * first tries are round 0, and a first try is never counted, whatever round
  * a row names); with no retry rounds (`maxRounds` 0) the first pass is the
  * last round, so a wrong first try. Read from the tries alone: an item queued
- * for its last round has not been shown it yet (amendment A17). A wrong
- * try the kind keeps out of the rounds (`requeues` false) has shown its
- * answer too, in any round (A48: a Flash give-up shows the total), so no
- * do-over of it can earn credit. The tries are the recorded ones, carrying
- * their outcome and payload, as `requeues` reads them.
+ * for its last round has not been shown it yet (amendment A17). A kind
+ * whose parts differ in their rounds (`roundsOf`) is read per try: a wrong
+ * try of a part with none has shown its answer (A48, A50), so no do-over
+ * of it can earn credit. The tries
+ * are the recorded ones, carrying their payload, as `roundsOf` reads them.
  */
 export function answerShownWith(
   maxRounds: number,
-  requeues: (t: KindTry & Partial<KindTryRecord>) => boolean = () => true
+  roundsOf: (t: KindTry & Partial<KindTryRecord>) => number = () => maxRounds
 ): (tries: readonly KindTry[], itemId: string) => boolean {
   return (tries, itemId) =>
-    tries.some(
-      (t) =>
-        t.itemId === itemId &&
-        !t.isCorrect &&
-        ((t.kind === 'retry' && t.round >= maxRounds) ||
-          (t.kind === 'first' && maxRounds === 0) ||
-          !requeues(t))
-    )
+    tries.some((t) => {
+      if (t.itemId !== itemId || t.isCorrect) return false
+      const rounds = Math.min(maxRounds, roundsOf(t))
+      return (t.kind === 'retry' && t.round >= rounds) || (t.kind === 'first' && rounds === 0)
+    })
 }
 
 /** The cursor half of `PartKind`, plus the moves a kind composing it may reuse. */
 export interface RetryRoundsCursor<Content, Item, Q extends QueuedRetry> {
   readonly maxRounds: number
-  /** `PartKind.answerShown`: `answerShownWith(maxRounds, requeues)` */
+  /** `PartKind.answerShown`: `answerShownWith(maxRounds, roundsOf)` */
   answerShown(tries: readonly KindTry[], itemId: string): boolean
   initialState(content: Content): RetryRoundsState<Q>
   expectedItem(content: Content, state: RetryRoundsState<Q>): RetryRoundItem<Item, Q> | null
@@ -211,7 +211,9 @@ export function retryRoundsCursor<
   opts: RetryRoundsOptions<Item, Q> = {}
 ): RetryRoundsCursor<Content, Item, Q> {
   const maxRounds = opts.maxRounds ?? DEFAULT_MAX_ROUNDS
-  const requeues = opts.requeues ?? (() => true)
+  const roundsOf = opts.roundsOf
+    ? (t: KindTry & Partial<KindTryRecord>) => Math.min(maxRounds, opts.roundsOf!(t))
+    : () => maxRounds
   const queue =
     opts.queue ??
     ((_shown: RetryRoundItem<Item, Q>, position: QueuedRetry) => ({ ...position }) as Q)
@@ -253,6 +255,11 @@ export function retryRoundsCursor<
     return { ...item, itemIndex: state.slotIndex, round: 0, retryIndex: null, queued: null }
   }
 
+  /**
+   * A round starts while the kind's `maxRounds` allows: an entry is queued
+   * only while its part had a round left (`stepPast`), so what is queued is
+   * served, a queue stored before its part's rounds changed included (A50)
+   */
   function settle(content: Content, state: RetryRoundsState<Q>): RetryRoundsState<Q> {
     const { slotIndex } = state
     let retry = state.retry
@@ -277,18 +284,19 @@ export function retryRoundsCursor<
 
   /**
    * Step past the item just answered (a first try or a retry), then settle. A
-   * wrong answer queues the item for the next round (`queues`), unless the
-   * kind keeps it out (`requeues`); in the last round it is not queued again
-   * (its answer is divulged).
+   * wrong answer queues the item for the next round while its part has one
+   * (`rounds`, from `roundsOf`); in the last round, or in a part with none,
+   * it is not queued (its answer is divulged).
    */
   function stepPast(
     content: Content,
     state: RetryRoundsState<Q>,
     shown: RetryRoundItem<Item, Q>,
-    queues: boolean
+    wrong: boolean,
+    rounds: number
   ): RetryRoundsState<Q> {
     let retry = state.retry
-    if (queues && shown.round < maxRounds) {
+    if (wrong && shown.round < rounds) {
       const queued = queue(shown, {
         slotId: shown.itemId,
         originalSlotIndex: shown.itemIndex,
@@ -328,7 +336,7 @@ export function retryRoundsCursor<
     return redeemAt(state, index)
   }
 
-  const divulged = answerShownWith(maxRounds, requeues)
+  const divulged = answerShownWith(maxRounds, roundsOf)
 
   function whyNotDoOver(
     content: Content,
@@ -366,7 +374,7 @@ export function retryRoundsCursor<
       if (!shown || shown.itemId !== t.itemId) {
         throw new Error(`applyTry: try for ${t.itemId}, expected ${shown?.itemId ?? '(none)'}`)
       }
-      return stepPast(content, state, shown, !t.isCorrect && requeues(t))
+      return stepPast(content, state, shown, !t.isCorrect, roundsOf(t))
     },
 
     // A do-over outside the part being practiced redeems without settling
@@ -380,7 +388,8 @@ export function retryRoundsCursor<
     },
 
     /**
-     * Rounds still to come for `itemId` after a wrong try where it stands now:
+     * Rounds still to come for `itemId` after a wrong try where it stands now
+     * (read from the kind's `maxRounds`: no try to read `roundsOf` from):
      * the shown item's `maxRounds − round` (0 = a wrong try divulges its
      * answer, feedback's "show the answer"); a queued item's from the round
      * it is queued for; an item not reached yet has every round; an item

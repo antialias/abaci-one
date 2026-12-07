@@ -190,7 +190,8 @@ describe('the history query reads unfinished plans too (A49)', () => {
     expect(flashHistoryOf(rows).map((s) => [s.at, s.finished])).toEqual([
       [DAY(4, 10).toISOString(), false],
       [DAY(2, 10).toISOString(), false],
-      [DAY(1, 11).toISOString(), true],
+      // Completed at 11:00, timed at its last Flash try (A50 §3)
+      [DAY(1, 10).toISOString(), true],
     ])
     expect(flashLevelSessionsOf(rows).map((s) => s.sessionId)).toEqual([done])
   })

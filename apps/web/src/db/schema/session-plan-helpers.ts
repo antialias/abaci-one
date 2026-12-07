@@ -345,3 +345,14 @@ export function getSlotRetryStatus(
     finalMasteryWeight: evidenceWeightOf(latestResult),
   }
 }
+
+/**
+ * Whether the kid gave an answer on a stored try: its `outcome` is
+ * 'answered', or absent (a row from before outcomes was answered). A skip
+ * or a timeout (a give-up included) stores the right answer as its
+ * `studentAnswer` (the legacy projection, S4), which is not the kid's: a
+ * review view prints no "said" for it (A50 §2).
+ */
+export function tryAnsweredOf(row: { outcome?: unknown }): boolean {
+  return row.outcome === undefined || row.outcome === 'answered'
+}
