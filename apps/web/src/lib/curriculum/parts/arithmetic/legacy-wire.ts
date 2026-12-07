@@ -392,7 +392,7 @@ function locateFirstOrRetry(
  * write. No client sends one: Flash's screen has always sent the envelope.
  * Refused as `not_accepted` (409): nothing is recorded.
  */
-function refuseFlashPart(part: SessionPart | undefined, slotId: string): void {
+function refuseFlashPart(part: SessionPart | undefined, slotId: string | undefined): void {
   if (isFlashPart(part)) throw new SlotResultMismatchError(slotId, null, 'not_accepted')
 }
 
