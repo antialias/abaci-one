@@ -113,9 +113,9 @@ describe('the rig', () => {
     aimRig(rig, 'look')
     expect(rig.at).toEqual(at)
     expect(rig.speed).toEqual(speed)
-    // One small step moves each part a small way: no jump
-    stepRig(rig, 1 / 60)
-    for (let i = 0; i < at.length; i++) expect(Math.abs(rig.at[i] - at[i])).toBeLessThan(2)
+    // A millisecond moves each part a tiny way, at the speed it had: no jump
+    stepRig(rig, 1 / 1000)
+    for (let i = 0; i < at.length; i++) expect(Math.abs(rig.at[i] - at[i])).toBeLessThan(0.5)
   })
 
   it('settles exactly on the pose', () => {
@@ -125,6 +125,49 @@ describe('the rig', () => {
     for (let i = 0; i < 600 && moving; i++) moving = stepRig(rig, 1 / 60)
     expect(moving).toBe(false)
     expect(rigParams(rig)).toEqual(POSE_PARAMS.look)
+  })
+
+  it('a hand never flattens or flips: in every move, both ways, and on a retarget mid-move', () => {
+    // A hand is a solid thing: it keeps its shape and handedness and only
+    // travels and turns with its arm. Its transform's scale is the same
+    // positive number on both axes in every frame of every move
+    const scales = new Set<string>()
+    const check = (rig: ReturnType<typeof rigAt>) => {
+      const d = drawingOf(rigParams(rig))
+      for (const hand of [d.rightHand, d.leftHand]) {
+        const m = /scale\(([^ )]+)(?: ([^)]+))?\)/.exec(hand)
+        expect(m, hand).not.toBeNull()
+        const sx = Number(m![1])
+        const sy = m![2] === undefined ? sx : Number(m![2])
+        expect(sy, hand).toBe(sx)
+        expect(sx, hand).toBeGreaterThan(0)
+        scales.add(m![0])
+      }
+    }
+    for (const from of SHRUG_POSES) {
+      for (const to of SHRUG_POSES) {
+        if (from === to) continue
+        const rig = rigAt(from)
+        check(rig)
+        aimRig(rig, to)
+        let moving = true
+        for (let i = 0; i < 600 && moving; i++) {
+          moving = stepRig(rig, 1 / 120)
+          check(rig)
+        }
+        // And a change of mind partway, to each other pose
+        for (const then of SHRUG_POSES) {
+          const again = rigAt(from)
+          aimRig(again, to)
+          for (let i = 0; i < 12; i++) stepRig(again, 1 / 120)
+          aimRig(again, then)
+          for (let i = 0; i < 600 && stepRig(again, 1 / 120); i++) check(again)
+          check(again)
+        }
+      }
+    }
+    // One size of hand, everywhere
+    expect(scales.size).toBe(1)
   })
 
   it('the pupils never look at the viewer: always toward the answer (left)', () => {

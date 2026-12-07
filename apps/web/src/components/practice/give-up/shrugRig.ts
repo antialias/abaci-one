@@ -4,8 +4,11 @@
  *
  * Every part moves on its own spring toward its pose's target
  * (`stepRig`): the hands and arms with a little spring in them, the eyes,
- * brows, mouth, the hands' turn and the motion ticks eased (critically
- * damped). A new pose mid-move only changes the targets, so the motion
+ * brows, mouth and the motion ticks eased (critically damped); into the
+ * look, the calm moment, the hands drop slower and settle with no bounce.
+ * A hand is a solid thing: it keeps one shape and one handedness in every
+ * pose and only travels and turns with its arm (never scaled, flattened or
+ * flipped). A new pose mid-move only changes the targets, so the motion
  * bends from where the parts are, at the speed they have: nothing jumps and
  * no picture is swapped. The drawing (`drawingOf`) is plain SVG attributes
  * (paths, a transform attribute, cx/cy), the same in every browser engine:
@@ -31,8 +34,6 @@ export interface ArmParams {
   y: number
   /** The hand's direction, degrees clockwise from pointing straight out */
   angle: number
-  /** The hand's turn: 1 thumb up when pointing out, -1 turned over */
-  turn: number
   /** How far the arm bows from a straight line (px; positive bows up/inward) */
   bend: number
 }
@@ -58,11 +59,10 @@ export interface RigParams {
   ticks: number
 }
 
-const arm = (x: number, y: number, angle: number, turn: number, bend: number): ArmParams => ({
+const arm = (x: number, y: number, angle: number, bend: number): ArmParams => ({
   x,
   y,
   angle,
-  turn,
   bend,
 })
 
@@ -71,8 +71,8 @@ export const POSE_PARAMS: Record<ShrugPose, RigParams> = {
   // Hands beside the body's upper half, palms up; eyes up and toward the
   // answer; brows a little raised; a flat mouth
   shrug: {
-    right: arm(51, 24.5, -14, 1, 0),
-    left: arm(51, 24.5, -14, 1, 0),
+    right: arm(51, 24.5, -14, 0),
+    left: arm(51, 24.5, -14, 0),
     pupilX: -1.7,
     pupilY: -2,
     eyes: 1,
@@ -85,8 +85,8 @@ export const POSE_PARAMS: Record<ShrugPose, RigParams> = {
   },
   // Higher and further out, brows high, the ticks showing
   bigger: {
-    right: arm(56.5, 19, -32, 1, -1.5),
-    left: arm(56.5, 19, -32, 1, -1.5),
+    right: arm(56.5, 19, -32, -1.5),
+    left: arm(56.5, 19, -32, -1.5),
     pupilX: -1.5,
     pupilY: -2.4,
     eyes: 1,
@@ -99,8 +99,8 @@ export const POSE_PARAMS: Record<ShrugPose, RigParams> = {
   },
   // Flung up above the body; eyes closed; a small "o"
   up: {
-    right: arm(53, 3, -74, 1, -4),
-    left: arm(53, 3, -74, 1, -4),
+    right: arm(53, 3, -74, -4),
+    left: arm(53, 3, -74, -4),
     pupilX: -1.7,
     pupilY: -2,
     eyes: 0,
@@ -111,10 +111,11 @@ export const POSE_PARAMS: Record<ShrugPose, RigParams> = {
     mouthH: 1.4,
     ticks: 0,
   },
-  // Lowered at its sides; both pupils fully toward the answer; a small "o"
+  // Lowered at its sides, hanging down and out (the hands turned there
+  // with the arms, so the thumbs are on the outer side); both pupils fully toward the answer; a small "o"
   look: {
-    right: arm(52, 32, 56, -1, 1.5),
-    left: arm(52, 32, 56, -1, 1.5),
+    right: arm(52, 32, 56, 1.5),
+    left: arm(52, 32, 56, 1.5),
     pupilX: -2.5,
     pupilY: 0.3,
     eyes: 1,
@@ -137,8 +138,6 @@ const KEYS = [
   'left.y',
   'left.angle',
   'left.bend',
-  'right.turn',
-  'left.turn',
   'pupilX',
   'pupilY',
   'eyes',
@@ -159,28 +158,19 @@ interface Spring {
 const RIGHT_HAND: Spring = { stiffness: 320, damping: 21 }
 const LEFT_HAND: Spring = { stiffness: 280, damping: 20 }
 const EASED: Spring = { stiffness: 240, damping: 31 }
-/** A hand turning over: quick, so it is edge-on for a frame at most (critically damped) */
-const TURN: Spring = { stiffness: 900, damping: 60 }
-const SPRINGS: Record<Key, Spring> = {
-  'right.x': RIGHT_HAND,
-  'right.y': RIGHT_HAND,
-  'right.angle': RIGHT_HAND,
-  'right.bend': RIGHT_HAND,
-  'left.x': LEFT_HAND,
-  'left.y': LEFT_HAND,
-  'left.angle': LEFT_HAND,
-  'left.bend': LEFT_HAND,
-  'right.turn': TURN,
-  'left.turn': TURN,
-  pupilX: EASED,
-  pupilY: EASED,
-  eyes: EASED,
-  browLift: EASED,
-  browTilt: EASED,
-  brows: EASED,
-  mouthW: EASED,
-  mouthH: EASED,
-  ticks: EASED,
+/** Into the look: the hands drop calmly, about 0.35 s, and stop without a bounce (critically damped) */
+const CALM_RIGHT: Spring = { stiffness: 150, damping: 24.5 }
+const CALM_LEFT: Spring = { stiffness: 135, damping: 23.2 }
+
+function springsOf(right: Spring, left: Spring): Spring[] {
+  return KEYS.map((k) => (k.startsWith('right.') ? right : k.startsWith('left.') ? left : EASED))
+}
+/** Each part's spring, by the pose it moves to */
+const SPRINGS: Record<ShrugPose, Spring[]> = {
+  shrug: springsOf(RIGHT_HAND, LEFT_HAND),
+  bigger: springsOf(RIGHT_HAND, LEFT_HAND),
+  up: springsOf(RIGHT_HAND, LEFT_HAND),
+  look: springsOf(CALM_RIGHT, CALM_LEFT),
 }
 
 function read(p: RigParams, key: Key): number {
@@ -191,7 +181,7 @@ function read(p: RigParams, key: Key): number {
 function paramsOf(values: readonly number[]): RigParams {
   const v = (key: Key) => values[KEYS.indexOf(key)]
   const side = (s: 'right' | 'left') =>
-    arm(v(`${s}.x`), v(`${s}.y`), v(`${s}.angle`), v(`${s}.turn`), v(`${s}.bend`))
+    arm(v(`${s}.x`), v(`${s}.y`), v(`${s}.angle`), v(`${s}.bend`))
   return {
     right: side('right'),
     left: side('left'),
@@ -207,22 +197,24 @@ function paramsOf(values: readonly number[]): RigParams {
   }
 }
 
-/** The rig's moving state: where each number is, how fast it moves, where it is going */
+/** The rig's moving state: where each number is, how fast it moves, where it is going and on which springs */
 export interface Rig {
   at: number[]
   speed: number[]
   target: number[]
+  springs: Spring[]
 }
 
 /** A rig at rest in a pose */
 export function rigAt(pose: ShrugPose): Rig {
   const at = KEYS.map((k) => read(POSE_PARAMS[pose], k))
-  return { at, speed: at.map(() => 0), target: [...at] }
+  return { at, speed: at.map(() => 0), target: [...at], springs: SPRINGS[pose] }
 }
 
 /** Aim every part at a pose, from wherever it is and at the speed it has */
 export function aimRig(rig: Rig, pose: ShrugPose): void {
   rig.target = KEYS.map((k) => read(POSE_PARAMS[pose], k))
+  rig.springs = SPRINGS[pose]
 }
 
 /** Put every part at its target at once (reduced motion) */
@@ -247,7 +239,7 @@ export function stepRig(rig: Rig, dt: number): boolean {
     const h = Math.min(left, MAX_STEP_S)
     left -= h
     for (let i = 0; i < KEYS.length; i++) {
-      const { stiffness, damping } = SPRINGS[KEYS[i]]
+      const { stiffness, damping } = rig.springs[i]
       const pull = -stiffness * (rig.at[i] - rig.target[i]) - damping * rig.speed[i]
       rig.speed[i] += pull * h
       rig.at[i] += rig.speed[i] * h
@@ -299,10 +291,9 @@ function armPathOf(a: ArmParams): string {
   return `M${pt(SHOULDER.x, SHOULDER.y)}Q${pt(cx, cy)} ${pt(a.x, a.y)}`
 }
 
+/** The hand: carried and turned by its arm, one size, never squashed or flipped */
 function handTransformOf(a: ArmParams): string {
-  // Never flat while turning over: at its thinnest it reads as the hand's edge
-  const turn = Math.abs(a.turn) < 0.22 ? Math.sign(a.turn || 1) * 0.22 : a.turn
-  return `translate(${pt(a.x, a.y)}) rotate(${f(a.angle)}) scale(${f(HAND_SCALE)} ${f(HAND_SCALE * turn)})`
+  return `translate(${pt(a.x, a.y)}) rotate(${f(a.angle)}) scale(${f(HAND_SCALE)})`
 }
 
 function ticksTransformOf(a: ArmParams, shown: number): string {
