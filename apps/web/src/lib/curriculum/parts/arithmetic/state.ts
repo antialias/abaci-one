@@ -25,9 +25,10 @@ import type {
   PartRetryState,
   ProblemSlot,
   RetryItem,
+  SessionPart,
   SessionPlan,
 } from '@/db/schema/session-plans'
-import { isFlashGiveUp } from './presentations/flash-anzan/presentation'
+import { isFlashPart } from './presentations/flash-anzan/presentation'
 import {
   DEFAULT_MAX_ROUNDS,
   type QueuedRetry,
@@ -38,8 +39,35 @@ import {
 /** Maximum number of retry epochs (original + 2 retries = 3 total attempts) */
 export const MAX_RETRY_EPOCHS = DEFAULT_MAX_ROUNDS
 
-/** An arithmetic part's content: its slots. */
-export type ArithmeticContent = ProblemSlot[]
+/**
+ * A part's content (`arithmeticKind.contentOf`): its own slots, or for a
+ * part with other rounds than the default a copy of them saying its rounds
+ */
+export function arithmeticContentOf(part: Pick<SessionPart, 'slots'>): ArithmeticContent {
+  const rounds = arithmeticRoundsOf(part as { presentation?: unknown })
+  return rounds === MAX_RETRY_EPOCHS ? part.slots : Object.assign([...part.slots], { rounds })
+}
+
+/**
+ * The retry rounds an arithmetic part has, read from its presentation: a
+ * Flash part none (A50: a miss is the level's signal, so its total shows at
+ * once and it is not asked again), every other part `MAX_RETRY_EPOCHS`.
+ * Read from the part on the screen (`SessionKind.roundsOf`), and on the
+ * server from a try's stored payload, which carries its part's presentation
+ * (`snapshotOf`): the one fact the queue, the redo rule and the screen read.
+ */
+export function arithmeticRoundsOf(
+  partOrPayload: { presentation?: unknown } | null | undefined
+): number {
+  return isFlashPart(partOrPayload) ? 0 : MAX_RETRY_EPOCHS
+}
+
+/**
+ * An arithmetic part's content: its slots and, for a part whose presentation
+ * gives it other retry rounds than `MAX_RETRY_EPOCHS` (A50: Flash, none),
+ * those rounds (`arithmeticContentOf`). Plain slots have the default.
+ */
+export type ArithmeticContent = ProblemSlot[] & { readonly rounds?: number }
 
 /** An arithmetic part's cursor (its `part_states` entry). */
 export interface ArithmeticState {
@@ -168,8 +196,9 @@ function queuedSlotItem(list: readonly SlotItem[], queued: RetryItem): SlotItem 
 
 /**
  * The shared cursor over a part's slots (practice-kinds K3; `arithmeticKind`
- * composes it). A Flash give-up (A48) is not asked again in the retry
- * rounds: its answer showed.
+ * composes it). A try's rounds are its part's (`arithmeticRoundsOf` of its
+ * stored payload): a Flash miss or give-up (A48, A50) is not asked again,
+ * and its answer counts as shown.
  */
 export const arithmeticCursor = retryRoundsCursor<ArithmeticContent, SlotItem, RetryItem>(
   slotItems,
@@ -177,7 +206,7 @@ export const arithmeticCursor = retryRoundsCursor<ArithmeticContent, SlotItem, R
     maxRounds: MAX_RETRY_EPOCHS,
     queue: queuedRetryOf,
     queuedItemOf: queuedSlotItem,
-    requeues: (t) => !isFlashGiveUp(t),
+    roundsOf: (t) => arithmeticRoundsOf(t.payload as { presentation?: unknown } | undefined),
   }
 )
 

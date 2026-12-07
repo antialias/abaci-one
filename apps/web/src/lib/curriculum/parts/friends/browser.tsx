@@ -92,7 +92,7 @@ export const friendsSessionKind: SessionKind<
 > = {
   id: FRIENDS_KIND,
   check,
-  maxRounds: MAX_ROUNDS,
+  roundsOf: () => MAX_ROUNDS,
   tryItems: {
     attemptOf: (item) => ({ ...item, ...startTryClock(), userAnswer: '' }),
     outgoingOf: (attempt: FriendsAttempt, result: TryResult) => ({

@@ -28,8 +28,10 @@ import {
   type ArithmeticContent,
   type ArithmeticItem,
   type ArithmeticState,
+  arithmeticContentOf,
   arithmeticCursor,
   expectedArithmeticItem,
+  MAX_RETRY_EPOCHS,
 } from './state'
 
 /**
@@ -118,7 +120,8 @@ export const arithmeticKind: PartKind<
 > = {
   id: 'arithmetic',
 
-  contentOf: (part) => part.slots,
+  // The slots, saying the part's rounds when they are not the default (A50)
+  contentOf: arithmeticContentOf,
 
   // Sessions from before problem pre-generation have slots without problems
   isPlayable: (slots) => slots.every((slot) => !!slot.problem),
@@ -141,7 +144,14 @@ export const arithmeticKind: PartKind<
   afterTry: (part, state, _tries, t) => (isFlashPart(part) ? flashAfterTry(part, state, t) : null),
   isDone: arithmeticCursor.isDone,
   progress: arithmeticCursor.progress,
-  roundsRemaining: arithmeticCursor.roundsRemaining,
+  // The cursor counts in the kind's most rounds; a part with fewer (A50:
+  // Flash, none) has that many fewer left at every item
+  roundsRemaining: (slots, state, itemId) =>
+    Math.max(
+      0,
+      arithmeticCursor.roundsRemaining(slots, state, itemId) -
+        (MAX_RETRY_EPOCHS - (slots.rounds ?? MAX_RETRY_EPOCHS))
+    ),
 
   // What the student is shown, as this kind has always shown it (`slotId`,
   // `epochNumber`, a retry's problem from the queue)
@@ -183,7 +193,9 @@ export const arithmeticKind: PartKind<
     // A Flash try that used Watch again says so, and how often (A43.1)
     const again = t.payload.presentation === FLASH_ANZAN ? flashAgainOf(t.payload) : undefined
     if (again === undefined) return line
-    return again === 1 ? `${line} after watching again` : `${line} after watching again ${again} times`
+    return again === 1
+      ? `${line} after watching again`
+      : `${line} after watching again ${again} times`
   },
 
   // The song's story of a try (K5b): the problem the row answered, the kid's

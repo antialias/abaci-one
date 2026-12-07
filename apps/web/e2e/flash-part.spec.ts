@@ -4,8 +4,8 @@
  * Flash at the old level 3 (a hand change: finding at 3 numbers, 1 second
  * each) with one wrong total on purpose. The numbers flash one at a time;
  * the server judges every try, stores the answered slot's dials on each, and
- * after the miss makes the next problem easier (A47); the wrong total comes
- * back in a retry round, which flashes it again; the summary names the part
+ * after the miss makes the next problem easier (A47); the miss shows its
+ * right total and never comes back (A50: no retry round); the summary names the part
  * and draws its cells. The server's next problem is the same after a reload
  * and in a second tab, and the bar's dots never change count. And a Flash
  * part reached through a part transition starts its first flash only once
@@ -787,9 +787,10 @@ test.describe('Flash in a session (K8)', () => {
     )
     await page.locator('[data-action="continue-abacus-notice"]').click()
 
-    // Item 1 wrong, item 2 right, then item 1 again in the retry round.
-    // Item 1's reply is held until its verdict is on screen (F7): the
-    // feedback shows at once, only the move to the next problem waits
+    // Item 1 wrong, item 2 right, and no retry round (A50): the miss shows
+    // its total at once and is not asked again. Item 1's reply is held until
+    // its verdict is on screen (F7): the feedback shows at once, only the
+    // move to the next problem waits
     let release: () => void = () => {}
     const released = new Promise<void>((resolve) => {
       release = resolve
@@ -814,15 +815,14 @@ test.describe('Flash in a session (K8)', () => {
       '[data-component="active-session"][data-presentation="flash_anzan"] [data-element="problem-container"]'
     )
     await expect(shownItem.first()).toHaveAttribute('data-correct-answer', String(first.value))
+    // The right total shows with the miss, as a last round's miss shows it (A50)
+    await expect(page.locator('[data-element="practice-feedback"]')).toHaveText(
+      `The answer was ${first.value}`
+    )
     release()
     await forwarded
     await page.unroute(tryRoute)
-    const second = await answerFlash(page, true)
-    await expect(page.locator('[data-element="retry-indicator"]')).toBeVisible({
-      timeout: 15000,
-    })
-    const again = await answerFlash(page, true, true)
-    expect(again.value).toBe(first.value)
+    const second = await answerFlash(page, true, true)
 
     // The miss made the next problem easier: the server's slot 2, one number fewer
     const made = (await getPlan(request, playerId, sessionId)).parts[1].slots ?? []
@@ -835,8 +835,6 @@ test.describe('Flash in a session (K8)', () => {
     expect(first.terms).toEqual(slots[0].problem.terms.map(formatTerm))
     expect(second.value).toBe(made[1].problem.answer)
     expect(second.terms).toEqual(made[1].problem.terms.map(formatTerm))
-    // The retry flashes the first again, at its own dials
-    expect(again.terms).toEqual(slots[0].problem.terms.map(formatTerm))
     // One number at a time, a blank between: never two terms on screen
     const seen = await seenSoFar(page)
     expect(seen.filter((s) => s.flash === 'term' && s.term === null)).toHaveLength(0)
@@ -847,6 +845,8 @@ test.describe('Flash in a session (K8)', () => {
     await expect(page.locator('[data-component="practice-summary-page"]')).toBeVisible({
       timeout: 30_000,
     })
+    // No retry round came between the last problem and the summary
+    expect(await page.locator('[data-element="retry-indicator"]').count()).toBe(0)
 
     const server = await getPlan(request, playerId, sessionId)
     expect(server.status).toBe('completed')
@@ -854,7 +854,7 @@ test.describe('Flash in a session (K8)', () => {
 
     // Every flash try: the server's verdict, the answered slot's dials on its payload
     const tries = server.results.filter((r) => r.partNumber === 2)
-    expect(tries).toHaveLength(3)
+    expect(tries).toHaveLength(2)
     for (const t of tries) {
       expect(t.payload).toMatchObject({
         kind: 'arithmetic',
@@ -868,11 +868,10 @@ test.describe('Flash in a session (K8)', () => {
       // The screen said the dials it showed: the answered slot's (F2)
       expect(t.payload?.dialsShown).toEqual(t.payload?.flash)
     }
-    expect(tries.map((t) => t.payload?.flash?.numbers)).toEqual([3, 2, 3])
+    expect(tries.map((t) => t.payload?.flash?.numbers)).toEqual([3, 2])
     expect(tries.map((t) => [t.kind, t.isCorrect])).toEqual([
       ['first', false],
       ['first', true],
-      ['retry', true],
     ])
     expect(tries[0].studentAnswer).toBe(first.value + 1)
 
@@ -888,10 +887,10 @@ test.describe('Flash in a session (K8)', () => {
       kind: 'arithmetic',
       presentation: 'flash_anzan',
       problems: 2,
-      tries: 3,
+      tries: 2,
       firstTryCorrect: 1,
-      fixedInRetries: 1,
-      unresolved: 0,
+      fixedInRetries: 0,
+      unresolved: 1,
     })
     const summary = page.locator('[data-component="practice-summary-page"]')
     await expect(summary).toContainText('Flash')

@@ -98,7 +98,7 @@ export const timesTablesSessionKind: SessionKind<
 > = {
   id: TIMES_TABLES_KIND,
   check,
-  maxRounds: MAX_ROUNDS,
+  roundsOf: () => MAX_ROUNDS,
   tryItems: {
     attemptOf: (item) => ({ ...item, ...startTryClock(), userAnswer: '' }),
     outgoingOf: (attempt: TimesTablesAttempt, result: TryResult) => ({

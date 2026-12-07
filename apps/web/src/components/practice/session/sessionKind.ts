@@ -247,8 +247,12 @@ export interface SessionKind<I, A extends TryClock, O, X extends EntryPhase<A>, 
   extends BrowserKind<Checked, Answer> {
   /** The optimistic check (A11); the shell needs one to pace feedback today (K5a-3c reconciles) */
   check(item: Checked, answer: Answer): boolean
-  /** Rounds a wrong try can be retried in; the last round's wrong try shows the answer */
-  maxRounds: number
+  /**
+   * The retry rounds a part has: a wrong try in round `roundsOf(part)` or
+   * later shows the answer (0: every wrong try does). The server's cursor
+   * reads the same fact (A50)
+   */
+  roundsOf(part: SessionPlan['parts'][number]): number
   tryItems: TryItemKind<I, A, O>
   /** The try item of an item a plan shows; null when it cannot be shown */
   tryItemOf(shown: ShownItem, opts: { doOver: boolean }): I | null

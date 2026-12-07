@@ -57,7 +57,7 @@ import {
   arithmeticSlotOf,
   arithmeticSlotOfProblem,
 } from './session-view'
-import { type ArithmeticItem, MAX_RETRY_EPOCHS } from './state'
+import { type ArithmeticItem, arithmeticRoundsOf } from './state'
 
 /** What the check reads of an item: its problem (an item on the plan, or an attempt at one). */
 type Checked = { problem?: Pick<GeneratedProblem, 'answer'> }
@@ -218,7 +218,7 @@ export const arithmeticSessionKind: SessionKind<
 > = {
   id: 'arithmetic',
   check,
-  maxRounds: MAX_RETRY_EPOCHS,
+  roundsOf: arithmeticRoundsOf,
   tryItems: arithmeticTryItems,
 
   tryItemOf({ partIndex, item }, { doOver }) {
