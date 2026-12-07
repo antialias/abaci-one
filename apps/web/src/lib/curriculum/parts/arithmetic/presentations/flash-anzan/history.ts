@@ -5,7 +5,8 @@
  * - `flashHistoryOf`: the next session's start (`findingOf`, A47 §4): each
  *   completed session that ran Flash with a counted first try, newest first,
  *   with the run its part ended with (null before A47, its old level then)
- *   and whether any counted first try was a give-up.
+ *   and whether its counted first tries held `FLASH_FINDING.giveUps`
+ *   give-ups or more (A48 §6).
  * - `flashLevelSessionsOf`: the shared ladder's sessions, which Listening
  *   reads for its "opens when Flash reaches level 3" (K10). A session from
  *   A47 on reads as the old level nearest the dials it ended at.
@@ -17,7 +18,7 @@ import { isCountedTry, isExcludedTry } from '@/db/schema/session-plan-helpers'
 import { normalizeTries } from '@/db/schema/session-plan-normalize'
 import type { LevelSession } from '../../../ladder'
 import { HISTORY_SESSIONS, type PacedHistoryRow, pacedLevelSessionsOf } from '../paced/history'
-import { legacyLevelOf } from './dials'
+import { FLASH_FINDING, legacyLevelOf } from './dials'
 import type { FlashHistorySession } from './finding'
 import { flashPartOf, flashRunOf, isFlashPart } from './presentation'
 
@@ -67,9 +68,10 @@ export function flashHistoryOf(rows: readonly FlashHistoryRow[]): FlashHistorySe
       completedAt: isoOf(row.completedAt),
       run,
       level: run ? null : typeof level === 'number' ? flashPartOf({ level }).level : 1,
-      gaveUp: counted.some(
-        (t) => (t.result.payload as { gaveUp?: unknown } | undefined)?.gaveUp === true
-      ),
+      gaveUp:
+        counted.filter(
+          (t) => (t.result.payload as { gaveUp?: unknown } | undefined)?.gaveUp === true
+        ).length >= FLASH_FINDING.giveUps,
     })
   }
   return sessions

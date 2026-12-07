@@ -99,7 +99,7 @@ describe('FlashFindingCard', () => {
     expect(text(container, 'flash-finding-count')).toEqual(['5 problems, about a minute.'])
     expect(text(container, 'flash-finding-note')).toEqual(['missed at 5', 'so far', 'so far'])
     expect(text(container, 'flash-finding-reason')).toEqual([
-      'It looked because Robin stopped answering last time.',
+      'It looked because Robin gave up more than once last time.',
     ])
     expect(text(container, 'flash-finding-next')).toEqual(['It carries on next time.'])
   })
@@ -110,7 +110,7 @@ describe('FlashFindingCard', () => {
       "⚡Flash is still finding your child's level",
     ])
     expect(text(container, 'flash-finding-reason')).toEqual([
-      'It looked because your child stopped answering last time.',
+      'It looked because your child gave up more than once last time.',
     ])
     const one = render(
       <FlashFindingCard summary={{ ...found, marks: [{ right: true }], spanMs: 0 }} />

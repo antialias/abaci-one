@@ -1,6 +1,7 @@
 /**
  * Flash's history (A47): the next start reads each session's run as its part
- * ended (an old session through its old level), and whether the kid gave up;
+ * ended (an old session through its old level), and whether the kid gave up
+ * more than once;
  * the shared ladder, which Listening reads, sees a new session as the old
  * level nearest its dials. Also the fallback chain a slot is made down.
  */
@@ -53,12 +54,25 @@ describe('flashHistoryOf', () => {
 
   it('a session from A47 on: its run; one from before: its old level', () => {
     const rows = [
-      rowOf('new', { flash: everyday }, [{ flash: dials }, { flash: dials, gaveUp: true }]),
+      rowOf('new', { flash: everyday }, [
+        { flash: dials },
+        { flash: dials, gaveUp: true },
+        { flash: dials, gaveUp: true },
+      ]),
       rowOf('old', { level: 4 }, [{ level: 4 }]),
     ]
     expect(flashHistoryOf(rows)).toEqual([
       { completedAt: AT, run: everyday, level: null, gaveUp: true },
       { completedAt: AT, run: null, level: 4, gaveUp: false },
+    ])
+  })
+
+  it('one give-up in a session is a miss like any other: the next start does not read it', () => {
+    const rows = [
+      rowOf('one', { flash: everyday }, [{ flash: dials }, { flash: dials, gaveUp: true }]),
+    ]
+    expect(flashHistoryOf(rows)).toEqual([
+      { completedAt: AT, run: everyday, level: null, gaveUp: false },
     ])
   })
 

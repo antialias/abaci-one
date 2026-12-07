@@ -330,7 +330,7 @@ export function flashReasonLine(reason: FlashReason, gapWeeks?: number): string 
       return `It looked because it had been ${weeks} since <Name>'s last Flash.`
     }
     case 'gave-up':
-      return 'It looked because <Name> stopped answering last time.'
+      return 'It looked because <Name> gave up more than once last time.'
     case 'unfinished':
       return 'It looked because it was still finding the level.'
     case 'switch':

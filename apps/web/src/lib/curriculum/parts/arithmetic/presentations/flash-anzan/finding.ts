@@ -35,7 +35,7 @@ export interface FlashHistorySession {
   run: FlashRun | null
   /** A session from before A47: the old level it ran (its tries' `payload.level`) */
   level: number | null
-  /** Whether any counted first try was a give-up */
+  /** Whether its counted first tries held `FLASH_FINDING.giveUps` give-ups or more */
   gaveUp: boolean
 }
 

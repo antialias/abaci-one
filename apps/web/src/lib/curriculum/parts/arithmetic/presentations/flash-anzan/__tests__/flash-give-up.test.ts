@@ -17,7 +17,7 @@ vi.mock('server-only', () => ({}))
 const { arithmeticKind } = await import('../../../server')
 const { applyFlowEvent } = await import('@/lib/curriculum/session-flow')
 const { buildConstraintsFromPracticingSkills } = await import('../../../plan')
-const { boundsOf, findingRunOf } = await import('../dials')
+const { boundsOf, everydayRunOf, findingRunOf, FLASH_FINDING } = await import('../dials')
 const { flashProblemAt } = await import('../make')
 const { flashPayloadOf } = await import('../server')
 const { flashHistoryOf } = await import('../history')
@@ -201,61 +201,84 @@ describe('the flow machine (A48)', () => {
 })
 
 describe('the next start reads it from the stored tries (A47 §4)', () => {
-  it('a session with a give-up: findingOf says gave-up', () => {
-    const run = findingRunOf('hand', HAND, BOUNDS)
-    const part = flashPart(run)
-    const gaveUp = recorded(part, 'skipped', SENT_GAVE_UP).row
-    const right = {
-      ...gaveUp,
-      slotId: 'slot-1',
-      slotIndex: 1,
-      isCorrect: true,
-      outcome: 'answered',
-      payload: flashPayloadOf(part, { dialsShown: HAND } as never, part.slots[1]),
+  /** A give-up stored on the part's slot `i` */
+  function gaveUpAt(part: SessionPart, i: number): SlotResult {
+    const slot = part.slots[i]
+    return {
+      ...recorded(part, 'skipped', SENT_GAVE_UP).row,
+      tryId: `try-${i}`,
+      slotId: slot.slotId,
+      slotIndex: i,
+      payload: flashPayloadOf(part, SENT_GAVE_UP as never, slot, 'skipped'),
     } as SlotResult
-    const history = flashHistoryOf([
-      { id: 's1', completedAt: new Date(AT), parts: [part], results: [right, gaveUp] },
-    ])
+  }
+  /** A right answer stored on the part's slot `i` */
+  function rightAt(part: SessionPart, i: number): SlotResult {
+    const slot = part.slots[i]
+    return {
+      ...recorded(part, 'answered', { dialsShown: HAND }).row,
+      tryId: `try-${i}`,
+      slotId: slot.slotId,
+      slotIndex: i,
+      isCorrect: true,
+      payload: flashPayloadOf(part, { dialsShown: HAND } as never, slot),
+    } as SlotResult
+  }
+  const historyOf = (part: SessionPart, results: SlotResult[]) =>
+    flashHistoryOf([{ id: 's1', completedAt: new Date(AT), parts: [part], results }])
+  const NEXT_DAY = '2026-12-07T10:00:00.000Z'
+  /** A session whose level is found, so only a give-up can turn finding on */
+  const foundPart = () =>
+    flashPart(everydayRunOf(HAND, BOUNDS, { lastHarder: null, next: 'numbers', foundAt: AT }))
+
+  it(`${FLASH_FINDING.giveUps} give-ups in a session: findingOf says gave-up, one step easier`, () => {
+    const part = foundPart()
+    const history = historyOf(part, [rightAt(part, 0), gaveUpAt(part, 1), gaveUpAt(part, 2)])
     expect(history).toHaveLength(1)
     expect(history[0].gaveUp).toBe(true)
-    const start = findingOf(history, null, BOUNDS, '2026-12-07T10:00:00.000Z')
+    const start = findingOf(history, null, BOUNDS, NEXT_DAY)
     expect(start.reason).toBe('gave-up')
+    expect(start.run.dials.numbers).toBeLessThan(HAND.numbers)
   })
 
-  it('gave-up and unfinished arising together: gave-up wins today (the tie order)', () => {
-    // Both arise from the newest session at the same moment: a give-up in a
-    // run still finding. Today's order is the approved table's (TIE_ORDER in
-    // finding.ts): gave-up before unfinished. The owner is being asked
-    // whether to change it; to flip, move 'unfinished' before 'gave-up' in
-    // TIE_ORDER and change WHEN_BOTH here
+  it('one give-up in a session is only a miss: the next start is everyday, at the same level', () => {
+    const part = foundPart()
+    const history = historyOf(part, [rightAt(part, 0), gaveUpAt(part, 1), rightAt(part, 2)])
+    expect(history[0].gaveUp).toBe(false)
+    const start = findingOf(history, null, BOUNDS, NEXT_DAY)
+    expect(start.reason).toBeNull()
+    expect(start.run.mode).toBe('everyday')
+    expect(start.run.dials).toEqual(HAND)
+  })
+
+  it('one give-up in a run still finding: the next start carries on (unfinished), not gave-up', () => {
+    const part = flashPart(findingRunOf('hand', HAND, BOUNDS))
+    const history = historyOf(part, [gaveUpAt(part, 0)])
+    expect(history[0]).toMatchObject({ gaveUp: false, run: { mode: 'finding' } })
+    expect(findingOf(history, null, BOUNDS, NEXT_DAY).reason).toBe('unfinished')
+  })
+
+  it('gave-up and unfinished arising together: gave-up wins (the tie order)', () => {
+    // Both arise from the newest session at the same moment: enough give-ups
+    // in a run still finding. The order is the approved table's (TIE_ORDER in
+    // finding.ts): gave-up before unfinished. To flip it, move 'unfinished'
+    // before 'gave-up' in TIE_ORDER and change WHEN_BOTH here
     const WHEN_BOTH = 'gave-up' as const
     const run = findingRunOf('hand', HAND, BOUNDS)
     expect(run.mode).toBe('finding')
     const part = flashPart(run)
-    const history = flashHistoryOf([
-      {
-        id: 's1',
-        completedAt: new Date(AT),
-        parts: [part],
-        results: [recorded(part, 'skipped', SENT_GAVE_UP).row],
-      },
-    ])
+    const history = historyOf(part, [gaveUpAt(part, 0), gaveUpAt(part, 1)])
     expect(history[0]).toMatchObject({ gaveUp: true, run: { mode: 'finding' } })
-    const start = findingOf(history, null, BOUNDS, '2026-12-07T10:00:00.000Z')
+    const start = findingOf(history, null, BOUNDS, NEXT_DAY)
     expect(start.reason).toBe(WHEN_BOTH)
     // The gave-up start: one step easier on each dial than where it stood
-    expect(start.run!.dials.numbers).toBeLessThan(HAND.numbers)
+    expect(start.run.dials.numbers).toBeLessThan(HAND.numbers)
   })
 
   it('a session without one does not', () => {
-    const part = flashPart(findingRunOf('hand', HAND, BOUNDS))
-    const right = {
-      ...recorded(part, 'answered', { dialsShown: HAND }).row,
-      isCorrect: true,
-    } as SlotResult
-    const history = flashHistoryOf([
-      { id: 's1', completedAt: new Date(AT), parts: [part], results: [right] },
-    ])
+    const part = foundPart()
+    const history = historyOf(part, [rightAt(part, 0)])
     expect(history[0].gaveUp).toBe(false)
+    expect(findingOf(history, null, BOUNDS, NEXT_DAY).reason).toBeNull()
   })
 })
