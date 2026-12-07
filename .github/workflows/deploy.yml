@@ -58,6 +58,24 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # The production dependencies stage, kept warm under a cache ref of its
+      # own. The image's buildcache is mode=min (final-image layers only), so
+      # without this the deps stage ran again on every build, its install came
+      # out different (pnpm writes the time into node_modules/.modules.yaml),
+      # and every release shipped a new 1.7 GB node_modules layer for the node
+      # to unpack. Built alone first, it is a cache hit until the lockfile or a
+      # manifest changes, and so is the image's node_modules layer.
+      - name: Build production dependencies (cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: deps
+          push: false
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache-deps
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache-deps,mode=max
+          secrets: |
+            gitea_npm_token=${{ secrets.GITEA_NPM_TOKEN }}
+
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
@@ -72,7 +90,9 @@ jobs:
             GIT_TAG=${{ github.ref_type == 'tag' && github.ref_name || '' }}
             GIT_DIRTY=false
             BUILD_TIMESTAMP=${{ github.event.head_commit.timestamp }}
-          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache
+          cache-from: |
+            type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache
+            type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache-deps
           # mode=min caches only final-image layers (not every intermediate stage),
           # keeping the buildcache blob small so cache-from/cache-to don't fill the runner.
           cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache,mode=min

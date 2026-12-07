@@ -67,6 +67,11 @@ ENV NODE_OPTIONS="--max-old-space-size=8192"
 ENV NODE_ENV=production
 RUN turbo build --filter=@soroban/web
 
+# The server never reads the build's own cache (webpack's, about 4.3 GB) or its
+# trace. Copied with .next, they made every release unpack ~8 GB on the k3s node.
+# At run time Next makes .next/cache/images itself when it first needs it.
+RUN rm -rf apps/web/.next/cache apps/web/.next/trace
+
 # Production dependencies stage - install only runtime dependencies
 # Sharp requires native compilation, so we need build tools
 FROM node:20-slim AS deps
@@ -115,6 +120,16 @@ RUN set -e; \
         test -f "$bin/linux/$ARCH/onnxruntime_binding.node"; \
     done; \
     rm -rf node_modules/.pnpm/onnxruntime-web@*/node_modules/onnxruntime-web/dist
+
+# Keep only what this glibc runtime loads (~250 MB less). pnpm installs both libc
+# builds of a native package whose manifest names no libc (canvas, libsql,
+# sharp's libvips, lightningcss); the runner is Debian, so the musl ones go.
+# Next's SWC compilers only build: .next is built in the builder stage, and the
+# server loads SWC only for experimental.useLightningcss, which we don't set.
+RUN set -e; \
+    rm -rf node_modules/.pnpm/*linux-*-musl@* node_modules/.pnpm/*linuxmusl* \
+           node_modules/.pnpm/@next+swc-*; \
+    ls -d node_modules/.pnpm/@napi-rs+canvas-linux-*-gnu@* node_modules/.pnpm/@libsql+linux-*-gnu@* >/dev/null
 
 # Embedding model stage - the text-embedding model (src/lib/embeddings) is baked
 # into the image; the app never downloads it at runtime. Pinned revision + SHA-256.
@@ -187,6 +202,23 @@ RUN claude --version
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 
+# What changes only with the lockfile, the Python requirements or the model
+# comes first, and what the build makes on every commit last. The node keeps a
+# layer only while every layer below it is unchanged, so anything copied above
+# .next is unpacked again on every release.
+
+# Copy PRODUCTION node_modules only (no dev dependencies)
+COPY --from=deps --chown=nextjs:nodejs /app/node_modules ./node_modules
+COPY --from=deps --chown=nextjs:nodejs /app/apps/web/node_modules ./apps/web/node_modules
+
+# Install Python dependencies for flashcard generation
+COPY packages/core/requirements.txt /tmp/core-requirements.txt
+RUN pip3 install --no-cache-dir --break-system-packages -r /tmp/core-requirements.txt \
+    && rm /tmp/core-requirements.txt
+
+# Text-embedding model (read-only, local files only; see src/lib/embeddings)
+COPY --from=embedding-model --chown=nextjs:nodejs /models ./apps/web/models
+
 # Copy built Next.js application
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next ./apps/web/.next
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
@@ -208,16 +240,9 @@ COPY --from=builder --chown=nextjs:nodejs /app/apps/web/drizzle ./apps/web/drizz
 # Copy bundled fonts for server-side canvas rendering
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/src/lib/fonts ./apps/web/src/lib/fonts
 
-# Text-embedding model (read-only, local files only; see src/lib/embeddings)
-COPY --from=embedding-model --chown=nextjs:nodejs /models ./apps/web/models
-
 # Static topic taxonomy (labels + vectors): the fallback while the DB taxonomy
 # is empty or still holds vectors from an older embedding model
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/src/lib/flowcharts/topic-taxonomy.json /app/apps/web/src/lib/flowcharts/topic-taxonomy.bin ./apps/web/src/lib/flowcharts/
-
-# Copy PRODUCTION node_modules only (no dev dependencies)
-COPY --from=deps --chown=nextjs:nodejs /app/node_modules ./node_modules
-COPY --from=deps --chown=nextjs:nodejs /app/apps/web/node_modules ./apps/web/node_modules
 
 # Copy core package (needed for Python flashcard generation scripts)
 COPY --from=builder --chown=nextjs:nodejs /app/packages/core ./packages/core
@@ -230,9 +255,6 @@ COPY --from=builder --chown=nextjs:nodejs /app/packages/abacus-react ./packages/
 
 # Copy ML training scripts (for vision model training)
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/scripts/train-column-classifier ./apps/web/scripts/train-column-classifier
-
-# Install Python dependencies for flashcard generation
-RUN pip3 install --no-cache-dir --break-system-packages -r packages/core/requirements.txt
 
 # Copy package.json files for module resolution
 COPY --from=builder --chown=nextjs:nodejs /app/package.json ./
