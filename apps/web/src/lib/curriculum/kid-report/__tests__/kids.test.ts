@@ -8,13 +8,23 @@ import { describe, expect, it } from 'vitest'
 import {
   endOfDay,
   kidReportText,
+  onePlayer,
   parseKidReportArgs,
   sessionsFromJsonl,
 } from '../../../../../scripts/kid-report'
 import type { StoredSession } from '../answers'
 import { type KidReport, kidReportAsOf, walkKidReport } from '../reading'
-import { kidReportWords } from '../words'
-import { type AnswerSpec, DAY, dayOfSeconds, KIDS, START, session } from './made-up-kids'
+import { kidReportGlance, kidReportWords } from '../words'
+import {
+  type AnswerSpec,
+  DAY,
+  dayOfSeconds,
+  KIDS,
+  MOVES,
+  realisticKid,
+  START,
+  session,
+} from './made-up-kids'
 
 const lastAt = (h: StoredSession[]) => Math.max(...h.map((s) => s.completedAt as number))
 const reportAtEnd = (h: StoredSession[]) => kidReportAsOf(h, lastAt(h))
@@ -44,7 +54,9 @@ describe('the made-up kids', () => {
     const text = kidReportWords(r)
     expectHonestWords(text)
     expect(text).toContain('Next session: Nothing to fix')
-    expect(text).toContain("Only Flash's first setting so far")
+    expect(text).toContain(
+      'No mark until Flash moves past where it starts. In these sessions: old level 1, 2 numbers, 1.5 seconds each: '
+    )
   })
 
   it('accurate but with real off days: Steady is the lowest line and the focus', () => {
@@ -69,7 +81,7 @@ describe('the made-up kids', () => {
     expectHonestWords(text)
     expect(text).toContain('Practise the move tenComplements.7=10-3 ("+7 = +10 - 3")')
     expect(text).toContain(
-      `right ${m.with.right} of ${m.with.of} times; other sums ${m.without.right} of ${m.without.of}`
+      `right ${m.with.right} of ${m.with.of} times; this kid's other sums ${m.without.right} of ${m.without.of}`
     )
   })
 
@@ -80,7 +92,7 @@ describe('the made-up kids', () => {
     expect(r.focus).toEqual({ kind: 'line', line: 'quick', mark: 'not-yet' })
     const text = kidReportWords(r)
     expectHonestWords(text)
-    expect(text).toMatch(/takes about 1\d seconds a number/)
+    expect(text).toMatch(/took about 1\d seconds a number/)
   })
 
   it('brand new: every line says not enough yet, and so does the card', () => {
@@ -233,7 +245,7 @@ describe('the tool', () => {
     const history = KIDS.stuckOnOneMove()
     const day = dayOfSeconds(lastAt(history))
     const out = kidReportText(history, day, 3, 'made-up-kid-0001')
-    expect(out.split('\n')[0]).toBe(`Kid made, as of ${day}`)
+    expect(out.split('\n')[0]).toBe(`Kid made, as of ${day} (UTC)`)
     expect(out).not.toContain('made-up-kid')
     expect(out).not.toContain('made-up-session')
     const trace = out.split('\n').slice(-3)
@@ -246,5 +258,136 @@ describe('the tool', () => {
     const out = kidReportText(KIDS.steadyAccurate(), '2025-01-01', 2, undefined)
     expect(out).toContain('No finished practice with answers up to 1 Jan 2025')
     expect(out).toContain('Next session: Not enough practice yet')
+  })
+
+  it('reads --tz, and the as-of day ends at the end of that day there', () => {
+    expect(parseKidReportArgs(['--sessions', 'a', '--tz', 'America/Chicago']).tz).toBe(
+      'America/Chicago'
+    )
+    expect(() => parseKidReportArgs(['--sessions', 'a', '--tz', 'Not/AZone'])).toThrow(/--tz/)
+    // 9 Mar 2026 in Chicago (UTC-5 after the 8 Mar change) ends at 05:00 UTC on the 10th
+    expect(endOfDay('2026-03-09', 'America/Chicago')).toBe(Date.UTC(2026, 2, 10, 5) / 1000 - 1)
+    expect(endOfDay('2026-01-09', 'America/Chicago')).toBe(Date.UTC(2026, 0, 10, 6) / 1000 - 1)
+  })
+
+  it('a session at 02:00 UTC is the evening before in Chicago: in its day, and printed so', () => {
+    const at = Date.UTC(2026, 2, 10, 2) / 1000
+    const history = [session({ at, answers: linearSums(20) })]
+    const chicago = kidReportText(history, '2026-03-09', 0, undefined, 'America/Chicago')
+    expect(chicago).toContain('as of 2026-03-09 (America/Chicago)')
+    expect(chicago).toContain("Read from this kid's last 1 session, 9 Mar 2026:")
+    expect(chicago).not.toContain('10 Mar')
+    // With no as-of, the day is the reader's day of the last session
+    expect(kidReportText(history, undefined, 0, undefined, 'America/Chicago')).toContain(
+      'as of 2026-03-09'
+    )
+    // In UTC that day ends before the session
+    expect(kidReportText(history, '2026-03-09', 0, undefined, 'UTC')).toContain(
+      'No finished practice with answers up to 9 Mar 2026'
+    )
+  })
+
+  it('refuses a file of more than one player, saying how many, quoting no id', () => {
+    const a = session({ at: START, answers: linearSums(20) })
+    const b = {
+      ...session({ at: START + DAY, answers: linearSums(20) }),
+      playerId: 'other-kid-9999',
+    }
+    expect(() => onePlayer([a, b])).toThrow('The file holds sessions of 2 players')
+    try {
+      onePlayer([a, b])
+    } catch (e) {
+      expect((e as Error).message).not.toMatch(/other|made-up/)
+    }
+    expect(onePlayer([a, a])).toHaveLength(2)
+  })
+
+  it('a line that will not parse is named by its number only, never quoted', () => {
+    const good = JSON.stringify(session({ at: START, answers: linearSums(20) }))
+    for (const bad of ['{"id": "secret-kid-name', '"just a string"', 'null', '[1,2]']) {
+      expect(() => sessionsFromJsonl(`${good}\n\n${bad}\n`)).toThrow(
+        /^Line 3 is not a session row\.$/
+      )
+    }
+  })
+})
+
+function linearSums(n: number): AnswerSpec[] {
+  return Array.from({ length: n }, () => ({ pres: 'linear' }))
+}
+
+describe('the words say only what the numbers hold', () => {
+  it('a move that stands out is said as what was counted, no cause', () => {
+    const text = kidReportWords(reportAtEnd(KIDS.stuckOnOneMove()))
+    expect(text).toContain('Knows the moves: getting there. Sums that need tenComplements.7=10-3')
+    expect(text).toContain("came out wrong much more often than this kid's other sums")
+    expect(text).not.toMatch(/makes sums|make sums|knows all|is quick|\btakes about/)
+  })
+
+  it('"yes" on the moves says no one move went wrong more than the rest, never that it knows them all', () => {
+    const sums: AnswerSpec[] = []
+    for (let i = 0; i < 200; i++) {
+      sums.push({ pres: 'abacus', entry: 'clean', right: i % 5 !== 0, skills: [MOVES[i % 6]] })
+    }
+    const r = kidReportAsOf([session({ at: START, answers: sums })], START + DAY)
+    expect(r.knowsTheMoves.state).toBe('yes')
+    const text = kidReportWords(r)
+    expect(text).toContain(
+      "Knows the moves: yes. No one move's sums came out wrong much more often than this kid's other sums (6 moves compared)."
+    )
+    expect(text).not.toMatch(/knows all|too new/i)
+  })
+
+  it('a rare move is "too few sums to compare", with the count', () => {
+    const text = kidReportWords(reportAtEnd(KIDS.brandNew()))
+    expect(text).not.toMatch(/too new/i)
+    expect(text).toMatch(/\d+ moves? (has|have) too few sums to compare/)
+  })
+
+  it('zero and one: no "0 of 0", "Only 0", "1 of 1 sums were", "1 moves"', () => {
+    const histories = [
+      [session({ at: START, answers: [{ pres: 'linear' }] })],
+      [session({ at: START, answers: [{ pres: 'flash_anzan' }] })],
+      [session({ at: START, answers: [{ pres: 'abacus', entry: 'clean', skills: [MOVES[0]] }] })],
+    ]
+    for (const h of histories) {
+      const text = kidReportWords(kidReportAsOf(h, START + DAY))
+      expectHonestWords(text)
+      expect(text).not.toMatch(
+        /\b0 of 0\b|Only 0\b|\b1 of 1 sums\b|\b1 (moves|sessions|answers|sums)\b|\b1 Abacus and/
+      )
+    }
+    expect(kidReportWords(kidReportAsOf(histories[0], START + DAY))).toContain(
+      '1 answer; 1 of 1 sum was marked right'
+    )
+    expect(kidReportWords(kidReportAsOf(histories[1], START + DAY))).toContain(
+      'Gets it right: not enough yet. No sums we can check yet'
+    )
+  })
+})
+
+describe('a made-up kid that looks like a real history', () => {
+  it('3 to 15 sums a session, mixed kinds, a two-month gap: reads, speaks plainly', {
+    timeout: 10_000,
+  }, () => {
+    const history = realisticKid()
+    const sizes = history.map((s) => (s.results as unknown[]).length)
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(3)
+    const gaps = history
+      .slice(1)
+      .map((s, i) => (s.completedAt as number) - (history[i].completedAt as number))
+    expect(Math.max(...gaps)).toBeGreaterThanOrEqual(60 * DAY)
+    const r = reportAtEnd(history)
+    expect(r.window.sessions).toBe(20)
+    expect(r.unreadableSessions).toBe(0)
+    const glance = kidReportGlance(r, { timeZone: 'America/Chicago' })
+    expectHonestWords(glance)
+    expect(glance).toContain(
+      'Gets it right: yes. 110 of 138 sums we can check came out right with no help'
+    )
+    expect(glance).toContain(
+      'Holds numbers in the head: not enough yet. No mark until Flash moves past where it starts. In these sessions: 2 numbers, 2 seconds each, sums like 3 + 5: 21 of 25 right.'
+    )
+    expect(glance).toContain('Next session: The lowest line is Quick (getting there)')
   })
 })

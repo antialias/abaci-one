@@ -22,8 +22,14 @@ export interface AnswerSpec {
   entry?: 'clean' | 'refused'
   /** A row from before 2026-11-25: no kind, round, partIndex stamps */
   legacy?: boolean
-  /** A Flash try's per-number ms (default 1500) */
+  /** A Flash try's per-number ms on the old pacing (default 1500) */
   perTermMs?: number
+  /** A Flash try's dials (A47) */
+  flashDials?: { numbers: number; perTermMs: number; sums: number }
+  /** A Flash try's old level (before A47) */
+  level?: number
+  /** A time a grown-up corrected (timing review) */
+  adjustedMs?: number
   kind?: 'first' | 'retry' | 'do_over'
   round?: number
   practiceOnly?: boolean
@@ -87,6 +93,8 @@ export function session(spec: SessionSpec): StoredSession {
     if (a.pres === 'flash_anzan') {
       payload.presentation = 'flash_anzan'
       payload.pacing = { perTermMs: a.perTermMs ?? 1500 }
+      if (a.flashDials) payload.flash = a.flashDials
+      if (a.level !== undefined) payload.level = a.level
     }
     if (a.entry === 'clean') payload.entry = { refused: [], backspaces: 0 }
     if (a.entry === 'refused') {
@@ -108,6 +116,7 @@ export function session(spec: SessionSpec): StoredSession {
       payload,
     }
     if (a.idleCapped) row.wasIdleCapped = true
+    if (a.adjustedMs !== undefined) row.timingReview = { adjustedResponseTimeMs: a.adjustedMs }
     if (a.voided) row.voided = true
     if (a.legacy) {
       if (kind === 'retry') {
@@ -242,4 +251,62 @@ export const KIDS = {
     kid({ seed: 5, sessions: 2, rate: () => 0.9, abacus: 3, visualize: 2, linear: 3, flash: 2 }),
   /** 25 sessions, then nothing for two months */
   stoppedTwoMonths: () => kid({ seed: 6, sessions: 25, rate: () => 0.9 }),
+}
+
+/**
+ * A kid that looks like a real history: 40 sessions of 3 to 15 sums of mixed
+ * kinds (Abacus, Visualize, Linear, Flash, and another kind), finished in the
+ * US evening (after midnight UTC), every one to four days with a two-month
+ * gap after the 25th; the first 20 sessions are legacy rows (no stamps, no pad
+ * record), the later ones carry the pad's record with a refusal now and then;
+ * some wrong answers are retried. Rights depend on the move a little.
+ */
+export function realisticKid(): StoredSession[] {
+  const rnd = seeded(42)
+  const out: StoredSession[] = []
+  // 2026-03-02 01:30 UTC = the evening of 1 Mar in the US
+  let at = Date.UTC(2026, 2, 2, 1, 30) / 1000
+  const kinds: Pres[] = [
+    'abacus',
+    'abacus',
+    'visualization',
+    'linear',
+    'flash_anzan',
+    'read_the_abacus',
+  ]
+  for (let s = 0; s < 40; s++) {
+    const legacy = s < 20
+    const n = 3 + Math.floor(rnd() * 13)
+    const answers: AnswerSpec[] = []
+    for (let k = 0; k < n; k++) {
+      const pres = kinds[Math.floor(rnd() * kinds.length)]
+      const move = MOVES[Math.floor(rnd() * MOVES.length)]
+      const skills = pres === 'abacus' || pres === 'visualization' ? [move] : []
+      const hard = move.startsWith('tenComplements')
+      const right = rnd() < (hard ? 0.7 : 0.88)
+      const refused = !legacy && right && rnd() < 0.08
+      answers.push({
+        pres,
+        right,
+        legacy,
+        skills,
+        terms: 2 + Math.floor(rnd() * 3),
+        spn: 4 + rnd() * 6,
+        entry:
+          !legacy && (pres === 'abacus' || pres === 'visualization')
+            ? refused
+              ? 'refused'
+              : 'clean'
+            : undefined,
+        ...(pres === 'flash_anzan' && !legacy
+          ? { flashDials: { numbers: 2, perTermMs: 2000, sums: 1 } }
+          : {}),
+      })
+      if (!right && pres !== 'flash_anzan')
+        answers.push({ pres, right: true, legacy, skills, kind: 'retry', round: 1 })
+    }
+    out.push(session({ at, answers }))
+    at += (s === 24 ? 62 : 1 + Math.floor(rnd() * 4)) * DAY
+  }
+  return out
 }

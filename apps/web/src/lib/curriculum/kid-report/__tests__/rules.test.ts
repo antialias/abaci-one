@@ -5,7 +5,13 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { readSession } from '../answers'
+import { isUnreadable, readSession, type StoredSession } from '../answers'
+
+/** A readable session's answers (undefined when unfinished or unreadable) */
+function answersOf(s: StoredSession) {
+  const r = readSession(s)
+  return r && !isUnreadable(r) ? r.answers : undefined
+}
 import {
   heldMarkOf,
   kidReportAsOf,
@@ -15,6 +21,7 @@ import {
   SHARE_LADDER,
   walkKidReport,
 } from '../reading'
+import { kidReportWords } from '../words'
 import { type AnswerSpec, DAY, MOVES, START, session } from './made-up-kids'
 
 const linear = (right: number, of: number): AnswerSpec[] =>
@@ -291,7 +298,7 @@ describe('what is an answer, and what is right', () => {
         { pres: 'linear', legacy: true },
       ],
     })
-    expect(readSession(s)?.answers).toHaveLength(2)
+    expect(answersOf(s)).toHaveLength(2)
     expect(readSession({ ...s, status: 'abandoned' })).toBeNull()
     expect(readSession({ ...s, status: 'in_progress' })).toBeNull()
   })
@@ -307,7 +314,7 @@ describe('what is an answer, and what is right', () => {
         { pres: 'abacus' },
       ],
     })
-    expect(readSession(s)?.answers.map((a) => [a.right, a.entryRecorded])).toEqual([
+    expect(answersOf(s)?.map((a) => [a.right, a.entryRecorded])).toEqual([
       [true, true],
       [false, true],
       [false, true],
@@ -344,13 +351,7 @@ describe('what is an answer, and what is right', () => {
         { pres: 'abacus', terms: 2, ms: 300_000 },
       ],
     })
-    expect(readSession(s)?.answers.map((a) => a.secondsPerNumber)).toEqual([
-      2,
-      null,
-      null,
-      null,
-      150,
-    ])
+    expect(answersOf(s)?.map((a) => a.secondsPerNumber)).toEqual([2, null, null, null, 150])
   })
 })
 
@@ -379,36 +380,182 @@ describe('rule 1: one window', () => {
   })
 })
 
-describe('Holds numbers in the head', () => {
-  const flash = (n: number, perTermMs: number, terms = 2): AnswerSpec[] =>
-    Array.from({ length: n }, () => ({ pres: 'flash_anzan', perTermMs, terms }))
+describe("Holds numbers in the head: the first setting is Flash's own starting dials", () => {
+  const flash = (n: number, extra: Partial<AnswerSpec> = {}): AnswerSpec[] =>
+    Array.from({ length: n }, () => ({ pres: 'flash_anzan', ...extra }))
+  const EASIEST = { numbers: 2, perTermMs: 2000, sums: 1 }
 
-  it('no mark while only the first setting was seen (2 numbers, 1.5 s or slower)', () => {
+  it('the starting dials, and an old row at level 1 (or with no level), are the first setting', () => {
     const r = kidReportAsOf(
-      [session({ at: at(0), answers: [...flash(20, 1500), ...flash(10, 2000)] })],
+      [
+        session({
+          at: at(0),
+          answers: [...flash(10, { flashDials: EASIEST }), ...flash(5, { level: 1 }), ...flash(5)],
+        }),
+      ],
       FAR
     )
     expect(r.holdsNumbers.everPastFirstSetting).toBe(false)
     expect(r.holdsNumbers.state).toBe('not-enough-yet')
     expect(r.holdsNumbers.settings.map((s) => [s.setting, s.of])).toEqual([
-      [{ numbers: 2, perTermMs: 1500 }, 20],
-      [{ numbers: 2, perTermMs: 2000 }, 10],
+      [{ dials: EASIEST }, 10],
+      [{ level: 1 }, 10],
     ])
   })
 
-  it('past the first setting, with no bar set, it still carries no mark', () => {
+  it('any one dial off the start is past it: sums, numbers, or seconds; an old row past level 1 too', () => {
+    for (const extra of [
+      { flashDials: { ...EASIEST, sums: 2 } },
+      { flashDials: { ...EASIEST, numbers: 3 } },
+      { flashDials: { ...EASIEST, perTermMs: 1500 } },
+      { level: 2 },
+    ]) {
+      const r = kidReportAsOf([session({ at: at(0), answers: flash(20, extra) })], FAR)
+      expect(r.holdsNumbers.everPastFirstSetting).toBe(true)
+      expect(r.holdsNumbers.state).toBe('no-bar-yet')
+    }
+  })
+
+  it('the words name each setting in full, never two under one name', () => {
+    const r = kidReportAsOf(
+      [
+        session({
+          at: at(0),
+          answers: [...flash(3, { flashDials: EASIEST }), ...flash(2, { level: 1, right: false })],
+        }),
+      ],
+      FAR
+    )
+    expect(kidReportWords(r)).toContain(
+      'In these sessions: 2 numbers, 2 seconds each, sums like 3 + 5: 3 of 3 right; old level 1, 2 numbers, 1.5 seconds each: 0 of 2 right.'
+    )
+    expect(kidReportWords(r)).not.toMatch(/first setting/)
+  })
+
+  it('"ever" reaches back past the window', () => {
     const history = [
-      session({ at: at(0), answers: flash(20, 1500, 3) }),
-      session({ at: at(1), answers: flash(20, 1500) }),
+      session({ at: at(0), answers: flash(20, { level: 3 }) }),
+      ...Array.from({ length: 20 }, (_, i) =>
+        session({ at: at(1 + i), answers: flash(5, { flashDials: EASIEST }) })
+      ),
     ]
-    const r = kidReportAsOf(history, FAR)
-    expect(r.holdsNumbers.everPastFirstSetting).toBe(true)
-    expect(r.holdsNumbers.state).toBe('no-bar-yet')
-    // "Ever" reaches back past the window too
-    const later = [
-      ...history,
-      ...Array.from({ length: 20 }, (_, i) => session({ at: at(2 + i), answers: flash(5, 1500) })),
+    expect(kidReportAsOf(history, FAR).holdsNumbers.everPastFirstSetting).toBe(true)
+  })
+
+  it('a kid who never did Flash is told there are no Flash answers yet', () => {
+    const r = kidReportAsOf([session({ at: at(0), answers: linear(20, 20) })], FAR)
+    expect(kidReportWords(r)).toContain(
+      'Holds numbers in the head: not enough yet. No Flash answers yet.'
+    )
+    expect(kidReportWords(r)).not.toMatch(/never past/)
+  })
+})
+
+describe('rule 5: the hold survives a line falling silent', () => {
+  it('0.82 yes, 0.78 held yes, silent, 0.78 again: still yes', () => {
+    const flashOnly = (i: number) =>
+      session({
+        at: at(i),
+        answers: Array.from({ length: 3 }, () => ({ pres: 'flash_anzan' as const })),
+      })
+    const history = [
+      session({ at: at(0), answers: linear(82, 100) }),
+      // 858 of 1100 = 0.78 together; 0.776 alone once the first leaves the window
+      session({ at: at(1), answers: linear(776, 1000) }),
+      ...Array.from({ length: 20 }, (_, i) => flashOnly(2 + i)),
+      session({ at: at(30), answers: linear(78, 100) }),
     ]
-    expect(kidReportAsOf(later, FAR).holdsNumbers.everPastFirstSetting).toBe(true)
+    const steps = walkKidReport(history, FAR).map((s) => s.report.getsItRight)
+    expect(steps[0].state).toBe('yes')
+    expect(steps[1].share).toBeCloseTo(0.78)
+    expect(steps[1].state).toBe('yes')
+    expect(steps[20].share).toBeCloseTo(0.776)
+    expect(steps[20].state).toBe('yes')
+    expect(steps[21].state).toBe('not-enough-yet')
+    expect(steps[22].share).toBeCloseTo(0.78)
+    expect(steps[22].state).toBe('yes')
+  })
+})
+
+describe('a move that stands out always speaks', () => {
+  it('4 moves judged, one far behind: getting there, and it is the focus', () => {
+    const four = MOVES.slice(0, 4)
+    const sums = moveSums(Object.fromEntries(four.map((m, i) => [m, i === 0 ? 10 : 20])))
+    const r = kidReportAsOf([session({ at: at(0), answers: sums })], FAR)
+    expect(r.knowsTheMoves.judged).toHaveLength(4)
+    expect(r.knowsTheMoves.state).toBe('getting-there')
+    expect(r.focus).toMatchObject({ kind: 'move', move: { skillId: four[0] } })
+    // 4 judged and none far behind: not enough yet
+    const even = moveSums(Object.fromEntries(four.map((m) => [m, 20])))
+    expect(kidReportAsOf([session({ at: at(0), answers: even })], FAR).knowsTheMoves.state).toBe(
+      'not-enough-yet'
+    )
+  })
+})
+
+describe('times a grown-up corrected', () => {
+  it('Quick reads a corrected time even where the idle cap would drop it; an omitted one is dropped', () => {
+    const s = session({
+      at: at(0),
+      answers: [
+        { pres: 'abacus', terms: 2, ms: 300_000, idleCapped: true, adjustedMs: 6000 },
+        { pres: 'abacus', terms: 2, ms: 300_000, idleCapped: true },
+      ],
+    })
+    expect(answersOf(s)?.map((a) => a.secondsPerNumber)).toEqual([3, null])
+  })
+})
+
+describe('bad rows', () => {
+  const good = (i: number) => session({ at: at(i), answers: linear(18, 20) })
+
+  it('a session that cannot be read is left out whole, counted, never thrown', () => {
+    const base = good(0)
+    const bad: StoredSession[] = [
+      { ...good(1), parts: 'not an array' },
+      { ...good(2), results: { 0: 'x' } },
+      { ...good(3), results: [...(good(3).results as unknown[]), null] },
+      {
+        ...good(4),
+        results: (good(4).results as Record<string, unknown>[]).map((r, k) =>
+          k === 0 ? { ...r, isCorrect: undefined } : r
+        ),
+      },
+      { ...good(5), parts: [null] },
+      { ...good(6), completedAt: null },
+      {
+        ...good(7),
+        results: [{ ...(good(7).results as object[])[0], partNumber: 9, partIndex: 9 }],
+      },
+    ]
+    for (const b of bad) expect(readSession(b)).toMatchObject({ unreadable: true })
+    const r = kidReportAsOf([base, ...bad], FAR)
+    expect(r.window.sessions).toBe(1)
+    expect(r.getsItRight.tally).toEqual({ right: 18, of: 20 })
+    expect(r.unreadableSessions).toBe(bad.length)
+    expect(kidReportWords(r)).toContain(
+      `${bad.length} sessions could not be read and are left out.`
+    )
+    const one = kidReportAsOf([base, bad[0]], FAR)
+    expect(kidReportWords(one)).toContain('1 session could not be read and is left out.')
+    // An unreadable session takes no place in the window
+    const many = [
+      ...Array.from({ length: 20 }, (_, i) => good(i)),
+      ...bad.map((b, k) => ({ ...b, completedAt: at(100 + k) })),
+    ]
+    expect(kidReportAsOf(many, FAR).window.sessions).toBe(20)
+  })
+})
+
+describe('two sessions sharing a completion time', () => {
+  it('both are read, in one order whatever the input order', () => {
+    const a = session({ id: 'aaaa-1', at: at(0), answers: linear(20, 20) })
+    const b = session({ id: 'bbbb-2', at: at(0), answers: linear(10, 20) })
+    const ab = walkKidReport([a, b], FAR)
+    const ba = walkKidReport([b, a], FAR)
+    expect(ab.map((s) => s.sessionId)).toEqual(['aaaa-1', 'bbbb-2'])
+    expect(ba).toEqual(ab)
+    expect(ab[1].report.window.sessions).toBe(2)
+    expect(ab[1].report.getsItRight.tally).toEqual({ right: 30, of: 40 })
   })
 })

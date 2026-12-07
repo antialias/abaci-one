@@ -17,6 +17,8 @@
 import {
   type Answer,
   type FlashSetting,
+  isFirstFlashSetting,
+  isUnreadable,
   type ReadSession,
   readSession,
   type StoredSession,
@@ -26,7 +28,6 @@ import {
   BAR_GETTING_THERE,
   BAR_YES,
   EPSILON,
-  FLASH_FIRST_SETTING,
   HALF_SESSIONS,
   HOLD_SECONDS_SHARE_OF_BAR,
   HOLD_SHARE,
@@ -152,6 +153,8 @@ export interface HoldsNumbersLine {
   state: LineState
   /** Whether the kid has ever answered Flash past its first setting (whole history to the as-of moment) */
   everPastFirstSetting: boolean
+  /** Flash answers in the kid's whole history up to the as-of moment */
+  answersEver: number
   /** Settings seen in the window, most answers first */
   settings: FlashSettingTally[]
   tally: Tally
@@ -177,6 +180,8 @@ export interface KidReport {
   sessionsEver: number
   /** Every answer in the window, any presentation */
   answers: number
+  /** Finished sessions up to the as-of moment that could not be read, left out whole */
+  unreadableSessions: number
   /** The kid's own usual: right over all sums in the window */
   usual: Tally
   getsItRight: GetsItRightLine
@@ -388,17 +393,21 @@ const flashAnswersOf = (sessions: readonly ReadSession[]) =>
 
 /** Whether a Flash answer was shown past the first setting */
 export function isPastFirstSetting(setting: FlashSetting): boolean {
-  return (
-    setting.numbers > FLASH_FIRST_SETTING.numbers ||
-    setting.perTermMs < FLASH_FIRST_SETTING.perTermMs
-  )
+  return !isFirstFlashSetting(setting)
+}
+
+/** A setting's key: one per distinct setting */
+function settingKey(setting: FlashSetting): string {
+  return 'dials' in setting
+    ? `dials:${setting.dials.numbers}:${setting.dials.perTermMs}:${setting.dials.sums}`
+    : `level:${setting.level}`
 }
 
 function flashSettings(answers: readonly Answer[]): FlashSettingTally[] {
   const by = new Map<string, FlashSettingTally>()
   for (const a of answers) {
     const setting = a.flashSetting as FlashSetting
-    const key = `${setting.numbers}:${setting.perTermMs}`
+    const key = settingKey(setting)
     const t = by.get(key) ?? { setting, right: 0, of: 0 }
     t.of++
     if (a.right) t.right++
@@ -407,8 +416,11 @@ function flashSettings(answers: readonly Answer[]): FlashSettingTally[] {
   return [...by.values()].sort(
     (a, b) =>
       b.of - a.of ||
-      a.setting.numbers - b.setting.numbers ||
-      b.setting.perTermMs - a.setting.perTermMs
+      (settingKey(a.setting) < settingKey(b.setting)
+        ? -1
+        : settingKey(a.setting) > settingKey(b.setting)
+          ? 1
+          : 0)
   )
 }
 
@@ -424,6 +436,7 @@ interface Held {
   standingOut: ReadonlySet<string>
   focusMove: string | null
   everPastFirstSetting: boolean
+  flashAnswersEver: number
 }
 
 const NOTHING_HELD: Held = {
@@ -434,6 +447,7 @@ const NOTHING_HELD: Held = {
   standingOut: new Set(),
   focusMove: null,
   everPastFirstSetting: false,
+  flashAnswersEver: 0,
 }
 
 /** The newer ten sessions of a window and the (at most ten) before them */
@@ -448,7 +462,8 @@ function lineState(
   previous: Mark | null,
   ladder: Ladder
 ): { state: LineState; held: Mark | null } {
-  if (!speaks || x === null) return { state: 'not-enough-yet', held: null }
+  // Rule 5: a silent line keeps the mark it last spoke with, and holds from it
+  if (!speaks || x === null) return { state: 'not-enough-yet', held: previous }
   const mark = heldMarkOf(x, previous, ladder)
   return { state: mark, held: mark }
 }
@@ -457,6 +472,7 @@ function lineState(
 function step(
   window: readonly ReadSession[],
   sessionsEver: number,
+  unreadableSessions: number,
   asOf: number,
   before: Held
 ): { report: KidReport; held: Held } {
@@ -476,12 +492,13 @@ function step(
       standsOutPlain(m) ||
       (before.standingOut.has(m.skillId) && atLeast(m.gap, KEEPS_STANDING_OUT_GAP))
   )
-  const movesSpeak = moves.judged.length >= MOVES_MIN_JUDGED
-  const movesState: LineState = !movesSpeak
-    ? 'not-enough-yet'
-    : standingOut.length === 0
-      ? 'yes'
-      : 'getting-there'
+  // A move that stands out always speaks; "yes" needs enough moves judged
+  const movesState: LineState =
+    standingOut.length > 0
+      ? 'getting-there'
+      : moves.judged.length >= MOVES_MIN_JUDGED
+        ? 'yes'
+        : 'not-enough-yet'
 
   // Steady day to day
   const steady = steadyTally(window)
@@ -512,9 +529,11 @@ function step(
     ) ??
       false)
   const flashTally = tallyOf(flash)
+  const flashAnswersEver =
+    before.flashAnswersEver + (lastSession ? flashAnswersOf([lastSession]).length : 0)
   const ladder = holdsLadder()
   let holdsState: LineState
-  let holdsHeld: Mark | null = null
+  let holdsHeld: Mark | null = before.holdsNumbers
   if (!everPastFirstSetting || flashTally.of < MIN_ANSWERS) holdsState = 'not-enough-yet'
   else if (!ladder) holdsState = 'no-bar-yet'
   else {
@@ -526,7 +545,7 @@ function step(
   // Next session
   let focus: Focus
   let focusMove: string | null = null
-  if (movesSpeak && standingOut.length > 0) {
+  if (standingOut.length > 0) {
     const kept = standingOut.find((m) => m.skillId === before.focusMove)
     const move = kept ?? [...standingOut].sort(byGap)[0]
     focus = { kind: 'move', move }
@@ -549,6 +568,7 @@ function step(
     newerSpan: spanOf(newer),
     olderSpan: spanOf(older),
     sessionsEver,
+    unreadableSessions,
     answers: all.length,
     usual: tallyOf(all.filter(isSum)),
     getsItRight: {
@@ -588,6 +608,7 @@ function step(
     holdsNumbers: {
       state: holdsState,
       everPastFirstSetting,
+      answersEver: flashAnswersEver,
       settings: flashSettings(flash),
       tally: flashTally,
       newer: tallyOf(flashAnswersOf(newer)),
@@ -603,6 +624,7 @@ function step(
     standingOut: new Set(standingOut.map((m) => m.skillId)),
     focusMove,
     everPastFirstSetting,
+    flashAnswersEver,
   }
   return { report, held }
 }
@@ -632,24 +654,30 @@ export function lowestLineFocus(
   return { kind: 'not-enough-yet' }
 }
 
-/** The report before any finished session */
-function emptyReport(asOf: number): KidReport {
-  return step([], 0, asOf, NOTHING_HELD).report
+/** A kid's history read: the finished sessions with an answer, in order, and the unreadable ones */
+export interface ReadHistory {
+  sessions: ReadSession[]
+  /** Completion times of finished sessions that could not be read (null when the row has none) */
+  unreadable: (number | null)[]
 }
 
 /**
  * The finished sessions with at least one answer, finished by `asOf`, in the
- * order they finished
+ * order they finished (two finished at the same second: by id), and the
+ * finished sessions that could not be read
  */
-export function finishedSessions(history: readonly StoredSession[], asOf: number): ReadSession[] {
-  const read: ReadSession[] = []
+export function readHistory(history: readonly StoredSession[], asOf: number): ReadHistory {
+  const sessions: ReadSession[] = []
+  const unreadable: (number | null)[] = []
   for (const s of history) {
     const r = readSession(s)
-    if (r && r.completedAt <= asOf && r.answers.length > 0) read.push(r)
+    if (!r) continue
+    if (isUnreadable(r)) {
+      if (r.completedAt === null || r.completedAt <= asOf) unreadable.push(r.completedAt)
+    } else if (r.completedAt <= asOf && r.answers.length > 0) sessions.push(r)
   }
-  return read.sort(
-    (a, b) => a.completedAt - b.completedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-  )
+  sessions.sort((a, b) => a.completedAt - b.completedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  return { sessions, unreadable }
 }
 
 /** One step of the walk: the session it follows and the report as of that session */
@@ -663,12 +691,14 @@ export interface KidReportStep {
  * (rule 5's walk). Each step's `asOf` is its session's completion time.
  */
 export function walkKidReport(history: readonly StoredSession[], asOf: number): KidReportStep[] {
-  const sessions = finishedSessions(history, asOf)
+  const { sessions, unreadable } = readHistory(history, asOf)
   const steps: KidReportStep[] = []
   let held = NOTHING_HELD
   for (let i = 0; i < sessions.length; i++) {
+    const at = sessions[i].completedAt
     const window = sessions.slice(Math.max(0, i + 1 - WINDOW_SESSIONS), i + 1)
-    const next = step(window, i + 1, sessions[i].completedAt, held)
+    const unread = unreadable.filter((t) => t === null || t <= at).length
+    const next = step(window, i + 1, unread, at, held)
     held = next.held
     steps.push({ sessionId: sessions[i].id, report: next.report })
   }
@@ -679,5 +709,8 @@ export function walkKidReport(history: readonly StoredSession[], asOf: number): 
 export function kidReportAsOf(history: readonly StoredSession[], asOf: number): KidReport {
   const steps = walkKidReport(history, asOf)
   const last = steps[steps.length - 1]
-  return last ? { ...last.report, asOf } : emptyReport(asOf)
+  const unreadableSessions = readHistory(history, asOf).unreadable.length
+  return last
+    ? { ...last.report, asOf, unreadableSessions }
+    : { ...step([], 0, unreadableSessions, asOf, NOTHING_HELD).report }
 }

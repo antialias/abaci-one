@@ -6,18 +6,23 @@
  * any id.
  *
  * Usage:
- *   npx tsx scripts/kid-report.ts --sessions <path.jsonl> [--as-of YYYY-MM-DD] [--trace <n>]
- *   npx tsx scripts/kid-report.ts --player <id> [--db <file>] [--as-of YYYY-MM-DD] [--trace <n>]
+ *   npx tsx scripts/kid-report.ts --sessions <path.jsonl> [--as-of YYYY-MM-DD] [--tz <zone>] [--trace <n>]
+ *   npx tsx scripts/kid-report.ts --player <id> [--db <file>] [--as-of YYYY-MM-DD] [--tz <zone>] [--trace <n>]
  *
  * --sessions  one kid's finished sessions, one `session_plans` row per line
  *             as JSON: id, playerId, status, createdAt, startedAt,
  *             completedAt (seconds since the epoch), parts, results (the
- *             stored JSON). No database is opened.
+ *             stored JSON). No database is opened. A file holding more
+ *             than one player is refused; a line that will not parse is
+ *             named by its number, never quoted.
  * --player    the kid's sessions from a local SQLite file (default
  *             data/sqlite.db), opened READ-ONLY; anything that is not a
  *             local file is refused. DATABASE_URL is ignored.
- * --as-of     the report as of the end of that day (UTC); default the day
- *             of the kid's last finished session.
+ * --as-of     the report as of the end of that day in the time zone;
+ *             default the day of the kid's last finished session.
+ * --tz        the reader's time zone (IANA name, e.g. America/Chicago):
+ *             every day printed and --as-of are in it. Default: this
+ *             machine's zone.
  * --trace n   after the report, one line per session for the last n
  *             sessions: date, the five marks, the focus.
  */
@@ -29,16 +34,23 @@ import {
   type KidReport,
   walkKidReport,
 } from '../src/lib/curriculum/kid-report/reading'
-import { focusShort, kidReportWords, stateWords } from '../src/lib/curriculum/kid-report/words'
+import {
+  dayIn,
+  focusShort,
+  kidReportWords,
+  stateWords,
+} from '../src/lib/curriculum/kid-report/words'
 
 const USAGE =
-  'kid-report.ts (--sessions <path.jsonl> | --player <id> [--db <file>]) [--as-of YYYY-MM-DD] [--trace <n>]'
+  'kid-report.ts (--sessions <path.jsonl> | --player <id> [--db <file>]) [--as-of YYYY-MM-DD] [--tz <zone>] [--trace <n>]'
 
 export interface KidReportArgs {
   sessions?: string
   player?: string
   db: string
   asOf?: string
+  /** IANA time zone; undefined = this machine's */
+  tz?: string
   trace: number
 }
 
@@ -57,6 +69,7 @@ export function parseKidReportArgs(argv: readonly string[]): KidReportArgs {
     else if (flag === '--player') args.player = need()
     else if (flag === '--db') args.db = need()
     else if (flag === '--as-of') args.asOf = need()
+    else if (flag === '--tz') args.tz = need()
     else if (flag === '--trace') {
       const n = Number(need())
       if (!Number.isInteger(n) || n < 0) throw new Error(`--trace takes a whole number: ${USAGE}`)
@@ -68,21 +81,63 @@ export function parseKidReportArgs(argv: readonly string[]): KidReportArgs {
   if (args.asOf !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(args.asOf)) {
     throw new Error(`--as-of takes YYYY-MM-DD: ${USAGE}`)
   }
+  if (args.tz !== undefined) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: args.tz })
+    } catch {
+      throw new Error(`--tz takes a time zone name such as America/Chicago: ${USAGE}`)
+    }
+  }
   return args
 }
 
-/** The last second of a day (UTC), in seconds since the epoch */
-export function endOfDay(day: string): number {
-  const [y, m, d] = day.split('-').map(Number)
-  return Date.UTC(y, m - 1, d + 1) / 1000 - 1
+/** This machine's time zone */
+export function machineTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone
 }
 
-const dayOf = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10)
+/** The zone's offset from UTC at a moment, in seconds */
+function offsetAt(seconds: number, timeZone: string): number {
+  const p = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+  }).formatToParts(new Date(seconds * 1000))
+  const n = (type: string) => Number(p.find((x) => x.type === type)?.value)
+  const asUtc = Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute'), n('second'))
+  return asUtc / 1000 - seconds
+}
+
+/** The last second of a day in a time zone, in seconds since the epoch */
+export function endOfDay(day: string, timeZone = 'UTC'): number {
+  const [y, m, d] = day.split('-').map(Number)
+  const nextMidnightAsUtc = Date.UTC(y, m - 1, d + 1) / 1000
+  // The zone's midnight: shift by the offset, then again by the offset there
+  let t = nextMidnightAsUtc - offsetAt(nextMidnightAsUtc, timeZone)
+  t = nextMidnightAsUtc - offsetAt(t, timeZone)
+  return t - 1
+}
+
+/** A moment's day in a time zone, YYYY-MM-DD */
+export function dayOf(seconds: number, timeZone = 'UTC'): string {
+  const { y, m, d } = dayIn(seconds, timeZone)
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
 const short = (id: string) => id.slice(0, 4)
 
-function jsonColumn(value: unknown): unknown[] {
-  const v = typeof value === 'string' ? JSON.parse(value) : value
-  return Array.isArray(v) ? v : []
+/** A JSON column as stored; text that will not parse is kept as it is, so the reading finds it unreadable */
+function jsonColumn(value: unknown): unknown {
+  if (typeof value !== 'string') return value
+  try {
+    return JSON.parse(value)
+  } catch {
+    return value
+  }
 }
 
 function seconds(value: unknown): number | null {
@@ -111,12 +166,29 @@ export function sessionsFromJsonl(text: string): StoredSession[] {
     .map((line, i) => [line.trim(), i + 1] as const)
     .filter(([line]) => line.length > 0)
     .map(([line, n]) => {
+      let row: unknown
       try {
-        return storedSessionOf(JSON.parse(line))
-      } catch (e) {
-        throw new Error(`Line ${n} is not a session row: ${(e as Error).message}`)
+        row = JSON.parse(line)
+      } catch {
+        row = undefined
       }
+      // By number only: the line itself is never quoted
+      if (typeof row !== 'object' || row === null || Array.isArray(row)) {
+        throw new Error(`Line ${n} is not a session row.`)
+      }
+      return storedSessionOf(row as Record<string, unknown>)
     })
+}
+
+/** A file of one kid only: more than one player is refused, with how many */
+export function onePlayer(sessions: readonly StoredSession[]): StoredSession[] {
+  const players = new Set(sessions.map((s) => s.playerId))
+  if (players.size > 1) {
+    throw new Error(
+      `The file holds sessions of ${players.size} players; give it one kid's sessions only.`
+    )
+  }
+  return [...sessions]
 }
 
 async function sessionsFromDb(file: string, playerId: string): Promise<StoredSession[]> {
@@ -129,11 +201,11 @@ async function sessionsFromDb(file: string, playerId: string): Promise<StoredSes
   return rows.map((r) => storedSessionOf(r as unknown as Record<string, unknown>))
 }
 
-function traceLine(step: { sessionId: string; report: KidReport }): string {
+function traceLine(step: { sessionId: string; report: KidReport }, timeZone: string): string {
   const r = step.report
   const m = (s: Parameters<typeof stateWords>[0]) => stateWords(s).padEnd(14)
   return [
-    dayOf(r.asOf),
+    dayOf(r.asOf, timeZone),
     short(step.sessionId),
     `right ${m(r.getsItRight.state)}`,
     `moves ${m(r.knowsTheMoves.state)}`,
@@ -149,21 +221,23 @@ export function kidReportText(
   sessions: readonly StoredSession[],
   asOfDay: string | undefined,
   trace: number,
-  kidId: string | undefined
+  kidId: string | undefined,
+  timeZone = 'UTC'
 ): string {
   const finished = sessions
+    .filter((s) => s.status === 'completed')
     .map((s) => s.completedAt)
     .filter((t): t is number => typeof t === 'number')
-  const day = asOfDay ?? (finished.length ? dayOf(Math.max(...finished)) : undefined)
+  const day = asOfDay ?? (finished.length ? dayOf(Math.max(...finished), timeZone) : undefined)
   if (!day) return 'No finished sessions, and no --as-of date: nothing to report.'
-  const asOf = endOfDay(day)
+  const asOf = endOfDay(day, timeZone)
   const report = kidReportAsOf(sessions, asOf)
   const who = kidId ? `Kid ${short(kidId)}` : 'Kid'
-  const out = [`${who}, as of ${day}`, '', kidReportWords(report)]
+  const out = [`${who}, as of ${day} (${timeZone})`, '', kidReportWords(report, { timeZone })]
   if (trace > 0) {
     const steps = walkKidReport(sessions, asOf).slice(-trace)
     out.push('', `The last ${steps.length} sessions, the marks after each`)
-    for (const s of steps) out.push(`  ${traceLine(s)}`)
+    for (const s of steps) out.push(`  ${traceLine(s, timeZone)}`)
   }
   return out.join('\n')
 }
@@ -171,10 +245,10 @@ export function kidReportText(
 async function main(): Promise<void> {
   const args = parseKidReportArgs(process.argv.slice(2))
   const sessions = args.sessions
-    ? sessionsFromJsonl(readFileSync(args.sessions, 'utf8'))
+    ? onePlayer(sessionsFromJsonl(readFileSync(args.sessions, 'utf8')))
     : await sessionsFromDb(args.db, args.player as string)
   const kidId = args.player ?? sessions.find((s) => s.playerId)?.playerId
-  console.log(kidReportText(sessions, args.asOf, args.trace, kidId))
+  console.log(kidReportText(sessions, args.asOf, args.trace, kidId, args.tz ?? machineTimeZone()))
 }
 
 if (process.argv[1]?.endsWith('kid-report.ts')) {

@@ -49,14 +49,12 @@ export const QUICK_MIN_TRY_SECONDS = 1
 /** Quick: a try over this many seconds is ignored */
 export const QUICK_MAX_TRY_SECONDS = 300
 
-/**
- * Holds numbers in the head: Flash's first setting, the one every kid starts
- * on. While a kid has only ever answered Flash at this setting the line has no
- * mark. A try is at the first setting when it showed at most `numbers` numbers
- * and showed each for at least `perTermMs` (the old ladder's level 1 is 2
- * numbers at 1.5 s; the dials' easiest, A47, is 2 numbers at 2 s).
+/*
+ * Holds numbers in the head: Flash's first setting is Flash's own starting
+ * dials (`FLASH_EASIEST` in the Flash code, every dial at once), or on a row
+ * from before the dials, the old ladder's level 1 (`isFirstFlashSetting` in
+ * `answers.ts`). Not copied here.
  */
-export const FLASH_FIRST_SETTING = { numbers: 2, perTermMs: 1500 } as const
 
 /**
  * Holds numbers in the head: THE PLACE THE BAR WILL BE SET. Null = no bar yet,
