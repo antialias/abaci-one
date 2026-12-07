@@ -121,7 +121,9 @@ async function seedStudent(request: APIRequestContext, profile: string): Promise
   await expect
     .poll(
       async () => {
-        const r = await request.get(`/api/admin/tasks?taskId=${taskId}`)
+        // A connection dropped while the seed runs reads as not done yet
+        const r = await request.get(`/api/admin/tasks?taskId=${taskId}`).catch(() => null)
+        if (!r?.ok()) return 'unreachable'
         const { task } = await r.json()
         for (const e of task.events) {
           if (e.eventType !== 'student_completed') continue
@@ -1021,121 +1023,139 @@ test.describe('Flash in a session (K8)', () => {
     await shoot('card-still-finding')
   })
 
-  test('give up (A48): a tap shows the total calmly, the next is easier, and it never comes back', async ({
-    page,
-    request,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 })
-    const { sessionId } = await throughToFlash(page, request, playerId)
-    const session = page.locator(
-      '[data-component="active-session"][data-presentation="flash_anzan"]'
-    )
-    const giveUp = session.locator('[data-action="give-up"]')
-    const answer = session.locator(
-      '[data-element="problem-container"] [data-element="flash-answer"]'
-    )
-    await expect(session).toHaveAttribute('data-dials', '3/1000/3', { timeout: 15000 })
-    // Not during the flash; with Watch again once it is done, at the shrug
-    await expect(session).toHaveAttribute('data-flash', /lead|term|gap/, { timeout: 15000 })
-    await expect(giveUp).toHaveCount(0)
-    await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
-    await expect(giveUp).toBeVisible()
-    await expect(session.locator('[data-action="flash-again"]')).toBeVisible()
-    await expect(giveUp).toHaveAttribute('data-pose', 'shrug')
-    await expect(giveUp).toHaveAttribute('aria-label', 'I give up')
-    await expectGiveUpFits(page)
-    const value = await session
-      .locator('[data-element="problem-container"]')
-      .getAttribute('data-correct-answer')
-
-    // The tap: hands up at once, the total in the box with no verdict's colour
-    await giveUp.click()
-    await expect(giveUp).toHaveAttribute('data-pose', 'up')
-    await expect(answer).toHaveText(String(value))
-    await expect(answer).toHaveAttribute('data-verdict', 'none')
-    await expect(session).toHaveAttribute('data-gave-up', 'true')
-    await expect(session.locator('[data-element="practice-feedback"]')).toHaveCount(0)
-    await expect(session.locator('[data-verdict="incorrect"]')).toHaveCount(0)
-    // Then it looks at the total
-    await expect(giveUp).toHaveAttribute('data-pose', 'look', { timeout: 2000 })
-    await expectGiveUpFits(page)
-
-    // The next item is the server's, one number fewer (a miss), at the shrug
-    await expect(session).toHaveAttribute('data-dials', '2/1000/3', { timeout: 15000 })
-    await expect(session).not.toHaveAttribute('data-gave-up', 'true')
-    await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
-    await expect(giveUp).toHaveAttribute('data-pose', 'shrug')
-    const second =
-      (await session
-        .locator('[data-element="problem-container"]')
-        .getAttribute('data-correct-answer')) ?? ''
-    await expect(async () => {
-      if (((await answer.textContent()) ?? '').trim() === '') await page.keyboard.press(second[0])
-      await expect(answer).toHaveText(second[0], { timeout: 1000 })
-    }).toPass({ timeout: 10000 })
-    for (const digit of second.slice(1)) await page.keyboard.press(digit)
-    await page.keyboard.press('Enter')
-
-    // No retry round brings the given-up problem back: the session ends
-    await expect(page.locator('[data-component="practice-summary-page"]')).toBeVisible({
-      timeout: 30_000,
+  // The give-up (A48), for a kid of its own with no Flash history: its
+  // first Flash part starts at the preset's hand change
+  test.describe('give up (A48)', () => {
+    let giveUpKid = ''
+    test.beforeAll(async ({ request }) => {
+      test.setTimeout(300_000)
+      giveUpKid = await seedStudent(request, 'Advanced')
+      await answerEverythingRight(giveUpKid)
     })
-    const tries = (await getPlan(request, playerId, sessionId)).results.filter(
-      (r) => r.partNumber === 2
-    )
-    expect(
-      tries.map((t) => [t.kind, t.isCorrect, t.outcome ?? 'answered', t.payload?.gaveUp])
-    ).toEqual([
-      ['first', false, 'skipped', true],
-      ['first', true, 'answered', undefined],
-    ])
-  })
+    test.afterAll(async ({ request }) => {
+      if (giveUpKid) await request.delete(`/api/players/${giveUpKid}`).catch(() => {})
+    })
 
-  test('give up (A48): ✓ with nothing typed plays it again, then gives up; it fits at 360 and 1180', async ({
-    page,
-    request,
-  }) => {
-    await page.setViewportSize({ width: 360, height: 740 })
-    const { sessionId } = await throughToFlash(page, request, playerId)
-    const session = page.locator(
-      '[data-component="active-session"][data-presentation="flash_anzan"]'
-    )
-    const giveUp = session.locator('[data-action="give-up"]')
-    const check = page.locator('[data-component="answer-pad"] [data-action="submit"]')
-    await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 30000 })
-    await expect(giveUp).toBeVisible()
-    await expectGiveUpFits(page)
+    test('give up (A48): a tap shows the total calmly, the next is easier, and it never comes back', async ({
+      page,
+      request,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      const { sessionId } = await throughToFlash(page, request, giveUpKid)
+      const session = page.locator(
+        '[data-component="active-session"][data-presentation="flash_anzan"]'
+      )
+      const giveUp = session.locator('[data-action="give-up"]')
+      const answer = session.locator(
+        '[data-element="problem-container"] [data-element="flash-answer"]'
+      )
+      // A kid with no Flash history: the preset's hand change, still finding a
+      // foothold, where a miss steps easier (as the first test's)
+      await expect(session).toHaveAttribute('data-dials', '3/1000/3', { timeout: 15000 })
+      // Not during the flash; with Watch again once it is done, at the shrug
+      await expect(session).toHaveAttribute('data-flash', /lead|term|gap/, { timeout: 15000 })
+      await expect(giveUp).toHaveCount(0)
+      await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
+      await expect(giveUp).toBeVisible()
+      await expect(session.locator('[data-action="flash-again"]')).toBeVisible()
+      await expect(giveUp).toHaveAttribute('data-pose', 'shrug')
+      await expect(giveUp).toHaveAttribute('aria-label', 'I give up')
+      await expectGiveUpFits(page)
+      const value = await session
+        .locator('[data-element="problem-container"]')
+        .getAttribute('data-correct-answer')
 
-    // The first empty ✓: Watch again
-    await check.click()
-    await expect(session).toHaveAttribute('data-again', '1')
-    await expect(session).not.toHaveAttribute('data-flash', 'done')
-    await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
-    // The second: a give-up, as the button's
-    await check.click()
-    await expect(session).toHaveAttribute('data-gave-up', 'true')
-    await expect(giveUp).toHaveAttribute('data-pose', /up|look/)
-    await expect(
-      session.locator('[data-element="problem-container"] [data-element="flash-answer"]')
-    ).toHaveAttribute('data-verdict', 'none')
+      // The tap: hands up at once, the total in the box with no verdict's colour
+      await giveUp.click()
+      await expect(giveUp).toHaveAttribute('data-pose', 'up')
+      await expect(answer).toHaveText(String(value))
+      await expect(answer).toHaveAttribute('data-verdict', 'none')
+      await expect(session).toHaveAttribute('data-gave-up', 'true')
+      await expect(session.locator('[data-element="practice-feedback"]')).toHaveCount(0)
+      await expect(session.locator('[data-verdict="incorrect"]')).toHaveCount(0)
+      // Then it looks at the total
+      await expect(giveUp).toHaveAttribute('data-pose', 'look', { timeout: 2000 })
+      await expectGiveUpFits(page)
 
-    // The next item at a tablet's width
-    await page.setViewportSize({ width: 1180, height: 820 })
-    await expect(session).not.toHaveAttribute('data-gave-up', 'true', { timeout: 15000 })
-    await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
-    await expect(giveUp).toBeVisible()
-    await expectGiveUpFits(page)
+      // The next item is the server's, one number fewer (a miss), at the shrug
+      await expect(session).toHaveAttribute('data-dials', '2/1000/3', { timeout: 15000 })
+      await expect(session).not.toHaveAttribute('data-gave-up', 'true')
+      await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
+      await expect(giveUp).toHaveAttribute('data-pose', 'shrug')
+      const second =
+        (await session
+          .locator('[data-element="problem-container"]')
+          .getAttribute('data-correct-answer')) ?? ''
+      await expect(async () => {
+        if (((await answer.textContent()) ?? '').trim() === '') await page.keyboard.press(second[0])
+        await expect(answer).toHaveText(second[0], { timeout: 1000 })
+      }).toPass({ timeout: 10000 })
+      for (const digit of second.slice(1)) await page.keyboard.press(digit)
+      await page.keyboard.press('Enter')
 
-    const tries = (await getPlan(request, playerId, sessionId)).results.filter(
-      (r) => r.partNumber === 2
-    )
-    expect(tries.map((t) => [t.isCorrect, t.outcome, t.payload?.gaveUp, t.payload?.again])).toEqual(
-      [[false, 'skipped', true, 1]]
-    )
-    const abandoned = await request.patch(
-      `/api/curriculum/${playerId}/sessions/plans/${sessionId}`,
-      { data: { action: 'abandon' } }
-    )
-    expect(abandoned.ok(), await abandoned.text()).toBeTruthy()
+      // No retry round brings the given-up problem back: the session ends
+      await expect(page.locator('[data-component="practice-summary-page"]')).toBeVisible({
+        timeout: 30_000,
+      })
+      const tries = (await getPlan(request, giveUpKid, sessionId)).results.filter(
+        (r) => r.partNumber === 2
+      )
+      expect(
+        tries.map((t) => [t.kind, t.isCorrect, t.outcome ?? 'answered', t.payload?.gaveUp])
+      ).toEqual([
+        ['first', false, 'skipped', true],
+        ['first', true, 'answered', undefined],
+      ])
+    })
+
+    test('give up (A48): ✓ with nothing typed plays it again, then gives up; it fits at 360 and 1180', async ({
+      page,
+      request,
+    }) => {
+      await page.setViewportSize({ width: 360, height: 740 })
+      const { sessionId } = await throughToFlash(page, request, giveUpKid)
+      const session = page.locator(
+        '[data-component="active-session"][data-presentation="flash_anzan"]'
+      )
+      const giveUp = session.locator('[data-action="give-up"]')
+      // ✓ is Enter here: a desktop browser has no touch, so its pad is put away
+      // (the pad's own ✓ takes the same path: FlashGiveUp.test.tsx)
+      const check = { click: () => page.keyboard.press('Enter') }
+      await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 30000 })
+      await expect(giveUp).toBeVisible()
+      await expectGiveUpFits(page)
+
+      // The first empty ✓: Watch again
+      await check.click()
+      await expect(session).toHaveAttribute('data-again', '1')
+      await expect(session).not.toHaveAttribute('data-flash', 'done')
+      await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
+      // The second: a give-up, as the button's
+      await check.click()
+      await expect(session).toHaveAttribute('data-gave-up', 'true')
+      await expect(giveUp).toHaveAttribute('data-pose', /up|look/)
+      await expect(
+        session.locator('[data-element="problem-container"] [data-element="flash-answer"]')
+      ).toHaveAttribute('data-verdict', 'none')
+
+      // The next item at a tablet's width
+      await page.setViewportSize({ width: 1180, height: 820 })
+      await expect(session).not.toHaveAttribute('data-gave-up', 'true', { timeout: 15000 })
+      await expect(session).toHaveAttribute('data-flash', 'done', { timeout: 20000 })
+      await expect(giveUp).toBeVisible()
+      await expectGiveUpFits(page)
+
+      const tries = (await getPlan(request, giveUpKid, sessionId)).results.filter(
+        (r) => r.partNumber === 2
+      )
+      expect(
+        tries.map((t) => [t.isCorrect, t.outcome, t.payload?.gaveUp, t.payload?.again])
+      ).toEqual([[false, 'skipped', true, 1]])
+      const abandoned = await request.patch(
+        `/api/curriculum/${giveUpKid}/sessions/plans/${sessionId}`,
+        { data: { action: 'abandon' } }
+      )
+      expect(abandoned.ok(), await abandoned.text()).toBeTruthy()
+    })
   })
 })
