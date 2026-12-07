@@ -65,6 +65,7 @@ import { clearNextSessionFocus, loadPreferences, planOfPreferences } from './pla
 import {
   type FocusLean,
   type FocusRequestTracePart,
+  type FocusSlotCounts,
   type PlanSource,
   type PlanTrace,
   type PlanTracePart,
@@ -426,7 +427,7 @@ export async function generateSessionPlan(
                   reason: 'kind-cannot-lean',
                 },
                 builtOf[i],
-                focus.skillId
+                planner.focusCounts?.(builtOf[i], focus.skillId)
               )
             ),
           },
@@ -522,50 +523,21 @@ function focusOf(stored: unknown): NextSessionFocus | null {
   }
 }
 
-/** Whether a slot's target skills are the one move and nothing else */
-function targetsOnly(slot: Record<string, unknown>, skillId: string): boolean {
-  const targets = (slot.constraints as { targetSkills?: unknown } | undefined)?.targetSkills
-  if (!targets || typeof targets !== 'object') return false
-  const named: string[] = []
-  for (const [category, keys] of Object.entries(targets as Record<string, unknown>)) {
-    if (!keys || typeof keys !== 'object') continue
-    for (const [key, on] of Object.entries(keys as Record<string, unknown>)) {
-      if (on === true) named.push(`${category}.${key}`)
-    }
-  }
-  return named.length === 1 && named[0] === skillId
-}
-
-/** One running plan part's line of the focus record (A57), counted from the parts it became */
+/** One running plan part's line of the focus record (A57); its kind counts the items */
 function focusTracePartOf(
   key: string,
   presentation: string,
   lean: FocusLean,
   built: readonly PlannedPart[],
-  skillId: string
+  counts: FocusSlotCounts | undefined
 ): FocusRequestTracePart {
-  let targetedSlots = 0
-  let slotsUsingMove = 0
-  let slots = 0
-  for (const part of built) {
-    const partSlots = (part as { slots?: unknown }).slots
-    if (!Array.isArray(partSlots)) continue
-    for (const slot of partSlots as Record<string, unknown>[]) {
-      if (targetsOnly(slot, skillId)) targetedSlots++
-      const required = (slot.problem as { skillsRequired?: unknown } | undefined)?.skillsRequired
-      if (slot.problem) slots++
-      if (Array.isArray(required) && required.includes(skillId)) slotsUsingMove++
-    }
-  }
   return {
     part: key,
     type: presentation,
     sessionParts: built.map((p) => p.partNumber),
     leaned: lean.leans,
     ...(lean.leans ? {} : { reason: lean.reason }),
-    targetedSlots,
-    slotsUsingMove,
-    slots,
+    ...(counts ?? { targetedSlots: 0, slotsUsingMove: 0, slots: 0 }),
   }
 }
 

@@ -43,7 +43,7 @@ import {
 import { explainLinearReadiness } from '../../linear-readiness'
 import { NoSkillsEnabledError } from '../../plan/errors'
 import { settingsOf } from '../../plan/practice-plan'
-import type { FocusLean } from '../../plan/trace'
+import type { FocusLean, FocusSlotCounts } from '../../plan/trace'
 import { loadPreferences, planOfPreferences } from '../../plan/preferences'
 import {
   getAllSkillMastery,
@@ -811,6 +811,26 @@ function leansOn(spec: PlanSpec, ctx: ArithmeticContext, skillId: string): Focus
     : { leans: false, reason: 'not-open' }
 }
 
+/** What the parts built did with a requested move (A57): the slots aimed at it alone, those whose problem needs it */
+function focusCounts(built: readonly PlannedPart<SessionPart>[], skillId: string): FocusSlotCounts {
+  const counts: FocusSlotCounts = { targetedSlots: 0, slotsUsingMove: 0, slots: 0 }
+  for (const part of built) {
+    for (const slot of part.slots) {
+      const targets = Object.entries(slot.constraints.targetSkills ?? {}).flatMap(
+        ([category, keys]) =>
+          Object.entries(keys ?? {})
+            .filter(([, on]) => on === true)
+            .map(([key]) => `${category}.${key}`)
+      )
+      if (targets.length === 1 && targets[0] === skillId) counts.targetedSlots++
+      if (!slot.problem) continue
+      counts.slots++
+      if (slot.problem.skillsRequired.includes(skillId)) counts.slotsUsingMove++
+    }
+  }
+  return counts
+}
+
 export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
   kind: 'arithmetic',
   presentationFlags: { [FLASH_ANZAN]: FLASH_FLAG, [LISTENING]: LISTENING_FLAG },
@@ -992,6 +1012,7 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
   },
 
   leansOn,
+  focusCounts,
 
   sessionFields(ctx) {
     const session = sessionOf(ctx)

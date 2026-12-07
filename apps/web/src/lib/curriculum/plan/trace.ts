@@ -71,7 +71,17 @@ export type FocusLean = { leans: true } | { leans: false; reason: FocusNoLeanRea
  * One running plan part under a focus request, counted from the generated
  * session parts: true of the plan as generated, never a promise
  */
-export interface FocusRequestTracePart {
+/** What a part's built items did with the move, counted by its kind */
+export interface FocusSlotCounts {
+  /** Slots whose target skills are exactly the move */
+  targetedSlots: number
+  /** Slots whose generated problem needs the move (`skillsRequired`) */
+  slotsUsingMove: number
+  /** Slots with a generated problem */
+  slots: number
+}
+
+export interface FocusRequestTracePart extends FocusSlotCounts {
   /** The plan part's key (`kind:presentation`) */
   part: string
   /** Its presentation */
@@ -81,12 +91,6 @@ export interface FocusRequestTracePart {
   leaned: boolean
   /** Why not, when it did not */
   reason?: FocusNoLeanReason
-  /** Slots whose target skills are exactly the move */
-  targetedSlots: number
-  /** Slots whose generated problem needs the move (`skillsRequired`) */
-  slotsUsingMove: number
-  /** Slots with a generated problem */
-  slots: number
 }
 
 /** The stored request as the plan read it, and what each running part did with it */

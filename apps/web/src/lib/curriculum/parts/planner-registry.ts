@@ -21,7 +21,7 @@ import type { PlanPart, PracticePlan } from '@/db/schema/player-session-preferen
 import type { PlanGenerationConfig } from '@/db/schema/session-plans'
 import { getFlag } from '@/lib/feature-flags'
 import type { ProblemGenerationMode } from '../config'
-import type { FocusLean } from '../plan/trace'
+import type { FocusLean, FocusSlotCounts } from '../plan/trace'
 import type { SessionMode } from '../session-mode'
 import { arithmeticPlanner } from './arithmetic/planner'
 import { countingPlanner } from './counting-by/planner'
@@ -184,6 +184,11 @@ export interface PartPlanner<Ctx, Part extends StoredPart = StoredPart> {
    * cannot lean.
    */
   leansOn?(spec: PlanSpec, ctx: Ctx, skillId: string): FocusLean
+  /**
+   * What the parts this plan part built did with a requested move (A57), for
+   * the plan's record; the kind reads its own items. Absent: all zero.
+   */
+  focusCounts?(built: readonly PlannedPart<Part>[], skillId: string): FocusSlotCounts
 }
 
 /** The registry holds planners of every context type */
