@@ -299,7 +299,7 @@ describe('the start screen (A47, decisions §5, approved spec §2)', () => {
   it('a give-up, an unfinished finding, the switch, and the first session on the dials', () => {
     const gaveUp = info([sessionAt(DAY_BEFORE, everydayAt(FLASH_EASIEST), null, true)])
     expect(gaveUp.finding?.text).toBe(
-      '<Name> stopped answering last time. Flash will start easier and move after every answer.'
+      '<Name> gave up more than once last time. Flash will start easier and move after every answer.'
     )
     const unfinished = info([
       sessionAt(DAY_BEFORE, findingRunOf('first', FLASH_EASIEST, boundsOf(READY))),

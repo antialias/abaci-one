@@ -160,7 +160,7 @@ export function flashReasonText(reason: FlashReason, gapWeeks?: number): string 
     case 'gap':
       return `It has been ${gapWeeks ?? 3} weeks since <Name>'s last Flash. Flash will start a little easier and move after every answer.`
     case 'gave-up':
-      return '<Name> stopped answering last time. Flash will start easier and move after every answer.'
+      return '<Name> gave up more than once last time. Flash will start easier and move after every answer.'
     case 'unfinished':
       return 'Still finding the level from last time.'
     case 'switch':

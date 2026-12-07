@@ -17,7 +17,7 @@
  * again (it then makes another problem; either is a problem at the dials).
  */
 
-import type { ProblemSlot, SessionPart, TryPayload } from '@/db/schema/session-plans'
+import type { ProblemSlot, SessionPart, TryOutcome, TryPayload } from '@/db/schema/session-plans'
 import type { KindTry, KindTryRecord } from '../../../kind'
 import type { ArithmeticState } from '../../state'
 import { replaysOf } from '../paced/settings'
@@ -44,12 +44,15 @@ function revealTimesOf(value: unknown): number[] | undefined {
  * A Flash try's stored payload. A slot with dials (A47) gives its dials and
  * the seconds it flashed at; a part from before A47 its level and pacing.
  * The dials the screen says it showed (`dialsShown`, read by the screen
- * from its slot; an older bundle sends none) are kept when well formed.
+ * from its slot; an older bundle sends none) are kept when well formed. A
+ * give-up (`gaveUp`, A48) is kept only on a try with no answer (`outcome`
+ * not `answered`), which the server judges wrong whatever the screen says.
  */
 export function flashPayloadOf(
   part: object,
   sent: TryPayload,
-  slot?: Pick<ProblemSlot, 'flash'>
+  slot?: Pick<ProblemSlot, 'flash'>,
+  outcome: TryOutcome = 'answered'
 ): FlashPayload {
   const dials = flashSlotDialsOf(slot)
   const { level, pacing } = flashPartOf(part)
@@ -59,6 +62,7 @@ export function flashPayloadOf(
   // count is dropped, not refused (the answer is still the kid's)
   const again = flashAgainOf(sent)
   const dialsShown = parseFlashDials((sent as { dialsShown?: unknown }).dialsShown)
+  const gaveUp = outcome !== 'answered' && (sent as { gaveUp?: unknown }).gaveUp === true
   return {
     kind: 'arithmetic',
     presentation: 'flash_anzan',
@@ -67,6 +71,7 @@ export function flashPayloadOf(
     ...(replays !== undefined ? { replays } : {}),
     ...(again !== undefined ? { again } : {}),
     ...(dialsShown ? { dialsShown } : {}),
+    ...(gaveUp ? { gaveUp: true as const } : {}),
   }
 }
 

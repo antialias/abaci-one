@@ -124,6 +124,13 @@ export const FLASH_FINDING = {
   /** Days since the last Flash that turn finding on (`gap`) */
   gapDays: 21,
   /**
+   * Give-ups among one session's counted first tries that turn finding on
+   * for the next (`gave-up`). A single one is a miss like any other and
+   * changes nothing about the next start (the owner, 2026-12-06: an
+   * inviting button must not make one tap restart the finding)
+   */
+  giveUps: 2,
+  /**
    * The most counted first tries finding takes once the kid has answered
    * one right (that try included), from any start and any answers: every
    * try from then on steps the dial being found harder (at most 5 + 3 + 3

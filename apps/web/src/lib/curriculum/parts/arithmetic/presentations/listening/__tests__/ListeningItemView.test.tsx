@@ -269,6 +269,10 @@ describe('ListeningItemView', () => {
     expect(q('[data-element="listening-answer"]')).not.toBeNull()
     // Watch again is Flash's alone (A43): Listening offers no replay
     expect(q('[data-action="flash-again"]')).toBeNull()
+    // Nor a give-up (A48): an empty Enter is still ignored
+    expect(q('[data-action="give-up"]')).toBeNull()
+    press('Enter')
+    expect(onAnswer).not.toHaveBeenCalled()
     press('2')
     press('5')
     // No auto-submit

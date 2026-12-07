@@ -27,6 +27,7 @@ import type {
   RetryItem,
   SessionPlan,
 } from '@/db/schema/session-plans'
+import { isFlashGiveUp } from './presentations/flash-anzan/presentation'
 import {
   DEFAULT_MAX_ROUNDS,
   type QueuedRetry,
@@ -165,10 +166,19 @@ function queuedSlotItem(list: readonly SlotItem[], queued: RetryItem): SlotItem 
   return { itemId: queued.slotId, slot: list[queued.originalSlotIndex]?.slot }
 }
 
-/** The shared cursor over a part's slots (practice-kinds K3; `arithmeticKind` composes it). */
+/**
+ * The shared cursor over a part's slots (practice-kinds K3; `arithmeticKind`
+ * composes it). A Flash give-up (A48) is not asked again in the retry
+ * rounds: its answer showed.
+ */
 export const arithmeticCursor = retryRoundsCursor<ArithmeticContent, SlotItem, RetryItem>(
   slotItems,
-  { maxRounds: MAX_RETRY_EPOCHS, queue: queuedRetryOf, queuedItemOf: queuedSlotItem }
+  {
+    maxRounds: MAX_RETRY_EPOCHS,
+    queue: queuedRetryOf,
+    queuedItemOf: queuedSlotItem,
+    requeues: (t) => !isFlashGiveUp(t),
+  }
 )
 
 /** The cursor's item as this kind has always shown it: a retry's problem and purpose from the queue. */

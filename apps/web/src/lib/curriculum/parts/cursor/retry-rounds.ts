@@ -25,7 +25,7 @@
  * Pure and client-safe: type-only imports of the contract.
  */
 
-import type { DoOverRefusal, KindTry, PartProgress } from '../kind'
+import type { DoOverRefusal, KindTry, KindTryRecord, PartProgress } from '../kind'
 
 /** Retry rounds after the first pass, unless a kind says otherwise (original + 2 = 3 tries). */
 export const DEFAULT_MAX_ROUNDS = 2
@@ -104,6 +104,12 @@ export interface RetryRoundsOptions<Item, Q extends QueuedRetry> {
    * always has, whatever the content holds now.
    */
   queuedItemOf?(list: readonly Item[], queued: Q): Item | undefined
+  /**
+   * Whether a wrong try queues its item for the next round. Default: every
+   * wrong try does. A kind may keep out of the rounds an item whose try says
+   * so in its record (A48: a Flash try the kid gave up, whose answer showed).
+   */
+  requeues?(t: KindTry & Partial<KindTryRecord>): boolean
 }
 
 /**
@@ -113,24 +119,31 @@ export interface RetryRoundsOptions<Item, Q extends QueuedRetry> {
  * first tries are round 0, and a first try is never counted, whatever round
  * a row names); with no retry rounds (`maxRounds` 0) the first pass is the
  * last round, so a wrong first try. Read from the tries alone: an item queued
- * for its last round has not been shown it yet (amendment A17).
+ * for its last round has not been shown it yet (amendment A17). A wrong
+ * try the kind keeps out of the rounds (`requeues` false) has shown its
+ * answer too, in any round (A48: a Flash give-up shows the total), so no
+ * do-over of it can earn credit. The tries are the recorded ones, carrying
+ * their outcome and payload, as `requeues` reads them.
  */
 export function answerShownWith(
-  maxRounds: number
+  maxRounds: number,
+  requeues: (t: KindTry & Partial<KindTryRecord>) => boolean = () => true
 ): (tries: readonly KindTry[], itemId: string) => boolean {
   return (tries, itemId) =>
     tries.some(
       (t) =>
         t.itemId === itemId &&
         !t.isCorrect &&
-        ((t.kind === 'retry' && t.round >= maxRounds) || (t.kind === 'first' && maxRounds === 0))
+        ((t.kind === 'retry' && t.round >= maxRounds) ||
+          (t.kind === 'first' && maxRounds === 0) ||
+          !requeues(t))
     )
 }
 
 /** The cursor half of `PartKind`, plus the moves a kind composing it may reuse. */
 export interface RetryRoundsCursor<Content, Item, Q extends QueuedRetry> {
   readonly maxRounds: number
-  /** `PartKind.answerShown`: `answerShownWith(maxRounds)` */
+  /** `PartKind.answerShown`: `answerShownWith(maxRounds, requeues)` */
   answerShown(tries: readonly KindTry[], itemId: string): boolean
   initialState(content: Content): RetryRoundsState<Q>
   expectedItem(content: Content, state: RetryRoundsState<Q>): RetryRoundItem<Item, Q> | null
@@ -150,7 +163,7 @@ export interface RetryRoundsCursor<Content, Item, Q extends QueuedRetry> {
     content: Content,
     state: RetryRoundsState<Q>,
     tries: readonly KindTry[],
-    t: KindTry
+    t: KindTry & Partial<KindTryRecord>
   ): RetryRoundsState<Q>
   applyTryAside(
     content: Content,
@@ -198,6 +211,7 @@ export function retryRoundsCursor<
   opts: RetryRoundsOptions<Item, Q> = {}
 ): RetryRoundsCursor<Content, Item, Q> {
   const maxRounds = opts.maxRounds ?? DEFAULT_MAX_ROUNDS
+  const requeues = opts.requeues ?? (() => true)
   const queue =
     opts.queue ??
     ((_shown: RetryRoundItem<Item, Q>, position: QueuedRetry) => ({ ...position }) as Q)
@@ -263,17 +277,18 @@ export function retryRoundsCursor<
 
   /**
    * Step past the item just answered (a first try or a retry), then settle. A
-   * wrong answer queues the item for the next round; in the last round it is
-   * not queued again (its answer is divulged).
+   * wrong answer queues the item for the next round (`queues`), unless the
+   * kind keeps it out (`requeues`); in the last round it is not queued again
+   * (its answer is divulged).
    */
   function stepPast(
     content: Content,
     state: RetryRoundsState<Q>,
     shown: RetryRoundItem<Item, Q>,
-    isCorrect: boolean
+    queues: boolean
   ): RetryRoundsState<Q> {
     let retry = state.retry
-    if (!isCorrect && shown.round < maxRounds) {
+    if (queues && shown.round < maxRounds) {
       const queued = queue(shown, {
         slotId: shown.itemId,
         originalSlotIndex: shown.itemIndex,
@@ -313,7 +328,7 @@ export function retryRoundsCursor<
     return redeemAt(state, index)
   }
 
-  const divulged = answerShownWith(maxRounds)
+  const divulged = answerShownWith(maxRounds, requeues)
 
   function whyNotDoOver(
     content: Content,
@@ -351,7 +366,7 @@ export function retryRoundsCursor<
       if (!shown || shown.itemId !== t.itemId) {
         throw new Error(`applyTry: try for ${t.itemId}, expected ${shown?.itemId ?? '(none)'}`)
       }
-      return stepPast(content, state, shown, t.isCorrect)
+      return stepPast(content, state, shown, !t.isCorrect && requeues(t))
     },
 
     // A do-over outside the part being practiced redeems without settling

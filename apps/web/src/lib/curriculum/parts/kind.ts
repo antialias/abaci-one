@@ -434,8 +434,17 @@ export interface PartKind<Content, State, Item, Part extends StoredPart = Stored
     tries: readonly KindTry[],
     itemId: string
   ): DoOverRefusal | null
-  /** The state after a recorded try (`tries` = the part's tries before it) */
-  applyTry(content: Content, state: State, tries: readonly KindTry[], t: KindTry): State
+  /**
+   * The state after a recorded try (`tries` = the part's tries before it).
+   * The flow machine hands `t` with its stored record (its row, outcome and
+   * payload, A48), so a kind may read what the try says of itself
+   */
+  applyTry(
+    content: Content,
+    state: State,
+    tries: readonly KindTry[],
+    t: KindTry & Partial<KindTryRecord>
+  ): State
   /**
    * The state after a do-over recorded while its part is not the one being
    * practiced (a finished part, or any part during a transition or a break):

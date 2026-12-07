@@ -191,7 +191,7 @@ describe('flashFindingSummaryOf', () => {
     ['first', "It looked because this was <Name>'s first Flash."],
     ['hand', 'It looked because the level was changed by hand.'],
     ['gap', "It looked because it had been 3 weeks or more since <Name>'s last Flash."],
-    ['gave-up', 'It looked because <Name> stopped answering last time.'],
+    ['gave-up', 'It looked because <Name> gave up more than once last time.'],
     ['unfinished', 'It looked because it was still finding the level.'],
     ['switch', 'It looked because you turned it on.'],
     ['new-dials', "It looked because Flash's level is now three parts."],
