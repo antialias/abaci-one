@@ -24,8 +24,8 @@ export interface AnnotatedProblemProps {
   terms: number[]
   /** Correct answer */
   answer: number
-  /** Student's submitted answer */
-  studentAnswer: number
+  /** Student's submitted answer; none for a try with no answer (a skip, a give-up: A50 §2) */
+  studentAnswer?: number
   /** Whether the student got it correct */
   isCorrect: boolean
   /** Generation trace with skill info for each term */
@@ -134,7 +134,7 @@ function CollapsedProblemDisplay({
 }: {
   terms: number[]
   answer: number
-  studentAnswer: number
+  studentAnswer?: number
   isCorrect: boolean
   isDark: boolean
 }) {
@@ -217,7 +217,7 @@ function CollapsedProblemDisplay({
         >
           {answer}
         </span>
-        {!isCorrect && (
+        {!isCorrect && studentAnswer !== undefined && (
           <span
             className={css({
               marginLeft: '0.25rem',
@@ -250,7 +250,7 @@ function ExpandedProblemDisplay({
 }: {
   terms: number[]
   answer: number
-  studentAnswer: number
+  studentAnswer?: number
   isCorrect: boolean
   trace?: GenerationTrace
   skillMasteries?: Map<string, SkillBktResult> | Record<string, SkillBktResult>
@@ -486,7 +486,7 @@ function ExpandedProblemDisplay({
             >
               ✓
             </span>
-          ) : (
+          ) : studentAnswer !== undefined ? (
             <span
               className={css({
                 display: 'inline-flex',
@@ -501,7 +501,7 @@ function ExpandedProblemDisplay({
             >
               said {studentAnswer}
             </span>
-          )}
+          ) : null}
         </div>
       </div>
     </div>
@@ -539,7 +539,7 @@ export function AnnotatedProblem({
         <LinearProblem
           terms={terms}
           correctAnswer={answer}
-          userAnswer={String(studentAnswer)}
+          userAnswer={studentAnswer === undefined ? '' : String(studentAnswer)}
           isCompleted
           showCorrectAnswerOnIncorrect
           isDark={isDark}

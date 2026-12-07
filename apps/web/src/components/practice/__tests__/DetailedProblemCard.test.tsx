@@ -345,8 +345,37 @@ describe('DetailedProblemCard', () => {
         result={createResult(gaveUpRow)}
       />
     )
-    expect(screen.getByText('Gave up')).toBeInTheDocument()
+    // The help line, and the wrong answer's pill in place of "You said"
+    expect(screen.getAllByText('Gave up')).toHaveLength(2)
     expect(screen.queryByText('Used help')).toBeNull()
+  })
+
+  it('a try with no answer: no "You said", its own word instead (A50 §2)', () => {
+    // A skip stores the right answer as its studentAnswer: never the kid's
+    render(
+      <DetailedProblemCard
+        slot={createSlot()}
+        part={createPart()}
+        isDark={false}
+        problemNumber={1}
+        result={createResult({ ...gaveUpRow, studentAnswer: 7 })}
+      />
+    )
+    expect(screen.queryByText(/You said/)).toBeNull()
+    expect(screen.getAllByText('Gave up').length).toBeGreaterThan(0)
+  })
+
+  it('a wrong answer still says "You said N"', () => {
+    render(
+      <DetailedProblemCard
+        slot={createSlot()}
+        part={createPart()}
+        isDark={false}
+        problemNumber={1}
+        result={createResult({ isCorrect: false, studentAnswer: 8, outcome: 'answered' })}
+      />
+    )
+    expect(screen.getByText('You said 8')).toBeInTheDocument()
   })
 
   it('still shows "Used help" for any other skip', () => {

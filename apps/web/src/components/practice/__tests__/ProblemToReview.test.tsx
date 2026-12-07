@@ -75,6 +75,19 @@ describe('ProblemToReview names a give-up (A50 §2)', () => {
     render(<ProblemToReview problem={problem} allResultsBeforeThis={[]} isDark={false} />)
     expect(screen.getAllByText(/Gave up/).length).toBe(2)
     expect(screen.queryByText(/Used help|Help used/)).toBeNull()
+    // Its stored studentAnswer is the right answer, not the kid's: no "said" (A50 §2)
+    expect(screen.queryByText(/said/)).toBeNull()
+  })
+
+  it('a wrong answer still says what the kid typed', () => {
+    const wrong = {
+      ...skipped,
+      outcome: 'answered',
+      hadHelp: false,
+      studentAnswer: 9,
+    } as SlotResult
+    render(<ProblemToReview problem={needing(wrong)} allResultsBeforeThis={[]} isDark={false} />)
+    expect(screen.getAllByText(/said 9/).length).toBeGreaterThan(0)
   })
 
   it('any other skip: help used, as before', () => {
@@ -84,5 +97,6 @@ describe('ProblemToReview names a give-up (A50 §2)', () => {
     expect(screen.getByText(/Help used/)).toBeInTheDocument()
     expect(screen.getByText(/Used help/)).toBeInTheDocument()
     expect(screen.queryByText(/Gave up/)).toBeNull()
+    expect(screen.queryByText(/said/)).toBeNull()
   })
 })

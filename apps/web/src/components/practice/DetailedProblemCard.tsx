@@ -19,7 +19,11 @@ import type {
   SlotResult,
 } from '@/db/schema/session-plans'
 import type { PracticeLevel } from '@/db/schema/player-skill-mastery'
-import { tryAnswerTextOf, tryHelpLabelOf } from '@/lib/curriculum/parts/browser-registry'
+import {
+  tryAnswerTextOf,
+  tryHelpLabelOf,
+  tryNoAnswerLabelOf,
+} from '@/lib/curriculum/parts/browser-registry'
 import { css } from '../../../styled-system/css'
 import type { AutoPauseStats } from './autoPauseCalculator'
 import { formatMs, getAutoPauseExplanation } from './autoPauseCalculator'
@@ -627,7 +631,7 @@ function DetailedVerticalProblem({
                     color: isDark ? 'red.300' : 'red.700',
                   })}
                 >
-                  You said {tryAnswerTextOf(result)}
+                  {youSaidOf(result)}
                 </span>
               )}
             </>
@@ -666,6 +670,12 @@ function DetailedVerticalProblem({
  * Render linear problem display with skill annotations
  * Compact layout: equation header + one line per term
  */
+/** A wrong try's pill: "You said N", or for a try with no answer "Gave up" / "Skipped" (A50 §2) */
+function youSaidOf(result: SlotResult): string {
+  const said = tryAnswerTextOf(result)
+  return said === null ? (tryNoAnswerLabelOf(result) ?? '') : `You said ${said}`
+}
+
 function DetailedLinearProblem({
   terms,
   answer,
@@ -783,7 +793,7 @@ function DetailedLinearProblem({
                   color: isDark ? 'red.300' : 'red.700',
                 })}
               >
-                You said {tryAnswerTextOf(result)}
+                {youSaidOf(result)}
               </span>
             )}
           </span>

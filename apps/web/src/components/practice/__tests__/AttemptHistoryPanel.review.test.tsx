@@ -120,7 +120,8 @@ describe('AttemptHistoryPanel: a give-up says so (A50 §2)', () => {
         tryId: STORED_ID,
       },
     ])
-    expect(screen.getByText('Gave up')).toBeInTheDocument()
+    // The badge, and in the answer's place: no number the kid never typed
+    expect(screen.getAllByText('Gave up')).toHaveLength(2)
     expect(screen.queryByText('Used help')).toBeNull()
   })
 
@@ -137,5 +138,14 @@ describe('AttemptHistoryPanel: a give-up says so (A50 §2)', () => {
     ])
     expect(screen.getByText('Used help')).toBeInTheDocument()
     expect(screen.queryByText('Gave up')).toBeNull()
+    expect(screen.getByText('Skipped')).toBeInTheDocument()
+  })
+
+  it('a wrong answer still shows what the kid typed (A50 §2)', () => {
+    renderPanel([
+      { result: row({ studentAnswer: 9, outcome: 'answered' }), globalIndex: 0, tryId: STORED_ID },
+    ])
+    expect(screen.getByText('9')).toBeInTheDocument()
+    expect(screen.queryByText('Skipped')).toBeNull()
   })
 })

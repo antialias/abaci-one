@@ -57,3 +57,37 @@ describe('AnnotatedProblem — format', () => {
     ).toBe('vertical')
   })
 })
+
+// A try with no answer (a skip, a give-up) has no answer of the kid's to print (A50 §2)
+describe('AnnotatedProblem: a try with no answer', () => {
+  for (const [name, props] of [
+    ['collapsed', {}],
+    ['expanded', { expanded: true }],
+    ['linear', { format: 'linear' as const }],
+  ] as const) {
+    it(`${name}: no "said" and no struck answer; a wrong answer still has one`, () => {
+      const none = render(
+        <AnnotatedProblem
+          terms={[45, 27]}
+          answer={72}
+          isCorrect={false}
+          isDark={false}
+          {...props}
+        />
+      )
+      expect(none.container.textContent).not.toMatch(/said|Your answer/)
+      none.unmount()
+      const typed = render(
+        <AnnotatedProblem
+          terms={[45, 27]}
+          answer={72}
+          studentAnswer={70}
+          isCorrect={false}
+          isDark={false}
+          {...props}
+        />
+      )
+      expect(typed.container.textContent).toMatch(/said 70|Your answer: 70/)
+    })
+  }
+})

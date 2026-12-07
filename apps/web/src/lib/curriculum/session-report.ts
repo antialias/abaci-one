@@ -16,7 +16,7 @@
  * Client-safe: no drizzle, no server imports.
  */
 
-import { isCountedTry, isExcludedTry } from '@/db/schema/session-plan-helpers'
+import { isCountedTry, isExcludedTry, tryAnsweredOf } from '@/db/schema/session-plan-helpers'
 import {
   adjustmentsOf,
   type BreakGameResult,
@@ -108,6 +108,12 @@ export interface TryRow {
    * when the number alone does not say it; absent = print `answer`
    */
   answerText?: string
+  /**
+   * A try with no answer (a skip, a timeout, a give-up: its `outcome` is not
+   * 'answered'): `answer` is then the right answer (the legacy projection),
+   * never the kid's, so a screen prints no "said" (A50 §2); absent = answered
+   */
+  noAnswer?: true
   /**
    * The right answer as a screen prints it, from the try's kind
    * (`rightAnswerTextOf`), when the item's number alone does not say it;
@@ -845,6 +851,7 @@ export function buildSessionReport(input: SessionReportInput): SessionReport {
       excluded: isExcludedTry(t.result),
       answer: t.answer,
       ...answerTextField(plan, t),
+      ...(tryAnsweredOf(t) ? {} : { noAnswer: true as const }),
       effectiveMs: effectiveMsOf(t),
       recordedAt: msOf(t.recordedAt),
     })),

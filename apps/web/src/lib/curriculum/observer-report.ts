@@ -65,7 +65,7 @@ export interface ObservedResult {
   remainder?: number
   /** The right answer as the kid's screen prints it (`TryRow.rightAnswerText`); absent = `answer` */
   rightAnswerText?: string
-  /** The kid's submitted answer, as a screen prints it (`TryRow.answerText`, else the number) */
+  /** The kid's submitted answer, as a screen prints it (`TryRow.answerText`, else the number); '' for a try with no answer (`TryRow.noAnswer`) */
   studentAnswer: string
   isCorrect: boolean
   /** Purpose of the item's slot */
@@ -111,7 +111,7 @@ export function observedResultsFromReport(
       excluded: t.excluded,
       terms: facts.operands,
       answer: facts.answer,
-      studentAnswer: t.answerText ?? String(t.answer),
+      studentAnswer: t.noAnswer ? '' : (t.answerText ?? String(t.answer)),
       isCorrect: t.isCorrect,
       purpose: purposeOf(facts.purpose),
       responseTimeMs: t.effectiveMs ?? 0,
