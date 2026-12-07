@@ -90,8 +90,8 @@ export function answeredProblemIdentity(parts: SessionPlan['parts'], attempt: At
  * The try's payload with the pad's record of its digits (A51), sent on every
  * try answered through the digit keys, empty too (present means recorded);
  * none once the answer was set off the keys (the beads), and none for a try
- * already on screen before this page load (`interrupted`: its record started
- * again with the page)
+ * whose record started again before it was sent (`interrupted`: a page load,
+ * or the attempt built afresh for the same item)
  */
 export function entryPayloadOf(
   attempt: AttemptInput,
@@ -430,9 +430,10 @@ export function ArithmeticItemView({
   const assistanceKeepsRoom = phase.phase === 'showingFeedback' || phase.phase === 'transitioning'
   const assistanceConcealed = !showInputArea
 
-  // A51: a try already on screen before this page load sends no record of
-  // its digits (it started again with the page). Whether it was is read
-  // once per try, before this page marks it (`entryMarker.ts`)
+  // A51: a try whose item another try touched and did not send (a page
+  // load, or the attempt built afresh in this page) sends no record of its
+  // digits: it started again. Read once per try, before it marks the item
+  // (`entryMarker.ts`)
   const entryKeyOf = useCallback(
     (at: AttemptInput) =>
       entryMarkerKey({
@@ -450,18 +451,18 @@ export function ArithmeticItemView({
       if (interruptedTry.current?.tryId !== at.tryId) {
         interruptedTry.current = {
           tryId: at.tryId,
-          interrupted: entryMarkedBefore(entryKeyOf(at)),
+          interrupted: entryMarkedBefore(entryKeyOf(at), at.tryId),
         }
       }
       return interruptedTry.current.interrupted
     },
     [entryKeyOf]
   )
-  /** A key or an erasure on the try: marked as on screen in this page load */
+  /** A key or an erasure on the try: the item marked with the try's id */
   const touchEntry = useCallback(() => {
     if (!attempt) return
     isInterrupted(attempt)
-    markEntry(entryKeyOf(attempt))
+    markEntry(entryKeyOf(attempt), attempt.tryId)
   }, [attempt, isInterrupted, entryKeyOf])
   /** The try goes out: whether its record goes with it; its marker cleared */
   const sendingEntry = useCallback(

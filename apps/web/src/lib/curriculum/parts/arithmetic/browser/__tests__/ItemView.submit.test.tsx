@@ -128,7 +128,7 @@ function renderItem(
     round: 0,
     doOver: false,
   })
-  return { onAnswer, phase, pause, teach, markerKey }
+  return { onAnswer, phase, pause, teach, markerKey, unmount: page.unmount }
 }
 
 async function tick(ms: number) {
@@ -281,7 +281,7 @@ describe('the try’s record of its digits on the wire (A51)', () => {
     expect(entryOf(onAnswer)).toBeUndefined()
   })
 
-  describe('a try already on screen before this page load (its marker)', () => {
+  describe('a try whose record started again before it was sent (its marker)', () => {
     beforeEach(() => {
       sessionStorage.clear()
     })
@@ -305,9 +305,30 @@ describe('the try’s record of its digits on the wire (A51)', () => {
       expect(sessionStorage.getItem(markerKey)).toBeNull()
     })
 
-    it('a try whose marker an earlier page load left sends none', async () => {
+    it('a try whose marker another try (an earlier page load) left sends none', async () => {
       const { onAnswer, markerKey } = renderItem()
       sessionStorage.setItem(markerKey, 'an-earlier-page-load')
+      await tick(0)
+      pressPadKey('1')
+      pressPadKey('9')
+      await tick(100)
+      expect(onAnswer).toHaveBeenCalledTimes(1)
+      expect(onAnswer.mock.calls[0][0]).toMatchObject({ studentAnswer: 19 })
+      expect(entryOf(onAnswer)).toBeUndefined()
+      expect(sessionStorage.getItem(markerKey)).toBeNull()
+    })
+
+    it('in the same page load, a try built afresh after another try of its item was touched sends none', async () => {
+      // The kid types, leaves the practice page by an in-app link and comes
+      // back: the same page load, the attempt (and its record) made again
+      const first = renderItem()
+      await tick(0)
+      pressPadKey('5') // refused, recorded, and the item marked
+      expect(sessionStorage.getItem(first.markerKey)).not.toBeNull()
+      first.unmount()
+
+      const { onAnswer, markerKey } = renderItem()
+      expect(markerKey).toBe(first.markerKey)
       await tick(0)
       pressPadKey('1')
       pressPadKey('9')
