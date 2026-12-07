@@ -167,17 +167,31 @@ describe('a Flash session left unfinished still counts toward the next start (A4
   })
 
   it('newest first by its time: an unfinished one by its last try, not by its completedAt', () => {
-    const before = rowOf('before', { flash: everyday }, [{}], '2026-12-05T09:00:00.000Z')
-    const between = rowOf('between', { level: 4 }, [{ level: 4 }], '2026-12-05T12:00:00.000Z')
+    const before = rowOf(
+      'before',
+      { flash: everyday },
+      [{}],
+      '2026-12-05T09:00:00.000Z',
+      'completed',
+      () => '2026-12-05T08:55:00.000Z'
+    )
+    const between = rowOf(
+      'between',
+      { level: 4 },
+      [{ level: 4 }],
+      '2026-12-05T12:00:00.000Z',
+      'completed',
+      () => '2026-12-05T11:55:00.000Z'
+    )
     const sessions = flashHistoryOf([
       between,
       before,
       left('abandoned', { flash: stopped }, [{}, {}]),
     ])
     expect(sessions.map((s) => [s.at, s.finished])).toEqual([
-      ['2026-12-05T12:00:00.000Z', true],
+      ['2026-12-05T11:55:00.000Z', true],
       [LAST_TRY, false],
-      ['2026-12-05T09:00:00.000Z', true],
+      ['2026-12-05T08:55:00.000Z', true],
     ])
   })
 
@@ -332,7 +346,106 @@ describe('a Flash session left unfinished still counts toward the next start (A4
     ])
     expect(ids(sizeLevelSessionsOf(rows, 'abacus'))).toEqual(['done'])
     // Flash's next start reads all three
-    expect(flashHistoryOf(rows).map((s) => s.finished)).toEqual([false, false, true])
+    expect(
+      flashHistoryOf(rows)
+        .map((s) => s.finished)
+        .sort()
+    ).toEqual([false, false, true])
+  })
+})
+
+describe('every session is timed at its last Flash answer, finished or not (A50 §3)', () => {
+  const dials = { numbers: 5, perTermMs: 1000, sums: 3 } as FlashDials
+  const everyday = everydayRunOf(dials, BOUNDS, { lastHarder: null, next: 'numbers', foundAt: AT })
+  /** The kid's last Flash answer; the session completes later (the parts after Flash) */
+  const LAST_FLASH = '2026-12-05T10:05:00.000Z'
+  const COMPLETED = '2026-12-05T10:30:00.000Z'
+  /** A grown-up's change between the two */
+  const BETWEEN = '2026-12-05T10:20:00.000Z'
+  const NOW = '2026-12-06T09:00:00.000Z'
+  const still = {
+    ...findingRunOf('gap', { numbers: 3, perTermMs: 1500, sums: 1 }, BOUNDS),
+    found: { numbers: true, perTermMs: false, sums: false },
+    foothold: true,
+  }
+  const done = (part: object, tryAt: (i: number) => string = () => LAST_FLASH) =>
+    rowOf('done', part, [{}, {}], COMPLETED, 'completed', tryAt)
+
+  it('a completed session: its newest counted Flash first try, not its completedAt', () => {
+    const row = done({ flash: everyday }, (i) =>
+      i === 0 ? '2026-12-05T10:01:00.000Z' : LAST_FLASH
+    )
+    expect(flashHistoryOf([row])).toEqual([
+      { at: LAST_FLASH, finished: true, run: everyday, level: null, gaveUp: false },
+    ])
+  })
+
+  it('a completed session whose tries carry no time that parses: its completedAt', () => {
+    const row = done({ flash: everyday }, () => 'not a time')
+    expect(flashHistoryOf([row]).map((s) => s.at)).toEqual([COMPLETED])
+  })
+
+  it('a hand change after the last Flash answer, before the session completed, stands', () => {
+    const settings = { dials: { numbers: 2, perTermMs: 2000, sums: 1, at: BETWEEN } }
+    const start = findingOf(flashHistoryOf([done({ flash: everyday })]), settings, BOUNDS, NOW)
+    expect(start.reason).toBe('hand')
+    expect(start.run.dials).toEqual({ numbers: 2, perTermMs: 2000, sums: 1 })
+  })
+
+  it('a switch-on in that window stands', () => {
+    const start = findingOf(
+      flashHistoryOf([done({ flash: everyday })]),
+      { finding: { on: true, at: BETWEEN } },
+      BOUNDS,
+      NOW
+    )
+    expect(start.reason).toBe('switch')
+  })
+
+  it('a switch-off in that window silences what the session left (its unfinished finding)', () => {
+    const history = flashHistoryOf([done({ flash: still })])
+    expect(findingOf(history, null, BOUNDS, NOW).reason).toBe('unfinished')
+    const start = findingOf(history, { finding: { on: false, at: BETWEEN } }, BOUNDS, NOW)
+    expect(start.reason).toBeNull()
+    expect(start.offByHand).toBe(true)
+  })
+
+  it('the three-week gap counts from the last Flash answer', () => {
+    // The last answer 21 days before now; the session completed a day later
+    const row = rowOf(
+      'old',
+      { flash: everyday },
+      [{}],
+      '2026-11-15T10:00:00.000Z',
+      'completed',
+      () => '2026-11-14T09:00:00.000Z'
+    )
+    const start = findingOf(flashHistoryOf([row]), null, BOUNDS, '2026-12-05T09:00:00.000Z')
+    expect(start.reason).toBe('gap')
+    expect(start.gapWeeks).toBe(3)
+  })
+
+  it('newest first by the last Flash answer, completed and unfinished alike', () => {
+    const early = rowOf(
+      'early',
+      { flash: everyday },
+      [{}],
+      '2026-12-05T12:00:00.000Z',
+      'completed',
+      () => '2026-12-05T09:00:00.000Z'
+    )
+    const open = rowOf(
+      'open',
+      { flash: still },
+      [{}],
+      null,
+      'in_progress',
+      () => '2026-12-05T10:00:00.000Z'
+    )
+    expect(flashHistoryOf([early, open]).map((s) => [s.at, s.finished])).toEqual([
+      ['2026-12-05T10:00:00.000Z', false],
+      ['2026-12-05T09:00:00.000Z', true],
+    ])
   })
 })
 
