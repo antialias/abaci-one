@@ -10,6 +10,7 @@
  */
 
 import { getSkillTutorialConfig } from '../skill-tutorial-config'
+import { type MoveCard, moveCard } from './cards'
 import type { Focus, KidReport, LineId, LineState, Span, Tally } from './reading'
 import {
   MIN_ANSWERS,
@@ -49,12 +50,37 @@ const STATE_WORDS: Readonly<Record<LineState, string>> = {
 }
 
 /**
- * A move's name. For now its skill id and its tutorial's title; plain names
- * are a later step, and only this function changes then.
+ * A move's name: its card's plain name (A56). A skill with no card falls back
+ * to its tutorial's title, never a raw id; with neither, "a move with no
+ * name yet".
  */
 export function moveName(skillId: string): string {
-  const title = getSkillTutorialConfig(skillId)?.title
-  return title ? `${skillId} ("${title}")` : skillId
+  return moveCard(skillId)?.name ?? getSkillTutorialConfig(skillId)?.title ?? 'a move with no name yet'
+}
+
+/**
+ * What to do next session when no move stands out, per lowest line, and why
+ * that and not more (the owner's approved words, A56)
+ */
+export const LINE_ADVICE: Readonly<
+  Record<Exclude<LineId, 'knowsTheMoves'>, { say: string; why: string }>
+> = {
+  getsItRight: {
+    say: "Sit with them for the first five sums. Ask them to say each number as they set it. Don't correct; just see where the answer goes wrong.",
+    why: "The report can't see why a sum went wrong, only that it did. Five watched sums usually show it.",
+  },
+  quick: {
+    say: 'Leave speed alone this week. Speed comes when the moves stop needing thought.',
+    why: 'Asking a kid to hurry makes more wrong answers, not faster right ones.',
+  },
+  steady: {
+    say: 'Look at when the off days were: late in the day, after something else, a long session?',
+    why: 'The report knows the day went badly, not what was going on that day.',
+  },
+  holdsNumbers: {
+    say: 'Play one round of Flash together and ask what they pictured.',
+    why: 'Shown only once Flash has moved the kid off its first setting.',
+  },
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -268,15 +294,38 @@ export function focusWords(focus: Focus): string {
   switch (focus.kind) {
     case 'move': {
       const m = focus.move
-      return `Practise the move ${moveName(m.skillId)}. Sums that need it came out right ${of(m.with)} times; this kid's other sums ${of(m.without)}.`
+      const card = moveCard(m.skillId)
+      const teach = card
+        ? `Teach it: ${card.name}. ${card.sum}: "${card.say}"`
+        : `Teach it: ${moveName(m.skillId)}.`
+      return `${teach} Sums that need it came out right ${of(m.with)} times; this kid's other sums ${of(m.without)}.`
     }
     case 'line':
-      return `The lowest line is ${LINE_NAMES[focus.line]} (${STATE_WORDS[focus.mark]}); work on that.`
+      return `The lowest line is ${LINE_NAMES[focus.line]} (${STATE_WORDS[focus.mark]}). ${LINE_ADVICE[focus.line].say}`
     case 'nothing-to-fix':
       return 'Nothing to fix: every line with enough to go on says yes.'
     case 'not-enough-yet':
       return 'Not enough practice yet to pick one thing.'
   }
+}
+
+/** The focus move's card, or null (no move is the focus, or it has no card) */
+export function focusCard(focus: Focus): MoveCard | null {
+  return focus.kind === 'move' ? moveCard(focus.move.skillId) : null
+}
+
+/** A card in words: name, sum, the steps with their captions, what, say */
+export function moveCardWords(card: MoveCard): string {
+  const steps = card.values.map((v, i) =>
+    i === 0 ? `Start: ${v}` : `Step ${i}: ${card.captions[i]} (the abacus shows ${v})`
+  )
+  return [
+    `${card.name} (${card.family})`,
+    `  A sum to try: ${card.sum}`,
+    ...steps.map((s) => `  ${s}`),
+    `  What is happening: ${card.what}`,
+    `  Say: ${card.say}`,
+  ].join('\n')
 }
 
 /** The plain word of a line's state */
