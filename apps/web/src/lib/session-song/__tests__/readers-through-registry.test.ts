@@ -11,6 +11,11 @@
  * this image does not register). For arithmetic sessions the song's LLM
  * prompt, its input, the validator's evidence and fallback plan, the share
  * card's problems and the observer's rows must stay byte-identical.
+ *
+ * One field has changed since, on purpose (A50 §2): the observer's row for
+ * the skip carries an empty `studentAnswer`, where it carried the stored
+ * one (the correct answer, which the kid never gave). The song's prompt,
+ * input, evidence and fallback plan and the share card are as they were.
  */
 
 import { describe, expect, it } from 'vitest'
