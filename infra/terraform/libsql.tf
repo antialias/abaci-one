@@ -84,9 +84,11 @@ resource "kubernetes_deployment" "libsql" {
           }
 
           resources {
+            # 7-day use (2026-12): mean 9m, p99 50m; rare query bursts to 0.45
+            # cores run on the limit, not the request
             requests = {
               memory = "256Mi"
-              cpu    = "100m"
+              cpu    = "50m"
             }
             limits = {
               memory = "1Gi"

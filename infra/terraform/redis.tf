@@ -37,9 +37,10 @@ resource "kubernetes_deployment" "redis" {
           }
 
           resources {
+            # 7-day use (2026-12): mean 19m, 5m-rate peak 36m
             requests = {
               memory = "128Mi"
-              cpu    = "100m"
+              cpu    = "40m"
             }
             limits = {
               memory = "256Mi"
