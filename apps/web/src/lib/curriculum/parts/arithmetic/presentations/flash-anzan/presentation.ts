@@ -14,6 +14,7 @@
 
 import type { ProblemSlot, SessionPart, TryPayload } from '@/db/schema/session-plans'
 import type { Presentation } from '../../../kind'
+import type { TryEntryPayload } from '../../entry'
 import { pacedLevelOf } from '../paced/settings'
 import { type FlashDials, type FlashRun, parseFlashDials } from './dials'
 import { FLASH_STEPS } from './levels'
@@ -42,7 +43,7 @@ export type FlashPart = SessionPart & {
 }
 
 /** A Flash try's payload, built by the server from its part (`snapshotOf`) */
-export interface FlashPayload extends TryPayload {
+export interface FlashPayload extends TryPayload, TryEntryPayload {
   kind: 'arithmetic'
   presentation: typeof FLASH_ANZAN
   /** The part's old level: only on a try of a part from before A47 */

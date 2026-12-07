@@ -28,6 +28,7 @@ import {
   type TryResult,
 } from '@/components/practice/session/useTryLifecycle'
 import type { GeneratedProblem } from '@/db/schema/session-plans'
+import { emptyTryEntry, type TryEntry } from '../entry'
 
 // =============================================================================
 // Types
@@ -69,6 +70,31 @@ export interface AttemptInput extends TryClock {
   manualSubmitRequired: boolean
   /** Rejected digit to show as red X (null = no rejection) */
   rejectedDigit: string | null
+  /**
+   * The pad's record of this try's digits (A51): each digit refused, with
+   * what was typed before it, and the erasures, apart (`correctionCount`
+   * mixes them and drives the pad; this only records). Empty on each new
+   * attempt and retry round; absent once the answer is set off the digit
+   * keys (the pad's abacus face, a teacher's set value), and then not sent:
+   * absent means not recorded
+   */
+  entry?: TryEntry
+  /**
+   * Where in the sum the kid is, for the record's refusals (A51, `step` in
+   * `RefusedDigit`): how many running totals the box has accepted in this
+   * try. Set when a running total is accepted (help opens on the next term:
+   * the term help is on), and to help's term + 1 when help's target is
+   * reached. 12 + 34: typing 1, 2 accepts the running total 12 (step 1, the
+   * box cleared); a 7 refused then is `{ step: 1, after: '', digit: '7' }`.
+   * Absent = 0
+   */
+  entryStep?: number
+  /**
+   * How many of the digits at the end of the box the kid typed with the keys
+   * (A51): only an erasure of one of them is counted. An answer set whole
+   * (help's replay of its target) sets it to 0. Absent = 0
+   */
+  entryKeyed?: number
   /** A paced card's (Flash K8, Listening K10): absent on every other presentation */
   flash?: FlashShown
 }
@@ -197,6 +223,29 @@ export function createAttemptInput(
     correctionCount: 0,
     manualSubmitRequired: false,
     rejectedDigit: null,
+    entry: emptyTryEntry(),
+    entryStep: 0,
+    entryKeyed: 0,
+  }
+}
+
+/**
+ * The attempt as help opens on a term: the box cleared, and the record's
+ * step (A51) at the term help is on (help on term k starts from the k-th
+ * running total)
+ */
+function attemptInHelp(attempt: AttemptInput, helpContext: HelpContext): AttemptInput {
+  return { ...attempt, userAnswer: '', entryStep: helpContext.termIndex }
+}
+
+/** A key's digit added to the box (A51: one more typed digit at its end) */
+function withKeyedDigit(attempt: AttemptInput, digit: string): AttemptInput {
+  const keyed = Math.min(attempt.entryKeyed ?? 0, attempt.userAnswer.length)
+  return {
+    ...attempt,
+    userAnswer: attempt.userAnswer + digit,
+    rejectedDigit: null,
+    entryKeyed: keyed + 1,
   }
 }
 
@@ -413,6 +462,17 @@ export interface UseDigitEntryReturn {
   clearAnswer: () => void
   /** Set the answer to a specific value (used when showing target reached value) */
   setAnswer: (value: string) => void
+  /**
+   * Set the answer off the digit keys (the pad's abacus face, a teacher's set
+   * value): as `setAnswer`, and the try's record of its digits (A51) is
+   * dropped, since the answer no longer came through them
+   */
+  setAnswerOffKeys: (value: string) => void
+  /**
+   * Help's target reached (help mode only): the box shows it, set whole (A51:
+   * no digit of it typed), and the record's step moves to the next running total
+   */
+  showHelpTarget: (value: string) => void
 }
 
 /**
@@ -487,7 +547,7 @@ export function useDigitEntry(
       const helpContext = computeHelpContext(phase.attempt.problem.terms, ctx.helpTermIndex)
       setPhase({
         phase: 'helpMode',
-        attempt: { ...phase.attempt, userAnswer: '' },
+        attempt: attemptInHelp(phase.attempt, helpContext),
         helpContext,
       })
     } else {
@@ -502,7 +562,7 @@ export function useDigitEntry(
           )
           return {
             phase: 'helpMode',
-            attempt: { ...prev.attempt, userAnswer: '' },
+            attempt: attemptInHelp(prev.attempt, helpContext),
             helpContext,
           }
         })
@@ -585,20 +645,11 @@ export function useDigitEntry(
         // prefix-sum scaffolding is disabled — accept any digit without validation
         // (never reject, never enter awaitingDisambiguation/help mode).
         if (attempt.manualSubmitRequired || disableScaffoldingRef.current) {
-          const updatedAttempt = {
-            ...attempt,
-            userAnswer: attempt.userAnswer + digit,
-            rejectedDigit: null,
-          }
-          return { phase: 'inputting', attempt: updatedAttempt }
+          return { phase: 'inputting', attempt: withKeyedDigit(attempt, digit) }
         }
 
         if (isDigitConsistent(attempt.userAnswer, digit, sums)) {
-          const updatedAttempt = {
-            ...attempt,
-            userAnswer: attempt.userAnswer + digit,
-            rejectedDigit: null,
-          }
+          const updatedAttempt = withKeyedDigit(attempt, digit)
 
           // Check if the new answer creates an ambiguous prefix match
           const newPrefixMatch = findMatchedPrefixIndex(updatedAttempt.userAnswer, sums)
@@ -628,7 +679,7 @@ export function useDigitEntry(
             )
             return {
               phase: 'helpMode',
-              attempt: { ...updatedAttempt, userAnswer: '' },
+              attempt: attemptInHelp(updatedAttempt, helpContext),
               helpContext,
             }
           } else {
@@ -650,6 +701,19 @@ export function useDigitEntry(
             rejectedDigit: digit,
             correctionCount: newCorrectionCount,
             manualSubmitRequired: attempt.manualSubmitRequired || nowRequiresManualSubmit,
+            // A51: the refusal, where in the sum the kid was and after what
+            // was typed (help's cleared box: '')
+            ...(attempt.entry
+              ? {
+                  entry: {
+                    ...attempt.entry,
+                    refused: [
+                      ...attempt.entry.refused,
+                      { step: attempt.entryStep ?? 0, after: attempt.userAnswer, digit },
+                    ],
+                  },
+                }
+              : {}),
           }
 
           // Keep the same phase type but update attempt
@@ -698,11 +762,18 @@ export function useDigitEntry(
         setTimeout(() => onManualSubmitRequired?.(), 0)
       }
 
+      // A51: an erasure, counted apart from the refusals, and only of a digit
+      // the kid typed with the keys (not of help's replayed target)
+      const keyed = Math.min(attempt.entryKeyed ?? 0, attempt.userAnswer.length)
       const updatedAttempt = {
         ...attempt,
         userAnswer: attempt.userAnswer.slice(0, -1),
         correctionCount: newCorrectionCount,
         manualSubmitRequired: attempt.manualSubmitRequired || nowRequiresManualSubmit,
+        entryKeyed: Math.max(0, keyed - 1),
+        ...(attempt.entry && keyed > 0
+          ? { entry: { ...attempt.entry, backspaces: attempt.entry.backspaces + 1 } }
+          : {}),
       }
 
       // After backspace, always return to inputting phase (no longer ambiguous)
@@ -729,7 +800,7 @@ export function useDigitEntry(
         const helpContext = computeHelpContext(prev.attempt.problem.terms, termIndex)
         return {
           phase: 'helpMode',
-          attempt: { ...prev.attempt, userAnswer: '' },
+          attempt: attemptInHelp(prev.attempt, helpContext),
           helpContext,
         }
       })
@@ -767,7 +838,47 @@ export function useDigitEntry(
     (value: string) => {
       setPhase((prev) => {
         if (prev.phase !== 'helpMode' && prev.phase !== 'inputting') return prev
-        const updatedAttempt = { ...prev.attempt, userAnswer: value }
+        // Set whole, not typed: no digit of it is the kid's to erase (A51)
+        const updatedAttempt = { ...prev.attempt, userAnswer: value, entryKeyed: 0 }
+        if (prev.phase === 'helpMode') {
+          return {
+            phase: 'helpMode',
+            attempt: updatedAttempt,
+            helpContext: prev.helpContext,
+          }
+        }
+        return { phase: 'inputting', attempt: updatedAttempt }
+      })
+    },
+    [setPhase]
+  )
+
+  const showHelpTarget = useCallback(
+    (value: string) => {
+      setPhase((prev) => {
+        if (prev.phase !== 'helpMode') return prev
+        return {
+          phase: 'helpMode',
+          attempt: {
+            ...prev.attempt,
+            userAnswer: value,
+            entryKeyed: 0,
+            // A51: help's target reached, the kid is at the next running total
+            entryStep: prev.helpContext.termIndex + 1,
+          },
+          helpContext: prev.helpContext,
+        }
+      })
+    },
+    [setPhase]
+  )
+
+  const setAnswerOffKeys = useCallback(
+    (value: string) => {
+      setPhase((prev) => {
+        if (prev.phase !== 'helpMode' && prev.phase !== 'inputting') return prev
+        const { entry: _dropped, ...rest } = prev.attempt
+        const updatedAttempt = { ...rest, userAnswer: value }
         if (prev.phase === 'helpMode') {
           return {
             phase: 'helpMode',
@@ -796,5 +907,7 @@ export function useDigitEntry(
     exitHelpMode,
     clearAnswer,
     setAnswer,
+    setAnswerOffKeys,
+    showHelpTarget,
   }
 }

@@ -224,14 +224,20 @@ test.describe('Number size in a session (N9.3)', () => {
       expect(slot.problem.terms[0]).toBeGreaterThanOrEqual(100)
     }
 
-    // The stored tries: a stretch try's size is the server's, an ordinary one has none
+    // The stored tries: a stretch try's size is the server's, an ordinary one has none.
+    // Typed on the keys with nothing refused or erased, so the pad's record of
+    // the digits (A51) is there and empty
     const server = await getPlan(request, playerId, s.sessionId)
     expect(server.status).toBe('completed')
     const firsts = server.results.filter((r) => (r.kind ?? 'first') === 'first')
     expect(firsts).toHaveLength(4)
     for (const t of firsts) {
       if (stretchIds.has(t.slotId)) {
-        expect(t.payload).toEqual({ kind: 'arithmetic', size: { level: 1, digits: 3 } })
+        expect(t.payload).toEqual({
+          kind: 'arithmetic',
+          size: { level: 1, digits: 3 },
+          entry: { refused: [], backspaces: 0 },
+        })
       } else {
         expect(t.payload?.size).toBeUndefined()
       }

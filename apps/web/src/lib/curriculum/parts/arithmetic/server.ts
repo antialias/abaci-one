@@ -10,7 +10,13 @@
  * either side; the name follows the plan's module layout.
  */
 
-import type { ProblemSlot, SessionPart, SlotResult, TryEvidence } from '@/db/schema/session-plans'
+import type {
+  ProblemSlot,
+  SessionPart,
+  SlotResult,
+  TryEvidence,
+  TryPayload,
+} from '@/db/schema/session-plans'
 import type { KindTry, KindTryRecord, PartKind, Presentation } from '../kind'
 import {
   arithmeticItemFacts,
@@ -18,6 +24,7 @@ import {
   arithmeticTryStory,
   formatProblemExpression,
 } from './describe'
+import { type TryEntryPayload, tryEntryOf } from './entry'
 import { arithmeticPresentationOf, arithmeticPresentations } from './presentations'
 import { FLASH_ANZAN, flashAgainOf, isFlashPart } from './presentations/flash-anzan/presentation'
 import { flashAfterTry, flashPayloadOf } from './presentations/flash-anzan/server'
@@ -110,6 +117,16 @@ export function stretchPayloadOf(
   if (typeof digits !== 'number') return { kind: 'arithmetic' }
   const level = part?.size?.level
   return { kind: 'arithmetic', size: { level: typeof level === 'number' ? level : 1, digits } }
+}
+
+/**
+ * The pad's record of a try's digits (A51) as the row keeps it: the tab's
+ * `entry` when well formed, else nothing (never zeros: a row without it was
+ * not recorded). Never refuses the try.
+ */
+export function entryFieldOf(sent: TryPayload): TryEntryPayload {
+  const entry = tryEntryOf(sent.entry)
+  return entry ? { entry } : {}
 }
 
 export const arithmeticKind: PartKind<
@@ -248,13 +265,17 @@ export const arithmeticKind: PartKind<
       // pacing, K8) and a give-up on a try with no answer (A48), Listening's its level
       // and pacing from the part (K10);
       // a stretch slot's carries the part's size level and its width (number size N2),
-      // from the stored slot and part, never from what the tab sent
-      payload:
-        part && isFlashPart(part)
+      // from the stored slot and part, never from what the tab sent.
+      // Every one keeps the pad's record of the try's digits when the tab sent
+      // it well formed (A51): evidence only, read by nothing that judges
+      payload: {
+        ...(part && isFlashPart(part)
           ? flashPayloadOf(part, t.payload, slots[slotIndex], t.outcome)
           : part && isListeningPart(part)
             ? listeningPayloadOf(part, t.payload)
-            : stretchPayloadOf(part, slots[slotIndex]),
+            : stretchPayloadOf(part, slots[slotIndex])),
+        ...entryFieldOf(t.payload),
+      },
     }
   },
 }

@@ -1349,6 +1349,242 @@ describe('useInteractionPhase', () => {
   })
 
   // ===========================================================================
+  // The try's record of its digits (A51)
+  // ===========================================================================
+
+  describe("the try's record of its digits (A51)", () => {
+    // [15, 27]: running totals 15 and 42
+    type Hook = ReturnType<typeof useInteractionPhase>
+    const type = (result: { current: Hook }, digits: string) => {
+      for (const d of digits) {
+        act(() => {
+          result.current.handleDigit(d)
+        })
+      }
+    }
+    const backspace = (result: { current: Hook }) => {
+      act(() => {
+        result.current.handleBackspace()
+      })
+    }
+    /** Answer what is shown and move to the next attempt (a new slot or a retry round) */
+    const next = (result: { current: Hook }, slotIndex: number, epochNumber: number) => {
+      act(() => {
+        result.current.startSubmit()
+      })
+      act(() => {
+        result.current.completeSubmit('incorrect')
+      })
+      act(() => {
+        result.current.startTransition(twoDigitProblem, slotIndex, 0, epochNumber)
+      })
+      act(() => {
+        result.current.completeTransition()
+      })
+    }
+
+    it('starts empty on a new attempt', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(twoDigitProblem, 0, 0)
+      })
+      expect(result.current.attempt?.entry).toEqual({ refused: [], backspaces: 0 })
+    })
+
+    it('records a refused digit with what was typed before it, and a backspace apart', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(twoDigitProblem, 0, 0)
+      })
+      type(result, '9') // refused: nothing typed yet
+      type(result, '1')
+      type(result, '3') // refused after "1"
+      backspace(result) // erases the "1"
+      type(result, '4')
+      type(result, '2')
+
+      expect(result.current.attempt?.userAnswer).toBe('42')
+      expect(result.current.attempt?.entry).toEqual({
+        refused: [
+          { step: 0, after: '', digit: '9' },
+          { step: 0, after: '1', digit: '3' },
+        ],
+        backspaces: 1,
+      })
+      // The pad's own count, and its behaviour, are as they were
+      expect(result.current.attempt?.correctionCount).toBe(3)
+      expect(result.current.attempt?.manualSubmitRequired).toBe(true)
+    })
+
+    it('records nothing for a backspace on an empty answer', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(twoDigitProblem, 0, 0)
+      })
+      backspace(result)
+      expect(result.current.attempt?.entry).toEqual({ refused: [], backspaces: 0 })
+    })
+
+    it('starts empty again on the next attempt and on a retry round', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(twoDigitProblem, 0, 0)
+      })
+      type(result, '19')
+      backspace(result)
+      type(result, '4')
+      expect(result.current.attempt?.entry?.refused).toHaveLength(1)
+
+      next(result, 1, 0) // the next slot
+      expect(result.current.attempt?.slotIndex).toBe(1)
+      expect(result.current.attempt?.entry).toEqual({ refused: [], backspaces: 0 })
+
+      type(result, '7')
+      type(result, '4')
+      backspace(result)
+      next(result, 0, 1) // slot 0's retry round
+      expect(result.current.attempt?.epochNumber).toBe(1)
+      expect(result.current.attempt?.entry).toEqual({ refused: [], backspaces: 0 })
+    })
+
+    it('records a refusal in help mode after the cleared box', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(twoDigitProblem, 0, 0)
+      })
+      type(result, '1')
+      act(() => {
+        result.current.enterHelpMode(1)
+      })
+      type(result, '9')
+      // step: help is on term 1 (from the running total 15)
+      expect(result.current.attempt?.entry?.refused).toEqual([{ step: 1, after: '', digit: '9' }])
+    })
+
+    it('12 + 34: a 7 refused after the running total 12 says step 1, not a wrong first key', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(createTestProblem([12, 34]), 0, 0)
+      })
+      type(result, '12') // the running total 12, accepted: the box cleared
+      expect(result.current.attempt?.userAnswer).toBe('')
+      type(result, '7') // refused
+      type(result, '46')
+      expect(result.current.attempt?.userAnswer).toBe('46')
+      expect(result.current.attempt?.entry).toEqual({
+        refused: [{ step: 1, after: '', digit: '7' }],
+        backspaces: 0,
+      })
+    })
+
+    it('says step 0 for a refusal before any running total, and the position of a total jumped to', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      // [15, 27, 10]: running totals 15, 42, 52
+      act(() => {
+        result.current.loadProblem(createTestProblem([15, 27, 10]), 0, 0)
+      })
+      type(result, '9') // refused at the start
+      type(result, '42') // straight to the second running total: help on term 2
+      type(result, '9') // refused
+      expect(result.current.attempt?.entry?.refused).toEqual([
+        { step: 0, after: '', digit: '9' },
+        { step: 2, after: '', digit: '9' },
+      ])
+    })
+
+    it('says the term help is on, and the next running total once help’s target is reached', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(createTestProblem([15, 27, 10]), 0, 0)
+      })
+      act(() => {
+        result.current.enterHelpMode(1)
+      })
+      type(result, '9') // refused, help on term 1
+      act(() => {
+        result.current.enterHelpMode(1)
+      })
+      act(() => {
+        result.current.showHelpTarget('42') // help's target: the running total 42
+      })
+      act(() => {
+        result.current.clearAnswer()
+        result.current.exitHelpMode()
+      })
+      type(result, '9') // refused, after the running total 42
+      expect(result.current.attempt?.entry?.refused).toEqual([
+        { step: 1, after: '', digit: '9' },
+        { step: 2, after: '', digit: '9' },
+      ])
+    })
+
+    it('counts no erasure of help’s replayed target, only of digits typed with the keys', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(twoDigitProblem, 0, 0)
+      })
+      act(() => {
+        result.current.enterHelpMode(1)
+      })
+      act(() => {
+        result.current.showHelpTarget('42')
+      })
+      backspace(result) // the box held the target, not the kid's keys
+      act(() => {
+        result.current.setAnswer('1')
+      })
+      backspace(result) // set whole: still not the kid's
+      expect(result.current.attempt?.userAnswer).toBe('')
+      expect(result.current.attempt?.entry?.backspaces).toBe(0)
+      type(result, '4')
+      backspace(result) // the kid's own digit
+      expect(result.current.attempt?.entry?.backspaces).toBe(1)
+    })
+
+    it('Linear (scaffolding off) refuses nothing, so records no refusal', () => {
+      const { result } = renderHook(() => useInteractionPhase({ disableAbacusScaffolding: true }))
+      act(() => {
+        result.current.loadProblem(twoDigitProblem, 0, 0)
+      })
+      type(result, '93')
+      backspace(result)
+      expect(result.current.attempt?.userAnswer).toBe('9')
+      expect(result.current.attempt?.entry).toEqual({ refused: [], backspaces: 1 })
+    })
+
+    it('drops the record once the answer is set off the keys (the beads), for the rest of the try', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(twoDigitProblem, 0, 0)
+      })
+      type(result, '9')
+      act(() => {
+        result.current.setAnswerOffKeys('4')
+      })
+      expect(result.current.attempt?.userAnswer).toBe('4')
+      expect(result.current.attempt?.entry).toBeUndefined()
+      type(result, '9') // refused after "4", but there is no record to keep it in
+      backspace(result)
+      expect(result.current.attempt?.entry).toBeUndefined()
+
+      next(result, 1, 0)
+      expect(result.current.attempt?.entry).toEqual({ refused: [], backspaces: 0 })
+    })
+
+    it('keeps the record when the answer is set for help’s replay', () => {
+      const { result } = renderHook(() => useInteractionPhase())
+      act(() => {
+        result.current.loadProblem(twoDigitProblem, 0, 0)
+      })
+      type(result, '9')
+      act(() => {
+        result.current.setAnswer('15')
+      })
+      expect(result.current.attempt?.entry?.refused).toEqual([{ step: 0, after: '', digit: '9' }])
+    })
+  })
+
+  // ===========================================================================
   // Composition order (new in K5a-1)
   // ===========================================================================
 

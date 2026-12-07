@@ -477,7 +477,12 @@ export interface SlotResult {
   answer?: unknown
   /** What the try is evidence of; null = recorded, not counted (absent ≠ null) */
   evidence?: TryEvidence | null
-  /** The kind's snapshot beyond the shared fields; arithmetic's is `{ kind: 'arithmetic' }` (its snapshot is the top-level fields) */
+  /**
+   * The kind's snapshot beyond the shared fields; arithmetic's is `{ kind: 'arithmetic' }` (its snapshot is the top-level fields).
+   * An arithmetic try answered on the digit keys from A51 on also has `entry`
+   * (`TryEntry`, `lib/curriculum/parts/arithmetic/entry.ts`): the digits the
+   * pad refused and the erasures; absent = not recorded.
+   */
   payload?: TryPayload
 }
 
