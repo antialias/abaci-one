@@ -62,6 +62,12 @@ export interface FlashPayload extends TryPayload {
    * sends none.
    */
   dialsShown?: FlashDials
+  /**
+   * The kid gave up (A48): kept only on a try with no answer (a skip), so a
+   * give-up is always judged wrong. It is a miss for the dials, and its item
+   * is not asked again in the part's retry rounds
+   */
+  gaveUp?: true
 }
 
 /** The most taps on Watch again a stored try says; more are held to it (A43, as A38's) */
@@ -77,6 +83,21 @@ export function flashAgainOf(payload: unknown): number | undefined {
   return Number.isInteger(again) && (again as number) >= 1
     ? Math.min(again as number, MAX_FLASH_AGAIN)
     : undefined
+}
+
+/**
+ * Whether a recorded try is a Flash give-up (A48): a try with no answer
+ * whose stored payload says the kid gave up. The arithmetic cursor keeps its
+ * item out of the retry rounds (the answer showed)
+ */
+export function isFlashGiveUp(t: { outcome?: unknown; payload?: unknown }): boolean {
+  const payload = t.payload as { presentation?: unknown; gaveUp?: unknown } | null | undefined
+  return (
+    t.outcome !== undefined &&
+    t.outcome !== 'answered' &&
+    payload?.presentation === FLASH_ANZAN &&
+    payload.gaveUp === true
+  )
 }
 
 /** Whether a stored part (or a part-like value) is a Flash part */

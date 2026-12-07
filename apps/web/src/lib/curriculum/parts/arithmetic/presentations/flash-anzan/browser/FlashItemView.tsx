@@ -102,6 +102,7 @@ export function FlashItemView(props: ArithmeticItemViewProps) {
       }
       answerElement="flash-answer"
       again={{ onAgain: flash.watchAgain }}
+      giveUp={{ againUsed: again > 0 }}
       dataAttributes={{ flash: flash.step, again, dials: dialsAttribute }}
     />
   )

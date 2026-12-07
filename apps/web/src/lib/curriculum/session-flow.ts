@@ -517,8 +517,16 @@ function applyTryRecorded(
     (x) => x.partIndex === t.partIndex
   )
   const onCursor = !isDoOver || (t.partIndex === plan.currentPartIndex && current === 'practicing')
+  // The try with its stored record, as the kind reads it (A48: a try may
+  // say it keeps its item out of the retry rounds)
+  const record = {
+    ...t,
+    result: event.row,
+    outcome: event.row.outcome ?? 'answered',
+    payload: kind.payloadOf(event.row),
+  }
   const next = onCursor
-    ? kind.applyTry(content, state, partTries, t)
+    ? kind.applyTry(content, state, partTries, record)
     : kind.applyTryAside(content, state, partTries, t)
   const changed = next !== state
 
@@ -527,15 +535,7 @@ function applyTryRecorded(
 
   // A kind that chooses what comes next during the part (A47 Flash) answers
   // the part as it stands after this try, written in this same write
-  const after =
-    onCursor && kind.afterTry
-      ? kind.afterTry(part, next, partTries, {
-          ...t,
-          result: event.row,
-          outcome: event.row.outcome ?? 'answered',
-          payload: kind.payloadOf(event.row),
-        })
-      : null
+  const after = onCursor && kind.afterTry ? kind.afterTry(part, next, partTries, record) : null
 
   const patch: FlowPatch = {
     results: [...plan.results, event.row],

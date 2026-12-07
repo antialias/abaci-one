@@ -16,7 +16,7 @@
  */
 
 import { animated, useSpring } from '@react-spring/web'
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
@@ -33,6 +33,8 @@ import type { AttemptInput, FlashShown } from '../../../browser/useDigitEntry'
 import { PacedAnswerBox } from './AnswerBox'
 import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
+import { ShrugButton } from '@/components/practice/give-up/ShrugButton'
+import { useShrugMoments } from '@/components/practice/give-up/useShrugMoments'
 
 /** The widest total any level makes (7 two-digit terms) */
 const MAX_DIGITS = 4
@@ -66,6 +68,15 @@ export interface PacedItemViewProps extends ArithmeticItemViewProps {
    * Absent: no button (Listening)
    */
   again?: { onAgain: () => void }
+  /**
+   * Give up (Flash, A48): the shrugging button on the answer's right, shown
+   * and live as Watch again is. A tap records the try as given up (a skip,
+   * its payload saying `gaveUp`; the server judges it wrong) and shows the
+   * total calmly. With it, an empty ✓ plays the sequence again when Watch
+   * again was not used on the item (`againUsed`) and gives up after.
+   * Absent: no button, and an empty ✓ does nothing (Listening)
+   */
+  giveUp?: { againUsed: boolean }
 }
 
 function sameShown(a: FlashShown | undefined, b: FlashShown): boolean {
@@ -97,6 +108,8 @@ export function PacedItemView({
   answerElement,
   dataAttributes,
   again,
+  giveUp,
+  stalled,
 }: PacedItemViewProps) {
   const [phase, setPhase] = state
   const { resolvedTheme } = useTheme()
@@ -205,10 +218,56 @@ export function PacedItemView({
     [channel, capMs, plan.parts, presentation, level, pacing, observed]
   )
 
+  // Give up (A48): the try is recorded as a skip that says so, the total
+  // shown in the box; the shell paces the next item as a wrong answer's
+  const [gaveUpOf, setGaveUpOf] = useState<string | null>(null)
+  const giveUpNow = useCallback(() => {
+    if (!giveUp || phase.phase !== 'inputting') return
+    const at = phase.attempt
+    if (!at.flash?.done) return
+    const replayCount = at.flash.replays
+    setGaveUpOf(at.tryId)
+    void channel.skip(at, {
+      capMs,
+      reveal: () => setAnswer(() => String(at.problem.answer)),
+      resultOf: ({ timing, hiddenTimeExcludedMs }) => ({
+        ...answeredProblemIdentity(plan.parts, at),
+        problem: at.problem,
+        // As arithmetic's skip: the answer shown is recorded
+        studentAnswer: at.problem.answer,
+        // The screen's own check, for display; never sent (K4, A15)
+        isCorrect: false,
+        outcome: 'skipped' as const,
+        ...timing,
+        hiddenTimeExcludedMs,
+        skillsExercised: at.problem.skillsRequired,
+        usedOnScreenAbacus: false,
+        incorrectAttempts: 0,
+        hadHelp: true,
+        helpTrigger: 'manual' as const,
+        payload: {
+          kind: 'arithmetic',
+          presentation,
+          level,
+          pacing,
+          ...observed,
+          replays: replayCount,
+          gaveUp: true,
+        },
+      }),
+    })
+  }, [giveUp, phase, channel, capMs, setAnswer, plan.parts, presentation, level, pacing, observed])
+
   const handleSubmit = useCallback(() => {
     if (phase.phase !== 'inputting') return
+    // ✓ with nothing typed (A48): Watch again first, unless used; then give up
+    if (giveUp && phase.attempt.userAnswer.length === 0 && phase.attempt.flash?.done) {
+      if (!giveUp.againUsed && again) again.onAgain()
+      else giveUpNow()
+      return
+    }
     void submitAttempt(phase.attempt)
-  }, [phase, submitAttempt])
+  }, [phase, submitAttempt, giveUp, again, giveUpNow])
 
   // Debug: type a value and submit it, for automated tests (`?debug=1`)
   const debugSubmit = useCallback(
@@ -308,7 +367,9 @@ export function PacedItemView({
 
   if (hidden || !part || !attempt) return null
 
-  const settled = phase.phase === 'showingFeedback' ? phase.result : undefined
+  // A given-up item shows its total calmly: no wrong verdict, no feedback line
+  const gaveUp = gaveUpOf !== null && gaveUpOf === attempt.tryId
+  const settled = phase.phase === 'showingFeedback' && !gaveUp ? phase.result : undefined
   const showAnswer = feedback?.showAnswer ?? true
   const round = attempt.epochNumber ?? 0
   const inRetry = round > 0 && !redo?.isActive
@@ -321,6 +382,7 @@ export function PacedItemView({
       data-status={isPaused ? 'paused' : 'active'}
       data-phase={phase.phase}
       data-level={level}
+      data-gave-up={gaveUp ? 'true' : undefined}
       {...Object.fromEntries(
         Object.entries(dataAttributes ?? {}).map(([name, value]) => [`data-${name}`, value])
       )}
@@ -476,6 +538,17 @@ export function PacedItemView({
                       {takesAnswer && phase.phase === 'inputting' && (
                         <WatchAgainButton isDark={isDark} onClick={again.onAgain} />
                       )}
+                      {/* Give up (A48), mirrored on the answer's right; it
+                          stays, not live, through a given-up item's moments */}
+                      {giveUp && ((takesAnswer && phase.phase === 'inputting') || gaveUp) && (
+                        <GiveUpSlot
+                          isDark={isDark}
+                          itemKey={attempt.tryId}
+                          stalled={stalled ?? false}
+                          gaveUp={gaveUp}
+                          onGiveUp={giveUpNow}
+                        />
+                      )}
                     </div>
                   ) : (
                     <PacedAnswerBox
@@ -494,7 +567,7 @@ export function PacedItemView({
         </div>
 
         {/* The feedback, as arithmetic's: only for a wrong answer */}
-        {showFeedback && settled === 'incorrect' && (
+        {showFeedback && settled === 'incorrect' && !gaveUp && (
           <PracticeFeedback
             isCorrect={false}
             correctAnswer={attempt.problem.answer}
@@ -530,6 +603,41 @@ export function PacedItemView({
 
       {/* The shell's overlays: the pause modal, the round interlude */}
       {overlays}
+    </div>
+  )
+}
+
+/**
+ * The give-up button's place (A48): out of the row's flow on the answer's
+ * right, as Watch again on its left, far enough out that the hands, which
+ * reach past the body, never cover the answer
+ */
+function GiveUpSlot({
+  isDark,
+  itemKey,
+  stalled,
+  gaveUp,
+  onGiveUp,
+}: {
+  isDark: boolean
+  itemKey: string
+  stalled: boolean
+  gaveUp: boolean
+  onGiveUp: () => void
+}) {
+  const pose = useShrugMoments({ itemKey, stalled, gaveUp })
+  return (
+    <div
+      data-element="give-up-slot"
+      className={css({
+        position: 'absolute',
+        left: '100%',
+        top: '50%',
+        transform: 'translateY(-50%)',
+        marginLeft: '34px',
+      })}
+    >
+      <ShrugButton pose={pose} isDark={isDark} onClick={onGiveUp} disabled={gaveUp} />
     </div>
   )
 }

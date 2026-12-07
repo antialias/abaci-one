@@ -1464,6 +1464,7 @@ function KindSession({
         banner={banner}
         overlays={overlays}
         note={underNote}
+        stalled={focus.stalled}
         teacherControl={teacherControl}
         onTeacherControlHandled={onTeacherControlHandled}
         debug={debug}

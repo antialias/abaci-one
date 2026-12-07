@@ -193,3 +193,37 @@ describe('retryRoundsCursor over a non-arithmetic item', () => {
     )
   })
 })
+
+describe('requeues: a kind may keep a wrong try out of the rounds (A48)', () => {
+  const kept = retryRoundsCursor((c: Content) => c.words, {
+    requeues: (tr) => (tr.payload as { stay?: boolean } | undefined)?.stay !== true,
+  })
+
+  it('a wrong try whose record says so is not asked again; one that does not is', () => {
+    let s = kept.initialState(content)
+    s = kept.applyTry(content, s, [], { ...t('w0', false), payload: { stay: true } })
+    s = kept.applyTry(content, s, [], { ...t('w1', false), payload: {} })
+    s = kept.applyTry(content, s, [], t('w2', false))
+    const again: string[] = []
+    while (!kept.isDone(content, s)) {
+      const shown = kept.expectedItem(content, s)!
+      again.push(shown.itemId)
+      s = kept.applyTry(
+        content,
+        s,
+        [],
+        t(shown.itemId, true, { kind: 'retry', round: shown.round })
+      )
+    }
+    expect(again).toEqual(['w1', 'w2'])
+  })
+
+  it('without the option every wrong try is queued, as before', () => {
+    let s = cursor.initialState(content)
+    for (const w of content.words) {
+      s = cursor.applyTry(content, s, [], { ...t(w.itemId, false), payload: { stay: true } })
+    }
+    expect(cursor.expectedItem(content, s)?.itemId).toBe('w0')
+    expect(cursor.expectedItem(content, s)?.round).toBe(1)
+  })
+})

@@ -233,12 +233,13 @@ export const arithmeticKind: PartKind<
         ...(answered ? {} : { hadHelp: true, helpTrigger: 'manual' as const }),
       },
       // Flash's payload carries the answered slot's dials (A47; an old part's level and
-      // pacing, K8), Listening's its level and pacing from the part (K10);
+      // pacing, K8) and a give-up on a try with no answer (A48), Listening's its level
+      // and pacing from the part (K10);
       // a stretch slot's carries the part's size level and its width (number size N2),
       // from the stored slot and part, never from what the tab sent
       payload:
         part && isFlashPart(part)
-          ? flashPayloadOf(part, t.payload, slots[slotIndex])
+          ? flashPayloadOf(part, t.payload, slots[slotIndex], t.outcome)
           : part && isListeningPart(part)
             ? listeningPayloadOf(part, t.payload)
             : stretchPayloadOf(part, slots[slotIndex]),

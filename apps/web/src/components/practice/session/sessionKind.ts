@@ -182,6 +182,11 @@ export interface ItemViewProps<I, A extends TryClock, O, X extends EntryPhase<A>
    * its place (A25 (2)). Null when there is none.
    */
   note: ReactNode
+  /**
+   * The focus light's stall cue shows for the item on screen (A45 §5: at most
+   * once per problem); a view may answer it too (A48)
+   */
+  stalled?: boolean
   teacherControl?: ReceivedAbacusControl | null
   onTeacherControlHandled?: () => void
   debug: boolean
