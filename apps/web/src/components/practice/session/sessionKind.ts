@@ -299,6 +299,12 @@ export interface SessionKind<I, A extends TryClock, O, X extends EntryPhase<A>, 
    */
   slipOnTheWayOf?(result: SlotResult): string | null
   /**
+   * Whether a stored try is the kid giving up (A48), by the kind's own
+   * reading of its row: the grown-up's pages say "Gave up" for it, not "Used
+   * help" (A50 §2). Absent = the kind has no give-up.
+   */
+  gaveUpOf?(result: SlotResult): boolean
+  /**
    * The kind's own cards on the session summary, drawn above the list of all
    * problems: what one of its parts found or did, in the kind's words. One per
    * part that has something to say; none = no card. `kid.name` fills the

@@ -361,6 +361,24 @@ export function tryAnswerTextOf(row: Pick<SlotResult, 'payload' | 'studentAnswer
 }
 
 /**
+ * Whether the kid gave up on a stored try (A48), by its kind's reading of
+ * its row (`SessionKind.gaveUpOf`); false for a kind that has no give-up.
+ */
+export function tryGaveUpOf(row: SlotResult): boolean {
+  return browserKinds.get(tryKindIdOf(row))?.gaveUpOf?.(row) === true
+}
+
+/**
+ * The words a grown-up's page shows for a try with help or a give-up (A50
+ * §2): "Gave up" for a give-up, "Used help" for any other try with help
+ * (every other skip included), null for neither.
+ */
+export function tryHelpLabelOf(row: SlotResult): 'Gave up' | 'Used help' | null {
+  if (tryGaveUpOf(row)) return 'Gave up'
+  return row.hadHelp ? 'Used help' : null
+}
+
+/**
  * A grid cell's item (the all-problems grid, browse), drawn by its kind's
  * `ItemCard`; green / red by `isCorrect`. Nothing for a kind this image does
  * not know.

@@ -19,7 +19,7 @@ import type {
   SlotResult,
 } from '@/db/schema/session-plans'
 import type { PracticeLevel } from '@/db/schema/player-skill-mastery'
-import { tryAnswerTextOf } from '@/lib/curriculum/parts/browser-registry'
+import { tryAnswerTextOf, tryHelpLabelOf } from '@/lib/curriculum/parts/browser-registry'
 import { css } from '../../../styled-system/css'
 import type { AutoPauseStats } from './autoPauseCalculator'
 import { formatMs, getAutoPauseExplanation } from './autoPauseCalculator'
@@ -972,6 +972,7 @@ export function DetailedProblemCard({
   // Get budget constraints
   const maxBudget = slot.complexityBounds?.max ?? slot.constraints.maxComplexityBudgetPerTerm
   const minBudget = slot.complexityBounds?.min ?? slot.constraints.minComplexityBudgetPerTerm
+  const helpLabel = result ? tryHelpLabelOf(result) : null
 
   return (
     <div
@@ -1134,7 +1135,7 @@ export function DetailedProblemCard({
                 result.responseTimeMs > autoPauseStats.thresholdMs &&
                 ' (over threshold)'}
             </span>
-            {result.hadHelp && <span>Used help</span>}
+            {helpLabel && <span>{helpLabel}</span>}
           </div>
         )}
       </div>
