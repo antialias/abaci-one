@@ -1,6 +1,14 @@
 terraform {
   required_version = ">= 1.0"
 
+  # State is the Secret `tfstate-default-abaci-one` in the `abaci-one-tfstate`
+  # namespace, with the lock as a Lease beside it. Not in `abaci`: this root
+  # declares that namespace. Supply the kubeconfig via KUBE_CONFIG_PATH.
+  backend "kubernetes" {
+    secret_suffix = "abaci-one"
+    namespace     = "abaci-one-tfstate"
+  }
+
   required_providers {
     kubernetes = {
       source  = "hashicorp/kubernetes"

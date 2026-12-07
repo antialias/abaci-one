@@ -117,6 +117,19 @@ terraform plan        # Review changes
 terraform apply       # Apply changes
 ```
 
+### State
+
+Terraform state is not a local file. It is the Secret `tfstate-default-abaci-one`
+in the cluster's `abaci-one-tfstate` namespace (the kubernetes backend, in
+`versions.tf`), locked by a Lease beside it, so every machine sees one state and
+two runs cannot overlap. The backend reads its kubeconfig from `KUBE_CONFIG_PATH`;
+the providers read `var.kubeconfig_path`, which defaults to the same file:
+
+```bash
+export KUBE_CONFIG_PATH=~/.kube/k3s-config
+terraform init
+```
+
 ### Manual Pod Restart
 
 To force an immediate rollout without waiting for Argo CD:
