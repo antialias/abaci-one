@@ -41,6 +41,10 @@ import { sampleCandidatesFor } from './size/levels'
  * @param size - The part's number size (number size N2): its ordinary width
  *   and, when it stretches, its stretch slots, appended to the purposes of
  *   the other `n − nStretch` problems. Absent = today's part, 2-digit terms.
+ * @param askedForMove - A grown-up's asked-for move when this part leans on
+ *   it (A57; `weakSkills` is then that move alone): its focus and reinforce
+ *   slots carry it, so the per-term cap does not count its cost. Absent =
+ *   today's slots.
  */
 export async function buildSessionPartAsync(
   partNumber: number,
@@ -63,7 +67,8 @@ export async function buildSessionPartAsync(
   rawComfortLevel?: number,
   termCountScalingConfig?: TermCountScalingConfig,
   onProblemGenerated?: (current: number, total: number) => void,
-  size?: PartSizeRequest
+  size?: PartSizeRequest,
+  askedForMove?: string
 ): Promise<SessionPart> {
   // Get time allocation for this part (use normalized weight if provided)
   const partWeight = normalizedWeight ?? config.partTimeWeights[type]
@@ -104,41 +109,49 @@ export async function buildSessionPartAsync(
       ? addWeakSkillsToTargets(phaseConstraints, weakSkills)
       : phaseConstraints
 
+  // A leaning slot (A57) carries the asked-for move for the generator's cap
+  const leaning = (slot: ProblemSlot): ProblemSlot =>
+    askedForMove ? { ...slot, constraints: { ...slot.constraints, askedForMove } } : slot
+
   for (let i = 0; i < adjustedFocusCount; i++) {
     slots.push(
-      createSlot(
-        slots.length,
-        'focus',
-        focusConstraints,
-        type,
-        config,
-        costCalculator,
-        studentMaxSkillCost,
-        comfortLevel,
-        comfortFactors,
-        comfortAdjustment,
-        rawComfortLevel,
-        termCountScalingConfig,
-        digits
+      leaning(
+        createSlot(
+          slots.length,
+          'focus',
+          focusConstraints,
+          type,
+          config,
+          costCalculator,
+          studentMaxSkillCost,
+          comfortLevel,
+          comfortFactors,
+          comfortAdjustment,
+          rawComfortLevel,
+          termCountScalingConfig,
+          digits
+        )
       )
     )
   }
   for (let i = 0; i < reinforceCount; i++) {
     slots.push(
-      createSlot(
-        slots.length,
-        'reinforce',
-        focusConstraints,
-        type,
-        config,
-        costCalculator,
-        studentMaxSkillCost,
-        comfortLevel,
-        comfortFactors,
-        comfortAdjustment,
-        rawComfortLevel,
-        termCountScalingConfig,
-        digits
+      leaning(
+        createSlot(
+          slots.length,
+          'reinforce',
+          focusConstraints,
+          type,
+          config,
+          costCalculator,
+          studentMaxSkillCost,
+          comfortLevel,
+          comfortFactors,
+          comfortAdjustment,
+          rawComfortLevel,
+          termCountScalingConfig,
+          digits
+        )
       )
     )
   }
@@ -219,20 +232,22 @@ export async function buildSessionPartAsync(
 
   // A stretch slot that cannot be built becomes an ordinary focus slot
   const focusSlotAt = (index: number) =>
-    createSlot(
-      index,
-      'focus',
-      focusConstraints,
-      type,
-      config,
-      costCalculator,
-      studentMaxSkillCost,
-      comfortLevel,
-      comfortFactors,
-      comfortAdjustment,
-      rawComfortLevel,
-      termCountScalingConfig,
-      digits
+    leaning(
+      createSlot(
+        index,
+        'focus',
+        focusConstraints,
+        type,
+        config,
+        costCalculator,
+        studentMaxSkillCost,
+        comfortLevel,
+        comfortFactors,
+        comfortAdjustment,
+        rawComfortLevel,
+        termCountScalingConfig,
+        digits
+      )
     )
 
   // Generate problems with async yielding for Socket.IO broadcast flushing

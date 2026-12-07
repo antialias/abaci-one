@@ -806,7 +806,9 @@ function leansOn(spec: PlanSpec, ctx: ArithmeticContext, skillId: string): Focus
   const allowed = constraintsOf(ctx.session, presentation as SessionPartType).allowedSkills as
     | Record<string, Record<string, boolean> | undefined>
     | undefined
-  return allowed?.[category]?.[key] === true ? { leans: true } : { leans: false, reason: 'not-open' }
+  return allowed?.[category]?.[key] === true
+    ? { leans: true }
+    : { leans: false, reason: 'not-open' }
 }
 
 export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
@@ -917,10 +919,11 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
       // A grown-up's "Make it the focus" (A57): a part whose skills include
       // the move aims its focus and reinforce slots at it alone; a part
       // without it keeps the session's weak skills
-      const weakSkills =
+      const askedForMove =
         request.focusMove && leansOn(spec, ctx, request.focusMove).leans
-          ? [request.focusMove]
-          : session.weakSkills
+          ? request.focusMove
+          : undefined
+      const weakSkills = askedForMove ? [askedForMove] : session.weakSkills
 
       // Number size (N2): the part's width and its stretch slots, when the flag is on
       const sizePlan =
@@ -960,7 +963,8 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
               })
             }
           : undefined,
-        sizeRequest
+        sizeRequest,
+        askedForMove
       )
       const size = sizePlan ? partSizeOf(sizePlan, sizeRequest, rawPart.slots) : undefined
 

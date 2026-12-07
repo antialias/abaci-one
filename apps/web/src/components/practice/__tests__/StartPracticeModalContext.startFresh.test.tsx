@@ -119,19 +119,36 @@ const savedPreferences = {
 /** The plan on screen: the saved preferences' plan (no /offers here) */
 const planOnScreen = fallbackOffers(savedPreferences).plan
 
-/** A session built from `plan` at 10 minutes, with its plan trace (A28.9) */
-function sessionFrom(plan: PracticePlan | null): SessionPlan {
+/** A session built from `plan` at 10 minutes, with its plan trace (A28.9) and its focus request (A57) */
+function sessionFrom(plan: PracticePlan | null, focusId?: string): SessionPlan {
   return {
     id: 'existing-plan-id',
     targetDurationMinutes: 10,
-    summary: plan ? { composition: { version: 1, plan } } : {},
+    status: 'draft',
+    summary: plan
+      ? {
+          composition: {
+            version: 1,
+            plan,
+            ...(focusId && { focusRequest: { id: focusId, skillId: 'x', parts: [] } }),
+          },
+        }
+      : {},
   } as unknown as SessionPlan
 }
+
+/** A stored "Make it the focus" request, as the preferences GET returns it */
+const focusOf = (id: string) => ({
+  id,
+  skillId: 'fiveComplements.3=5-2',
+  requestedBy: 'u',
+  requestedAt: '2026-06-01T12:00:00.000Z',
+})
 
 const existingPlan = sessionFrom(planOnScreen)
 
 function createWrapper(
-  overrides: { existingPlan?: SessionPlan | null; startFresh?: boolean } = {}
+  overrides: { existingPlan?: SessionPlan | null; startFresh?: boolean; focusId?: string } = {}
 ) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -142,7 +159,11 @@ function createWrapper(
         sessionMode={defaultSessionMode}
         existingPlan={overrides.existingPlan ?? null}
         startFresh={overrides.startFresh ?? false}
-        savedPreferences={savedPreferences}
+        savedPreferences={
+          overrides.focusId
+            ? { ...savedPreferences, nextSessionFocus: focusOf(overrides.focusId) }
+            : savedPreferences
+        }
       >
         {children}
       </StartPracticeModalProvider>
@@ -277,4 +298,45 @@ describe('StartPracticeModalContext - Start Fresh', () => {
       expect(callOrder).toEqual(['abandon', 'generate'])
     })
   }
+
+  describe('the focus request the screen read (A57)', () => {
+    it('reuses a draft made with the same request', async () => {
+      const { result } = renderHook(() => useStartPracticeModal(), {
+        wrapper: createWrapper({ existingPlan: sessionFrom(planOnScreen, 'f1'), focusId: 'f1' }),
+      })
+      await act(async () => {
+        await result.current.handleStart()
+      })
+      expect(mockStartMutateAsync).toHaveBeenCalled()
+      expect(mockGenerateMutateAsync).not.toHaveBeenCalled()
+    })
+
+    for (const [name, draftFocus, screenFocus] of [
+      ['a draft made before the request', undefined, 'f1'],
+      ['a draft made with an older request', 'f0', 'f1'],
+      ['a draft made with a request since taken off', 'f1', undefined],
+    ] as const) {
+      it(`builds anew, abandoning ${name}`, async () => {
+        const callOrder: string[] = []
+        mockAbandonMutateAsync.mockImplementation(async () => {
+          callOrder.push('abandon')
+        })
+        mockGenerateMutateAsync.mockImplementation(async () => {
+          callOrder.push('generate')
+          return 'task-id'
+        })
+        const { result } = renderHook(() => useStartPracticeModal(), {
+          wrapper: createWrapper({
+            existingPlan: sessionFrom(planOnScreen, draftFocus),
+            focusId: screenFocus,
+          }),
+        })
+        await act(async () => {
+          await result.current.handleStart()
+        })
+        expect(mockApproveMutateAsync).not.toHaveBeenCalled()
+        expect(callOrder).toEqual(['abandon', 'generate'])
+      })
+    }
+  })
 })

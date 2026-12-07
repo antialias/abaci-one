@@ -26,7 +26,9 @@ import {
 } from '@/lib/curriculum/plan/preferences'
 import { getUserId } from '@/lib/viewer'
 
-type Authorized = { ok: true; playerId: string; userId: string } | { ok: false; error: NextResponse }
+type Authorized =
+  | { ok: true; playerId: string; userId: string }
+  | { ok: false; error: NextResponse }
 
 async function authorize(params: Promise<unknown> | undefined): Promise<Authorized> {
   const { playerId } = ((await params) ?? {}) as { playerId?: string }

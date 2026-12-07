@@ -175,16 +175,29 @@ export function joinWithAnd(names: readonly string[]): string {
 
 /**
  * Whether Start may reuse an earlier session plan nobody started (review D):
- * only one built from the plan on screen, at this length. A session with no
- * plan trace (from before K6a-1), or any difference, is built anew.
+ * only one built from the plan on screen, at this length, and with the
+ * "Make it the focus" request the screen read (A57). A session with no plan
+ * trace (from before K6a-1), or any difference, is built anew.
  */
 export function builtFromPlan(
   session: { targetDurationMinutes: number; summary?: unknown },
   plan: PracticePlan,
-  durationMinutes: number
+  durationMinutes: number,
+  focusId: string | null
 ): boolean {
   if (session.targetDurationMinutes !== durationMinutes) return false
   const trace = traceOf(session.summary as Parameters<typeof traceOf>[0])
   if (!trace) return false
+  if (!madeWithFocus(session, focusId)) return false
   return JSON.stringify(canonicalize(plan).plan) === JSON.stringify(trace.plan)
+}
+
+/**
+ * Whether a session plan was made with the focus request `focusId` (A57):
+ * its `focusRequest.id` equals it, both absent counting as equal. A draft
+ * made with another request, or none, ignores the one on screen.
+ */
+export function madeWithFocus(session: { summary?: unknown }, focusId: string | null): boolean {
+  const trace = traceOf(session.summary as Parameters<typeof traceOf>[0])
+  return (trace?.focusRequest?.id ?? null) === focusId
 }
