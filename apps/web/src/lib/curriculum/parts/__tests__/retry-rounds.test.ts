@@ -218,6 +218,23 @@ describe('requeues: a kind may keep a wrong try out of the rounds (A48)', () => 
     expect(again).toEqual(['w1', 'w2'])
   })
 
+  it('a wrong try kept out of the rounds has shown its answer: no do-over (A17, A48)', () => {
+    const stays = { ...t('w0', false), payload: { kind: 'words', stay: true } }
+    const plain = { ...t('w1', false), payload: { kind: 'words' } }
+    const tries = [stays, plain] as KindTry[]
+    expect(kept.answerShown(tries, 'w0')).toBe(true)
+    expect(kept.answerShown(tries, 'w1')).toBe(false)
+    let s = kept.initialState(content)
+    s = kept.applyTry(content, s, [], stays)
+    expect(kept.acceptsDoOver(content, s, tries, 'w0')).toBe(false)
+    expect(kept.whyNotDoOver(content, s, tries, 'w0')).toBe('divulged')
+    expect(kept.acceptsDoOver(content, s, tries, 'w1')).toBe(true)
+    // A right try is never kept out, whatever it says
+    expect(kept.answerShown([{ ...stays, isCorrect: true }] as KindTry[], 'w0')).toBe(false)
+    // Without the option, a first-round wrong shows nothing, as before
+    expect(cursor.answerShown(tries, 'w0')).toBe(false)
+  })
+
   it('without the option every wrong try is queued, as before', () => {
     let s = cursor.initialState(content)
     for (const w of content.words) {

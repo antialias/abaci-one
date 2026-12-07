@@ -222,6 +222,31 @@ describe('the next start reads it from the stored tries (A47 §4)', () => {
     expect(start.reason).toBe('gave-up')
   })
 
+  it('gave-up and unfinished arising together: gave-up wins today (the tie order)', () => {
+    // Both arise from the newest session at the same moment: a give-up in a
+    // run still finding. Today's order is the approved table's (TIE_ORDER in
+    // finding.ts): gave-up before unfinished. The owner is being asked
+    // whether to change it; to flip, move 'unfinished' before 'gave-up' in
+    // TIE_ORDER and change WHEN_BOTH here
+    const WHEN_BOTH = 'gave-up' as const
+    const run = findingRunOf('hand', HAND, BOUNDS)
+    expect(run.mode).toBe('finding')
+    const part = flashPart(run)
+    const history = flashHistoryOf([
+      {
+        id: 's1',
+        completedAt: new Date(AT),
+        parts: [part],
+        results: [recorded(part, 'skipped', SENT_GAVE_UP).row],
+      },
+    ])
+    expect(history[0]).toMatchObject({ gaveUp: true, run: { mode: 'finding' } })
+    const start = findingOf(history, null, BOUNDS, '2026-12-07T10:00:00.000Z')
+    expect(start.reason).toBe(WHEN_BOTH)
+    // The gave-up start: one step easier on each dial than where it stood
+    expect(start.run!.dials.numbers).toBeLessThan(HAND.numbers)
+  })
+
   it('a session without one does not', () => {
     const part = flashPart(findingRunOf('hand', HAND, BOUNDS))
     const right = {

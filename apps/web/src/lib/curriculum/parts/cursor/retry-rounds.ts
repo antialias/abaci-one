@@ -119,24 +119,31 @@ export interface RetryRoundsOptions<Item, Q extends QueuedRetry> {
  * first tries are round 0, and a first try is never counted, whatever round
  * a row names); with no retry rounds (`maxRounds` 0) the first pass is the
  * last round, so a wrong first try. Read from the tries alone: an item queued
- * for its last round has not been shown it yet (amendment A17).
+ * for its last round has not been shown it yet (amendment A17). A wrong
+ * try the kind keeps out of the rounds (`requeues` false) has shown its
+ * answer too, in any round (A48: a Flash give-up shows the total), so no
+ * do-over of it can earn credit. The tries are the recorded ones, carrying
+ * their outcome and payload, as `requeues` reads them.
  */
 export function answerShownWith(
-  maxRounds: number
+  maxRounds: number,
+  requeues: (t: KindTry & Partial<KindTryRecord>) => boolean = () => true
 ): (tries: readonly KindTry[], itemId: string) => boolean {
   return (tries, itemId) =>
     tries.some(
       (t) =>
         t.itemId === itemId &&
         !t.isCorrect &&
-        ((t.kind === 'retry' && t.round >= maxRounds) || (t.kind === 'first' && maxRounds === 0))
+        ((t.kind === 'retry' && t.round >= maxRounds) ||
+          (t.kind === 'first' && maxRounds === 0) ||
+          !requeues(t))
     )
 }
 
 /** The cursor half of `PartKind`, plus the moves a kind composing it may reuse. */
 export interface RetryRoundsCursor<Content, Item, Q extends QueuedRetry> {
   readonly maxRounds: number
-  /** `PartKind.answerShown`: `answerShownWith(maxRounds)` */
+  /** `PartKind.answerShown`: `answerShownWith(maxRounds, requeues)` */
   answerShown(tries: readonly KindTry[], itemId: string): boolean
   initialState(content: Content): RetryRoundsState<Q>
   expectedItem(content: Content, state: RetryRoundsState<Q>): RetryRoundItem<Item, Q> | null
@@ -321,7 +328,7 @@ export function retryRoundsCursor<
     return redeemAt(state, index)
   }
 
-  const divulged = answerShownWith(maxRounds)
+  const divulged = answerShownWith(maxRounds, requeues)
 
   function whyNotDoOver(
     content: Content,

@@ -258,16 +258,22 @@ export function PacedItemView({
     })
   }, [giveUp, phase, channel, capMs, setAnswer, plan.parts, presentation, level, pacing, observed])
 
-  const handleSubmit = useCallback(() => {
-    if (phase.phase !== 'inputting') return
-    // ✓ with nothing typed (A48): Watch again first, unless used; then give up
-    if (giveUp && phase.attempt.userAnswer.length === 0 && phase.attempt.flash?.done) {
-      if (!giveUp.againUsed && again) again.onAgain()
-      else giveUpNow()
-      return
-    }
-    void submitAttempt(phase.attempt)
-  }, [phase, submitAttempt, giveUp, again, giveUpNow])
+  // `held`: a key repeat (a held Enter), never a fresh press
+  const handleSubmit = useCallback(
+    (held?: boolean) => {
+      if (phase.phase !== 'inputting') return
+      // ✓ with nothing typed (A48): Watch again first, unless used; then give
+      // up. A held key's repeats do neither: only a fresh press acts
+      if (giveUp && phase.attempt.userAnswer.length === 0 && phase.attempt.flash?.done) {
+        if (held === true) return
+        if (!giveUp.againUsed && again) again.onAgain()
+        else giveUpNow()
+        return
+      }
+      void submitAttempt(phase.attempt)
+    },
+    [phase, submitAttempt, giveUp, again, giveUpNow]
+  )
 
   // Debug: type a value and submit it, for automated tests (`?debug=1`)
   const debugSubmit = useCallback(
@@ -293,7 +299,7 @@ export function PacedItemView({
           enabled: takesAnswer,
           onDigit: handleDigit,
           onBackspace: handleBackspace,
-          onSubmit: handleSubmit,
+          onSubmit: () => handleSubmit(),
           // The abacus face (A44): the beads are the answer's digits, live
           // once the sequence is done, as the keys are
           ...(attempt
@@ -319,7 +325,7 @@ export function PacedItemView({
         handleBackspace()
       } else if (e.key === 'Enter') {
         e.preventDefault()
-        handleSubmit()
+        handleSubmit(e.repeat)
       } else if (/^[0-9]$/.test(e.key)) {
         handleDigit(e.key)
       }

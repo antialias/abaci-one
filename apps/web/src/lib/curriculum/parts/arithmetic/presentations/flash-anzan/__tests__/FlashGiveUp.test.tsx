@@ -4,15 +4,19 @@
  * during it); a tap records the try as a skip whose payload says `gaveUp`,
  * the hands go up and then the character looks at the total, shown calmly
  * (no wrong verdict, no feedback line); ✓ with nothing typed plays Watch
- * again first, then gives up; with digits typed ✓ is a plain answer.
+ * again first, then gives up; with digits typed ✓ is a plain answer. A
+ * held Enter (key repeats) never plays Watch again nor gives up. During a
+ * do-over the button, as any skip there, cancels the do-over and records
+ * nothing.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionShell } from '@/components/practice/session/SessionShell'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
+import type { ActiveRedo } from '@/components/practice/session/types'
 import { UP_MS } from '@/components/practice/give-up/useShrugMoments'
-import type { SessionPlan } from '@/db/schema/session-plans'
+import type { SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import { tenProblemSession } from '@/test/fixtures/session-report'
 import { pressPadKey, renderWithAnswerPad } from '@/components/practice/input/__tests__/testPad'
 
@@ -76,23 +80,64 @@ type Sent = {
   payload?: Record<string, unknown>
 }
 
-function renderView() {
+/** The plan after a wrong answer to the first problem: the kid is on the second */
+function afterAWrongFirst(): { plan: SessionPlan; redo: ActiveRedo } {
+  const plan = flashPlan()
+  const slot = (plan.parts[0] as unknown as { slots: { slotId: string; problem: object }[] })
+    .slots[0]
+  const wrong = {
+    tryId: 'try-0',
+    partNumber: 1,
+    slotIndex: 0,
+    slotId: slot.slotId,
+    problem: slot.problem,
+    studentAnswer: 8,
+    isCorrect: false,
+    responseTimeMs: 3000,
+    timestamp: new Date('2026-12-06T10:00:00.000Z'),
+    kind: 'first',
+    round: 0,
+    practiceOnly: false,
+  } as unknown as SlotResult
+  return {
+    plan: { ...plan, results: [wrong], partStates: { '0': { slotIndex: 1 } } } as SessionPlan,
+    redo: {
+      isActive: true,
+      partIndex: 0,
+      itemId: slot.slotId,
+      linearIndex: 0,
+      originalResult: wrong,
+    },
+  }
+}
+
+function renderView(redoOf?: { plan: SessionPlan; redo: ActiveRedo }) {
   const onAnswer = vi.fn((_r: Sent) => new Promise<RecordReply | null>(() => {}))
+  const onRecordRedo = vi.fn(() => new Promise<RecordReply | null>(() => {}))
+  const onCancelRedo = vi.fn()
   const client = new QueryClient()
   renderWithAnswerPad(
     <QueryClientProvider client={client}>
       <SessionShell
-        plan={flashPlan()}
+        plan={redoOf?.plan ?? flashPlan()}
         student={student}
         onAnswer={onAnswer}
         onEndEarly={vi.fn()}
         covered={false}
         manualPauseRequest={false}
         onManualPauseHandled={() => {}}
+        {...(redoOf ? { redoState: redoOf.redo, onRecordRedo, onCancelRedo } : {})}
       />
     </QueryClientProvider>
   )
-  return { onAnswer }
+  return { onAnswer, onRecordRedo, onCancelRedo }
+}
+
+/** A physical Enter; `repeat` as a held key sends it */
+function enter(repeat: boolean) {
+  act(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true }))
+  })
 }
 
 const q = <E extends Element = Element>(sel: string) => document.querySelector<E>(sel)
@@ -206,6 +251,40 @@ describe('Flash: the give-up button (A48)', () => {
     pressPadKey('submit')
     expect(onAnswer).toHaveBeenCalledTimes(1)
     expect(onAnswer.mock.calls[0][0].payload).toMatchObject({ gaveUp: true })
+  })
+
+  it('a held Enter never plays Watch again nor gives up; a fresh press does', () => {
+    const { onAnswer } = renderView()
+    const again = () => q('[data-presentation="flash_anzan"]')?.getAttribute('data-again')
+    flashEnds()
+    enter(true)
+    expect(again()).not.toBe('1')
+    expect(flashStep()).toBe('done')
+    // A fresh press plays it again; the key held through the replay does nothing after it
+    enter(false)
+    expect(again()).toBe('1')
+    flashEnds()
+    enter(true)
+    enter(true)
+    expect(onAnswer).not.toHaveBeenCalled()
+    expect(giveUp()?.getAttribute('data-pose')).toBe('shrug')
+    // A fresh press gives up
+    enter(false)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0].payload).toMatchObject({ gaveUp: true })
+  })
+
+  it('during a do-over: the button cancels the do-over and records nothing (as any skip there)', () => {
+    const { onAnswer, onRecordRedo, onCancelRedo } = renderView(afterAWrongFirst())
+    flashEnds()
+    expect(q('[data-presentation="flash_anzan"]')).not.toBeNull()
+    expect(giveUp()).not.toBeNull()
+    act(() => {
+      fireEvent.click(giveUp()!)
+    })
+    expect(onCancelRedo).toHaveBeenCalledTimes(1)
+    expect(onAnswer).not.toHaveBeenCalled()
+    expect(onRecordRedo).not.toHaveBeenCalled()
   })
 
   it('with digits typed, ✓ is a plain answer', () => {
