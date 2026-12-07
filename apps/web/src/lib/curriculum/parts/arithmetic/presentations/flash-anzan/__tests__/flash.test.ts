@@ -181,6 +181,29 @@ describe('the standing (C44 = C41, A47 §3.6)', () => {
     })
   })
 
+  it('a session left unfinished is no evidence of the top, and a newer one below it takes the standing away (A49)', () => {
+    const topDials = { numbers: 7, perTermMs: 700, sums: 3 } as FlashDials
+    const top = sessionAt(AT, everydayAt(topDials))
+    const left = (dials: FlashDials): FlashHistorySession => ({
+      ...sessionAt(AT, everydayAt(dials)),
+      finished: false,
+    })
+    const mastered = {
+      state: 'looks-mastered',
+      detail: 'At the top level for three sessions in a row.',
+    }
+    // Two finished at the top and one left unfinished there: not three
+    expect(flashStanding(flashCtx([left(topDials), top, top]))).toEqual({ state: 'ready' })
+    // Three finished at the top, then one left at the top: still mastered
+    expect(flashStanding(flashCtx([left(topDials), top, top, top]))).toEqual(mastered)
+    // Three finished at the top, then one left a step below: the next start
+    // is below the top, so the screen must not also offer "mastered"
+    const below = left({ numbers: 7, perTermMs: 1000, sums: 3 } as FlashDials)
+    expect(flashStanding(flashCtx([below, top, top, top]))).toEqual({ state: 'ready' })
+    // An older unfinished one below the top does not: the newest is at the top
+    expect(flashStanding(flashCtx([top, below, top, top]))).toEqual(mastered)
+  })
+
   it("not yet with the frontier's sentence and progress", () => {
     const frontier = {
       rank: 0,

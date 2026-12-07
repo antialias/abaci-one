@@ -250,6 +250,27 @@ describe('a Flash session left unfinished still counts toward the next start (A4
     expect(start.run.dials).toEqual({ numbers: 2, perTermMs: 2000, sums: 1 })
   })
 
+  it('a switch-off after the last try, before the abandon, silences the unfinished finding', () => {
+    const OFF = '2026-12-05T18:00:00.000Z'
+    const start = findingOf(
+      flashHistoryOf([left('abandoned', { flash: stopped }, [{}, {}])]),
+      { finding: { on: false, at: OFF } },
+      BOUNDS,
+      NOW
+    )
+    expect(start.reason).toBeNull()
+    expect(start.offByHand).toBe(true)
+    expect(start.run.dials).toEqual(stopped.dials)
+  })
+
+  it('a try whose time does not parse never drops the session: the others time it', () => {
+    const row = left('abandoned', { flash: everyday }, [{}, {}, {}])
+    ;(row.results[2] as { timestamp: unknown }).timestamp = 'not a time'
+    expect(flashHistoryOf([row])).toEqual([
+      { at: LAST_TRY, finished: false, run: everyday, level: null, gaveUp: false },
+    ])
+  })
+
   it('the gap counts from the last try, not from the abandon', () => {
     // Left open a month: the next session made today abandons it
     const row = rowOf(

@@ -87,9 +87,9 @@ export function flashHistoryOf(rows: readonly FlashHistoryRow[]): FlashHistorySe
     if (finished) {
       at = isoOf(row.completedAt)
     } else {
-      const last = Math.max(...counted.map((t) => msOf(t.result.timestamp)))
-      if (Number.isNaN(last)) continue
-      at = new Date(last).toISOString()
+      const times = counted.map((t) => msOf(t.result.timestamp)).filter((ms) => !Number.isNaN(ms))
+      if (times.length === 0) continue
+      at = new Date(Math.max(...times)).toISOString()
     }
     const run = flashRunOf(row.parts[partIndex])
     const level = (counted[0].result.payload as { level?: unknown } | undefined)?.level

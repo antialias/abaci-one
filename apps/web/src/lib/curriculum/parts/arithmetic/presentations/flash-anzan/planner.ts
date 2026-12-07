@@ -122,9 +122,15 @@ export function flashStanding(flash: FlashContext | null): Standing {
   if (flash && flash.readySkillIds.size > 0) {
     // At the top of every dial three sessions running: Read the abacus's offer and words
     const top = topOf(flash.bounds)
-    // Finished sessions only: one left unfinished moves the start (A49), not this
+    // Finished sessions only are the evidence: one left unfinished proves
+    // little (A49). But a newer one that ended below the top takes the
+    // standing away, since the next start is read from it: the offer and the
+    // level on the same screen must not disagree
+    const newest = flash.sessions[0]
     const recent = flash.sessions.filter((s) => s.finished).slice(0, 3)
-    return recent.length === 3 && recent.every((s) => endedAtTop(s, top))
+    return recent.length === 3 &&
+      recent.every((s) => endedAtTop(s, top)) &&
+      (!newest || endedAtTop(newest, top))
       ? { state: 'looks-mastered', detail: HELD_TOP_DETAIL }
       : { state: 'ready' }
   }
