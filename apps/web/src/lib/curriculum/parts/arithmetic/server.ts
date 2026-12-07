@@ -41,6 +41,7 @@ import {
   expectedArithmeticItem,
   MAX_RETRY_EPOCHS,
 } from './state'
+import { arithmeticTryReadingOf } from './try-reading'
 
 /**
  * A do-over's effect without settling: a correct do-over of an item whose
@@ -294,4 +295,7 @@ export const arithmeticKind: PartKind<
       },
     }
   },
+
+  // The per-kid report's reading of a try (A53), in its own file
+  tryReadingOf: arithmeticTryReadingOf,
 }
