@@ -55,7 +55,9 @@ const STATE_WORDS: Readonly<Record<LineState, string>> = {
  * name yet".
  */
 export function moveName(skillId: string): string {
-  return moveCard(skillId)?.name ?? getSkillTutorialConfig(skillId)?.title ?? 'a move with no name yet'
+  return (
+    moveCard(skillId)?.name ?? getSkillTutorialConfig(skillId)?.title ?? 'a move with no name yet'
+  )
 }
 
 /**

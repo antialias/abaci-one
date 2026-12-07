@@ -7,7 +7,7 @@
  *
  * A card's sum needs exactly its move, by the app's own skill analysis, and
  * its values are the app's own instruction steps for that sum; the travelling
- * carry and borrow also need one easier move, as every such sum does
+ * carry and borrow also need one easier move by that analysis
  * (`__tests__/cards.test.ts` checks both).
  *
  * Pure data and the few helpers that write it; no picture (a page draws the
@@ -50,7 +50,9 @@ export function sumWords(start: number, term: number): string {
 }
 
 /** Each card's sum to try and the app's own step values for it (start first) */
-const SUMS: Readonly<Record<string, readonly [start: number, term: number, values: readonly number[]]>> = {
+const SUMS: Readonly<
+  Record<string, readonly [start: number, term: number, values: readonly number[]]>
+> = {
   'basic.directAddition': [2, 2, [2, 4]],
   'basic.heavenBead': [2, 5, [2, 7]],
   'basic.simpleCombinations': [1, 7, [1, 6, 8]],
@@ -277,9 +279,11 @@ export const MOVE_CARDS: Readonly<Record<string, MoveCard>> = Object.fromEntries
   )
 )
 
+const CARDS_BY_ID: ReadonlyMap<string, MoveCard> = new Map(Object.entries(MOVE_CARDS))
+
 /** A move's card, or null for a skill with none */
 export function moveCard(skillId: string): MoveCard | null {
-  return Object.hasOwn(MOVE_CARDS, skillId) ? MOVE_CARDS[skillId] : null
+  return CARDS_BY_ID.get(skillId) ?? null
 }
 
 /** The family a move's card is in, or null */

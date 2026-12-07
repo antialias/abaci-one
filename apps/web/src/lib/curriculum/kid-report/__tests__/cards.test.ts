@@ -13,7 +13,8 @@ import { focusWords, LINE_ADVICE, moveName } from '../words'
 
 const TRAVELLING = 'Carries and borrows that travel'
 
-const familyIndex = (skillId: string) => MOVE_FAMILIES.findIndex((f) => f.skillIds.includes(skillId))
+const familyIndex = (skillId: string) =>
+  MOVE_FAMILIES.findIndex((f) => f.skillIds.includes(skillId))
 
 /**
  * What is wrong with a card, by the app's own analysis: its sum must need its
@@ -36,10 +37,14 @@ function cardProblems(card: MoveCard): string[] {
     })
     if (harder.length > 0) problems.push(`${card.sum} also needs ${harder.join(', ')}`)
   }
-  const steps = generateUnifiedInstructionSequence(card.start, end).steps.map((s) => s.expectedValue)
+  const steps = generateUnifiedInstructionSequence(card.start, end).steps.map(
+    (s) => s.expectedValue
+  )
   const expected = [card.start, ...steps]
   if (JSON.stringify(card.values) !== JSON.stringify(expected)) {
-    problems.push(`${card.sum} steps ${JSON.stringify(expected)}, card ${JSON.stringify(card.values)}`)
+    problems.push(
+      `${card.sum} steps ${JSON.stringify(expected)}, card ${JSON.stringify(card.values)}`
+    )
   }
   if (card.captions.length !== card.values.length) problems.push(`${card.sum}: a caption per step`)
   if (card.values[card.values.length - 1] !== end) problems.push(`${card.sum}: ends at ${end}`)
