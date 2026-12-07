@@ -130,7 +130,9 @@ export function HelpAbacus({
     (newValue: number | bigint) => {
       const numValue = typeof newValue === 'bigint' ? Number(newValue) : newValue
       // Only trigger dismissal after animation completes
-      if (numValue === targetValue) {
+      // One exit at a time (A55): while one is pending, none is started
+      // (the first keeps main's moments; the beads cannot move once it fades)
+      if (numValue === targetValue && exitTimers.current.length === 0) {
         // Wait a moment to let user see the completed state, then start exit animation
         exitTimers.current.push(
           setTimeout(() => {
@@ -138,6 +140,7 @@ export function HelpAbacus({
             // After exit animation completes, notify parent
             exitTimers.current.push(
               setTimeout(() => {
+                exitTimers.current = []
                 onTargetReached?.()
               }, 300) // Match CSS transition duration
             )

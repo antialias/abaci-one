@@ -486,8 +486,9 @@ export interface UseDigitEntryReturn {
   showHelpTarget: (value: string, termIndex: number) => void
   /**
    * The beads met number `termIndex`'s target (A55): the number joins the
-   * try's `helpedTerms` at that moment, carried by the event, whatever help
-   * is on when the celebration's timers would have run. Draws nothing
+   * try's `helpedTerms` at that moment, carried by the event, if help is on
+   * that number in the state the update reads (otherwise nothing). Draws
+   * nothing
    */
   markHelped: (termIndex: number) => void
 }
@@ -873,7 +874,8 @@ export function useDigitEntry(
   const markHelped = useCallback(
     (termIndex: number) => {
       setPhase((prev) => {
-        if (prev.phase !== 'helpMode') return prev
+        // Only while help is on that number, read from the state itself
+        if (prev.phase !== 'helpMode' || prev.helpContext.termIndex !== termIndex) return prev
         const helpedTerms = withHelpedTerm(prev.attempt.helpedTerms, termIndex)
         if (helpedTerms.length === (prev.attempt.helpedTerms ?? []).length) return prev
         return {

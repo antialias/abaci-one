@@ -6,12 +6,13 @@
  * `HelpAbacus` (the submit tests mock the overlay, so they cannot see this).
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent } from '@testing-library/react'
+import { act, fireEvent, render } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pressPadKey, renderWithAnswerPad } from '@/components/practice/input/__tests__/testPad'
 import { memoryFace, memoryVisibility } from '@/components/practice/input/__tests__/testPad'
 import { SessionShell } from '@/components/practice/session/SessionShell'
+import { PracticeHelpOverlay } from '@/lib/curriculum/parts/arithmetic/browser/PracticeHelpOverlay'
 import type { RecordReply } from '@/components/practice/session/sessionKind'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { liveMidPartOneSession } from '@/test/fixtures/session-report'
@@ -351,5 +352,125 @@ describe('a help celebration belongs to its number (A55)', () => {
       hadHelp: true,
       payload: { helpedTerms: [1] },
     })
+  })
+
+  /** What the screen shows, sampled every 50 ms for `ms`, each change with its time */
+  async function timeline(phase: () => string | null | undefined, ms = 4000) {
+    const seen: string[] = []
+    let last = ''
+    for (let t = 0; t <= ms; t += 50) {
+      const abacus = document.querySelector('[data-component="help-abacus"]') ? 'abacus' : '-'
+      const now = `${phase()}|${term()}|${answerRow()}|${abacus}`
+      if (now !== last) seen.push(`${t}:${now}`)
+      last = now
+      await tick(50)
+    }
+    return seen
+  }
+
+  it('pin (same before and after the A55 review fix): the beads pass 8 and come back inside the delay, the first meeting keeps its moment', async () => {
+    const { onAnswer, phase } = renderItem([3, 5, 2])
+    await tick(0)
+    await meetFive()
+    await tick(200)
+    await tap(0, 'heaven') // 8 → 3
+    await tick(200)
+    await tap(0, 'heaven') // 3 → 8 again
+    // Times from 400 ms after the beads first met 8
+    expect(await timeline(phase)).toEqual([
+      '0:helpMode|1|=|abacus',
+      '400:helpMode|1|=8|abacus',
+      '1000:helpMode|undefined|=8|-',
+      '2300:inputting|undefined|=|-',
+    ])
+    pressPadKey('1')
+    pressPadKey('0')
+    await tick(100)
+    expect(sent(onAnswer)).toMatchObject({ hadHelp: true, payload: { helpedTerms: [1] } })
+  })
+
+  it('pin (same before and after the A55 review fix): the beads pass 8 and move off, the celebration still runs as on main', async () => {
+    const { onAnswer, phase } = renderItem([3, 5, 2])
+    await tick(0)
+    await meetFive()
+    await tick(200)
+    await tap(0, 'heaven') // 8 → 3, left there
+    // Times from 200 ms after the beads met 8
+    expect(await timeline(phase)).toEqual([
+      '0:helpMode|1|=|abacus',
+      '600:helpMode|1|=8|abacus',
+      '1200:helpMode|undefined|=8|-',
+      '2500:inputting|undefined|=|-',
+    ])
+    pressPadKey('1')
+    pressPadKey('0')
+    await tick(100)
+    expect(sent(onAnswer)).toMatchObject({ hadHelp: true, payload: { helpedTerms: [1] } })
+  })
+
+  it('review: "+ 5" met, help re-entered on "+ 5" by a key, then moved to "+ 2": no "+ 5" timer closes "+ 2"', async () => {
+    const { onAnswer, phase } = renderItem([3, 5, 2])
+    await tick(0)
+    await meetFive()
+    await tick(100)
+    typeKey('3') // the same number again: help re-entered on "+ 5"
+    await tick(50)
+    expect(term()).toBe('1')
+    typeKey('8') // help moves to "+ 2"
+    await tick(50)
+    expect(term()).toBe('2')
+    for (let ms = 0; ms < 4000; ms += 100) {
+      await tick(100)
+      expect(phase()).toBe('helpMode')
+      expect(term()).toBe('2')
+      expect(answerRow()).toBe('=')
+    }
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'Escape' })
+    })
+    await tick(100)
+    pressPadKey('1')
+    pressPadKey('0')
+    await tick(100)
+    expect(sent(onAnswer)).toMatchObject({
+      studentAnswer: 10,
+      hadHelp: true,
+      payload: { helpedTerms: [1] },
+    })
+  })
+})
+
+describe('the help overlay names its number (A55 review)', () => {
+  // 5 - 5 + 5 + 2: number 0 (0 → 5) and number 2 (0 → 5) have the same start
+  // and target. Help on number 0 opens only through the offered-help button,
+  // so this is drawn at the overlay, as ItemView draws it
+  it('help moved from number 0 to number 2 (both 0 → 5) inside the delay: number 2 is fresh, nothing recorded or celebrated for it', async () => {
+    const met = { 0: vi.fn(), 2: vi.fn() }
+    const reached = { 0: vi.fn(), 2: vi.fn() }
+    const draw = (k: 0 | 2) => (
+      <PracticeHelpOverlay
+        currentValue={0}
+        targetValue={5}
+        columns={1}
+        termIndex={k}
+        onTargetMet={met[k]}
+        onTargetReached={reached[k]}
+        debugTiming={false}
+      />
+    )
+    const page = render(draw(0))
+    await tick(100)
+    await tap(0, 'heaven')
+    expect(helpBeads()).toBe(5)
+    expect(met[0]).toHaveBeenCalled()
+    await tick(100)
+    page.rerender(draw(2))
+    await tick(50)
+    expect(helpBeads()).toBe(0)
+    await tick(3000)
+    expect(met[2]).not.toHaveBeenCalled()
+    expect(reached[2]).not.toHaveBeenCalled()
+    expect(reached[0]).not.toHaveBeenCalled()
+    page.unmount()
   })
 })
