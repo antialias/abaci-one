@@ -47,11 +47,18 @@ function revealTimesOf(value: unknown): number[] | undefined {
  * from its slot; an older bundle sends none) are kept when well formed. A
  * give-up (`gaveUp`, A48) is kept only on a try with no answer (`outcome`
  * not `answered`), which the server judges wrong whatever the screen says.
+ * `finding` (A52) is the server's own: whether the dials the slot showed
+ * were set while the run was finding the level (`slot.flashFinding`, set
+ * wherever a slot's dials are), so a retry or do-over tells of the settings
+ * it shows, whenever it comes. A slot from before A52 has no stamp: then the
+ * part's run, as stored when the try comes in (before the try moves it); a
+ * part without a run (from before A47) never finds it. Whatever the screen
+ * sends for it is ignored.
  */
 export function flashPayloadOf(
   part: object,
   sent: TryPayload,
-  slot?: Pick<ProblemSlot, 'flash'>,
+  slot?: Pick<ProblemSlot, 'flash' | 'flashFinding'>,
   outcome: TryOutcome = 'answered'
 ): FlashPayload {
   const dials = flashSlotDialsOf(slot)
@@ -66,6 +73,10 @@ export function flashPayloadOf(
   return {
     kind: 'arithmetic',
     presentation: 'flash_anzan',
+    finding:
+      typeof slot?.flashFinding === 'boolean'
+        ? slot.flashFinding
+        : flashRunOf(part)?.mode === 'finding',
     ...(dials ? { flash: dials, pacing: { perTermMs: dials.perTermMs } } : { level, pacing }),
     ...(termsRevealedAtMs ? { termsRevealedAtMs } : {}),
     ...(replays !== undefined ? { replays } : {}),
@@ -95,7 +106,9 @@ function isoOf(value: unknown): string {
  * fallback chain, and the run settles on the dials it was made at
  * (`flashSlotOf`); when even the easiest fails the slot keeps its problem
  * (the part stays playable), the run takes its dials, and the failure is
- * logged.
+ * logged. The slot's `flashFinding` (A52) says whether its dials were set
+ * while finding: written with a made problem, and again when the run asks
+ * for the dials the slot has; a slot that could not be made keeps its own.
  */
 export function flashAfterTry(
   part: SessionPart,
@@ -135,13 +148,28 @@ export function flashAfterTry(
     )
     next = settled.run
     const { made } = settled
+    // A52: the slot says whether its dials were set while finding the level
+    const flashFinding = next.mode === 'finding'
     if (made) {
       slots = slots.map((s, i) =>
         i === index
-          ? { ...s, problem: made.problem, constraints: made.constraints, flash: made.dials }
+          ? {
+              ...s,
+              problem: made.problem,
+              constraints: made.constraints,
+              flash: made.dials,
+              flashFinding,
+            }
           : s
       )
-    } else if (settled.failed) {
+    } else if (!settled.failed) {
+      // Kept: the run, moved on, asks for the dials the slot has. A slot
+      // from before A52 has no stamp and reads the run, which says the same
+      if (slot.flashFinding !== undefined && slot.flashFinding !== flashFinding) {
+        slots = slots.map((s, i) => (i === index ? { ...s, flashFinding } : s))
+      }
+    } else {
+      // The slot keeps the dials it was given, and its stamp with them
       console.error('[flashAfterTry] no problem at the dials nor any easier; the slot stays', {
         slotId: slot.slotId,
         dials: stepped.dials,

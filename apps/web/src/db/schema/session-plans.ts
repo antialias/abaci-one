@@ -118,6 +118,14 @@ export interface ProblemSlot {
    * slot's problem anew after a try; absent on any other slot.
    */
   flash?: { numbers: number; perTermMs: number; sums: number }
+  /**
+   * A Flash slot's dials were set while the run was finding the kid's level
+   * (A52): written beside `flash` wherever those are set (the part's build,
+   * and the server's remake after a try), and set again when the run, moved
+   * on, asks for the dials the slot already has. A try's stored `finding`
+   * reads it; absent on a slot from before A52 and on any other slot.
+   */
+  flashFinding?: boolean
 }
 
 export interface ProblemConstraints {

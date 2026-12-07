@@ -237,6 +237,8 @@ test.describe('Number size in a session (N9.3)', () => {
           kind: 'arithmetic',
           size: { level: 1, digits: 3 },
           entry: { refused: [], backspaces: 0 },
+          // and no help used (A52)
+          helpedTerms: [],
         })
       } else {
         expect(t.payload?.size).toBeUndefined()
