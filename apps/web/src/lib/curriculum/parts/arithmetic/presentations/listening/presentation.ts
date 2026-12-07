@@ -10,6 +10,7 @@
 
 import type { SessionPart, TryPayload } from '@/db/schema/session-plans'
 import type { Presentation } from '../../../kind'
+import type { TryEntryPayload } from '../../entry'
 import { type PacedSettings, pacedLevelOf, parsePacedSettings } from '../paced/settings'
 import { LISTENING_STEPS, listeningLevel } from './levels'
 
@@ -32,7 +33,7 @@ export type ListeningPart = SessionPart & {
 export type Spoke = 'clips' | 'browser'
 
 /** A Listening try's payload, built by the server from its part (`snapshotOf`) */
-export interface ListeningPayload extends TryPayload {
+export interface ListeningPayload extends TryPayload, TryEntryPayload {
   kind: 'arithmetic'
   presentation: typeof LISTENING
   level: number

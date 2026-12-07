@@ -310,4 +310,29 @@ describe('Flash: the give-up button (A48)', () => {
     expect(sent.outcome).toBeUndefined()
     expect(sent.payload?.gaveUp).toBeUndefined()
   })
+
+  it('the try carries its record of its digits (A51): erasures counted, nothing refused', () => {
+    const { onAnswer } = renderView()
+    flashEnds()
+    pressPadKey('backspace') // nothing to erase: not counted
+    pressPadKey('8')
+    pressPadKey('backspace')
+    pressPadKey('9')
+    pressPadKey('submit')
+    expect(onAnswer.mock.calls[0][0].payload?.entry).toEqual({ refused: [], backspaces: 1 })
+  })
+
+  it('a give-up carries the record of what was typed and erased before it (A51)', () => {
+    const { onAnswer } = renderView()
+    flashEnds()
+    pressPadKey('8')
+    pressPadKey('backspace')
+    act(() => {
+      fireEvent.click(giveUp()!)
+    })
+    expect(onAnswer.mock.calls[0][0].payload).toMatchObject({
+      gaveUp: true,
+      entry: { refused: [], backspaces: 1 },
+    })
+  })
 })

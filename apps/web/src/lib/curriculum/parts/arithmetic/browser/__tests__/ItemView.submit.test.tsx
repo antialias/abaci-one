@@ -195,6 +195,50 @@ describe('arithmetic ✓ on the answer pad', () => {
   })
 })
 
+describe('the try’s record of its digits on the wire (A51)', () => {
+  it('a refused digit, then the answer: the try carries the refusal', async () => {
+    // 13 + 6: running totals 13 and 19, so a leading 5 is refused
+    const { onAnswer } = renderItem()
+    await tick(0)
+    pressPadKey('5')
+    pressPadKey('1')
+    pressPadKey('9')
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({
+      studentAnswer: 19,
+      payload: {
+        kind: 'arithmetic',
+        entry: { refused: [{ after: '', digit: '5' }], backspaces: 0 },
+      },
+    })
+  })
+
+  it('a clean answer carries an empty record (present means recorded)', async () => {
+    const { onAnswer } = renderItem()
+    await tick(0)
+    pressPadKey('1')
+    pressPadKey('9')
+    await tick(100)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({
+      payload: { entry: { refused: [], backspaces: 0 } },
+    })
+  })
+
+  it('an answer set on the beads carries none, even after a refused key', async () => {
+    const { onAnswer } = renderItem(undefined, { face: 'abacus' })
+    await tick(0)
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: '5', bubbles: true }))
+    })
+    moveBeads(19)
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    const sent = onAnswer.mock.calls[0][0] as { payload?: Record<string, unknown> }
+    expect(sent.payload?.entry).toBeUndefined()
+  })
+})
+
 describe('arithmetic on the pad’s abacus face (A44)', () => {
   it('an abacus part offers the face; beads at the right answer send it at once', async () => {
     const { onAnswer } = renderItem(undefined, { face: 'abacus' })

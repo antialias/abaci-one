@@ -148,6 +148,60 @@ for (const device of [
   })
 }
 
+test.describe("The try's record of its digits (A51)", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  test('a digit the pad refuses, then the right answer: the stored try keeps the refusal', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(90_000)
+    // 12 + 34: running totals 12 and 46, so after a 4 a 7 is refused
+    const created = await page.request.post(
+      '/api/debug/practice-session?kind=arithmetic&presentation=abacus',
+      {
+        data: { preset: 'minimal', breaks: false, overrideProblemTerms: TERMS },
+      }
+    )
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const body = await created.json()
+    const playerId = String(body.playerId)
+    try {
+      await page.goto(body.redirectUrl)
+      const notice = page.locator('[data-component="abacus-notice-screen"]')
+      const session = page.locator('[data-component="active-session"]')
+      await expect(notice.or(session).first()).toBeVisible({ timeout: 20_000 })
+      if (await notice.isVisible())
+        await page.locator('[data-action="continue-abacus-notice"]').click()
+      await expect(pad(page)).toHaveAttribute('data-enabled', 'true', { timeout: 20_000 })
+      await expect(pad(page)).toHaveAttribute('data-face', 'keys')
+
+      const key = (k: string) => pad(page).locator(`[data-key="${k}"]`).tap()
+      await key('4')
+      await expect.poll(() => typed(page)).toBe('4')
+      await key('7')
+      // Refused: nothing typed
+      await expect.poll(() => typed(page)).toBe('4')
+      await key('6')
+      // 46 is the answer: sent at once
+      await expect
+        .poll(async () => (await getPlan(request, playerId, body.sessionId)).results.length, {
+          timeout: 15_000,
+        })
+        .toBe(1)
+      const [stored] = (await getPlan(request, playerId, body.sessionId)).results
+      expect(stored.isCorrect).toBe(true)
+      expect(stored.studentAnswer).toBe(46)
+      expect(stored.payload?.entry).toEqual({
+        refused: [{ after: '4', digit: '7' }],
+        backspaces: 0,
+      })
+    } finally {
+      await request.delete(`/api/players/${playerId}`).catch(() => {})
+    }
+  })
+})
+
 /** The number the pad's beads show, read off the beads themselves */
 const beadsValue = (page: Page) =>
   pad(page)
@@ -224,7 +278,12 @@ async function getPlan(request: APIRequestContext, playerId: string, planId: str
         items: { itemId: string; run: number; from: number; count: number }[]
       }
     }[]
-    results: { partNumber: number; isCorrect: boolean; studentAnswer: number }[]
+    results: {
+      partNumber: number
+      isCorrect: boolean
+      studentAnswer: number
+      payload?: { kind: string; entry?: unknown }
+    }[]
   }
 }
 

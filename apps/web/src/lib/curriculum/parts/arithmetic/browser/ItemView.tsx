@@ -22,18 +22,20 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from 'react-dom'
 import { DecompositionProvider } from '@/components/decomposition'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
+import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
 import {
   AnswerPadSlot,
   typedAbacus,
   useAnswerPad,
   useAnswerPadFace,
 } from '@/components/practice/input/answerPadBinding'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import type { ItemViewProps } from '@/components/practice/session/sessionKind'
 import type { PauseInfo } from '@/components/practice/session/types'
 import { useMyAbacus } from '@/contexts/MyAbacusContext'
 import { useTheme } from '@/contexts/ThemeContext'
-import type { ProblemSlot, SessionPart, SessionPlan } from '@/db/schema/session-plans'
+import type { ProblemSlot, SessionPart, SessionPlan, TryPayload } from '@/db/schema/session-plans'
 import { useSetRemoteCameraSession } from '@/hooks/useSessionPlan'
 import { css } from '../../../../../../styled-system/css'
 import { arithmeticPresentationOf } from '../presentations'
@@ -57,8 +59,6 @@ import {
 } from './useDigitEntry'
 import { useProgressiveAssistance } from './useProgressiveAssistance'
 import { VerticalProblem, verticalFitMinBoxPx, verticalProblemRows } from './VerticalProblem'
-import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
-import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
 
 /** Arithmetic's item view props: the shell's, over arithmetic's try types. */
 export type ArithmeticItemViewProps = ItemViewProps<
@@ -83,6 +83,15 @@ export function answeredProblemIdentity(parts: SessionPlan['parts'], attempt: At
     slotIndex: attempt.slotIndex,
     epochNumber: attempt.epochNumber ?? 0,
   }
+}
+
+/**
+ * The try's payload with the pad's record of its digits (A51), sent on every
+ * try answered through the digit keys, empty too (present means recorded);
+ * none once the answer was set off the keys (the beads)
+ */
+export function entryPayloadOf(attempt: AttemptInput): { payload?: TryPayload } {
+  return attempt.entry ? { payload: { kind: 'arithmetic', entry: attempt.entry } } : {}
 }
 
 /** How each presentation draws its problem. */
@@ -251,6 +260,7 @@ export function ArithmeticItemView({
     exitHelpMode,
     clearAnswer,
     setAnswer,
+    setAnswerOffKeys,
   } = useDigitEntry(state, { disableAbacusScaffolding: isLinearActive })
 
   const {
@@ -356,7 +366,8 @@ export function ArithmeticItemView({
     switch (teacherControl.type) {
       case 'set-value':
         // Teacher sets the answer; the pad's abacus face shows it on its beads
-        setAnswer(String(teacherControl.value))
+        // (off the digit keys: the try's record of its digits goes, A51)
+        setAnswerOffKeys(String(teacherControl.value))
         break
       case 'show-abacus':
         // The pad's abacus face, in the keys' place (A44)
@@ -369,7 +380,14 @@ export function ArithmeticItemView({
 
     // Clear the control after handling
     onTeacherControlHandled?.()
-  }, [teacherControl, phase.phase, attempt, setAnswer, choosePadFace, onTeacherControlHandled])
+  }, [
+    teacherControl,
+    phase.phase,
+    attempt,
+    setAnswerOffKeys,
+    choosePadFace,
+    onTeacherControlHandled,
+  ])
 
   // Track which help elements have been individually dismissed
   // These reset when entering a new help session (helpContext changes)
@@ -684,6 +702,7 @@ export function ArithmeticItemView({
         usedOnScreenAbacus: inHelpMode,
         incorrectAttempts: assistance.machineState.context.wrongAttemptCount,
         hadHelp: inHelpMode || assistance.machineState.context.helpedTermIndices.size > 0,
+        ...entryPayloadOf(attemptData),
       }),
     })
   }, [
@@ -802,6 +821,7 @@ export function ArithmeticItemView({
         incorrectAttempts: assistance.machineState.context.wrongAttemptCount,
         hadHelp: true,
         helpTrigger: 'manual' as const,
+        ...entryPayloadOf(attempt),
       }),
     })
   }, [
@@ -868,9 +888,11 @@ export function ArithmeticItemView({
           ...(helpInPad ? { slot: { kind: 'help' as const, onClose: dismissHelpAbacus } } : {}),
           ...(offersAbacus && attempt
             ? {
+                // A bead answer is set whole, never refused: the try's
+                // record of its digits goes (A51), and none is sent
                 abacus: typedAbacus(
                   attempt.userAnswer,
-                  setAnswer,
+                  setAnswerOffKeys,
                   calculateAbacusColumns(attempt.problem.terms)
                 ),
               }

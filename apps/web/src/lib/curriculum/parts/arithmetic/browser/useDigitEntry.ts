@@ -28,6 +28,7 @@ import {
   type TryResult,
 } from '@/components/practice/session/useTryLifecycle'
 import type { GeneratedProblem } from '@/db/schema/session-plans'
+import { emptyTryEntry, type TryEntry } from '../entry'
 
 // =============================================================================
 // Types
@@ -69,6 +70,15 @@ export interface AttemptInput extends TryClock {
   manualSubmitRequired: boolean
   /** Rejected digit to show as red X (null = no rejection) */
   rejectedDigit: string | null
+  /**
+   * The pad's record of this try's digits (A51): each digit refused, with
+   * what was typed before it, and the erasures, apart (`correctionCount`
+   * mixes them and drives the pad; this only records). Empty on each new
+   * attempt and retry round; absent once the answer is set off the digit
+   * keys (the pad's abacus face, a teacher's set value), and then not sent:
+   * absent means not recorded
+   */
+  entry?: TryEntry
   /** A paced card's (Flash K8, Listening K10): absent on every other presentation */
   flash?: FlashShown
 }
@@ -197,6 +207,7 @@ export function createAttemptInput(
     correctionCount: 0,
     manualSubmitRequired: false,
     rejectedDigit: null,
+    entry: emptyTryEntry(),
   }
 }
 
@@ -413,6 +424,12 @@ export interface UseDigitEntryReturn {
   clearAnswer: () => void
   /** Set the answer to a specific value (used when showing target reached value) */
   setAnswer: (value: string) => void
+  /**
+   * Set the answer off the digit keys (the pad's abacus face, a teacher's set
+   * value): as `setAnswer`, and the try's record of its digits (A51) is
+   * dropped, since the answer no longer came through them
+   */
+  setAnswerOffKeys: (value: string) => void
 }
 
 /**
@@ -650,6 +667,15 @@ export function useDigitEntry(
             rejectedDigit: digit,
             correctionCount: newCorrectionCount,
             manualSubmitRequired: attempt.manualSubmitRequired || nowRequiresManualSubmit,
+            // A51: the refusal, after what was typed (help's cleared box: '')
+            ...(attempt.entry
+              ? {
+                  entry: {
+                    ...attempt.entry,
+                    refused: [...attempt.entry.refused, { after: attempt.userAnswer, digit }],
+                  },
+                }
+              : {}),
           }
 
           // Keep the same phase type but update attempt
@@ -703,6 +729,10 @@ export function useDigitEntry(
         userAnswer: attempt.userAnswer.slice(0, -1),
         correctionCount: newCorrectionCount,
         manualSubmitRequired: attempt.manualSubmitRequired || nowRequiresManualSubmit,
+        // A51: an erasure, counted apart from the refusals
+        ...(attempt.entry
+          ? { entry: { ...attempt.entry, backspaces: attempt.entry.backspaces + 1 } }
+          : {}),
       }
 
       // After backspace, always return to inputting phase (no longer ambiguous)
@@ -781,6 +811,25 @@ export function useDigitEntry(
     [setPhase]
   )
 
+  const setAnswerOffKeys = useCallback(
+    (value: string) => {
+      setPhase((prev) => {
+        if (prev.phase !== 'helpMode' && prev.phase !== 'inputting') return prev
+        const { entry: _dropped, ...rest } = prev.attempt
+        const updatedAttempt = { ...rest, userAnswer: value }
+        if (prev.phase === 'helpMode') {
+          return {
+            phase: 'helpMode',
+            attempt: updatedAttempt,
+            helpContext: prev.helpContext,
+          }
+        }
+        return { phase: 'inputting', attempt: updatedAttempt }
+      })
+    },
+    [setPhase]
+  )
+
   return {
     helpContext,
     showHelpOverlay,
@@ -796,5 +845,6 @@ export function useDigitEntry(
     exitHelpMode,
     clearAnswer,
     setAnswer,
+    setAnswerOffKeys,
   }
 }

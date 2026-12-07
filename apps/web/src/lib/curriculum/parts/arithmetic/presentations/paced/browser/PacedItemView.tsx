@@ -20,21 +20,21 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { flushSync } from 'react-dom'
 import { calculateAutoPauseInfo } from '@/components/practice/autoPauseCalculator'
 import { DebugOverlay } from '@/components/practice/DebugOverlay'
+import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
+import { ShrugButton } from '@/components/practice/give-up/ShrugButton'
+import { useShrugMoments } from '@/components/practice/give-up/useShrugMoments'
 import {
   abacusColumnsOf,
   typedAbacus,
   useAnswerPad,
 } from '@/components/practice/input/answerPadBinding'
+import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
 import { PracticeFeedback, SlideOffFeedback } from '@/components/practice/session/PracticeFeedback'
 import { useTheme } from '@/contexts/ThemeContext'
 import { css } from '../../../../../../../../styled-system/css'
 import { type ArithmeticItemViewProps, answeredProblemIdentity } from '../../../browser/ItemView'
 import type { AttemptInput, FlashShown } from '../../../browser/useDigitEntry'
 import { PacedAnswerBox } from './AnswerBox'
-import { isTypingTarget } from '@/components/practice/input/isTypingTarget'
-import { FocusLightLayers } from '@/components/practice/focus-light/FocusLightLayers'
-import { ShrugButton } from '@/components/practice/give-up/ShrugButton'
-import { useShrugMoments } from '@/components/practice/give-up/useShrugMoments'
 
 /** The widest total any level makes (7 two-digit terms) */
 const MAX_DIGITS = 4
@@ -178,7 +178,35 @@ export function PacedItemView({
     (digit: string) => setAnswer((a) => (a.length >= MAX_DIGITS ? a : a + digit)),
     [setAnswer]
   )
-  const handleBackspace = useCallback(() => setAnswer((a) => a.slice(0, -1)), [setAnswer])
+  // The beads set the answer off the keys: the try's record of its digits
+  // goes (A51), as on arithmetic's own pad
+  const setAnswerOffKeys = useCallback(
+    (typed: string) => {
+      setPhase((prev) => {
+        if (prev.phase !== 'inputting' || !prev.attempt.flash?.done) return prev
+        const { entry: _dropped, ...rest } = prev.attempt
+        return { phase: 'inputting', attempt: { ...rest, userAnswer: typed } }
+      })
+    },
+    [setPhase]
+  )
+  // An erasure is counted on the try's record of its digits (A51); this pad
+  // never refuses a digit, so that record's refusals stay empty
+  const handleBackspace = useCallback(() => {
+    setPhase((prev) => {
+      if (prev.phase !== 'inputting' || !prev.attempt.flash?.done) return prev
+      const at = prev.attempt
+      if (at.userAnswer.length === 0) return prev
+      return {
+        phase: 'inputting',
+        attempt: {
+          ...at,
+          userAnswer: at.userAnswer.slice(0, -1),
+          ...(at.entry ? { entry: { ...at.entry, backspaces: at.entry.backspaces + 1 } } : {}),
+        },
+      }
+    })
+  }, [setPhase])
 
   const { observed } = run
   const submitAttempt = useCallback(
@@ -211,6 +239,7 @@ export function PacedItemView({
             pacing,
             ...observed,
             replays: replayCount,
+            ...(at.entry ? { entry: at.entry } : {}),
           },
         }),
       })
@@ -253,6 +282,7 @@ export function PacedItemView({
           ...observed,
           replays: replayCount,
           gaveUp: true,
+          ...(at.entry ? { entry: at.entry } : {}),
         },
       }),
     })
@@ -304,9 +334,11 @@ export function PacedItemView({
           // once the sequence is done, as the keys are
           ...(attempt
             ? {
+                // A bead answer is set whole, never refused: the try's
+                // record of its digits goes (A51), and none is sent
                 abacus: typedAbacus(
                   attempt.userAnswer,
-                  (typed) => setAnswer(() => typed),
+                  setAnswerOffKeys,
                   abacusColumnsOf(attempt.problem.answer)
                 ),
               }
