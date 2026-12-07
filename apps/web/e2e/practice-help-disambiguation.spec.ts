@@ -134,11 +134,13 @@ test.describe('Practice help disambiguation (issue #2)', () => {
     await page.keyboard.press('8')
     await expect(helpArea).toHaveAttribute('data-help-term-index', '2', { timeout: 6000 })
 
-    // The help abacus to 10. It still shows the 3 it opened at (help moved
-    // on, its beads did not): a ten, then the ones cleared
+    // The help abacus followed help to "+ 2": it starts at 8 (A54). To 10:
+    // a ten (18), the heaven bead up (13), the ones cleared (10)
     const bead = (place: number, which: string) =>
       page.locator(`[data-component="help-abacus"] [data-testid="bead-place-${place}-${which}"]`)
+    await expect(bead(0, 'heaven')).toHaveClass(/active/)
     await bead(1, 'earth-pos-0').click()
+    await bead(0, 'heaven').click()
     await bead(0, 'earth-pos-0').click()
     await expect(activeSession).not.toHaveAttribute('data-phase', 'helpMode', { timeout: 10000 })
 

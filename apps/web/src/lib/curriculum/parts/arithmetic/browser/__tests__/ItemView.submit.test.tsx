@@ -517,9 +517,10 @@ describe('which numbers help was used on, on the wire (A52)', () => {
     })
   })
 
-  it('help reached its target, the attempt built afresh on the same item (a resync): hadHelp carries over', async () => {
-    // The machine's count carries over on the same item key, as before A54
-    // (the union keeps it); a resync rebuilds only after the answer went
+  it('help reached its target, the attempt built afresh on the same item (a resync): hadHelp carries over (pinned, as before A54)', async () => {
+    // Pins what main already did before A54: the machine's count carries
+    // over on the same item key (the union keeps it); a resync rebuilds
+    // only after the answer went
     const { onAnswer, phase, resync } = renderItem()
     await tick(0)
     pressPadKey('1')
