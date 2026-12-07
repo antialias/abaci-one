@@ -540,4 +540,117 @@ describe('whether a Flash try was finding the level, decided by the server (A52)
     const plan = await sendWith(planId, 'right', { finding: true })
     expect(lastRow(plan).payload).not.toHaveProperty('finding')
   })
+
+  // A run one dial short of found, as `buildFlashPart` stamps its slots
+  // (`flashFinding`): sums is the last dial, HAND's 3 its top, so a right
+  // answer finds it there (finding ends, the run asks for the same dials)
+  // and a miss finds it one step easier (finding ends at sums 1)
+  const nearlyFound = (): FlashRun => ({
+    ...findingRunOf('hand', HAND, BOUNDS),
+    found: { numbers: true, perTermMs: true, sums: false },
+    foothold: true,
+  })
+
+  const NO_SKILLS = {
+    basic: { directAddition: false, heavenBead: false, simpleCombinations: false },
+  } as ProblemSlot['constraints']['allowedSkills']
+
+  function stampedPart(run: FlashRun, noSkillsAt?: number): SessionPart {
+    const part = flashPart() as unknown as { slots: ProblemSlot[] }
+    return {
+      ...part,
+      flash: run,
+      slots: part.slots.map((s, i) => ({
+        ...s,
+        flashFinding: run.mode === 'finding',
+        ...(i === noSkillsAt
+          ? { constraints: { ...s.constraints, allowedSkills: NO_SKILLS } }
+          : {}),
+      })),
+    } as unknown as SessionPart
+  }
+
+  /** A first try from a screen that holds for the reply: it says the dials it showed */
+  async function sendFlash(planId: string, verdict: Verdict) {
+    const plan = await planOf(planId)
+    const at = getCurrentProblemInfo(plan)!
+    const slot = plan.parts[0].slots.find((s) => s.slotId === at.slotId)!
+    return sendWith(planId, verdict, { dialsShown: slot.flash })
+  }
+
+  async function sendDoOver(planId: string, slotId: string) {
+    const plan = await planOf(planId)
+    const slot = plan.parts[0].slots.find((s) => s.slotId === slotId)!
+    const envelope = envelopeOfScreenTry(
+      {
+        tryId: tryId(),
+        slotId,
+        studentAnswer: slot.problem!.answer,
+        responseTimeMs: 3000,
+        usedOnScreenAbacus: false,
+        incorrectAttempts: 0,
+        hadHelp: false,
+        payload: { kind: 'arithmetic', dialsShown: slot.flash },
+      },
+      { mode: 'do_over', partIndex: 0, itemId: slotId }
+    )
+    return (await recordTry(planId, envelope)).plan
+  }
+
+  const runModeOf = (plan: SessionPlan) =>
+    (plan.parts[0] as unknown as { flash: FlashRun }).flash.mode
+
+  it.each([
+    ['stamped slots', true],
+    ['slots from before A52 (no stamp: the run as the try found it)', false],
+  ])('the try that ends finding stores true; the next first try stores false (%s)', async (_name, stamped) => {
+    const part = stampedPart(nearlyFound())
+    const planId = await insertPlan(
+      playerId,
+      stamped
+        ? part
+        : ({
+            ...part,
+            slots: part.slots.map(({ flashFinding: _f, ...s }) => s),
+          } as SessionPart)
+    )
+    let plan = await sendFlash(planId, 'wrong')
+    expect(runModeOf(plan)).toBe('everyday')
+    expect(lastRow(plan).payload).toMatchObject({ finding: true })
+    // The next slot was made again at the found dials (sums one step
+    // easier: BOUNDS offers 1 and 3), after finding
+    expect(plan.parts[0].slots[1]).toMatchObject({ flash: { sums: 1 }, flashFinding: false })
+    plan = await sendFlash(planId, 'right')
+    expect(lastRow(plan).payload).toMatchObject({ finding: false })
+  })
+
+  it('a slot kept as it was when finding ends is the found level’s: its try stores false', async () => {
+    const planId = await insertPlan(playerId, stampedPart(nearlyFound()))
+    let plan = await sendFlash(planId, 'right')
+    expect(runModeOf(plan)).toBe('everyday')
+    expect(lastRow(plan).payload).toMatchObject({ finding: true })
+    expect(plan.parts[0].slots[1]).toMatchObject({ flash: HAND, flashFinding: false })
+    plan = await sendFlash(planId, 'right')
+    expect(lastRow(plan).payload).toMatchObject({ finding: false })
+  })
+
+  it('a do-over after finding ended, of a slot set while finding, stores true', async () => {
+    const planId = await insertPlan(playerId, stampedPart(nearlyFound()))
+    await sendFlash(planId, 'right')
+    await sendFlash(planId, 'right')
+    const plan = await sendDoOver(planId, 'p0s0')
+    expect(runModeOf(plan)).toBe('everyday')
+    expect(lastRow(plan)).toMatchObject({ slotId: 'p0s0' })
+    expect(lastRow(plan).payload).toMatchObject({ finding: true })
+  })
+
+  it('a slot the server could not make again keeps its finding-era settings: its try stores true', async () => {
+    // No skills on slot 1: nothing can be made there, so it keeps HAND
+    const planId = await insertPlan(playerId, stampedPart(nearlyFound(), 1))
+    let plan = await sendFlash(planId, 'wrong')
+    expect(runModeOf(plan)).toBe('everyday')
+    expect(plan.parts[0].slots[1]).toMatchObject({ flash: HAND, flashFinding: true })
+    plan = await sendFlash(planId, 'right')
+    expect(lastRow(plan).payload).toMatchObject({ finding: true })
+  })
 })

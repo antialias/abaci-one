@@ -68,6 +68,7 @@ export function buildFlashPart(
       constraints: made.constraints,
       problem: made.problem,
       flash: made.dials,
+      flashFinding: run.mode === 'finding',
     }
   })
   return {

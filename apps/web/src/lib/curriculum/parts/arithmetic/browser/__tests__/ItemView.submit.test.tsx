@@ -447,7 +447,7 @@ describe('which numbers help was used on, on the wire (A52)', () => {
     expect(sent(onAnswer)).toMatchObject({ hadHelp: false, payload: { helpedTerms: [] } })
   })
 
-  it('a skip sends what help reached before it, nothing of its own', async () => {
+  it('a skip after help reached its target sends that number', async () => {
     const { onAnswer } = renderItem()
     await tick(0)
     pressPadKey('1')
@@ -455,7 +455,6 @@ describe('which numbers help was used on, on the wire (A52)', () => {
     await tick(2000)
     await reachTarget() // help on "+ 6" reached its target, then closed
     await tick(2000)
-    // (Skip is not offered while help is open)
     await act(async () => {
       fireEvent.click(document.querySelector('[data-action="skip"]')!)
     })
@@ -466,6 +465,82 @@ describe('which numbers help was used on, on the wire (A52)', () => {
       hadHelp: true,
       payload: { helpedTerms: [1] },
     })
+  })
+
+  it('3 + 5 + 2, help moved on by a key: helpedTerms [2] while hadHelp says false (hadHelp undercounts; pinned)', async () => {
+    // The kid types 3: help opens on "+ 5". The kid types 8: one key moves
+    // help straight to "+ 2", the assistance machine idle. The target 10 is
+    // reached, help closes, the kid types 10. helpedTerms is the fuller
+    // record; the day hadHelp counts this help, this test says so
+    const { onAnswer, phase } = renderItem([3, 5, 2])
+    await tick(0)
+    pressPadKey('3')
+    await tick(2000)
+    expect(phase()).toBe('helpMode')
+    const term = () =>
+      document.querySelector('[data-element="help-area"]')?.getAttribute('data-help-term-index')
+    expect(term()).toBe('1')
+    // the help abacus has the keys' place: a keyboard's 8
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: '8', bubbles: true }))
+    })
+    await tick(100)
+    expect(term()).toBe('2')
+    await reachTarget()
+    await tick(2000)
+    expect(phase()).not.toBe('helpMode')
+    pressPadKey('1')
+    pressPadKey('0')
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(sent(onAnswer)).toMatchObject({
+      studentAnswer: 10,
+      hadHelp: false,
+      payload: { helpedTerms: [2] },
+    })
+  })
+
+  it('a skip while help is open on a number counts that number', async () => {
+    // As above, help moved on to "+ 2" by a key: the machine idle, Skip offered
+    const { onAnswer, phase } = renderItem([3, 5, 2])
+    await tick(0)
+    pressPadKey('3')
+    await tick(2000)
+    // the help abacus has the keys' place: a keyboard's 8
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: '8', bubbles: true }))
+    })
+    await tick(100)
+    expect(phase()).toBe('helpMode')
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-action="skip"]')!)
+    })
+    await tick(100)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(sent(onAnswer)).toMatchObject({
+      outcome: 'skipped',
+      hadHelp: true,
+      payload: { helpedTerms: [2] },
+    })
+  })
+
+  it('help opened, a reload, then the same item answered with no help: no payload at all', async () => {
+    // Present means recorded: the try that opened help started again
+    const first = renderItem()
+    await tick(0)
+    pressPadKey('1')
+    pressPadKey('3')
+    await tick(2000)
+    expect(first.phase()).toBe('helpMode')
+    first.unmount()
+    // An earlier page load's try left the marker
+    sessionStorage.setItem(first.markerKey, 'an-earlier-page-load')
+    const { onAnswer } = renderItem()
+    await tick(0)
+    pressPadKey('1')
+    pressPadKey('9')
+    await tick(100)
+    expect(sent(onAnswer).payload).toBeUndefined()
   })
 
   it('opening help marks the try, so a try built afresh after it sends no list', async () => {

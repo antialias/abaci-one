@@ -92,8 +92,8 @@ export function answeredProblemIdentity(parts: SessionPlan['parts'], attempt: At
  * try answered through the digit keys, empty too (present means recorded),
  * none once the answer was set off the keys (the beads); and the numbers help
  * was used on (`helpedTerms`), on every try, empty too: the ones whose help
- * reached its target, and the one help is on when the answer goes
- * (`helpTermOnSend`; a skip passes none, A52). Neither goes for a try whose
+ * reached its target, and the one help is on when the try goes, an answer
+ * or a skip (`helpTermOnSend`, A52). Neither goes for a try whose
  * record started again before it was sent (`interrupted`: a page load, or
  * the attempt built afresh for the same item): the payload is then left out.
  */
@@ -882,7 +882,11 @@ export function ArithmeticItemView({
   // answer, records the skip and moves on (a do-over's skip cancels it)
   const handleSkip = useCallback(async () => {
     if (!attempt) return
-    const entryPayload = sendingEntry(attempt)
+    // A52: as an answer, a skip while help is on a number counts that number
+    const entryPayload = sendingEntry(
+      attempt,
+      phase.phase === 'helpMode' ? phase.helpContext.termIndex : undefined
+    )
     await channel.skip(attempt, {
       // Same capture-time timing guard (#156) as a submit — a skip after a
       // long idle/backgrounded stretch must not store an unbounded response time
@@ -910,6 +914,7 @@ export function ArithmeticItemView({
     })
   }, [
     attempt,
+    phase,
     channel,
     plan.parts,
     setAnswer,

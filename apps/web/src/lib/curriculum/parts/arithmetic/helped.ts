@@ -5,13 +5,16 @@
  *
  * A position is the number's 0-based place in the sum: in 12 + 34 − 5, help
  * on "+ 34" is `[1]` (help on a number takes the running total before it to
- * the one after it: 12 to 46). Help was used on a number when, in this try,
- * help on it reached its target (the help abacus's celebration), or the
- * answer went while help was on it: `hadHelp`'s own rule (`inHelpMode` or a
- * completed help term), so on an answer `hadHelp` is `helpedTerms.length > 0`.
- * Help opened and closed again before either is not recorded, as `hadHelp`
- * does not count it. A skip stores `hadHelp: true` with no number of its own:
- * its list is what help reached before it.
+ * the one after it: 12 to 46). One rule: help was used on a number when, in
+ * this try, help on it reached its target (the help abacus's celebration),
+ * or the try went out (an answer or a skip) while help was on it. Help
+ * opened and closed again before either is not recorded.
+ *
+ * It is the fuller record of help: `hadHelp` (unchanged here) can be false
+ * on a try whose list is not empty. 3 + 5 + 2: the kid types 3, help opens
+ * on "+ 5"; the kid types 8, which moves help straight to "+ 2" while the
+ * assistance machine is idle; the beads reach 10, help closes, the kid
+ * types 10: stored `hadHelp: false`, `helpedTerms: [2]`.
  *
  * Present means recorded: a screen from A52 sends it on every try through
  * the arithmetic item view (Abacus, Visualize, Linear), empty when no help

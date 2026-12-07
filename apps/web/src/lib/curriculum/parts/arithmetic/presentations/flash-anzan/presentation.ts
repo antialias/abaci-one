@@ -48,8 +48,9 @@ export interface FlashPayload extends TryPayload, TryEntryPayload {
   presentation: typeof FLASH_ANZAN
   /**
    * Whether the try was part of finding the kid's level (A52): the server's
-   * own reading of the part's run as stored when the try came in (`mode`
-   * `finding`), never the screen's. On every Flash try stored from A52,
+   * own: the slot's stamp (`flashFinding`, its dials set while finding), or
+   * for a slot from before A52 the part's run as stored when the try came in
+   * (`mode` `finding`); never the screen's. On every Flash try stored from A52,
    * false too; a row without it is older
    */
   finding?: boolean
