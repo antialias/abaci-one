@@ -49,8 +49,8 @@ const finding: FlashFindingSummary = {
   spanMs: 50_000,
   dials: [
     found.dials[0],
-    { ...found.dials[1], note: null },
-    { ...found.dials[2], value: 1, valueLabel: '3 + 5', note: null },
+    { ...found.dials[1], note: { kind: 'so-far' } },
+    { ...found.dials[2], value: 1, valueLabel: '3 + 5', note: { kind: 'so-far' } },
   ],
   reason: 'gave-up',
 }

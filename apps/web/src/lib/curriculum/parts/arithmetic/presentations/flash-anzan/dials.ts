@@ -240,7 +240,11 @@ export function dialOptionsOf(
       label: flashDialLabel(id, value),
       offered: withinBounds({ ...dials, [id]: value } as FlashDials, bounds),
     }))
-  return { numbers: optionsOf('numbers'), perTermMs: optionsOf('perTermMs'), sums: optionsOf('sums') }
+  return {
+    numbers: optionsOf('numbers'),
+    perTermMs: optionsOf('perTermMs'),
+    sums: optionsOf('sums'),
+  }
 }
 
 /** A stored value as dials, when it is one (a grown-up's `settings.dials`, a part's run) */
@@ -350,7 +354,10 @@ export function crossesTen(total: number, term: number): boolean {
  * steps 3 and 4), the running total never below zero, its answer their sum,
  * and no ten crossed at steps 1 and 3 or at least one at steps 2 and 4
  */
-export function fits(problem: Pick<GeneratedProblem, 'terms' | 'answer'>, dials: FlashDials): boolean {
+export function fits(
+  problem: Pick<GeneratedProblem, 'terms' | 'answer'>,
+  dials: FlashDials
+): boolean {
   const step = FLASH_SUMS[dials.sums - 1]
   const { terms } = problem
   if (terms.length !== dials.numbers) return false
@@ -423,11 +430,31 @@ export type FlashReason =
   | 'switch'
   | 'new-dials'
 
+/**
+ * How a dial was found, recorded in the step that found it (the summary's
+ * card reads it): a miss at `at` (the dial's value in the try missed); no
+ * step harder because the dial was at its hardest (`top`), because numbers
+ * was at the cap for its sums step while a harder sums step allows more
+ * (`sums`), or because this kid's skills offer none (`skills`, also when the
+ * generator could not make the step)
+ */
+export type FlashFoundHow =
+  | { by: 'miss'; at: number }
+  | { by: 'top' }
+  | { by: 'sums' }
+  | { by: 'skills' }
+
+export type FlashFoundHows = { [K in FlashDialId]?: FlashFoundHow }
+
 export interface FlashFindingRun {
   mode: 'finding'
   reason: FlashReason
   dials: FlashDials
   found: { [K in FlashDialId]: boolean }
+  /** How each found dial was found; absent on a run stored before it was recorded */
+  how?: FlashFoundHows
+  /** For `gap`: whole weeks since the last Flash, as the start worked them out */
+  gapWeeks?: number
   /** False until the first right answer: before it a miss only steps a dial easier */
   foothold: boolean
   /** The dial a foothold's next miss steps easier (they take turns) */
@@ -452,6 +479,13 @@ export interface FlashEverydayRun {
   foundAt: string | null
   /** Set only on the part where finding ended: why it looked (the summary's card) */
   foundBy?: FlashReason
+  /**
+   * Set only on the part where finding ended, beside `foundBy`: the level
+   * found and how each dial was (absent on a run stored before it was recorded)
+   */
+  found?: { dials: FlashDials; how: FlashFoundHows }
+  /** Kept from the finding run with `foundBy` `gap` */
+  gapWeeks?: number
 }
 
 /** The engine's state as it stands, stored on the part and rewritten with each counted first try */
@@ -540,20 +574,46 @@ function inTurnFrom(first: FlashDialId): FlashDialId[] {
  * there and the next one tries (a right answer at a dial's last step finds
  * it). All found: everyday at these dials, a combination just answered right.
  */
+/** Why a dial has no step harder from these dials */
+function stopOf(dials: FlashDials, id: FlashDialId, bounds: FlashBounds): FlashFoundHow {
+  const steps = FLASH_DIALS[id] as readonly number[]
+  if (dials[id] === steps[steps.length - 1]) return { by: 'top' }
+  if (
+    id === 'numbers' &&
+    dials.numbers === bounds.numbersMaxAtSums[dials.sums - 1] &&
+    bounds.sums.some((s) => s > dials.sums && bounds.numbersMaxAtSums[s - 1] > dials.numbers)
+  ) {
+    return { by: 'sums' }
+  }
+  return { by: 'skills' }
+}
+
 function climb(
   run: FlashFindingRun,
   dials: FlashDials,
   found: FlashFindingRun['found'],
-  at: string
+  at: string,
+  how: FlashFoundHows = run.how ?? {}
 ): FlashRun {
   const nowFound = { ...found }
+  const nowHow = { ...how }
   for (const id of FLASH_DIAL_ORDER) {
     if (nowFound[id]) continue
     const harder = stepDial(dials, id, 1, run.bounds)
-    if (harder) return { ...run, dials: harder, found: nowFound, foothold: true, lastRight: dials }
+    if (harder) {
+      return {
+        ...run,
+        dials: harder,
+        found: nowFound,
+        how: nowHow,
+        foothold: true,
+        lastRight: dials,
+      }
+    }
     nowFound[id] = true
+    nowHow[id] = stopOf(dials, id, run.bounds)
   }
-  return toEveryday(run, dials, at)
+  return toEveryday(run, dials, at, nowHow)
 }
 
 function stepFinding(run: FlashFindingRun, verdict: FlashVerdict, at: string): FlashRun {
@@ -573,16 +633,22 @@ function stepFinding(run: FlashFindingRun, verdict: FlashVerdict, at: string): F
 
   // A miss steps the dial being found back one (or holds it at its first step): found
   const dial = FLASH_DIAL_ORDER.find((id) => !run.found[id])
-  if (!dial) return toEveryday(run, run.dials, at)
+  if (!dial) return toEveryday(run, run.dials, at, run.how ?? {})
   const dials = stepDial(run.dials, dial, -1, bounds) ?? run.dials
   const found = { ...run.found, [dial]: true }
+  const how: FlashFoundHows = { ...run.how, [dial]: { by: 'miss', at: run.dials[dial] } }
   // Back where the kid was just right: the next dial climbs from there at once
-  if (run.lastRight && sameDials(dials, run.lastRight)) return climb(run, dials, found, at)
-  if (FLASH_DIAL_ORDER.every((id) => found[id])) return toEveryday(run, dials, at)
-  return { ...run, dials, found, foothold: true }
+  if (run.lastRight && sameDials(dials, run.lastRight)) return climb(run, dials, found, at, how)
+  if (FLASH_DIAL_ORDER.every((id) => found[id])) return toEveryday(run, dials, at, how)
+  return { ...run, dials, found, how, foothold: true }
 }
 
-function toEveryday(run: FlashFindingRun, dials: FlashDials, at: string): FlashEverydayRun {
+function toEveryday(
+  run: FlashFindingRun,
+  dials: FlashDials,
+  at: string,
+  how: FlashFoundHows
+): FlashEverydayRun {
   return {
     mode: 'everyday',
     dials,
@@ -593,6 +659,8 @@ function toEveryday(run: FlashFindingRun, dials: FlashDials, at: string): FlashE
     bounds: run.bounds,
     foundAt: at,
     foundBy: run.reason,
+    found: { dials, how },
+    ...(run.gapWeeks !== undefined ? { gapWeeks: run.gapWeeks } : {}),
   }
 }
 
@@ -660,7 +728,10 @@ export function settleDials(run: FlashRun, made: FlashDials, at: string): FlashR
   if (run.mode === 'everyday') return { ...run, dials: made, run: 0, lastHarder: null }
   const dial = FLASH_DIAL_ORDER.find((id) => !run.found[id])
   if (run.lastRight && dial && run.dials[dial] !== run.lastRight[dial]) {
-    return climb(run, run.lastRight, { ...run.found, [dial]: true }, at)
+    return climb(run, run.lastRight, { ...run.found, [dial]: true }, at, {
+      ...run.how,
+      [dial]: { by: 'skills' },
+    })
   }
   return { ...run, dials: made }
 }

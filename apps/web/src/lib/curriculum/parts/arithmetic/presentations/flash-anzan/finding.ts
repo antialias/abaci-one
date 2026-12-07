@@ -129,7 +129,9 @@ export function findingOf(
   const hand = handOf(settings)
   const handStands = hand !== null && hand.at > newestAt
   const switchAt = Date.parse(settings?.finding?.at ?? '')
-  const finding = Number.isNaN(switchAt) ? null : { on: settings?.finding?.on === true, at: switchAt }
+  const finding = Number.isNaN(switchAt)
+    ? null
+    : { on: settings?.finding?.on === true, at: switchAt }
 
   // Every reason that stands, with the time it arose
   const arisen: Arisen[] = []
@@ -189,19 +191,26 @@ export function findingOf(
       run = findingRunOf(reason, easierOnEach(shown, bounds), bounds)
       break
     case 'unfinished': {
-      // Carries on from where it stopped: its dials, found flags and foothold
+      // Carries on from where it stopped: its dials, found flags (and how
+      // each was found), foothold; not the last start's gap
       const stopped = newestRun?.mode === 'finding' ? newestRun : null
-      run = stopped
-        ? { ...stopped, reason, dials: clampDials(stopped.dials, bounds), bounds }
-        : findingRunOf(reason, shown, bounds)
+      if (stopped) {
+        const { gapWeeks: _lastGap, ...carried } = stopped
+        run = { ...carried, reason, dials: clampDials(stopped.dials, bounds), bounds }
+      } else {
+        run = findingRunOf(reason, shown, bounds)
+      }
       break
     }
   }
+  const gapWeeks = reason === 'gap' ? Math.floor((nowMs - newestAt) / (7 * DAY_MS)) : undefined
+  // The card's gap line reads it from the run (A47 §10)
+  if (gapWeeks !== undefined && run.mode === 'finding') run = { ...run, gapWeeks }
   return {
     run,
     reason,
     foundAt,
     offByHand: false,
-    ...(reason === 'gap' ? { gapWeeks: Math.floor((nowMs - newestAt) / (7 * DAY_MS)) } : {}),
+    ...(gapWeeks !== undefined ? { gapWeeks } : {}),
   }
 }

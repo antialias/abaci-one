@@ -1,41 +1,45 @@
 /**
  * What the session summary's card says about a Flash part that looked for
- * the kid's level (A47, picture 3), read only from what is stored: the part's
- * run (`part.flash`) and its counted first tries, each with the dials it was
- * asked at (`payload.flash`). Pure, client-safe.
+ * the kid's level (A47 §10, picture 3), read only from what is stored: the
+ * part's run (`part.flash`) and its counted first tries. It works out nothing
+ * about why a dial stopped: the rules record that in the step that finds the
+ * dial (`how` in `./dials`), and the card reads it. Pure, client-safe.
  *
- * - A part looked this session when its run is still finding, or is everyday
- *   with `foundBy` (set only on the part where finding ended); any other part
- *   (everyday all along, or a part from before A47) has no card.
+ * - Only a completed session's parts (the next start reads only those, so
+ *   the last line is true of them alone), and only a part that looked this
+ *   session: its run still finding, or everyday with `foundBy` (set only on
+ *   the part where finding ended). A run whose shape is not one the rules
+ *   store has no card.
  * - The marks are the tries finding read: counted first tries of round 0
  *   whose screen said the dials it showed (`dialsShown`, as `flashAfterTry`
- *   gates them), up to the one that found the level (its time is the run's
- *   `foundAt`). A give-up is a miss.
- * - The level: once found, the dials the next problem was really made at
- *   (the first try after finding ended, else the run's), so a step the
- *   everyday rule took later in the same part does not change what was
- *   found; while still finding, the newest dials answered right.
- * - Each dial's note: `missed at` the next harder value when a try at it was
- *   missed; else `went to the top` at the dial's hardest value; else `as far
- *   as <Name>'s skills go` when the kid's bounds stop it; else none. While
- *   still finding only a dial already found has a note.
+ *   gates them), up to the one that found the level (the run's `foundAt`). A
+ *   give-up is a miss. No mark, no card.
+ * - The level: once found, the level the rules recorded (`found.dials`); for
+ *   a run stored before that was recorded, the dials of the slot after the
+ *   try that ended finding (made again in that same write), else the run's.
+ *   While still finding, the newest dials answered right.
+ * - Each dial's note, from `how` only: a miss "missed at <value>", the
+ *   hardest step "went to the top", this kid's skills "as far as <Name>'s
+ *   skills go", the numbers cap of the sums step "more need harder sums"; a
+ *   dial not found yet "so far"; none where nothing was recorded.
  */
 
-import type { SessionPart, SlotResult } from '@/db/schema/session-plans'
 import { type TryKindFields, tryKindOfRow, tryRoundOfRow } from '@/db/schema/legacy-try-fields'
+import type { SessionPart, SessionPlan, SlotResult } from '@/db/schema/session-plans'
 import {
   FLASH_DIAL_ORDER,
   FLASH_DIALS,
+  type FlashBounds,
   type FlashDialId,
   type FlashDials,
+  type FlashFoundHow,
   type FlashReason,
   flashDialLabel,
   flashVerdictOf,
   parseFlashDials,
   sameDials,
-  stepDial,
 } from './dials'
-import { flashRunOf } from './presentation'
+import { isFlashPart } from './presentation'
 
 /** The rows' labels, as the start screen's panel shows them */
 export const FLASH_DIAL_ROW_LABELS: Readonly<Record<FlashDialId, string>> = {
@@ -49,6 +53,8 @@ export type FlashDialNote =
   | { kind: 'missed-at'; label: string }
   | { kind: 'top' }
   | { kind: 'skills' }
+  | { kind: 'sums' }
+  | { kind: 'so-far' }
   | null
 
 export interface FlashDialRow {
@@ -63,13 +69,15 @@ export interface FlashDialRow {
 export interface FlashFindingSummary {
   /** Finding ended in this part (the run is everyday with `foundBy`) */
   finished: boolean
-  /** One per try finding read, in order */
+  /** One per try finding read, in order; never empty */
   marks: readonly { right: boolean }[]
   /** From the first of those tries to the last, ms (their recorded times) */
   spanMs: number
   /** numbers, seconds each, sums */
   dials: readonly FlashDialRow[]
   reason: FlashReason
+  /** For `gap`: whole weeks since the last Flash, when the run recorded them */
+  gapWeeks?: number
 }
 
 /** The stored fields this reads of a try */
@@ -77,7 +85,114 @@ export type FlashSummaryTry = Pick<
   SlotResult,
   'partNumber' | 'isCorrect' | 'timestamp' | 'payload' | 'practiceOnly' | 'voided'
 > &
+  Partial<Pick<SlotResult, 'slotIndex'>> &
   TryKindFields
+
+const REASONS: readonly FlashReason[] = [
+  'first',
+  'hand',
+  'gap',
+  'gave-up',
+  'unfinished',
+  'switch',
+  'new-dials',
+]
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
+
+const isReason = (v: unknown): v is FlashReason => REASONS.includes(v as FlashReason)
+
+function boundsOk(v: unknown): v is FlashBounds {
+  if (!isObject(v)) return false
+  const { numbersMaxAtSums: caps, sums } = v
+  return (
+    Array.isArray(caps) &&
+    caps.length === 4 &&
+    caps.every((c) => Number.isInteger(c)) &&
+    Array.isArray(sums) &&
+    sums.length > 0 &&
+    sums.every((s) => (FLASH_DIALS.sums as readonly unknown[]).includes(s))
+  )
+}
+
+function howOf(v: unknown): FlashFoundHow | null {
+  if (!isObject(v)) return null
+  if (v.by === 'miss') return typeof v.at === 'number' ? { by: 'miss', at: v.at } : null
+  if (v.by === 'top' || v.by === 'skills' || v.by === 'sums') return { by: v.by }
+  return null
+}
+
+function howsOf(v: unknown): Partial<Record<FlashDialId, FlashFoundHow>> {
+  const hows: Partial<Record<FlashDialId, FlashFoundHow>> = {}
+  if (!isObject(v)) return hows
+  for (const id of FLASH_DIAL_ORDER) {
+    const how = howOf(v[id])
+    if (how) hows[id] = how
+  }
+  return hows
+}
+
+const weeksOf = (v: unknown): number | undefined =>
+  Number.isInteger(v) && (v as number) >= 0 ? (v as number) : undefined
+
+/** The part's run as the card reads it; null when it is not one the rules store */
+interface CardRun {
+  finished: boolean
+  reason: FlashReason
+  dials: FlashDials
+  /** Finished: the level recorded when finding ended (null on a run stored before) */
+  foundDials: FlashDials | null
+  foundAt: number
+  /** Still finding: the newest dials answered right */
+  lastRight: FlashDials | null
+  found: Partial<Record<FlashDialId, boolean>>
+  how: Partial<Record<FlashDialId, FlashFoundHow>>
+  gapWeeks?: number
+}
+
+function cardRunOf(value: unknown): CardRun | null {
+  if (!isObject(value)) return null
+  const dials = parseFlashDials(value.dials)
+  if (!dials || !boundsOk(value.bounds)) return null
+  const gapWeeks = weeksOf(value.gapWeeks)
+  if (value.mode === 'finding') {
+    if (!isReason(value.reason) || !isObject(value.found)) return null
+    const found: Partial<Record<FlashDialId, boolean>> = {}
+    for (const id of FLASH_DIAL_ORDER) {
+      if (typeof value.found[id] !== 'boolean') return null
+      found[id] = value.found[id] as boolean
+    }
+    return {
+      finished: false,
+      reason: value.reason,
+      dials,
+      foundDials: null,
+      foundAt: Number.NaN,
+      lastRight: parseFlashDials(value.lastRight),
+      found,
+      how: howsOf(value.how),
+      gapWeeks,
+    }
+  }
+  if (value.mode === 'everyday') {
+    // Everyday all along: this part did not look
+    if (value.foundBy === undefined) return null
+    if (!isReason(value.foundBy)) return null
+    const recorded = isObject(value.found) ? value.found : null
+    return {
+      finished: true,
+      reason: value.foundBy,
+      dials,
+      foundDials: parseFlashDials(recorded?.dials),
+      foundAt: typeof value.foundAt === 'string' ? Date.parse(value.foundAt) : Number.NaN,
+      lastRight: null,
+      found: { numbers: true, perTermMs: true, sums: true },
+      how: howsOf(recorded?.how),
+      gapWeeks,
+    }
+  }
+  return null
+}
 
 const msOf = (at: unknown): number =>
   at instanceof Date ? at.getTime() : typeof at === 'string' ? Date.parse(at) : Number.NaN
@@ -92,30 +207,39 @@ function readByFinding(t: FlashSummaryTry): FlashDials | null {
   return asked && shown && sameDials(asked, shown) ? asked : null
 }
 
+function noteOf(how: FlashFoundHow | undefined, id: FlashDialId, value: number): FlashDialNote {
+  if (!how) return null
+  if (how.by === 'miss') {
+    return how.at === value ? null : { kind: 'missed-at', label: flashDialLabel(id, how.at) }
+  }
+  return { kind: how.by }
+}
+
 /**
  * The card's summary of a Flash part that looked for the level this session;
- * null for any other part
+ * null for any other part, a run whose shape the rules do not store, or a
+ * part with no try finding read. The plan's status is its caller's to check
+ * (`flashFindingSummariesOf`).
  */
 export function flashFindingSummaryOf(
-  part: Pick<SessionPart, 'partNumber'> & object,
+  part: Pick<SessionPart, 'partNumber'> & { flash?: unknown; slots?: unknown },
   tries: readonly FlashSummaryTry[]
 ): FlashFindingSummary | null {
-  const run = flashRunOf(part)
+  const run = cardRunOf(part.flash)
   if (!run) return null
-  if (run.mode === 'everyday' && !run.foundBy) return null
-  const finished = run.mode === 'everyday'
-  const reason = run.mode === 'everyday' ? (run.foundBy as FlashReason) : run.reason
 
   const read = tries
     .filter((t) => t.partNumber === part.partNumber)
     .map((t) => ({ t, dials: readByFinding(t), at: msOf(t.timestamp) }))
     .filter((r): r is { t: FlashSummaryTry; dials: FlashDials; at: number } => r.dials !== null)
 
-  // Finished: the tries up to the one that found the level, then those after
-  const foundAt = run.mode === 'everyday' && run.foundAt ? Date.parse(run.foundAt) : Number.NaN
-  const ended = Number.isNaN(foundAt) ? read.length : read.filter((r) => r.at <= foundAt).length
-  const finding = finished ? read.slice(0, ended) : read
-  const after = finished ? read[ended] : undefined
+  // Finished: the tries up to the one that found the level
+  const ended =
+    run.finished && !Number.isNaN(run.foundAt)
+      ? read.filter((r) => r.at <= run.foundAt).length
+      : read.length
+  const finding = read.slice(0, ended)
+  if (finding.length === 0) return null
 
   const marks = finding.map((r) => ({
     right: flashVerdictOf({
@@ -123,30 +247,28 @@ export function flashFindingSummaryOf(
       gaveUp: (r.t.payload as { gaveUp?: unknown } | undefined)?.gaveUp === true,
     }).right,
   }))
-  const first = finding[0]?.at
-  const last = finding[finding.length - 1]?.at
-  const spanMs =
-    first !== undefined && last !== undefined && !Number.isNaN(first) && !Number.isNaN(last)
-      ? Math.max(0, last - first)
-      : 0
+  const first = finding[0].at
+  const last = finding[finding.length - 1].at
+  const spanMs = Number.isNaN(first) || Number.isNaN(last) ? 0 : Math.max(0, last - first)
 
-  const level: FlashDials =
-    run.mode === 'everyday' ? (after?.dials ?? run.dials) : (run.lastRight ?? run.dials)
-
-  const noteOf = (id: FlashDialId): FlashDialNote => {
-    if (run.mode === 'finding' && !run.found[id]) return null
-    const harder = stepDial(level, id, 1, run.bounds)
-    if (harder) {
-      const missed = finding.some((r, i) => !marks[i].right && r.dials[id] === harder[id])
-      return missed ? { kind: 'missed-at', label: flashDialLabel(id, harder[id]) } : null
-    }
-    const steps = FLASH_DIALS[id] as readonly number[]
-    if (level[id] === steps[steps.length - 1]) return { kind: 'top' }
-    return { kind: 'skills' }
+  let level: FlashDials
+  if (!run.finished) {
+    level = run.lastRight ?? run.dials
+  } else if (run.foundDials) {
+    level = run.foundDials
+  } else {
+    // Stored before the level was recorded: the slot made after the ending try
+    const endingSlot = finding[finding.length - 1].t.slotIndex
+    const slots = part.slots
+    const next =
+      typeof endingSlot === 'number' && Array.isArray(slots)
+        ? parseFlashDials((slots[endingSlot + 1] as { flash?: unknown } | undefined)?.flash)
+        : null
+    level = next ?? run.dials
   }
 
   return {
-    finished,
+    finished: run.finished,
     marks,
     spanMs,
     dials: FLASH_DIAL_ORDER.map((id) => ({
@@ -154,10 +276,30 @@ export function flashFindingSummaryOf(
       label: FLASH_DIAL_ROW_LABELS[id],
       value: level[id],
       valueLabel: flashDialLabel(id, level[id]),
-      note: noteOf(id),
+      note: run.found[id] ? noteOf(run.how[id], id, level[id]) : { kind: 'so-far' },
     })),
-    reason,
+    reason: run.reason,
+    ...(run.gapWeeks !== undefined ? { gapWeeks: run.gapWeeks } : {}),
   }
+}
+
+/**
+ * Every Flash part's summary in a plan, in part order, for a completed
+ * session only: an abandoned or running one has none (the next start reads
+ * completed sessions alone, so "it carries on next time" and "moves a step
+ * at a time by itself" would not be true of it)
+ */
+export function flashFindingSummariesOf(
+  plan: Pick<SessionPlan, 'status' | 'parts' | 'results'>
+): { partIndex: number; summary: FlashFindingSummary }[] {
+  if (plan.status !== 'completed') return []
+  const out: { partIndex: number; summary: FlashFindingSummary }[] = []
+  plan.parts.forEach((part, partIndex) => {
+    if (!isFlashPart(part)) return
+    const summary = flashFindingSummaryOf(part, plan.results ?? [])
+    if (summary) out.push({ partIndex, summary })
+  })
+  return out
 }
 
 /**
@@ -175,15 +317,18 @@ export function aboutTimeOf(ms: number): string {
 }
 
 /** Why it looked, with `<Name>` for the kid (the panel's token) */
-export function flashReasonLine(reason: FlashReason): string {
+export function flashReasonLine(reason: FlashReason, gapWeeks?: number): string {
   switch (reason) {
     case 'first':
       return "It looked because this was <Name>'s first Flash."
     case 'hand':
       return 'It looked because the level was changed by hand.'
-    case 'gap':
-      // The part stores no date of the Flash before it: the rule's three weeks
-      return "It looked because it had been 3 weeks or more since <Name>'s last Flash."
+    case 'gap': {
+      // A run stored before the weeks were recorded: the rule's three
+      const weeks =
+        gapWeeks === undefined ? '3 weeks or more' : gapWeeks === 1 ? '1 week' : `${gapWeeks} weeks`
+      return `It looked because it had been ${weeks} since <Name>'s last Flash.`
+    }
     case 'gave-up':
       return 'It looked because <Name> stopped answering last time.'
     case 'unfinished':
@@ -195,10 +340,19 @@ export function flashReasonLine(reason: FlashReason): string {
   }
 }
 
-/** A dial's note in words, with `<Name>`; "so far" while still finding a dial with none */
-export function flashNoteLine(note: FlashDialNote, finished: boolean): string | null {
-  if (!note) return finished ? null : 'so far'
-  if (note.kind === 'missed-at') return `missed at ${note.label}`
-  if (note.kind === 'top') return 'went to the top'
-  return "as far as <Name>'s skills go"
+/** A dial's note in words, with `<Name>` for the kid; null for none */
+export function flashNoteLine(note: FlashDialNote): string | null {
+  if (!note) return null
+  switch (note.kind) {
+    case 'missed-at':
+      return `missed at ${note.label}`
+    case 'top':
+      return 'went to the top'
+    case 'skills':
+      return "as far as <Name>'s skills go"
+    case 'sums':
+      return 'more need harder sums'
+    case 'so-far':
+      return 'so far'
+  }
 }

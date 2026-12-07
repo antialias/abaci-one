@@ -149,7 +149,7 @@ export function FlashFindingCard({ summary, name }: FlashFindingCardProps) {
         })}
       >
         {summary.dials.map((dial) => {
-          const note = flashNoteLine(dial.note, finished)
+          const note = flashNoteLine(dial.note)
           return (
             <div
               key={dial.id}
@@ -204,7 +204,7 @@ export function FlashFindingCard({ summary, name }: FlashFindingCardProps) {
         data-element="flash-finding-reason"
         className={css({ marginTop: '1.1rem', fontSize: '1rem', color: grey })}
       >
-        {fill(flashReasonLine(summary.reason))}
+        {fill(flashReasonLine(summary.reason, summary.gapWeeks))}
       </p>
       <p
         data-element="flash-finding-next"

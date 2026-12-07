@@ -60,7 +60,12 @@ const unfinished: FlashFindingRun = {
 
 describe('each reason and where it starts', () => {
   it.each<[string, FlashHistorySession[], FlashFindingSettings | null, object]>([
-    ['first: no Flash yet → the easiest', [], null, { reason: 'first', dials: FLASH_EASIEST, foothold: false }],
+    [
+      'first: no Flash yet → the easiest',
+      [],
+      null,
+      { reason: 'first', dials: FLASH_EASIEST, foothold: false },
+    ],
     [
       'hand: a dial changed by hand → the hand-set dials, a foothold first',
       [session(RECENT, found())],
@@ -93,10 +98,7 @@ describe('each reason and where it starts', () => {
     ],
     [
       'new-dials: Flash from before A47 → the old level’s dials',
-      [
-        session(RECENT, null, { level: 4 }),
-        session(BEFORE_RECENT, null, { level: 2 }),
-      ],
+      [session(RECENT, null, { level: 4 }), session(BEFORE_RECENT, null, { level: 2 })],
       null,
       { reason: 'new-dials', dials: d(5, 1500, 3), foothold: false },
     ],
@@ -113,9 +115,39 @@ describe('each reason and where it starts', () => {
     expect(start.run).toEqual({ ...unfinished, reason: 'unfinished' })
   })
 
-  it('gap: says how many whole weeks', () => {
-    expect(findingOf([session(LONG_AGO, found())], null, TENS, NOW).gapWeeks).toBe(5)
-    expect(findingOf([session(RECENT, found())], null, TENS, NOW).gapWeeks).toBeUndefined()
+  it('gap: says how many whole weeks, on the start and on its run (the card reads the run)', () => {
+    const gap = findingOf([session(LONG_AGO, found())], null, TENS, NOW)
+    expect(gap.gapWeeks).toBe(5)
+    expect(gap.run).toMatchObject({ mode: 'finding', reason: 'gap', gapWeeks: 5 })
+    const recent = findingOf([session(RECENT, found())], null, TENS, NOW)
+    expect(recent.gapWeeks).toBeUndefined()
+    expect(recent.run).not.toHaveProperty('gapWeeks')
+  })
+
+  it('unfinished: keeps how each dial was found last time, not the last start gap', () => {
+    const stopped: FlashFindingRun = {
+      ...unfinished,
+      reason: 'gap',
+      gapWeeks: 4,
+      how: { numbers: { by: 'miss', at: 5 } },
+    }
+    const start = findingOf([session(RECENT, stopped)], null, TENS, NOW)
+    expect(start.reason).toBe('unfinished')
+    expect(start.run).toMatchObject({ how: { numbers: { by: 'miss', at: 5 } } })
+    expect(start.run).not.toHaveProperty('gapWeeks')
+  })
+
+  it('the found level and how are the part where finding ended only: the next start carries neither', () => {
+    const ended = {
+      ...found(),
+      found: { dials: d(5, 1000, 3), how: { numbers: { by: 'top' as const } } },
+      gapWeeks: 4,
+    }
+    const start = findingOf([session(RECENT, ended)], null, TENS, NOW)
+    expect(start.reason).toBeNull()
+    expect(start.run).not.toHaveProperty('found')
+    expect(start.run).not.toHaveProperty('foundBy')
+    expect(start.run).not.toHaveProperty('gapWeeks')
   })
 
   it.each([
@@ -146,7 +178,12 @@ describe('each reason and where it starts', () => {
   })
 
   it('a hand change before any Flash wins over first', () => {
-    const start = findingOf([], { dials: { numbers: 3, perTermMs: 1500, sums: 1, at: RECENT } }, TENS, NOW)
+    const start = findingOf(
+      [],
+      { dials: { numbers: 3, perTermMs: 1500, sums: 1, at: RECENT } },
+      TENS,
+      NOW
+    )
     expect(start).toMatchObject({ reason: 'hand', run: { dials: d(3, 1500, 1), foothold: false } })
   })
 })
@@ -279,7 +316,11 @@ describe('the off switch', () => {
 
   it('silences first: a new kid at the easiest, everyday', () => {
     const start = findingOf([], { finding: { on: false, at: RECENT } }, TENS, NOW)
-    expect(start).toMatchObject({ reason: null, offByHand: true, run: { mode: 'everyday', dials: FLASH_EASIEST } })
+    expect(start).toMatchObject({
+      reason: null,
+      offByHand: true,
+      run: { mode: 'everyday', dials: FLASH_EASIEST },
+    })
   })
 
   it('silences a hand change before it, and runs at the hand-set dials', () => {
@@ -292,7 +333,11 @@ describe('the off switch', () => {
       TENS,
       NOW
     )
-    expect(start).toMatchObject({ reason: null, offByHand: true, run: { mode: 'everyday', dials: d(6, 1000, 2) } })
+    expect(start).toMatchObject({
+      reason: null,
+      offByHand: true,
+      run: { mode: 'everyday', dials: d(6, 1000, 2) },
+    })
   })
 
   it.each<[string, FlashHistorySession[], FlashFindingSettings, string]>([

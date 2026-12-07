@@ -320,7 +320,8 @@ export function trySlipOnTheWayOf(
 
 /**
  * Every kind's summary cards for a plan (`summaryCards`), in the order the
- * kinds' parts first appear; each kind asked once, with the whole plan.
+ * kinds' parts first appear; each kind asked once, with the whole plan. A
+ * kind that throws gives no cards; the others still draw theirs.
  */
 export function summaryCardsOf(plan: SessionPlan, kid: SummaryKid): ReactNode[] {
   const asked = new Set<AnySessionKind>()
@@ -329,7 +330,15 @@ export function summaryCardsOf(plan: SessionPlan, kid: SummaryKid): ReactNode[] 
     const kind = browserKindOf(part)
     if (!kind || asked.has(kind)) continue
     asked.add(kind)
-    cards.push(...(kind.summaryCards?.(plan, kid) ?? []))
+    // A kind whose cards fail costs only its cards, never the page
+    try {
+      cards.push(...(kind.summaryCards?.(plan, kid) ?? []))
+    } catch (error) {
+      console.error('[summaryCardsOf] a kind could not draw its summary cards', {
+        kind: kind.id,
+        error,
+      })
+    }
   }
   return cards
 }

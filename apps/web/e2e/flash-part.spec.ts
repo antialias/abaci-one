@@ -230,12 +230,22 @@ async function addFindingSession(playerId: string, tries: FindingTry[], found: b
         bounds: BOUNDS,
         foundAt: last,
         foundBy: 'first',
+        // As the rules record it when finding ends (A47 §10)
+        found: {
+          dials: { numbers: 4, perTermMs: 1500, sums: 2 },
+          how: {
+            numbers: { by: 'miss', at: 5 },
+            perTermMs: { by: 'miss', at: 1000 },
+            sums: { by: 'miss', at: 3 },
+          },
+        },
       }
     : {
         mode: 'finding',
         reason: 'first',
         dials: { numbers: 4, perTermMs: 1000, sums: 1 },
         found: { numbers: true, perTermMs: false, sums: false },
+        how: { numbers: { by: 'miss', at: 5 } },
         foothold: true,
         footholdNext: 'numbers',
         lastRight: { numbers: 4, perTermMs: 1500, sums: 1 },

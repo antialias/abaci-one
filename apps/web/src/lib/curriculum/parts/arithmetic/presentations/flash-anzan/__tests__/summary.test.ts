@@ -21,6 +21,7 @@ import {
 import {
   aboutTimeOf,
   type FlashSummaryTry,
+  flashFindingSummariesOf,
   flashFindingSummaryOf,
   flashNoteLine,
   flashReasonLine,
@@ -91,9 +92,7 @@ describe('flashFindingSummaryOf', () => {
     expect(s?.finished).toBe(true)
     expect(s?.marks.map((m) => m.right)).toEqual(OWNER)
     expect(aboutTimeOf(s?.spanMs ?? 0)).toBe('about a minute and a half')
-    expect(
-      s?.dials.map((row) => [row.label, row.valueLabel, flashNoteLine(row.note, true)])
-    ).toEqual([
+    expect(s?.dials.map((row) => [row.label, row.valueLabel, flashNoteLine(row.note)])).toEqual([
       ['NUMBERS', '4', 'missed at 5'],
       ['SECONDS EACH', '1.5', 'missed at 1'],
       ['SUMS LIKE', '7 + 8', 'missed at 23 + 50'],
@@ -136,7 +135,7 @@ describe('flashFindingSummaryOf', () => {
     const { part, tries } = play(findingRunOf('hand', d(7, 700, 4), TENS), [true])
     const s = flashFindingSummaryOf(part, tries)
     expect(s?.finished).toBe(true)
-    expect(s?.dials.map((row) => flashNoteLine(row.note, true))).toEqual([
+    expect(s?.dials.map((row) => flashNoteLine(row.note))).toEqual([
       'went to the top',
       'went to the top',
       'went to the top',
@@ -148,15 +147,16 @@ describe('flashFindingSummaryOf', () => {
     // No carrying ready: sums stops at 23 + 50; and 5 numbers at 3 + 5
     const { part, tries } = play(findingRunOf('hand', d(7, 700, 3), NO_TENS), [true])
     const s = flashFindingSummaryOf(part, tries)
-    expect(s?.dials.map((row) => [row.valueLabel, flashNoteLine(row.note, true)])).toEqual([
+    expect(s?.dials.map((row) => [row.valueLabel, flashNoteLine(row.note)])).toEqual([
       ['7', 'went to the top'],
       ['0.7', 'went to the top'],
       ['23 + 50', "as far as <Name>'s skills go"],
     ])
     const five = play(findingRunOf('hand', d(5, 700, 1), NO_TENS), [true, false])
     const t = flashFindingSummaryOf(five.part, five.tries)
-    expect(t?.dials.map((row) => [row.valueLabel, flashNoteLine(row.note, true)])).toEqual([
-      ['5', "as far as <Name>'s skills go"],
+    expect(t?.dials.map((row) => [row.valueLabel, flashNoteLine(row.note)])).toEqual([
+      // 5 is the cap at 3 + 5, and 23 + 50 would allow 7
+      ['5', 'more need harder sums'],
       ['0.7', 'went to the top'],
       ['3 + 5', 'missed at 23 + 50'],
     ])
@@ -168,7 +168,7 @@ describe('flashFindingSummaryOf', () => {
     const s = flashFindingSummaryOf(part, tries)
     expect(s?.finished).toBe(false)
     expect(s?.marks.map((m) => m.right)).toEqual([true, true, true, false, true])
-    expect(s?.dials.map((row) => [row.valueLabel, flashNoteLine(row.note, false)])).toEqual([
+    expect(s?.dials.map((row) => [row.valueLabel, flashNoteLine(row.note)])).toEqual([
       ['4', 'missed at 5'],
       ['1.5', 'so far'],
       ['3 + 5', 'so far'],
@@ -180,7 +180,7 @@ describe('flashFindingSummaryOf', () => {
     const s = flashFindingSummaryOf(part, tries)
     expect(s?.finished).toBe(false)
     expect(s?.marks).toEqual([{ right: false }])
-    expect(s?.dials.map((row) => [row.valueLabel, flashNoteLine(row.note, false)])).toEqual([
+    expect(s?.dials.map((row) => [row.valueLabel, flashNoteLine(row.note)])).toEqual([
       ['2', 'so far'],
       ['1', 'so far'],
       ['23 + 50', 'so far'],
@@ -222,5 +222,120 @@ describe('aboutTimeOf', () => {
     [300_000, 'about 5 minutes'],
   ])('%i ms → %s', (ms, words) => {
     expect(aboutTimeOf(ms)).toBe(words)
+  })
+})
+
+describe('the card reads what the rules recorded (A47 §10)', () => {
+  it('the level found is the recorded one, whatever the tries after it were asked at', () => {
+    // The review's probe: after finding ended, a try with no dials shown,
+    // then one read at the easiest (a slot made at plan time)
+    const { part, tries } = play(first(), OWNER)
+    const at = (ms: number) => new Date(START + 200_000 + ms)
+    const later: FlashSummaryTry[] = [
+      { ...tries[0], timestamp: at(0), payload: { kind: 'arithmetic', flash: d(4, 1500, 2) } },
+      { ...tries[0], timestamp: at(10_000) },
+    ]
+    const s = flashFindingSummaryOf(part, [...tries, ...later])
+    expect(s?.marks).toHaveLength(8)
+    expect(s?.dials.map((row) => row.valueLabel)).toEqual(['4', '1.5', '7 + 8'])
+  })
+
+  it('missed at the value shown has no note; a dial not found reads "so far"', () => {
+    const { part, tries } = play(first(), OWNER)
+    const run = part.flash as Extract<FlashRun, { mode: 'everyday' }>
+    const flash = {
+      ...run,
+      found: { dials: run.dials, how: { ...run.found?.how, numbers: { by: 'miss', at: 4 } } },
+    }
+    const s = flashFindingSummaryOf({ ...part, flash }, tries)
+    expect(s?.dials[0].note).toBeNull()
+    expect(flashNoteLine(s?.dials[1].note ?? null)).toBe('missed at 1')
+  })
+
+  it('a finished run stored before the level was recorded: the slot after the ending try, no notes', () => {
+    const { part, tries } = play(first(), OWNER)
+    const { found: _found, ...old } = part.flash as Extract<FlashRun, { mode: 'everyday' }>
+    const indexed = tries.map((t, i) => ({ ...t, slotIndex: i }))
+    const slots = Array.from({ length: 10 }, (_, i) => ({
+      flash: i === 8 ? d(4, 1500, 2) : d(2, 2000, 1),
+    }))
+    const s = flashFindingSummaryOf(
+      { ...part, flash: { ...old, dials: d(5, 1500, 2) }, slots },
+      indexed
+    )
+    expect(s?.dials.map((row) => [row.valueLabel, row.note])).toEqual([
+      ['4', null],
+      ['1.5', null],
+      ['7 + 8', null],
+    ])
+    // No slot to read: the run's dials
+    const bare = flashFindingSummaryOf({ ...part, flash: old }, tries)
+    expect(bare?.dials.map((row) => row.valueLabel)).toEqual(['4', '1.5', '7 + 8'])
+  })
+
+  it('the gap line says the weeks the start recorded; "3 weeks or more" without them', () => {
+    const { part, tries } = play(
+      { ...findingRunOf('gap', FLASH_EASIEST, TENS), gapWeeks: 5 },
+      OWNER
+    )
+    const s = flashFindingSummaryOf(part, tries)
+    expect(s?.gapWeeks).toBe(5)
+    expect(flashReasonLine('gap', s?.gapWeeks)).toBe(
+      "It looked because it had been 5 weeks since <Name>'s last Flash."
+    )
+    const old = play(findingRunOf('gap', FLASH_EASIEST, TENS), [true])
+    expect(flashFindingSummaryOf(old.part, old.tries)?.gapWeeks).toBeUndefined()
+  })
+})
+
+describe('when there is no card', () => {
+  const planOf = (status: string) => {
+    const { part, tries } = play(first(), OWNER)
+    return { status, parts: [part], results: tries } as never
+  }
+
+  it('only a completed session has cards: not an abandoned one, nor one still running', () => {
+    expect(flashFindingSummariesOf(planOf('completed'))).toHaveLength(1)
+    expect(flashFindingSummariesOf(planOf('abandoned'))).toEqual([])
+    expect(flashFindingSummariesOf(planOf('in_progress'))).toEqual([])
+  })
+
+  it('no mark, no card: the part not reached, every try from an older tab, finding ended at build', () => {
+    const notReached = play(first(), [])
+    expect(flashFindingSummaryOf(notReached.part, [])).toBeNull()
+    const { part, tries } = play(first(), [true, true])
+    const olderTab = tries.map((t) => ({
+      ...t,
+      payload: { kind: 'arithmetic', flash: d(2, 2000, 1) },
+    }))
+    expect(flashFindingSummaryOf(part, olderTab)).toBeNull()
+    // Finding ended when the part was built (settleDials): every try came after
+    const built = {
+      ...part,
+      flash: {
+        ...everydayRunOf(d(2, 2000, 1), TENS),
+        foundAt: new Date(START - 60_000).toISOString(),
+        foundBy: 'first',
+        found: { dials: d(2, 2000, 1), how: {} },
+      },
+    }
+    expect(flashFindingSummaryOf(built, tries)).toBeNull()
+  })
+
+  it.each<[string, (run: Record<string, unknown>) => unknown]>([
+    ['not an object', () => 'finding'],
+    ['an unknown mode', (r) => ({ ...r, mode: 'warmup' })],
+    ['no bounds', ({ bounds: _b, ...r }) => r],
+    [
+      'bounds with no sums',
+      (r) => ({ ...r, bounds: { numbersMaxAtSums: [5, 7, 7, 7], sums: [] } }),
+    ],
+    ['caps not four numbers', (r) => ({ ...r, bounds: { numbersMaxAtSums: [5], sums: [1] } })],
+    ['dials off the steps', (r) => ({ ...r, dials: { numbers: 9, perTermMs: 1, sums: 1 } })],
+    ['an unknown reason', (r) => ({ ...r, foundBy: 'because' })],
+  ])('a stored run that does not parse (%s): no card, no throw', (_, broken) => {
+    const { part, tries } = play(first(), OWNER)
+    const flash = broken(part.flash as unknown as Record<string, unknown>)
+    expect(flashFindingSummaryOf({ ...part, flash } as never, tries)).toBeNull()
   })
 })
