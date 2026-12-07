@@ -6,9 +6,9 @@
  * Client-only: the kinds' views come with it.
  */
 
-import { type ComponentType, createElement, type ReactElement } from 'react'
+import { type ComponentType, createElement, type ReactElement, type ReactNode } from 'react'
 import { AnnotatedProblem } from '@/components/practice/AnnotatedProblem'
-import type { AnySessionKind } from '@/components/practice/session/sessionKind'
+import type { AnySessionKind, SummaryKid } from '@/components/practice/session/sessionKind'
 import type { BroadcastState } from '@/components/practice/session/types'
 import type { PlanPart } from '@/db/schema/player-session-preferences'
 import { type PartStateSource, partStateOf } from '@/db/schema/session-plan-normalize'
@@ -316,6 +316,22 @@ export function trySlipOnTheWayOf(
   result: SlotResult
 ): string | null {
   return browserKindOf(part)?.slipOnTheWayOf?.(result) ?? null
+}
+
+/**
+ * Every kind's summary cards for a plan (`summaryCards`), in the order the
+ * kinds' parts first appear; each kind asked once, with the whole plan.
+ */
+export function summaryCardsOf(plan: SessionPlan, kid: SummaryKid): ReactNode[] {
+  const asked = new Set<AnySessionKind>()
+  const cards: ReactNode[] = []
+  for (const part of plan.parts) {
+    const kind = browserKindOf(part)
+    if (!kind || asked.has(kind)) continue
+    asked.add(kind)
+    cards.push(...(kind.summaryCards?.(plan, kid) ?? []))
+  }
+  return cards
 }
 
 /** The kind that recorded a stored try: its payload's (a row without one is arithmetic's). */

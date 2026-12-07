@@ -23,6 +23,7 @@ import { SessionHero } from '@/components/practice/SessionHero'
 import { SessionSongPlayer } from '@/components/practice/SessionSongPlayer'
 import { SkillsPanel } from '@/components/practice/SkillsPanel'
 import { countedTries } from '@/db/schema/session-plan-helpers'
+import { summaryCardsOf } from '@/lib/curriculum/parts/browser-registry'
 
 // Dynamic import: StartPracticeModal → SkillTutorialLauncher → TutorialPlayer → @soroban/abacus-react
 // This breaks the dependency chain that pulls the entire abacus library into page.js
@@ -645,6 +646,18 @@ export function SummaryClient({
                             </span>
                           </Link>
                         )}
+
+                        {/* Each kind's own cards, above the list of all problems */}
+                        {session &&
+                          summaryCardsOf(session, { name: player.name }).map((card, i) => (
+                            <div
+                              key={i}
+                              data-element="kind-summary-card"
+                              className={css({ marginTop: '1.5rem' })}
+                            >
+                              {card}
+                            </div>
+                          ))}
 
                         {/* All Problems - complete session listing */}
                         {hasProblems && (

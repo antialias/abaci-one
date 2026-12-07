@@ -232,6 +232,11 @@ export interface ItemCardProps {
   size: 'compact' | 'large'
 }
 
+/** The kid a summary card is about */
+export interface SummaryKid {
+  name?: string
+}
+
 /** A kind's browser half for the session shell. */
 export interface SessionKind<I, A extends TryClock, O, X extends EntryPhase<A>, Answer, Checked>
   extends BrowserKind<Checked, Answer> {
@@ -284,6 +289,13 @@ export interface SessionKind<I, A extends TryClock, O, X extends EntryPhase<A>, 
    * as a miss, in these words. Null for a clean try; absent = never.
    */
   slipOnTheWayOf?(result: SlotResult): string | null
+  /**
+   * The kind's own cards on the session summary, drawn above the list of all
+   * problems: what one of its parts found or did, in the kind's words. One per
+   * part that has something to say; none = no card. `kid.name` fills the
+   * words (none = "your child").
+   */
+  summaryCards?(plan: SessionPlan, kid: SummaryKid): ReactNode[]
   ItemView: ComponentType<ItemViewProps<I, A, O, X, Answer>>
   ObserverView: ComponentType<ObserverViewProps>
   TryCard: ComponentType<{ result: SlotResult; presentation: string; isDark: boolean }>
