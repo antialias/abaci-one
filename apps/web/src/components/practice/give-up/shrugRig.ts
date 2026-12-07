@@ -159,6 +159,8 @@ interface Spring {
 const RIGHT_HAND: Spring = { stiffness: 320, damping: 21 }
 const LEFT_HAND: Spring = { stiffness: 280, damping: 20 }
 const EASED: Spring = { stiffness: 240, damping: 31 }
+/** A hand turning over: quick, so it is edge-on for a frame at most (critically damped) */
+const TURN: Spring = { stiffness: 900, damping: 60 }
 const SPRINGS: Record<Key, Spring> = {
   'right.x': RIGHT_HAND,
   'right.y': RIGHT_HAND,
@@ -168,8 +170,8 @@ const SPRINGS: Record<Key, Spring> = {
   'left.y': LEFT_HAND,
   'left.angle': LEFT_HAND,
   'left.bend': LEFT_HAND,
-  'right.turn': EASED,
-  'left.turn': EASED,
+  'right.turn': TURN,
+  'left.turn': TURN,
   pupilX: EASED,
   pupilY: EASED,
   eyes: EASED,
@@ -298,8 +300,8 @@ function armPathOf(a: ArmParams): string {
 }
 
 function handTransformOf(a: ArmParams): string {
-  // Never quite flat while turning over: it reads as the hand turning
-  const turn = Math.abs(a.turn) < 0.12 ? Math.sign(a.turn || 1) * 0.12 : a.turn
+  // Never flat while turning over: at its thinnest it reads as the hand's edge
+  const turn = Math.abs(a.turn) < 0.22 ? Math.sign(a.turn || 1) * 0.22 : a.turn
   return `translate(${pt(a.x, a.y)}) rotate(${f(a.angle)}) scale(${f(HAND_SCALE)} ${f(HAND_SCALE * turn)})`
 }
 
