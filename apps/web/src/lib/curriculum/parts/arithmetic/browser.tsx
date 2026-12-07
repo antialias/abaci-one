@@ -42,9 +42,11 @@ import {
   type InitialProblemData,
   type OutgoingAttempt,
 } from './browser/useDigitEntry'
+import { FlashFindingCard } from './presentations/flash-anzan/browser/FlashFindingCard'
 import { FlashItemView } from './presentations/flash-anzan/browser/FlashItemView'
 import { FlashObserverView } from './presentations/flash-anzan/browser/FlashObserverView'
 import { FLASH_ANZAN, isFlashPart } from './presentations/flash-anzan/presentation'
+import { flashFindingSummariesOf } from './presentations/flash-anzan/summary'
 import { ListeningItemView } from './presentations/listening/browser/ListeningItemView'
 import { ListeningObserverView } from './presentations/listening/browser/ListeningObserverView'
 import { isListeningPart, LISTENING } from './presentations/listening/presentation'
@@ -317,6 +319,14 @@ export const arithmeticSessionKind: SessionKind<
 
   // The mirror has a column per digit of the answer (as the kid's dock)
   mirrorColumnsOf: (state) => String(Math.abs(state.currentProblem.answer)).length,
+
+  // Flash's card for each of its parts that looked for the kid's level (A47, picture 3)
+  // (a completed session only: `flashFindingSummariesOf`)
+  summaryCards(plan, kid) {
+    return flashFindingSummariesOf(plan).map(({ partIndex, summary }) => (
+      <FlashFindingCard key={`flash-finding-${partIndex}`} summary={summary} name={kid.name} />
+    ))
+  },
 
   ItemView: ArithmeticPartItemView,
   ObserverView: ArithmeticPartObserverView,

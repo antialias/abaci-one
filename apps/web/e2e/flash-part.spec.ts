@@ -11,7 +11,13 @@
  * part reached through a part transition starts its first flash only once
  * the kid can see it. The verdict shows before the server's reply (review
  * F7: the reply is held by a route handler until the verdict is on screen),
- * and each try says the dials the screen showed (review F2).
+ * and each try says the dials the screen showed (review F2). The summary's
+ * card (A47, picture 3) says what finding found and why it looked: still
+ * finding after the real session, and for a stored part that found the
+ * level in the owner's eight problems, the picture's card.
+ *
+ * With `FLASH_CARD_SHOTS=<dir>` the card test photographs the card found and
+ * still finding, at 390 and 1180 wide, light, the kid renamed Robin (made up).
  *
  * Turns `practice_kinds.flash_anzan` on for the run and puts it back after (off
  * when it had no row: none is left enabled).
@@ -25,6 +31,8 @@ import { answerArithmetic } from './helpers/answerArithmetic'
 const FLAG = 'practice_kinds.flash_anzan'
 /** Where Watch again's screenshots go, when set */
 const SHOTS = process.env.FLASH_SHOTS_DIR
+/** Where the summary card's photos go, when set */
+const CARD_SHOTS = process.env.FLASH_CARD_SHOTS
 
 interface Dials {
   numbers: number
@@ -156,6 +164,155 @@ async function answerEverythingRight(playerId: string) {
       args: [JSON.stringify(results), row.id],
     })
   }
+  db.close()
+}
+
+/** The seeded kid renamed Robin (made up), as a family's kid has a short name */
+async function nameRobin(playerId: string): Promise<void> {
+  const db = createClient({ url: 'file:./data/sqlite.db' })
+  await db.execute({ sql: 'UPDATE players SET name = ? WHERE id = ?', args: ['Robin', playerId] })
+  db.close()
+}
+
+/** One counted first try finding read: the dials it was asked at, and whether it was right */
+interface FindingTry {
+  dials: Dials
+  right: boolean
+}
+
+/** The owner's run (A47 §5): 2 ✓ 3 ✓ 4 ✓ 5 ✗, then 1.5 s ✓ 1 s ✗, then 7 + 8 ✓ 23 + 50 ✗ */
+const OWNER_RUN: FindingTry[] = [
+  { dials: { numbers: 2, perTermMs: 2000, sums: 1 }, right: true },
+  { dials: { numbers: 3, perTermMs: 2000, sums: 1 }, right: true },
+  { dials: { numbers: 4, perTermMs: 2000, sums: 1 }, right: true },
+  { dials: { numbers: 5, perTermMs: 2000, sums: 1 }, right: false },
+  { dials: { numbers: 4, perTermMs: 1500, sums: 1 }, right: true },
+  { dials: { numbers: 4, perTermMs: 1000, sums: 1 }, right: false },
+  { dials: { numbers: 4, perTermMs: 1500, sums: 2 }, right: true },
+  { dials: { numbers: 4, perTermMs: 1500, sums: 3 }, right: false },
+]
+const BOUNDS = { numbersMaxAtSums: [5, 7, 7, 7], sums: [1, 2, 3, 4] }
+
+/**
+ * A completed session of one Flash part, just now, whose first tries are
+ * these (a first Flash, 90 s from the first to the last), its run as the
+ * engine left it: after the owner's eight, everyday at 4, 1.5 s, 7 + 8 with
+ * the level found by the last; after his first five, still finding (numbers
+ * found at 4, seconds each climbing from 1.5)
+ */
+async function addFindingSession(playerId: string, tries: FindingTry[], found: boolean) {
+  const end = Date.now()
+  const gap = tries.length > 1 ? (found ? 90_000 : 50_000) / (tries.length - 1) : 0
+  const at = (i: number) => new Date(end - (tries.length - 1 - i) * gap)
+  const id = `e2e-flash-card-${playerId}-${end}`
+  const slots = tries.map((t, index) => {
+    const terms = Array.from({ length: t.dials.numbers }, (_, k) =>
+      t.dials.sums >= 3 && k === 0 ? 12 : 1
+    )
+    return {
+      slotId: `${id}-s${index}`,
+      index,
+      purpose: 'focus',
+      constraints: {},
+      problem: { terms, answer: terms.reduce((a, b) => a + b, 0), skillsRequired: [] },
+      flash: t.dials,
+    }
+  })
+  const last = at(tries.length - 1).toISOString()
+  const run = found
+    ? {
+        mode: 'everyday',
+        dials: { numbers: 4, perTermMs: 1500, sums: 2 },
+        run: 0,
+        missesInRow: 0,
+        lastHarder: null,
+        next: 'numbers',
+        bounds: BOUNDS,
+        foundAt: last,
+        foundBy: 'first',
+        // As the rules record it when finding ends (A47 §10)
+        found: {
+          dials: { numbers: 4, perTermMs: 1500, sums: 2 },
+          how: {
+            numbers: { by: 'miss', at: 5 },
+            perTermMs: { by: 'miss', at: 1000 },
+            sums: { by: 'miss', at: 3 },
+          },
+        },
+      }
+    : {
+        mode: 'finding',
+        reason: 'first',
+        dials: { numbers: 4, perTermMs: 1000, sums: 1 },
+        found: { numbers: true, perTermMs: false, sums: false },
+        how: { numbers: { by: 'miss', at: 5 } },
+        foothold: true,
+        footholdNext: 'numbers',
+        lastRight: { numbers: 4, perTermMs: 1500, sums: 1 },
+        bounds: BOUNDS,
+      }
+  const part = {
+    kind: 'arithmetic',
+    partNumber: 1,
+    type: 'flash_anzan',
+    presentation: 'flash_anzan',
+    format: 'vertical',
+    useAbacus: false,
+    estimatedMinutes: 2,
+    slots,
+    pacing: { perTermMs: 2000 },
+    flash: run,
+  }
+  const results = slots.map((slot, i) => ({
+    tryId: `${slot.slotId}-t`,
+    kind: 'first',
+    round: 0,
+    partNumber: 1,
+    slotIndex: slot.index,
+    slotId: slot.slotId,
+    problem: slot.problem,
+    studentAnswer: tries[i].right ? slot.problem.answer : slot.problem.answer + 1,
+    isCorrect: tries[i].right,
+    responseTimeMs: 3000,
+    skillsExercised: [],
+    usedOnScreenAbacus: false,
+    timestamp: at(i).toISOString(),
+    hadHelp: false,
+    incorrectAttempts: tries[i].right ? 0 : 1,
+    payload: {
+      kind: 'arithmetic',
+      presentation: 'flash_anzan',
+      flash: slot.flash,
+      dialsShown: slot.flash,
+      pacing: { perTermMs: slot.flash.perTermMs },
+    },
+  }))
+  const db = createClient({ url: 'file:./data/sqlite.db' })
+  // Completed after every session of the kid's, even one that ended this same second
+  // (the summary shows the newest)
+  const newest = await db.execute({
+    sql: 'SELECT MAX(completed_at) AS newest FROM session_plans WHERE player_id = ?',
+    args: [playerId],
+  })
+  const seconds = Math.max(Math.floor(end / 1000), Number(newest.rows[0]?.newest ?? 0) + 1)
+  await db.execute({
+    sql: `INSERT INTO session_plans (id, player_id, target_duration_minutes, estimated_problem_count,
+      avg_time_per_problem_seconds, parts, summary, mastered_skill_ids, status, current_part_index,
+      results, created_at, approved_at, started_at, completed_at)
+      VALUES (?, ?, 2, ?, 10, ?, ?, '[]', 'completed', 1, ?, ?, ?, ?, ?)`,
+    args: [
+      id,
+      playerId,
+      slots.length,
+      JSON.stringify([part]),
+      JSON.stringify({ totalProblemCount: slots.length }),
+      JSON.stringify(results),
+      seconds,
+      seconds,
+      seconds,
+      seconds,
+    ],
+  })
   db.close()
 }
 
@@ -518,6 +675,29 @@ test.describe('Flash in a session (K8)', () => {
     const section = summary.locator('[data-section="part-2"]')
     await expect(section.locator('h3')).toContainText('Flash')
     await expect(section.locator('h3')).toContainText('(2 problems)')
+
+    // The card (A47, picture 3): a miss at 3 numbers, then right at 2, so
+    // finding goes on next time; no dial is found yet
+    const card = summary.locator('[data-component="flash-finding-card"]')
+    await expect(card).toHaveAttribute('data-finished', 'false')
+    await expect(card.locator('[data-element="flash-finding-heading"]')).toHaveText(
+      /^⚡Flash is still finding .+'s level$/
+    )
+    await expect(card.locator('[data-element="flash-finding-count"]')).toHaveText(
+      '2 problems, under a minute.'
+    )
+    await expect(card.locator('[data-element="flash-finding-mark"]')).toHaveText(['×1', '✓2'])
+    await expect(card.locator('[data-element="flash-finding-dial"]')).toHaveText([
+      'NUMBERS2so far',
+      'SECONDS EACH1so far',
+      'SUMS LIKE23 + 50so far',
+    ])
+    await expect(card.locator('[data-element="flash-finding-reason"]')).toHaveText(
+      'It looked because the level was changed by hand.'
+    )
+    await expect(card.locator('[data-element="flash-finding-next"]')).toHaveText(
+      'It carries on next time.'
+    )
   })
 
   test('through a part transition: the first flash starts only once the kid can see it', async ({
@@ -679,5 +859,89 @@ test.describe('Flash in a session (K8)', () => {
       [true, 1, 0],
       [true, undefined, 0],
     ])
+  })
+
+  test("the summary's card for a Flash part that found the level (A47, picture 3)", async ({
+    browser,
+    page,
+  }) => {
+    await nameRobin(playerId)
+    // The owner's eight problems: the picture's card
+    await addFindingSession(playerId, OWNER_RUN, true)
+    await page.goto(`/practice/${playerId}/summary`)
+    const card = page.locator('[data-component="flash-finding-card"]')
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await expect(card).toHaveAttribute('data-finished', 'true')
+    await expect(card.locator('[data-element="flash-finding-heading"]')).toHaveText(
+      "⚡Flash found Robin's level"
+    )
+    await expect(card.locator('[data-element="flash-finding-count"]')).toHaveText(
+      '8 problems, about a minute and a half.'
+    )
+    await expect(card.locator('[data-element="flash-finding-mark"]')).toHaveText(
+      OWNER_RUN.map((t, i) => `${t.right ? '✓' : '×'}${i + 1}`)
+    )
+    await expect(card.locator('[data-element="flash-finding-dial"]')).toHaveText([
+      'NUMBERS4missed at 5',
+      'SECONDS EACH1.5missed at 1',
+      'SUMS LIKE7 + 8missed at 23 + 50',
+    ])
+    await expect(card.locator('[data-element="flash-finding-reason"]')).toHaveText(
+      "It looked because this was Robin's first Flash."
+    )
+    await expect(card.locator('[data-element="flash-finding-next"]')).toHaveText(
+      'From here the level moves a step at a time by itself.'
+    )
+    // A missed mark is grey, never red
+    const missed = card.locator('[data-element="flash-finding-mark"][data-right="false"]').first()
+    await expect(missed.locator('[data-element="flash-finding-disc"]')).toHaveCSS(
+      'background-color',
+      'rgb(229, 231, 235)'
+    )
+
+    const shoot = async (file: string) => {
+      if (!CARD_SHOTS) return
+      for (const width of [390, 1180]) {
+        const context = await browser.newContext({
+          // Tall enough for the whole card below the sticky header
+          viewport: { width, height: 1000 },
+          storageState: 'e2e/.auth/admin.json',
+          colorScheme: 'light',
+        })
+        await context.addInitScript(() => localStorage.setItem('theme', 'light'))
+        const shotPage = await context.newPage()
+        await shotPage.goto(`/practice/${playerId}/summary`)
+        const shown = shotPage.locator('[data-component="flash-finding-card"]')
+        await expect(shown).toBeVisible({ timeout: 30_000 })
+        // Clear of the sticky header: the card's top 160 px below the window's
+        await shown.evaluate((el) =>
+          window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 160)
+        )
+        await shown.screenshot({ path: `${CARD_SHOTS}/${file}-${width}.png` })
+        await shotPage.screenshot({ path: `${CARD_SHOTS}/${file}-${width}-page.png` })
+        await context.close()
+      }
+    }
+    await shoot('card-found')
+
+    // Still finding: the same kid stopped after five problems
+    await addFindingSession(playerId, OWNER_RUN.slice(0, 5), false)
+    await page.goto(`/practice/${playerId}/summary`)
+    await expect(card).toHaveAttribute('data-finished', 'false', { timeout: 30_000 })
+    await expect(card.locator('[data-element="flash-finding-heading"]')).toHaveText(
+      "⚡Flash is still finding Robin's level"
+    )
+    await expect(card.locator('[data-element="flash-finding-count"]')).toHaveText(
+      '5 problems, about a minute.'
+    )
+    await expect(card.locator('[data-element="flash-finding-dial"]')).toHaveText([
+      'NUMBERS4missed at 5',
+      'SECONDS EACH1.5so far',
+      'SUMS LIKE3 + 5so far',
+    ])
+    await expect(card.locator('[data-element="flash-finding-next"]')).toHaveText(
+      'It carries on next time.'
+    )
+    await shoot('card-still-finding')
   })
 })

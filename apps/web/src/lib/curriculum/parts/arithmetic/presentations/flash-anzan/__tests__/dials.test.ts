@@ -167,7 +167,14 @@ describe('the bounds', () => {
     ['numbers harder at its last step', d(7, 1500, 3), 'numbers', 1, TENS, null],
     ['numbers past 5 at 3 + 5', d(5, 1500, 1), 'numbers', 1, TENS, null],
     ['sums back to 3 + 5 with 6 numbers', d(6, 1500, 2), 'sums', -1, TENS, null],
-    ['sums from 3 + 5 skips 7 + 8 without a ten-friend', d(4, 1500, 1), 'sums', 1, NO_TENS, d(4, 1500, 3)],
+    [
+      'sums from 3 + 5 skips 7 + 8 without a ten-friend',
+      d(4, 1500, 1),
+      'sums',
+      1,
+      NO_TENS,
+      d(4, 1500, 3),
+    ],
     ['seconds harder', d(4, 1500, 1), 'perTermMs', 1, TENS, d(4, 1000, 1)],
     ['seconds easier at 2 s', d(4, 2000, 1), 'perTermMs', -1, TENS, null],
   ] as const)('%s', (_, dials, id, direction, bounds, next) => {
@@ -326,6 +333,15 @@ describe('finding the level', () => {
       bounds: TENS,
       foundAt: AT,
       foundBy: 'first',
+      // How each dial was found, recorded as it was (the summary's card)
+      found: {
+        dials: d(4, 1500, 2),
+        how: {
+          numbers: { by: 'miss', at: 5 },
+          perTermMs: { by: 'miss', at: 1000 },
+          sums: { by: 'miss', at: 3 },
+        },
+      },
     })
   })
 
@@ -607,10 +623,42 @@ describe('everyday', () => {
   it.each([
     ['in turn from next', d(4, 1500, 2), 'perTermMs', TENS, d(4, 1000, 2), 'perTermMs', 'sums'],
     ['round to numbers after sums', d(4, 1500, 2), 'sums', TENS, d(4, 1500, 3), 'sums', 'numbers'],
-    ['skipping numbers at its bound', d(7, 1500, 2), 'numbers', TENS, d(7, 1000, 2), 'perTermMs', 'sums'],
-    ['skipping numbers at 5 with 3 + 5', d(5, 1500, 1), 'numbers', TENS, d(5, 1000, 1), 'perTermMs', 'sums'],
-    ['skipping seconds at 0.7 and numbers at 7', d(7, 700, 2), 'numbers', TENS, d(7, 700, 3), 'sums', 'numbers'],
-    ['skipping sums at its bound without a ten-friend', d(4, 1500, 3), 'sums', NO_TENS, d(5, 1500, 3), 'numbers', 'perTermMs'],
+    [
+      'skipping numbers at its bound',
+      d(7, 1500, 2),
+      'numbers',
+      TENS,
+      d(7, 1000, 2),
+      'perTermMs',
+      'sums',
+    ],
+    [
+      'skipping numbers at 5 with 3 + 5',
+      d(5, 1500, 1),
+      'numbers',
+      TENS,
+      d(5, 1000, 1),
+      'perTermMs',
+      'sums',
+    ],
+    [
+      'skipping seconds at 0.7 and numbers at 7',
+      d(7, 700, 2),
+      'numbers',
+      TENS,
+      d(7, 700, 3),
+      'sums',
+      'numbers',
+    ],
+    [
+      'skipping sums at its bound without a ten-friend',
+      d(4, 1500, 3),
+      'sums',
+      NO_TENS,
+      d(5, 1500, 3),
+      'numbers',
+      'perTermMs',
+    ],
   ] as const)('the step harder goes %s', (_, dials, next, bounds, stepped, lastHarder, after) => {
     const run = { ...everydayRunOf(dials, bounds), next, run: FLASH_EVERYDAY.runGoal - 2 }
     expect(stepDials(run, Q, AT)).toMatchObject({ dials: stepped, lastHarder, next: after })
@@ -626,7 +674,12 @@ describe('everyday', () => {
     ['else numbers', null, d(4, 1500, 3), d(3, 1500, 3)],
     ['else seconds', null, d(2, 1500, 3), d(2, 2000, 3)],
     ['else sums', null, d(2, 2000, 3), d(2, 2000, 2)],
-    ['sums cannot go back to 3 + 5 with 6 numbers: numbers instead', 'sums', d(6, 1500, 2), d(5, 1500, 2)],
+    [
+      'sums cannot go back to 3 + 5 with 6 numbers: numbers instead',
+      'sums',
+      d(6, 1500, 2),
+      d(5, 1500, 2),
+    ],
   ] as const)('the step easier %s', (_, lastHarder, dials, easier) => {
     const run = { ...everyday(dials), lastHarder, missesInRow: 1 }
     expect(stepDials(run, M, AT)).toMatchObject({ dials: easier, lastHarder: null, missesInRow: 0 })
@@ -685,3 +738,67 @@ function seeded(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
+
+describe('how each dial was found (A47 §10: the summary card reads it)', () => {
+  const howOf = (run: FlashRun) =>
+    run.mode === 'finding' ? run.how : run.mode === 'everyday' ? run.found?.how : undefined
+
+  it('a miss records the value missed, in the step that finds the dial', () => {
+    const runs = play(findingRunOf('first', FLASH_EASIEST, TENS), [S, S, S, M])
+    expect(runs[2].mode === 'finding' && runs[2].how).toEqual({})
+    expect(howOf(runs[3])).toEqual({ numbers: { by: 'miss', at: 5 } })
+  })
+
+  it('no step harder: top at the hardest, skills where this kid has none, sums at the cap of its sums step', () => {
+    const top = play(findingRunOf('hand', d(7, 700, 4), TENS), [S])[0]
+    expect(top.mode === 'everyday' && top.found).toEqual({
+      dials: d(7, 700, 4),
+      how: { numbers: { by: 'top' }, perTermMs: { by: 'top' }, sums: { by: 'top' } },
+    })
+    const skills = play(findingRunOf('hand', d(7, 700, 3), NO_TENS), [S])[0]
+    expect(howOf(skills)?.sums).toEqual({ by: 'skills' })
+    // 5 numbers is the cap at 3 + 5, and 23 + 50 allows 7: numbers stops for the sums
+    const capped = play(findingRunOf('hand', d(5, 2000, 1), NO_TENS), [S])[0]
+    expect(capped.mode).toBe('finding')
+    expect(howOf(capped)).toEqual({ numbers: { by: 'sums' } })
+  })
+
+  it('a step the generator could not make is skills (settleDials)', () => {
+    // Right at 2 numbers: the run climbs to 3; the slot could be made only at 2
+    const climbed = play(findingRunOf('first', FLASH_EASIEST, TENS), [S])[0]
+    expect(climbed.dials).toEqual(d(3, 2000, 1))
+    const settled = settleDials(climbed, d(2, 2000, 1), AT)
+    expect(howOf(settled)).toEqual({ numbers: { by: 'skills' } })
+  })
+
+  it('the everyday rule keeps found and gapWeeks on its part; a new everyday run carries neither', () => {
+    const gap = { ...findingRunOf('gap', FLASH_EASIEST, TENS), gapWeeks: 5 }
+    const found = play(gap, [S, S, S, M, S, M, S, M])[7]
+    expect(found.mode === 'everyday' && [found.gapWeeks, found.found?.dials]).toEqual([
+      5,
+      d(4, 1500, 2),
+    ])
+    const later = play(found, [S, S])[1]
+    expect(later.mode === 'everyday' && later.found?.dials).toEqual(d(4, 1500, 2))
+    if (found.mode !== 'everyday') throw new Error('not everyday')
+    const next = everydayRunOf(found.dials, TENS, found)
+    expect(next).not.toHaveProperty('found')
+    expect(next).not.toHaveProperty('foundBy')
+    expect(next).not.toHaveProperty('gapWeeks')
+  })
+
+  it('a run stored before (no how) steps to the same dials and ends the same', () => {
+    const mid = play(findingRunOf('first', FLASH_EASIEST, TENS), [S, S, S, M])[3]
+    if (mid.mode !== 'finding') throw new Error('not finding')
+    const { how: _how, ...stored } = mid
+    const withHow = play(mid, [S, M, S, M])
+    const without = play(stored, [S, M, S, M])
+    expect(without.map((r) => r.dials)).toEqual(withHow.map((r) => r.dials))
+    expect(without[3]).toMatchObject({ mode: 'everyday', foundBy: 'first' })
+    // Only what it found after it is recorded
+    expect(without[3].mode === 'everyday' && without[3].found?.how).toEqual({
+      perTermMs: { by: 'miss', at: 1000 },
+      sums: { by: 'miss', at: 3 },
+    })
+  })
+})
