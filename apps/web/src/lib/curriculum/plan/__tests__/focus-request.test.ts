@@ -41,7 +41,9 @@ vi.mock('@/lib/auth/withAuth', () => ({ withAuth: (handler: unknown) => handler 
 vi.mock('@/lib/viewer', () => ({ getUserId: async () => auth.userId }))
 vi.mock('@/lib/classroom', () => ({ canPerformAction: async () => auth.allowed }))
 
-const { generateSessionPlan, startSessionPlan } = await import('@/lib/curriculum/session-planner')
+const { focusTracePartOf, generateSessionPlan, startSessionPlan } = await import(
+  '@/lib/curriculum/session-planner'
+)
 const { traceOf } = await import('../trace')
 const { loadNextSessionFocus, setNextSessionFocus, clearNextSessionFocus } = await import(
   '../preferences'
@@ -283,6 +285,60 @@ describe('Make it the focus (A57)', () => {
         },
       })
       for (const t of aimed(stored)) expect(t).toEqual([MOVE])
+    })
+  })
+
+  describe('the record', () => {
+    const built = [{ partNumber: 1 }] as unknown as Parameters<typeof focusTracePartOf>[3]
+
+    it('a part leaned only when a slot was aimed at the move; one that could lean with none says no-focus-slots', () => {
+      const counts = (targetedSlots: number) => ({ targetedSlots, slotsUsingMove: 1, slots: 4 })
+      expect(
+        focusTracePartOf('arithmetic:abacus', 'abacus', { leans: true }, built, counts(2))
+      ).toMatchObject({ leaned: true, targetedSlots: 2 })
+      expect(
+        focusTracePartOf('arithmetic:abacus', 'abacus', { leans: true }, built, counts(0))
+      ).toMatchObject({ leaned: false, reason: 'no-focus-slots', targetedSlots: 0 })
+      expect(
+        focusTracePartOf(
+          'arithmetic:abacus',
+          'abacus',
+          { leans: false, reason: 'not-open' },
+          built,
+          counts(0)
+        )
+      ).toMatchObject({ leaned: false, reason: 'not-open' })
+      // A kind that counts nothing: all zero, and it did not lean
+      expect(focusTracePartOf('x:y', 'y', { leans: true }, built, undefined)).toMatchObject({
+        leaned: false,
+        reason: 'no-focus-slots',
+        slots: 0,
+      })
+    })
+
+    it('a preferences row that will not parse reads as no request and the default plan: generation goes on, logged', async () => {
+      await setNextSessionFocus(kid, MOVE, 'focus-user')
+      const row = eq(schema.playerSessionPreferences.playerId, kid)
+      const [stored] = await getCurrentEphemeralDb()
+        .select()
+        .from(schema.playerSessionPreferences)
+        .where(row)
+      await getCurrentEphemeralDb()
+        .update(schema.playerSessionPreferences)
+        .set({ config: '{"nextSessionFocus": {"id": "f1", ' })
+        .where(row)
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const plan = await planned(kid, 15)
+      expect(traceOf(plan.summary)?.focusRequest).toBeUndefined()
+      expect(traceOf(plan.summary)?.source).toBe('derived')
+      expect(slotsOf(plan, 'abacus').length).toBeGreaterThan(0)
+      expect(logged.mock.calls.some(([line]) => String(line).includes('will not parse'))).toBe(true)
+      logged.mockRestore()
+      // The row as it was, for the tests after
+      await getCurrentEphemeralDb()
+        .update(schema.playerSessionPreferences)
+        .set({ config: stored.config })
+        .where(row)
     })
   })
 

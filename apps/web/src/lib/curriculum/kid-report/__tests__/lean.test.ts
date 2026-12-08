@@ -90,11 +90,19 @@ describe('readLean (A57)', () => {
           { pres: 'abacus', skills: [MOVE], right: true },
           { pres: 'read_the_abacus', right: true },
         ],
-        [part('abacus', false, 'not-open'), part('read_the_abacus', false, 'kind-cannot-lean')]
+        [
+          part('abacus', false, 'not-open'),
+          part('read_the_abacus', false, 'kind-cannot-lean'),
+          part('visualization', false, 'no-focus-slots'),
+        ]
       )
     )
     expect(lean?.leaned).toBe(false)
-    expect(lean?.parts.map((p) => p.reason)).toEqual(['not-open', 'kind-cannot-lean'])
+    expect(lean?.parts.map((p) => p.reason)).toEqual([
+      'not-open',
+      'kind-cannot-lean',
+      'no-focus-slots',
+    ])
     expect(lean?.tries).toEqual({ answered: 0, neededMove: 0, neededMoveRight: 0 })
   })
 

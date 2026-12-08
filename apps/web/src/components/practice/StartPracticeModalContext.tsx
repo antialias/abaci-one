@@ -49,7 +49,7 @@ import type { PaceAssessment } from '@/lib/curriculum/timing/pace-estimation'
 import {
   builtFromPlan,
   fallbackOffers,
-  madeWithFocus,
+  ignoresFocus,
   type PlanView,
   planViewOf,
 } from './start-screen/plan-view'
@@ -853,11 +853,8 @@ export function StartPracticeModalProvider({
       } catch (err) {
         if (err instanceof ActiveSessionExistsClientError) {
           // An unstarted plan made without the focus request on screen (A57)
-          // is built anew, as a fresh start is
-          const unstartedWithoutFocus =
-            (err.existingPlan.status === 'draft' || err.existingPlan.status === 'approved') &&
-            !madeWithFocus(err.existingPlan, focusId)
-          if (startFresh || unstartedWithoutFocus) {
+          // is built anew, as a fresh start is; a started one is resumed
+          if (startFresh || ignoresFocus(err.existingPlan, focusId)) {
             // Abandon and retry — shouldn't normally happen since we abandoned above,
             // but handles race conditions
             const plan = err.existingPlan

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PracticePlan } from '@/db/schema/player-session-preferences'
 import { DEFAULT_SESSION_PREFERENCES } from '@/db/schema/player-session-preferences'
 import type { SessionPlan } from '@/db/schema/session-plans'
+import { ActiveSessionExistsClientError } from '@/hooks/useSessionPlan'
 import type { CurriculumPhase } from '@/lib/curriculum/definitions'
 import type { SessionMode } from '@/lib/curriculum/session-mode'
 import { StartPracticeModalProvider, useStartPracticeModal } from '../StartPracticeModalContext'
@@ -120,11 +121,15 @@ const savedPreferences = {
 const planOnScreen = fallbackOffers(savedPreferences).plan
 
 /** A session built from `plan` at 10 minutes, with its plan trace (A28.9) and its focus request (A57) */
-function sessionFrom(plan: PracticePlan | null, focusId?: string): SessionPlan {
+function sessionFrom(
+  plan: PracticePlan | null,
+  focusId?: string,
+  status: SessionPlan['status'] = 'draft'
+): SessionPlan {
   return {
     id: 'existing-plan-id',
     targetDurationMinutes: 10,
-    status: 'draft',
+    status,
     summary: plan
       ? {
           composition: {
@@ -338,5 +343,78 @@ describe('StartPracticeModalContext - Start Fresh', () => {
         expect(callOrder).toEqual(['abandon', 'generate'])
       })
     }
+  })
+
+  describe('a started session is resumed whatever its focus record says (A57)', () => {
+    /** Generation finds a plan the screen did not know (the server's 409) */
+    const activeExists = (plan: SessionPlan) =>
+      Object.assign(new ActiveSessionExistsClientError(plan), { existingPlan: plan })
+
+    // The start cleared request f1; the grown-up opens the start screen mid-session
+    for (const [name, focusId] of [
+      ['made with a request its start used up', 'f1'],
+      ['made with no request', undefined],
+    ] as const) {
+      it(`resumes an in-progress session ${name}, never abandoning it`, async () => {
+        const { result } = renderHook(() => useStartPracticeModal(), {
+          wrapper: createWrapper({
+            existingPlan: sessionFrom(planOnScreen, focusId, 'in_progress'),
+          }),
+        })
+        await act(async () => {
+          await result.current.handleStart()
+        })
+        expect(mockAbandonMutateAsync).not.toHaveBeenCalled()
+        expect(mockGenerateMutateAsync).not.toHaveBeenCalled()
+        expect(mockStartMutateAsync).toHaveBeenCalled()
+      })
+    }
+
+    it('builds anew an approved plan nobody started that ignores the request', async () => {
+      const { result } = renderHook(() => useStartPracticeModal(), {
+        wrapper: createWrapper({
+          existingPlan: sessionFrom(planOnScreen, 'f1', 'approved'),
+        }),
+      })
+      await act(async () => {
+        await result.current.handleStart()
+      })
+      expect(mockAbandonMutateAsync).toHaveBeenCalled()
+      expect(mockStartMutateAsync).not.toHaveBeenCalled()
+    })
+
+    it('when generation finds an in-progress session made with a used-up request, resumes it', async () => {
+      const started = sessionFrom(planOnScreen, 'f1', 'in_progress')
+      mockGenerateMutateAsync.mockRejectedValueOnce(activeExists(started))
+      const { result } = renderHook(() => useStartPracticeModal(), {
+        wrapper: createWrapper(),
+      })
+      await act(async () => {
+        await result.current.handleStart()
+      })
+      expect(mockAbandonMutateAsync).not.toHaveBeenCalled()
+      expect(mockGenerateMutateAsync).toHaveBeenCalledTimes(1)
+      expect(mockStartMutateAsync).toHaveBeenCalledWith({
+        playerId: expect.anything(),
+        planId: started.id,
+      })
+    })
+
+    it('when generation finds a draft that ignores the request, abandons it and builds anew', async () => {
+      const draft = sessionFrom(planOnScreen, 'f0')
+      mockGenerateMutateAsync.mockRejectedValueOnce(activeExists(draft))
+      const { result } = renderHook(() => useStartPracticeModal(), {
+        wrapper: createWrapper({ focusId: 'f1' }),
+      })
+      await act(async () => {
+        await result.current.handleStart()
+      })
+      expect(mockAbandonMutateAsync).toHaveBeenCalledWith({
+        playerId: expect.anything(),
+        planId: draft.id,
+      })
+      expect(mockGenerateMutateAsync).toHaveBeenCalledTimes(2)
+      expect(mockStartMutateAsync).not.toHaveBeenCalled()
+    })
   })
 })

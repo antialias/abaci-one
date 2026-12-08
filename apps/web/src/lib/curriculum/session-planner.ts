@@ -16,6 +16,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { db, schema } from '@/db'
 import type {
   NextSessionFocus,
+  PlayerSessionPreferencesConfig,
   PlanPart,
   PracticePlan,
 } from '@/db/schema/player-session-preferences'
@@ -228,7 +229,7 @@ export async function generateSessionPlan(
   // The kid's stored preferences: the plan when the caller sends none, and
   // a grown-up's "Make it the focus" request (A57), read here for every
   // caller and never taken from the options
-  const preferences = await loadPreferences(playerId)
+  const preferences = await preferencesForPlan(playerId)
   const focus = focusOf(preferences?.nextSessionFocus)
 
   // The plan (A28.1's precedence): the body's; an older tab's toggles and
@@ -510,6 +511,26 @@ export async function generateSessionPlan(
   return savedPlan
 }
 
+/**
+ * The kid's stored preferences for plan generation: a row that will not parse
+ * reads as no row (no request, the default plan), logged, so generation goes
+ * on (A57). Any other failure (the database's) still throws.
+ */
+async function preferencesForPlan(
+  playerId: string
+): Promise<PlayerSessionPreferencesConfig | null> {
+  try {
+    return await loadPreferences(playerId)
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    console.error(
+      `[session-planner] preferences row for ${playerId} will not parse; planning without it:`,
+      error.message
+    )
+    return null
+  }
+}
+
 /** A stored focus request (A57) with its fields, else null (a malformed one is read as absent) */
 function focusOf(stored: unknown): NextSessionFocus | null {
   if (!stored || typeof stored !== 'object') return null
@@ -523,21 +544,28 @@ function focusOf(stored: unknown): NextSessionFocus | null {
   }
 }
 
-/** One running plan part's line of the focus record (A57); its kind counts the items */
-function focusTracePartOf(
+/**
+ * One running plan part's line of the focus record (A57); its kind counts the
+ * items. It leaned only when a slot was aimed at the move: a part that could
+ * lean but had no focus or reinforce slot says `no-focus-slots`.
+ */
+export function focusTracePartOf(
   key: string,
   presentation: string,
   lean: FocusLean,
   built: readonly PlannedPart[],
   counts: FocusSlotCounts | undefined
 ): FocusRequestTracePart {
+  const counted = counts ?? { targetedSlots: 0, slotsUsingMove: 0, slots: 0 }
+  const leaned = lean.leans && counted.targetedSlots > 0
+  const reason = lean.leans ? 'no-focus-slots' : lean.reason
   return {
     part: key,
     type: presentation,
     sessionParts: built.map((p) => p.partNumber),
-    leaned: lean.leans,
-    ...(lean.leans ? {} : { reason: lean.reason }),
-    ...(counts ?? { targetedSlots: 0, slotsUsingMove: 0, slots: 0 }),
+    leaned,
+    ...(leaned ? {} : { reason }),
+    ...counted,
   }
 }
 

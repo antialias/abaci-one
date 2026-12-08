@@ -60,17 +60,18 @@ export interface PlanTrace {
  * Why a running plan part did not lean on the requested move (A57):
  * `not-open` the move is not in the skills this part may use yet;
  * `kind-cannot-lean` the part's kind or presentation has no lean (only
- * arithmetic's Abacus, Visualize and Linear do)
+ * arithmetic's Abacus, Visualize and Linear do); `no-focus-slots` the part
+ * could lean but had no focus or reinforce slot to aim at the move (a part
+ * too short for one). Only the record says `no-focus-slots`; a planner's
+ * `leansOn` never does.
  */
-export type FocusNoLeanReason = 'not-open' | 'kind-cannot-lean'
+export type FocusNoLeanReason = 'not-open' | 'kind-cannot-lean' | 'no-focus-slots'
 
 /** Whether a part leans on the move, as its planner says (`PartPlanner.leansOn`) */
-export type FocusLean = { leans: true } | { leans: false; reason: FocusNoLeanReason }
+export type FocusLean =
+  | { leans: true }
+  | { leans: false; reason: Exclude<FocusNoLeanReason, 'no-focus-slots'> }
 
-/**
- * One running plan part under a focus request, counted from the generated
- * session parts: true of the plan as generated, never a promise
- */
 /** What a part's built items did with the move, counted by its kind */
 export interface FocusSlotCounts {
   /** Slots whose target skills are exactly the move */
@@ -81,6 +82,10 @@ export interface FocusSlotCounts {
   slots: number
 }
 
+/**
+ * One running plan part under a focus request, counted from the generated
+ * session parts: true of the plan as generated, never a promise
+ */
 export interface FocusRequestTracePart extends FocusSlotCounts {
   /** The plan part's key (`kind:presentation`) */
   part: string
@@ -88,6 +93,7 @@ export interface FocusRequestTracePart extends FocusSlotCounts {
   type: string
   /** The `partNumber`s it became */
   sessionParts: number[]
+  /** It leaned: at least one of its slots was aimed at the move alone */
   leaned: boolean
   /** Why not, when it did not */
   reason?: FocusNoLeanReason

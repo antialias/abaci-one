@@ -917,13 +917,6 @@ interface TermWithSkills {
 }
 
 /**
- * Collects all valid terms from a given state, categorized by complexity.
- *
- * This is the core of the state-aware generation algorithm. Instead of
- * filtering by minBudget during collection (which can result in empty candidates),
- * we collect ALL valid terms and categorize them for intelligent selection.
- */
-/**
  * A term's cost as the per-term cap reads it on a slot that leans on a
  * grown-up's asked-for move (A57): every skill's cost but that move's, which
  * the cap does not count. Without an asked-for move the cap reads the whole
@@ -937,6 +930,13 @@ function costAgainstCap(
   return costCalculator.calculateTermCost(stepSkills.filter((s) => s !== askedForMove))
 }
 
+/**
+ * Collects all valid terms from a given state, categorized by complexity.
+ *
+ * This is the core of the state-aware generation algorithm. Instead of
+ * filtering by minBudget during collection (which can result in empty candidates),
+ * we collect ALL valid terms and categorize them for intelligent selection.
+ */
 function collectValidTerms(
   currentValue: number,
   constraints: ProblemConstraints,
