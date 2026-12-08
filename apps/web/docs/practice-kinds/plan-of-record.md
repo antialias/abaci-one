@@ -1941,9 +1941,9 @@ The kind contract gains one optional member, `tryReadingOf(part, t): TryReading`
 
 **Which steps check the number, and how.**
 - The overlay and the help abacus are keyed by the number help is on as well as its start and target (`termIndex:start->target`): a different number starts fresh, beads at its start, even when its values match another's (5 - 5 + 5 + 2: numbers 0 and 2 are both 0 → 5).
-- The overlay's celebration timer: one at a time (while one is pending, the beads meeting the target again, or a changed callback, start none; the pending one calls the latest callback); cleared when that key changes and on unmount (help moved, closed, the problem changed).
+- The overlay's celebration timer: one at a time (while one is pending, the beads meeting the target again, or a changed callback, start none; the pending one calls the callback captured when it started); cleared when that key changes and on unmount (help moved, closed, the problem changed).
 - `HelpAbacus`'s 600/300 ms exit: one at a time the same way; cleared on unmount, which a move to another number causes by the key.
-- `ItemView.handleTargetReached(k)` reads the number help is on from a ref set at each render from the phase state, never from its closure, and does nothing unless it is k; `showHelpTarget(value, k)` and `markHelped(k)` check `prev.helpContext.termIndex === k` inside the state update.
+- `ItemView.handleTargetReached(k)` reads the number help is on from a ref set from the phase state once it commits (a layout effect), never from its closure, and does nothing unless it is k; `showHelpTarget(value, k)` and `markHelped(k)` check `prev.helpContext.termIndex === k` inside the state update.
 - `ItemView`'s celebration steps (600, 1000, 300 ms) are cancelled when help changes and on unmount, as before.
 
 Each pending report calls the callback captured when its number's beads met the target (the overlay's timer when it starts, `HelpAbacus` at the meeting), never a newer one, so an update that commits a new number before the old timer's cleanup runs (one not from an input event) still reaches `handleTargetReached(k)`, whose check makes it a no-op for any other number. `ItemView` sets the ref of the number help is on in a layout effect, so it only ever holds a committed number.
