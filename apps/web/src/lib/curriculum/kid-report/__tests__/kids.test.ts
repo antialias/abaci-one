@@ -14,7 +14,7 @@ import {
 } from '../../../../../scripts/kid-report'
 import type { StoredSession } from '../answers'
 import { type KidReport, kidReportAsOf, walkKidReport } from '../reading'
-import { kidReportGlance, kidReportWords } from '../words'
+import { clockWords, dayWords, kidReportGlance, kidReportWords } from '../words'
 import {
   type AnswerSpec,
   DAY,
@@ -68,7 +68,13 @@ describe('the made-up kids', () => {
     const text = kidReportWords(r)
     expectHonestWords(text)
     expect(text).toContain('5 of the 20 sessions we can judge were off days')
-    expect(text).toContain('The lowest line is Steady day to day (getting there)')
+    expect(text).toContain(
+      'Next session: The lowest line is Steady day to day (getting there). Look at when the off days were: late in the day, after something else, a long session?\nWhy: The report knows the day went badly, not what was going on that day.'
+    )
+    // The off days are named, so the advice has something to look at
+    expect(r.steady.offDaysAt).toHaveLength(5)
+    const named = r.steady.offDaysAt.map((t) => `${dayWords(t)} (finished ${clockWords(t)})`)
+    expect(text).toContain(`The off days: ${named.join(', ')}. `)
   })
 
   it('stuck on one move: that move stands out and is the focus', () => {
@@ -79,7 +85,10 @@ describe('the made-up kids', () => {
     const m = r.knowsTheMoves.standingOut[0]
     const text = kidReportWords(r)
     expectHonestWords(text)
-    expect(text).toContain('Practise the move tenComplements.7=10-3 ("+7 = +10 - 3")')
+    expect(text).toContain(
+      'Next session: Teach it: Adding 7 when there\'s no room. 3 + 7: "No room for 7? Ten on, 3 off."'
+    )
+    expect(text).not.toContain('tenComplements')
     expect(text).toContain(
       `right ${m.with.right} of ${m.with.of} times; this kid's other sums ${m.without.right} of ${m.without.of}`
     )
@@ -93,6 +102,9 @@ describe('the made-up kids', () => {
     const text = kidReportWords(r)
     expectHonestWords(text)
     expect(text).toMatch(/took about 1\d seconds a number/)
+    expect(text).toContain(
+      'Next session: The lowest line is Quick (not yet). Leave speed alone this week. Speed comes when the moves stop needing thought.\nWhy: Asking a kid to hurry makes more wrong answers, not faster right ones.'
+    )
   })
 
   it('brand new: every line says not enough yet, and so does the card', () => {
@@ -252,6 +264,18 @@ describe('the tool', () => {
     expect(trace).toHaveLength(3)
     expect(trace[2]).toContain(`${day}  made  right yes`)
     expect(trace[2]).toContain('focus: move tenComplements.7=10-3')
+    expect(out).toContain(
+      [
+        'The move to teach',
+        "Adding 7 when there's no room (Adding when the rod is full: ten on, some off)",
+        '  A sum to try: 3 + 7',
+        '  Start: 3',
+        '  Step 1: one ten on (the abacus shows 13)',
+        '  Step 2: 3 off: 10 (the abacus shows 10)',
+        '  What is happening: There is no room for 7 more on this rod. So one ten goes on the next rod and 3 come off this one, because 7 is ten take away 3.',
+        '  Say: No room for 7? Ten on, 3 off.',
+      ].join('\n')
+    )
   })
 
   it('an as-of day before any session reports nothing to say', () => {
@@ -319,7 +343,9 @@ function linearSums(n: number): AnswerSpec[] {
 describe('the words say only what the numbers hold', () => {
   it('a move that stands out is said as what was counted, no cause', () => {
     const text = kidReportWords(reportAtEnd(KIDS.stuckOnOneMove()))
-    expect(text).toContain('Knows the moves: getting there. Sums that need tenComplements.7=10-3')
+    expect(text).toContain(
+      "Knows the moves: getting there. Sums that need “Adding 7 when there's no room” came out wrong"
+    )
     expect(text).toContain("came out wrong much more often than this kid's other sums")
     expect(text).not.toMatch(/makes sums|make sums|knows all|is quick|\btakes about/)
   })
@@ -388,6 +414,8 @@ describe('a made-up kid that looks like a real history', () => {
     expect(glance).toContain(
       'Holds numbers in the head: not enough yet. No mark until Flash moves past where it starts. In these sessions: 2 numbers, 2 seconds each, sums like 3 + 5: 21 of 25 right.'
     )
-    expect(glance).toContain('Next session: The lowest line is Quick (getting there)')
+    expect(glance).toContain(
+      'Next session: The lowest line is Quick (getting there). Leave speed alone this week.'
+    )
   })
 })
