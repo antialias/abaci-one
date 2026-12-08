@@ -124,6 +124,8 @@ export interface SteadyLine {
   share: number | null
   judged: number
   offDays: number
+  /** When each off day's session finished (seconds since the epoch), oldest first */
+  offDaysAt: readonly number[]
   /** The kid's usual (share right over all sums in the window) the sessions were compared with */
   usual: number | null
   newer: SteadyTally
@@ -367,17 +369,19 @@ function movesTally(sessions: readonly ReadSession[]): MovesTally {
   return { judged: judged.length, standingOut: judged.filter(standsOutPlain).length }
 }
 
-function steadyTally(sessions: readonly ReadSession[]): SteadyTally & { usual: number | null } {
+function steadyTally(
+  sessions: readonly ReadSession[]
+): SteadyTally & { usual: number | null; offDaysAt: number[] } {
   const usual = shareOf(tallyOf(answersOf(sessions).filter(isSum)))
   let judged = 0
-  let offDays = 0
+  const offDaysAt: number[] = []
   for (const s of sessions) {
     const t = tallyOf(s.answers.filter(isSum))
     if (t.of < STEADY_MIN_SUMS_PER_SESSION || usual === null) continue
     judged++
-    if (moreThan(usual - (shareOf(t) as number), OFF_DAY_GAP)) offDays++
+    if (moreThan(usual - (shareOf(t) as number), OFF_DAY_GAP)) offDaysAt.push(s.completedAt)
   }
-  return { judged, offDays, usual }
+  return { judged, offDays: offDaysAt.length, offDaysAt, usual }
 }
 
 function quickTally(sessions: readonly ReadSession[]): QuickTally {
@@ -573,6 +577,7 @@ function step(
       share: steadyShare,
       judged: steady.judged,
       offDays: steady.offDays,
+      offDaysAt: steady.offDaysAt,
       usual: steady.usual,
       newer: pickSteady(steadyTally(newer)),
       older: pickSteady(steadyTally(older)),

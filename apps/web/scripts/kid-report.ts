@@ -25,6 +25,9 @@
  *             machine's zone.
  * --trace n   after the report, one line per session for the last n
  *             sessions: date, the five marks, the focus.
+ *
+ * When a move is the focus, its card follows the report: the plain name,
+ * the sum to try, each step with its caption, what is happening, what to say.
  */
 
 import { readFileSync } from 'node:fs'
@@ -36,8 +39,10 @@ import {
 } from '../src/lib/curriculum/kid-report/reading'
 import {
   dayIn,
+  focusCard,
   focusShort,
   kidReportWords,
+  moveCardWords,
   stateWords,
 } from '../src/lib/curriculum/kid-report/words'
 
@@ -234,6 +239,8 @@ export function kidReportText(
   const report = kidReportAsOf(sessions, asOf)
   const who = kidId ? `Kid ${short(kidId)}` : 'Kid'
   const out = [`${who}, as of ${day} (${timeZone})`, '', kidReportWords(report, { timeZone })]
+  const card = focusCard(report.focus)
+  if (card) out.push('', 'The move to teach', moveCardWords(card))
   if (trace > 0) {
     const steps = walkKidReport(sessions, asOf).slice(-trace)
     out.push('', `The last ${steps.length} sessions, the marks after each`)

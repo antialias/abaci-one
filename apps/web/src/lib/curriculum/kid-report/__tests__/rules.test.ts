@@ -115,6 +115,29 @@ const allRight = (except: Record<string, number>) =>
   Object.fromEntries(FIVE.map((m) => [m, except[m] ?? 20]))
 
 describe('Knows the moves', () => {
+  it('three moves standing out are named in quotes, as a list, a name with commas kept whole', () => {
+    const r = kidReportAsOf(
+      [
+        session({
+          at: at(0),
+          answers: moveSums({
+            'basic.simpleCombinations': 5,
+            'fiveComplements.4=5-1': 5,
+            'tenComplements.6=10-4': 5,
+            'basic.directAddition': 20,
+            'basic.heavenBead': 20,
+            'basic.directSubtraction': 20,
+          }),
+        }),
+      ],
+      FAR
+    )
+    expect(r.knowsTheMoves.standingOut).toHaveLength(3)
+    expect(kidReportWords(r)).toContain(
+      "Knows the moves: getting there. For 3 moves, sums that need the move came out wrong much more often than this kid's other sums: “Adding 6, 7, 8 or 9 in one go”, “Adding 4 with the five bead” and “Adding 6 when there's no room” (6 moves compared)."
+    )
+  })
+
   it('a gap of exactly 0.20 does not stand out; 0.25 does', () => {
     // move 0: 16 of 20 with it (0.80), 80 of 80 without (1.00): gap 0.20
     const at20 = kidReportAsOf(
