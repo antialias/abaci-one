@@ -31,8 +31,19 @@ export interface PracticeHelpOverlayProps {
   targetValue: number
   /** Number of columns in the abacus */
   columns?: number
-  /** Called when kid reaches the target value */
+  /**
+   * The number help is on (its index in the problem, A55). With the start
+   * and target it names this help: a different number starts fresh even
+   * when its values match
+   */
+  termIndex?: number
+  /** Called when kid reaches the target value, after the celebration */
   onTargetReached?: () => void
+  /**
+   * Called the moment the beads meet the target (A55), before any
+   * celebration: the fact of help reaching it, recorded when it happens
+   */
+  onTargetMet?: () => void
   /** Called when abacus value changes */
   onValueChange?: (value: number) => void
   /** Called when user dismisses the help abacus */
@@ -78,6 +89,8 @@ export function PracticeHelpOverlay({
   targetValue,
   columns = 3,
   onTargetReached,
+  onTargetMet,
+  termIndex,
   onValueChange,
   onDismiss,
   debugTiming,
@@ -106,7 +119,8 @@ export function PracticeHelpOverlay({
   // starts over at the running total that number starts from, and so does
   // everything drawn from its beads. Only its beads moving meet a target.
   // The escalation (the bead tooltip) carries on as it was
-  const start = `${currentValue}->${targetValue}`
+  // A55: and so does a different number with the same values
+  const start = `${termIndex ?? ''}:${currentValue}->${targetValue}`
   const [shownStart, setShownStart] = useState(start)
   if (shownStart !== start) {
     setShownStart(start)
@@ -314,16 +328,32 @@ export function PracticeHelpOverlay({
     return () => {
       if (beadTooltipTimerRef.current) clearTimeout(beadTooltipTimerRef.current)
       if (celebrationTimerRef.current) clearTimeout(celebrationTimerRef.current)
+      celebrationTimerRef.current = null
     }
   }, [timing])
 
+  // The celebration belongs to the number it started for (A55): when help
+  // moves to another number (a new start or index) its timer goes with it
+  useEffect(
+    () => () => {
+      if (celebrationTimerRef.current) clearTimeout(celebrationTimerRef.current)
+      celebrationTimerRef.current = null
+    },
+    [start]
+  )
+
   // Handle target reached - show celebration then notify
+  // One timer at a time (A55): while one is pending, reaching the target
+  // again starts none (the first report keeps main's moment); a changed
+  // callback starts none either. The timer calls the callback it captured
+  // when it started, bound to its number, never a newer one
   useEffect(() => {
-    if (isAtTarget) {
-      celebrationTimerRef.current = setTimeout(() => {
-        onTargetReached?.()
-      }, timing.celebrationDurationMs)
-    }
+    if (!isAtTarget || celebrationTimerRef.current) return
+    const report = onTargetReached
+    celebrationTimerRef.current = setTimeout(() => {
+      celebrationTimerRef.current = null
+      report?.()
+    }, timing.celebrationDurationMs)
   }, [isAtTarget, timing, onTargetReached])
 
   // Handle abacus value change
@@ -331,8 +361,9 @@ export function PracticeHelpOverlay({
     (newValue: number) => {
       setAbacusValue(newValue)
       onValueChange?.(newValue)
+      if (newValue === targetValue) onTargetMet?.()
     },
-    [onValueChange]
+    [onValueChange, onTargetMet, targetValue]
   )
 
   // Handle bead highlights change from HelpAbacus

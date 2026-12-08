@@ -280,6 +280,7 @@ export function ArithmeticItemView({
     setAnswer,
     setAnswerOffKeys,
     showHelpTarget,
+    markHelped,
   } = useDigitEntry(state, { disableAbacusScaffolding: isLinearActive })
 
   const {
@@ -418,6 +419,14 @@ export function ArithmeticItemView({
   // total shown, then faded) plays out, and ✓ takes no press meanwhile, or
   // that running total would go as the try (A46)
   const celebrating = useRef(false)
+  // The number help is on, as last drawn (A55): a report that arrives later
+  // is checked against it, never against the closure it was made in
+  const helpOn = useRef<typeof helpContext>(null)
+  const helpOnNow = phase.phase === 'helpMode' ? helpContext : null
+  // Set in a layout effect: it only ever holds a committed number
+  useLayoutEffect(() => {
+    helpOn.current = helpOnNow
+  }, [helpOnNow])
   // The celebration's steps, so a new help (or leaving) cancels them: the
   // target is reported twice (the abacus at once, the overlay after its
   // celebration), and a late step must never close the next help
@@ -669,49 +678,60 @@ export function ArithmeticItemView({
 
   // Handle when student reaches target value on help abacus
   // Sequence: show target value → dismiss abacus → show value in answer boxes → fade to empty → exit
-  const handleTargetReached = useCallback(() => {
-    if (phase.phase !== 'helpMode' || !helpContext) return
-    // Once per help: the second report of the same target is not a second celebration
-    if (celebrating.current) return
+  // It belongs to number `termIndex` (A55): reported for a number help is no
+  // longer on, it does nothing (its timers are cancelled at the move anyway)
+  const handleTargetReached = useCallback(
+    (termIndex: number) => {
+      // The number help is on now, from the last committed state, not this closure
+      const on = helpOn.current
+      if (!on || on.termIndex !== termIndex) return
+      // Once per help: the second report of the same target is not a second celebration
+      if (celebrating.current) return
 
-    // Notify assistance machine that a help term was completed
-    assistance.onHelpTermCompleted(helpContext.termIndex)
+      // Notify assistance machine that a help term was completed
+      assistance.onHelpTermCompleted(termIndex)
 
-    // Step 1: Set the answer to the target value (shows in answer boxes behind abacus)
-    celebrating.current = true
-    showHelpTarget(String(helpContext.targetValue))
+      // Step 1: Set the answer to the target value (shows in answer boxes behind abacus)
+      celebrating.current = true
+      showHelpTarget(String(on.targetValue), termIndex)
 
-    const step = (fn: () => void, ms: number) => {
-      celebrationSteps.current.push(setTimeout(fn, ms))
-    }
-    // Step 2: After a brief moment, dismiss the help abacus to reveal the answer
-    step(() => {
-      setHelpAbacusDismissed(true)
-
-      // Step 3: After abacus fades out (300ms), answer boxes are visible with target value
-      // Wait 1 second to let user see the result
+      const step = (fn: () => void, ms: number) => {
+        celebrationSteps.current.push(setTimeout(fn, ms))
+      }
+      // Step 2: After a brief moment, dismiss the help abacus to reveal the answer
       step(() => {
-        // Step 4: Start fading out the answer
-        setAnswerFadingOut(true)
+        setHelpAbacusDismissed(true)
 
-        // Step 5: After fade-out completes (300ms), clear and exit
+        // Step 3: After abacus fades out (300ms), answer boxes are visible with target value
+        // Wait 1 second to let user see the result
         step(() => {
-          celebrationSteps.current = []
-          celebrating.current = false
-          clearAnswer()
-          setAnswerFadingOut(false)
-          exitHelpMode()
-        }, 300) // Match fade-out duration
-      }, 1000) // Show target value in answer boxes for 1 second
-    }, 600) // Brief pause to see success state on abacus
-  }, [
-    phase.phase,
-    helpContext,
-    showHelpTarget,
-    clearAnswer,
-    exitHelpMode,
-    assistance.onHelpTermCompleted,
-  ])
+          // Step 4: Start fading out the answer
+          setAnswerFadingOut(true)
+
+          // Step 5: After fade-out completes (300ms), clear and exit
+          step(() => {
+            celebrationSteps.current = []
+            celebrating.current = false
+            clearAnswer()
+            setAnswerFadingOut(false)
+            exitHelpMode()
+          }, 300) // Match fade-out duration
+        }, 1000) // Show target value in answer boxes for 1 second
+      }, 600) // Brief pause to see success state on abacus
+    },
+    [showHelpTarget, clearAnswer, exitHelpMode, assistance.onHelpTermCompleted]
+  )
+
+  // The overlay's reports, bound to the number help is on as it draws them
+  // (A55): the beads meeting the target record that number at once; the
+  // celebration after it is that number's alone
+  const helpTermIndex = helpContext?.termIndex
+  const onHelpTargetMet = useCallback(() => {
+    if (helpTermIndex !== undefined) markHelped(helpTermIndex)
+  }, [helpTermIndex, markHelped])
+  const onHelpTargetReached = useCallback(() => {
+    if (helpTermIndex !== undefined) handleTargetReached(helpTermIndex)
+  }, [helpTermIndex, handleTargetReached])
 
   // Handle submit: arithmetic's checks, then the shell's submit path (the
   // verdict, the write, the feedback and where the screen goes next)
@@ -1477,7 +1497,9 @@ export function ArithmeticItemView({
                   1,
                   Math.max(helpContext.currentValue, helpContext.targetValue).toString().length
                 )}
-                onTargetReached={handleTargetReached}
+                onTargetReached={onHelpTargetReached}
+                onTargetMet={onHelpTargetMet}
+                termIndex={helpContext.termIndex}
                 tooltipAvoid={helpPanelEl}
                 tooltipAvoidScroller={cardEl}
                 tooltipKeepOff={padHelpKeys}
