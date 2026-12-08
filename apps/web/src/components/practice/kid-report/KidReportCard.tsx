@@ -15,22 +15,28 @@
  * viewer with the start-session right; after the press, "The next session
  * will lean on this" and Undo. After a session that carried a request, what
  * it held (`readLean`), and "Make it the focus again" while the move is
- * still the focus. Every word comes from `words.ts` and `cards.ts`.
+ * still the focus. A request stored for another move (or while a line
+ * leads) is shown with its own Undo, and the button then reads "Make this the
+ * focus instead". Undo names the request it takes off. Every word comes from
+ * `words.ts` and `cards.ts`.
  */
 
 import { useState } from 'react'
 import {
+  FocusChangedError,
   useClearNextSessionFocus,
   useKidReport,
   useSetNextSessionFocus,
 } from '@/hooks/useKidReport'
 import type { LineId } from '@/lib/curriculum/kid-report/reading'
 import {
+  FOCUS_WORDS,
   type LeanWords,
   type LineWords,
   leanWords,
   type NextSessionWords,
   reportPageWords,
+  storedRequestWords,
 } from '@/lib/curriculum/kid-report/words'
 import { css } from '../../../../styled-system/css'
 import { MarkIcon, MARK_COLORS } from './MarkIcon'
@@ -79,7 +85,18 @@ export function KidReportCard({ studentId, studentName, emoji, color }: KidRepor
   const query = useKidReport(studentId)
   const [depth, setDepth] = useState<Depth>({ at: 'glance' })
 
-  if (query.isPending) return null
+  // Keeps the card's place while it loads, so what is below does not jump
+  if (query.isPending) {
+    return (
+      <section
+        data-component="kid-report"
+        data-state="loading"
+        aria-busy="true"
+        className={cardBox}
+        style={{ minHeight: 420 }}
+      />
+    )
+  }
   if (query.isError || !query.data) {
     return (
       <section data-component="kid-report" data-state="error" className={cardBox}>
@@ -305,14 +322,21 @@ function NextSession({
 
   const focus = data.report.focus
   const move = focus.kind === 'move' ? focus.move.skillId : null
-  const pending = move !== null && data.focusRequest?.skillId === move
+  const request = data.focusRequest
+  const pending = move !== null && request?.skillId === move
+  // A request stored for another move, or while a line leads: shown, never
+  // silently replaced
+  const other = request && !pending ? request : null
   const last = data.lastLean?.isLastSession ? data.lastLean : null
   const lean = last && !pending ? leanWords(last.lean) : null
   const leanIsThisMove = lean !== null && last?.lean.skillId === move
   const card = words.card
 
   const press = () => move && setFocus.mutate(move)
+  const undo = () => request && clearFocus.mutate(request.id)
   const failed = setFocus.isError || clearFocus.isError
+  const changed = clearFocus.error instanceof FocusChangedError
+  const label = other ? FOCUS_WORDS.instead : leanIsThisMove ? FOCUS_WORDS.again : FOCUS_WORDS.make
 
   const actions = move !== null && (
     <div className={css({ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' })}>
@@ -322,7 +346,7 @@ function NextSession({
           className={css({ display: 'flex', flexDirection: 'column', gap: '4px' })}
         >
           <span className={css({ color: '#8fe3b5', fontWeight: 700 })}>
-            ✓ The next session will lean on this
+            ✓ {FOCUS_WORDS.pending}
           </span>
           {data.canStart && (
             <button
@@ -331,9 +355,9 @@ function NextSession({
               disabled={busy}
               className={yellowLink}
               style={{ alignSelf: 'flex-start' }}
-              onClick={() => clearFocus.mutate()}
+              onClick={undo}
             >
-              Undo
+              {FOCUS_WORDS.undo}
             </button>
           )}
         </div>
@@ -346,7 +370,7 @@ function NextSession({
             className={yellowButton}
             onClick={press}
           >
-            {leanIsThisMove ? 'Make it the focus again' : 'Make it the focus'}
+            {label}
           </button>
         )
       )}
@@ -424,6 +448,26 @@ function NextSession({
           {actions}
         </div>
       )}
+      {other && (
+        <div
+          data-element="focus-stored"
+          className={darkCard}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}
+        >
+          <span className={css({ fontWeight: 700 })}>{storedRequestWords(other)}</span>
+          {data.canStart && (
+            <button
+              type="button"
+              data-action="undo-focus"
+              disabled={busy}
+              className={yellowLink}
+              onClick={undo}
+            >
+              {FOCUS_WORDS.undo}
+            </button>
+          )}
+        </div>
+      )}
       {lean && !leanIsThisMove && (
         <div
           data-element="last-lean"
@@ -435,7 +479,7 @@ function NextSession({
       )}
       {failed && (
         <p role="alert" className={css({ margin: 0, color: MARK_COLORS.no, fontSize: '14px' })}>
-          That did not go through. Try again.
+          {changed ? FOCUS_WORDS.changed : FOCUS_WORDS.failed}
         </p>
       )}
       {showCard && card && <MoveCardView card={card} />}

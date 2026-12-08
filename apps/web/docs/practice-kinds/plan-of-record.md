@@ -2017,3 +2017,30 @@ The report (step 1, A56) and the request under its button (A57) get their page. 
 **Tests.** Words (`page-words.test.ts`), the route (a stranger is refused and nothing read, the shape, `isLastSession`, bad zones), the card in jsdom (four states, one tap, two taps, off days, Show me how, PUT and DELETE, hidden without the right, leaned, could not lean, an older lean), the start screen in jsdom (`StartPracticeModal.focusRequest.test.tsx`: the line, Start reuses the draft made with the request, Take it off → DELETE and a fresh draft, a fresh read whatever the cache holds, no request no line), and `e2e/kid-report-page.spec.ts` (a seeded made-up kid whose rows are rewritten so one move stands out).
 
 **Unchecked.** No real phone or iPad yet; screenshots are Playwright's at 390 wide.
+
+**After review (same day).** Five fixes, so that no session leans on a move a grown-up took off or replaced. (1) A settings save never moves the request in the preferences cache (`keepingFocusOf` in `usePlayerSessionPreferences.ts`): the snapshot a failed save restores, and a save's answer read before a Take it off, keep the cache's current `nextSessionFocus`; only the focus PUT and DELETE and a fresh read change it. (2) The report is read again on every mount of the card (`refetchOnMount: 'always'`), and a session start marks the report and the preferences stale (`useStartSessionPlan`), since the start uses the request up. (3) DELETE names the request it takes off (`?id=`, required, 400 without): a compare-and-swap as the start's clear (`clearNextSessionFocusIf`); another request stored answers 409 and clears nothing; none stored answers `{ cleared: false }`. Undo and Take it off send the id they show; on a 409 both reads are made again and the screen says "The request was changed somewhere else. This is how it stands now." (4) A request stored for another move than the card's, or while a line leads, is shown: "The next session leans on <move>." with Undo; the button then reads "Make this the focus instead", so a press never silently replaces it. (5) After a PUT or DELETE the button stays disabled until the report has been read again; Take it off on the start screen shows only with the start-session right (`usePlayerAccess`); while loading the card keeps a 420 px place; the start-screen line takes the dark theme's colours as the other start-screen boxes do. The card itself keeps its light colours in the dark theme (legible, but brighter than the page): left for the owner to judge.
+
+**Broken on purpose, one at a time, and the test that failed:**
+
+| Behaviour broken | Test that failed |
+|---|---|
+| Headline wording | `KidReportCard.test.tsx` (first glance; one tap), `page-words.test.ts` |
+| "Practise it" back to "Teach it" | `cards.test.ts`, `kids.test.ts`, `move-name-fallback.test.ts` |
+| The start-session gate on the button | `KidReportCard.test.tsx` (hidden without the right, and others) |
+| The route's `view` right | `report/__tests__/route.test.ts` (a stranger is turned away; a viewer reads) |
+| The zone check (`Intl`) | `route.test.ts` (a bad or missing zone is read as UTC) |
+| Fresh preferences on the start screen | `StartPracticeModal.focusRequest.test.tsx` (reads fresh on open) |
+| DELETE sent as another method | `StartPracticeModal.focusRequest.test.tsx` (Take it off), `KidReportCard.test.tsx` (PUT then Undo) |
+| The request not handed to the start screen | `StartPracticeModal.focusRequest.test.tsx` (the line; Take it off) |
+| (1) a save writing the focus back | `StartPracticeModal.focusRequest.test.tsx` (a save that fails / answers late after Take it off) |
+| (2a) no fresh read on mount | `KidReportCard.test.tsx` (reads the report again on every mount) |
+| (2b) the start not marking the report stale | `useSessionPlan.startRefreshesReport.test.tsx` |
+| (3a) the route ignoring the id | `focus-request.test.ts` (DELETE takes off only the request it names) |
+| (3b) the card's Undo not sending the shown id | `KidReportCard.test.tsx` (Undo; another move's Undo) |
+| (3c) Take it off not sending the shown id | `StartPracticeModal.focusRequest.test.tsx` (Take it off) |
+| (4) another move's request hidden | `KidReportCard.test.tsx` (another move; while a line leads) |
+| Busy only until the write, not the reread | `KidReportCard.test.tsx` (stays busy until the report is read again) |
+| Take it off without the right | `StartPracticeModal.focusRequest.test.tsx` (without the start-session right) |
+| The loading placeholder | `KidReportCard.test.tsx` (keeps its place while loading) |
+
+**Cost and exposure.** The route reads the kid's whole finished history on every call (`loadKidReportData` selects every completed session's columns, summary included) and the reading then keeps its window: measured at 150 sessions (58–77 ms on the dev server); heavier histories are unmeasured. `requestedBy` (the asking grown-up's user id) is left out of this route's answer, but stays visible to anyone with the view right through the preferences GET and the plan's record, as A57 §1 says.

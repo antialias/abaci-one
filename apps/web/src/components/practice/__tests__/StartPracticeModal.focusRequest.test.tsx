@@ -21,6 +21,7 @@ import type { SessionMode } from '@/lib/curriculum/session-mode'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { canonicalize } from '@/lib/curriculum/plan/practice-plan'
 import { sessionPreferencesKeys } from '@/lib/queryKeys'
+import { useSavePlayerSessionPreferences } from '@/hooks/usePlayerSessionPreferences'
 import { StartPracticeModal } from '../StartPracticeModal'
 import { THREE_PART_OFFERS } from '../start-screen/pictureFixtures'
 
@@ -64,8 +65,14 @@ vi.mock('@/lib/curriculum/skill-tutorial-config', () => ({ getSkillTutorialConfi
 const server = {
   stored: null as PlayerSessionPreferencesConfig | null,
   puts: [] as Partial<PlayerSessionPreferencesConfig>[],
-  deletes: 0,
+  deletes: [] as string[],
   preferenceReads: 0,
+  accessReads: 0,
+  /** Whether the viewer is the kid's parent (the start-session right) */
+  parent: true,
+  /** When set, a preferences PUT answers only once this settles */
+  putGate: null as Promise<void> | null,
+  putFails: false,
 }
 
 function offersOf(stored: PlayerSessionPreferencesConfig): OffersResponse {
@@ -88,14 +95,30 @@ vi.mock('@/lib/queryClient', () => ({
         preferences: Partial<PlayerSessionPreferencesConfig>
       }
       server.puts.push(preferences)
+      if (server.putFails) {
+        if (server.putGate) await server.putGate
+        return new Response('{}', { status: 500 })
+      }
       server.stored = { ...server.stored!, ...preferences }
-      return json({ preferences: server.stored })
+      // The answer is the row as read now; it may reach the browser later
+      const answer = json({ preferences: server.stored })
+      if (server.putGate) await server.putGate
+      return answer
     }
-    if (path.endsWith('/next-session-focus') && init?.method === 'DELETE') {
-      server.deletes++
+    if (path.includes('/next-session-focus?id=') && init?.method === 'DELETE') {
+      server.deletes.push(decodeURIComponent(path.split('?id=')[1]))
       const { nextSessionFocus: _taken, ...rest } = server.stored!
       server.stored = rest as PlayerSessionPreferencesConfig
       return json({ cleared: true })
+    }
+    if (path.endsWith('/kid/access')) {
+      server.accessReads++
+      return json({
+        accessLevel: 'parent',
+        isParent: server.parent,
+        isTeacher: false,
+        isPresent: false,
+      })
     }
     if (path.endsWith('/report')) return new Response('{}', { status: 404 })
     if (path.endsWith('/session-preferences')) {
@@ -153,9 +176,18 @@ function draftWithRequest(): SessionPlan {
   } as unknown as SessionPlan
 }
 
+/** A settings save made beside the screen, as a dial's debounced save is */
+let saveBeside: ((prefs: Partial<PlayerSessionPreferencesConfig>) => void) | null = null
+function SaveBeside() {
+  const save = useSavePlayerSessionPreferences('kid')
+  saveBeside = (prefs) => save.mutate(prefs)
+  return null
+}
+
 function Dialog({ client }: { client: QueryClient }) {
   return (
     <QueryClientProvider client={client}>
+      <SaveBeside />
       <StartPracticeModal
         studentId="kid"
         studentName="Kid"
@@ -171,6 +203,18 @@ function Dialog({ client }: { client: QueryClient }) {
 
 const line = () => document.querySelector('[data-component="focus-request-line"]')
 
+/** Take it off, once the access read has shown it */
+async function takeItOff() {
+  const button = await waitFor(() => {
+    const b = line()?.querySelector('[data-action="take-it-off"]')
+    expect(b).toBeTruthy()
+    return b!
+  })
+  await act(async () => {
+    fireEvent.click(button)
+  })
+}
+
 async function open(client: QueryClient) {
   const view = render(<Dialog client={client} />)
   await waitFor(() =>
@@ -182,8 +226,12 @@ async function open(client: QueryClient) {
 beforeEach(() => {
   for (const f of [generate, approve, start, abandon]) f.mockClear()
   server.puts = []
-  server.deletes = 0
+  server.deletes = []
   server.preferenceReads = 0
+  server.accessReads = 0
+  server.parent = true
+  server.putGate = null
+  server.putFails = false
   server.stored = {
     ...DEFAULT_SESSION_PREFERENCES,
     durationMinutes: 20,
@@ -213,11 +261,9 @@ describe('the start screen with a "Make it the focus" request', () => {
 
   it('Take it off: DELETE, the line goes, and Start builds a fresh draft', async () => {
     await open(new QueryClient({ defaultOptions: { queries: { retry: false } } }))
-    await act(async () => {
-      fireEvent.click(line()!.querySelector('[data-action="take-it-off"]')!)
-    })
+    await takeItOff()
     await waitFor(() => expect(line()).toBeNull())
-    expect(server.deletes).toBe(1)
+    expect(server.deletes).toEqual(['req-1'])
     await act(async () => {
       fireEvent.click(document.querySelector('[data-action="start-practice"]')!)
     })
@@ -234,6 +280,43 @@ describe('the start screen with a "Make it the focus" request', () => {
     await open(client)
     expect(server.preferenceReads).toBe(1)
     expect(line()?.textContent).toContain("Adding 6 when there's no room")
+  })
+
+  for (const how of ['fails', 'answers late'] as const) {
+    it(`a settings save in flight that ${how} after Take it off does not bring the request back`, async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      await open(client)
+      let release!: () => void
+      server.putGate = new Promise((r) => {
+        release = r
+      })
+      server.putFails = how === 'fails'
+      // The save starts while the request is stored (its snapshot holds it)
+      await act(async () => saveBeside!({ gameBreakEnabled: false }))
+      await waitFor(() => expect(server.puts).toHaveLength(1))
+      await takeItOff()
+      await waitFor(() => expect(line()).toBeNull())
+      // Now the save fails, or its answer (read before the DELETE) lands
+      await act(async () => release())
+      await waitFor(() => expect(client.isMutating()).toBe(0))
+      expect(line()).toBeNull()
+      await act(async () => {
+        fireEvent.click(document.querySelector('[data-action="start-practice"]')!)
+      })
+      await waitFor(() => expect(generate).toHaveBeenCalled())
+      expect(abandon).toHaveBeenCalledWith(expect.objectContaining({ planId: 'draft-1' }))
+      expect(start).not.toHaveBeenCalled()
+    })
+  }
+
+  it('without the start-session right: the line, no Take it off', async () => {
+    server.parent = false
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await open(client)
+    expect(line()?.textContent).toContain("Adding 6 when there's no room")
+    await waitFor(() => expect(server.accessReads).toBeGreaterThan(0))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(line()!.querySelector('[data-action="take-it-off"]')).toBeNull()
   })
 
   it('no request: no line', async () => {

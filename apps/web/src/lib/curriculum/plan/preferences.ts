@@ -291,14 +291,32 @@ export async function setNextSessionFocus(
  * one); without, whatever is stored. Answers whether one was cleared.
  */
 export async function clearNextSessionFocus(playerId: string, id?: string): Promise<boolean> {
-  let cleared = false
+  return (await clearNextSessionFocusIf(playerId, id)) === 'cleared'
+}
+
+/**
+ * Take a request off, saying what was stored (A58): `cleared`; `none` (no
+ * request stored, so nothing leans); `changed` (another request is stored
+ * than `id`, which is left as it is). Without `id`, whatever is stored.
+ */
+export async function clearNextSessionFocusIf(
+  playerId: string,
+  id?: string
+): Promise<'cleared' | 'none' | 'changed'> {
+  let outcome: 'cleared' | 'none' | 'changed' = 'none'
   await writePreferences(playerId, (stored) => {
-    cleared = false
     const focus = stored?.nextSessionFocus
-    if (!stored || !focus || (id !== undefined && focus.id !== id)) return null
+    if (!stored || !focus) {
+      outcome = 'none'
+      return null
+    }
+    if (id !== undefined && focus.id !== id) {
+      outcome = 'changed'
+      return null
+    }
     const { nextSessionFocus: _taken, ...rest } = stored
-    cleared = true
+    outcome = 'cleared'
     return rest as PlayerSessionPreferencesConfig
   })
-  return cleared
+  return outcome
 }

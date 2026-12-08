@@ -3,7 +3,9 @@
  * first-glance states, one tap (the five lines), two taps (where a line
  * comes from), Show me how, "Make it the focus" → PUT and Undo → DELETE,
  * hidden without the start-session right, and what a focus session held
- * afterwards (leaned, could not lean). Made-up kids and names only.
+ * afterwards (leaned, could not lean); a request stored for another move,
+ * Undo by id and its 409, busy until the report is read again, a fresh read
+ * on every mount, the loading placeholder. Made-up kids and names only.
  */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -20,6 +22,8 @@ const MOVE = 'tenComplements.7=10-3'
 const server = {
   answer: null as KidReportResponse | null,
   calls: [] as { method: string; path: string; body?: unknown }[],
+  /** When set, the report GET waits for this before answering */
+  reportGate: null as Promise<void> | null,
 }
 
 vi.mock('@/lib/queryClient', () => ({
@@ -42,11 +46,17 @@ vi.mock('@/lib/queryClient', () => ({
       server.answer = { ...server.answer!, focusRequest: focus }
       return json({ focus })
     }
-    if (path.endsWith('/next-session-focus') && method === 'DELETE') {
+    if (path.includes('/next-session-focus?id=') && method === 'DELETE') {
+      const id = decodeURIComponent(path.split('?id=')[1])
+      const stored = server.answer?.focusRequest
+      if (stored && stored.id !== id) return new Response('{}', { status: 409 })
       server.answer = { ...server.answer!, focusRequest: null }
-      return json({ cleared: true })
+      return json({ cleared: Boolean(stored) })
     }
-    if (path.includes('/report')) return json(server.answer)
+    if (path.includes('/report')) {
+      if (server.reportGate) await server.reportGate
+      return json(server.answer)
+    }
     return new Response('{}', { status: 404 })
   },
 }))
@@ -62,8 +72,7 @@ function answerFor(
   return { report, focusRequest: null, lastLean: null, timeZone: 'UTC', canStart: true, ...extra }
 }
 
-function show() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function show(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <KidReportCard studentId="kid" studentName="Pip" />
@@ -104,6 +113,15 @@ function lean(leaned: boolean): SessionLean {
 
 beforeEach(() => {
   server.calls = []
+  server.reportGate = null
+})
+
+const reportReads = () => server.calls.filter((c) => c.path.includes('/report')).length
+const OTHER = 'fiveComplements.3=5-2'
+const stored = (skillId: string, id = 'req-old') => ({
+  id,
+  skillId,
+  requestedAt: new Date().toISOString(),
 })
 
 describe('the first glance, four states', () => {
@@ -216,7 +234,99 @@ describe('Make it the focus', () => {
       fireEvent.click(q('[data-action="undo-focus"]')!)
     })
     await waitFor(() => expect(q('[data-action="make-it-the-focus"]')).not.toBeNull())
-    expect(server.calls.filter((c) => c.method === 'DELETE')).toHaveLength(1)
+    const del = server.calls.filter((c) => c.method === 'DELETE')
+    expect(del).toHaveLength(1)
+    expect(del[0].path).toContain('?id=req-new')
+  })
+
+  it('stays busy after the PUT until the report has been read again', async () => {
+    server.answer = answerFor('stuckOnOneMove')
+    show()
+    await headline()
+    let open!: () => void
+    server.reportGate = new Promise((r) => {
+      open = r
+    })
+    const button = q('[data-action="make-it-the-focus"]') as HTMLButtonElement
+    await act(async () => {
+      fireEvent.click(button)
+    })
+    await waitFor(() => expect(server.calls.some((c) => c.method === 'PUT')).toBe(true))
+    await waitFor(() => expect(reportReads()).toBe(2))
+    // The PUT is answered, the report read is not: still disabled, no "lean on this" yet
+    expect((q('[data-action="make-it-the-focus"]') as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => open())
+    await waitFor(() => expect(q('[data-element="focus-pending"]')).not.toBeNull())
+  })
+
+  it('a request stored for another move is shown with its Undo; the button says "instead"', async () => {
+    server.answer = answerFor('stuckOnOneMove', { focusRequest: stored(OTHER) })
+    show()
+    await headline()
+    expect(q('[data-element="focus-stored"]')?.textContent).toContain(
+      'The next session leans on Adding 3 with the five bead.'
+    )
+    expect(q('[data-element="focus-pending"]')).toBeNull()
+    expect(q('[data-action="make-it-the-focus"]')?.textContent).toBe('Make this the focus instead')
+    await act(async () => {
+      fireEvent.click(q('[data-element="focus-stored"] [data-action="undo-focus"]')!)
+    })
+    await waitFor(() => expect(q('[data-element="focus-stored"]')).toBeNull())
+    expect(server.calls.find((c) => c.method === 'DELETE')?.path).toContain('?id=req-old')
+    expect(q('[data-action="make-it-the-focus"]')?.textContent).toBe('Make it the focus')
+  })
+
+  it('a request stored while a line leads is shown too', async () => {
+    server.answer = answerFor('slow', { focusRequest: stored(OTHER) })
+    show()
+    await headline()
+    expect(q('[data-element="focus-stored"]')?.textContent).toMatch(/^The next session leans on /)
+    expect(q('[data-element="focus-stored"] [data-action="undo-focus"]')).not.toBeNull()
+  })
+
+  it('Undo of a request replaced elsewhere: 409, nothing cleared, the report read again, said plainly', async () => {
+    server.answer = answerFor('stuckOnOneMove', { focusRequest: stored(MOVE, 'req-shown') })
+    show()
+    await headline()
+    // Another tab replaces it
+    server.answer = { ...server.answer, focusRequest: stored(MOVE, 'req-newer') }
+    const before = reportReads()
+    await act(async () => {
+      fireEvent.click(q('[data-action="undo-focus"]')!)
+    })
+    await waitFor(() => expect(q('[role="alert"]')).not.toBeNull())
+    expect(q('[role="alert"]')?.textContent).toBe(
+      'The request was changed somewhere else. This is how it stands now.'
+    )
+    expect(server.answer.focusRequest?.id).toBe('req-newer')
+    await waitFor(() => expect(reportReads()).toBeGreaterThan(before))
+  })
+})
+
+describe('reading and loading', () => {
+  it('reads the report again on every mount, whatever the cache holds', async () => {
+    server.answer = answerFor('stuckOnOneMove')
+    // As the app's client: answers stay fresh for five minutes
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 5 * 60 * 1000 } },
+    })
+    const first = show(client)
+    await headline()
+    first.unmount()
+    // A session used the request up meanwhile
+    server.answer = answerFor('steadyAccurate')
+    show(client)
+    await waitFor(() => expect(reportReads()).toBe(2))
+    await waitFor(async () => expect(await headline()).toBe('Pip is on track. Nothing to change.'))
+  })
+
+  it('keeps its place while loading', async () => {
+    server.answer = answerFor('stuckOnOneMove')
+    server.reportGate = new Promise(() => {})
+    show()
+    const box = q('[data-component="kid-report"]')
+    expect(box?.dataset.state).toBe('loading')
+    expect(box?.style.minHeight).toBe('420px')
   })
 
   it('hidden without the start-session right (and no Undo either)', async () => {

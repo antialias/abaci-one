@@ -763,3 +763,20 @@ export function focusRequestWords(
     asked: `Asked for on the report, ${askedDayWords(at, now, options)}.`,
   }
 }
+
+/** A request stored for another move than the card's, or while a line leads (A58) */
+export function storedRequestWords(request: { skillId: string }): string {
+  return `The next session leans on ${moveName(request.skillId)}.`
+}
+
+/** The focus buttons' words (A58) */
+export const FOCUS_WORDS = {
+  make: 'Make it the focus',
+  again: 'Make it the focus again',
+  instead: 'Make this the focus instead',
+  pending: 'The next session will lean on this',
+  undo: 'Undo',
+  takeOff: 'Take it off',
+  failed: 'That did not go through. Try again.',
+  changed: 'The request was changed somewhere else. This is how it stands now.',
+} as const

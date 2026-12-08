@@ -35,12 +35,35 @@ async function fetchKidReport(playerId: string): Promise<KidReportResponse> {
   return res.json()
 }
 
-/** The kid's report, as of when it was read */
+/**
+ * The kid's report, as of when it was read. Read again on every mount: a
+ * session may have used the request up, or another tab changed it, since the
+ * cache was filled.
+ */
 export function useKidReport(playerId: string) {
   return useQuery({
     queryKey: kidReportKeys.detail(playerId),
     queryFn: () => fetchKidReport(playerId),
+    refetchOnMount: 'always',
   })
+}
+
+/** A Take it off or Undo for a request that is no longer the stored one (409) */
+export class FocusChangedError extends Error {
+  constructor() {
+    super('The stored request changed')
+    this.name = 'FocusChangedError'
+  }
+}
+
+/** Read the report and the preferences again (after a write, or a 409) */
+function useRefetchFocus(playerId: string) {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: kidReportKeys.detail(playerId) }),
+      queryClient.invalidateQueries({ queryKey: sessionPreferencesKeys.detail(playerId) }),
+    ])
 }
 
 /**
@@ -50,6 +73,7 @@ export function useKidReport(playerId: string) {
  */
 function useFocusChanged(playerId: string) {
   const queryClient = useQueryClient()
+  const refetch = useRefetchFocus(playerId)
   return (focus: NextSessionFocus | null) => {
     queryClient.setQueryData<PlayerSessionPreferencesConfig | null>(
       sessionPreferencesKeys.detail(playerId),
@@ -60,10 +84,9 @@ function useFocusChanged(playerId: string) {
         return rest as PlayerSessionPreferencesConfig
       }
     )
-    return Promise.all([
-      queryClient.invalidateQueries({ queryKey: kidReportKeys.detail(playerId) }),
-      queryClient.invalidateQueries({ queryKey: sessionPreferencesKeys.detail(playerId) }),
-    ])
+    // Returned, so the mutation stays pending (its button disabled) until
+    // the report and the preferences have been read again
+    return refetch()
   }
 }
 
@@ -84,15 +107,25 @@ export function useSetNextSessionFocus(playerId: string) {
   })
 }
 
-/** Undo / Take it off: DELETE whatever request is stored */
+/**
+ * Undo / Take it off: DELETE the request on screen, by its id. Another
+ * request stored since (409) clears nothing: both reads are made again and
+ * the error is a `FocusChangedError`, for the screen to say so.
+ */
 export function useClearNextSessionFocus(playerId: string) {
   const changed = useFocusChanged(playerId)
+  const refetch = useRefetchFocus(playerId)
   return useMutation({
-    mutationFn: async (): Promise<boolean> => {
-      const res = await api(`curriculum/${playerId}/next-session-focus`, { method: 'DELETE' })
+    mutationFn: async (id: string): Promise<boolean> => {
+      const res = await api(
+        `curriculum/${playerId}/next-session-focus?id=${encodeURIComponent(id)}`,
+        { method: 'DELETE' }
+      )
+      if (res.status === 409) throw new FocusChangedError()
       if (!res.ok) throw new Error('Failed to take it off')
       return (await res.json()).cleared
     },
     onSuccess: () => changed(null),
+    onError: (error) => (error instanceof FocusChangedError ? refetch() : undefined),
   })
 }

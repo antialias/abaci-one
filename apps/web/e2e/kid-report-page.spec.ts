@@ -109,11 +109,18 @@ test.describe("the kid's report page", () => {
     // Make it the focus → the next session will lean on it, with Undo
     // Wait for the server's answer, not the clock: a busy dev server can be slow
     const put = page.waitForResponse(
-      (r) => r.url().endsWith('/next-session-focus') && r.request().method() === 'PUT',
+      (r) =>
+        new URL(r.url()).pathname.endsWith('/next-session-focus') && r.request().method() === 'PUT',
+      { timeout: 60_000 }
+    )
+    // The card stays busy until the report has been read again after the PUT
+    const reread = page.waitForResponse(
+      (r) => new URL(r.url()).pathname.endsWith('/report') && r.request().method() === 'GET',
       { timeout: 60_000 }
     )
     await report.locator('[data-action="make-it-the-focus"]').click()
     expect((await put).ok()).toBe(true)
+    expect((await reread).ok()).toBe(true)
     await expect(report.locator('[data-element="focus-pending"]')).toContainText(
       'The next session will lean on this'
     )
@@ -130,7 +137,9 @@ test.describe("the kid's report page", () => {
 
     // Take it off: the line goes, and the request is gone from the server
     const del = page.waitForResponse(
-      (r) => r.url().endsWith('/next-session-focus') && r.request().method() === 'DELETE',
+      (r) =>
+        new URL(r.url()).pathname.endsWith('/next-session-focus') &&
+        r.request().method() === 'DELETE',
       { timeout: 60_000 }
     )
     await line.locator('[data-action="take-it-off"]').click()
