@@ -99,6 +99,10 @@ export function HelpAbacus({
     }
   }, [visibilityState])
 
+  // The report the beads earned, captured the moment they met the target
+  // (A55): bound to the number then, never a callback given later
+  const metReport = useRef<(() => void) | undefined>(undefined)
+
   // Handle value changes from user interaction
   const handleValueChange = useCallback(
     (newValue: number | bigint) => {
@@ -109,9 +113,21 @@ export function HelpAbacus({
       // If we just reached the target, mark that we're waiting for animation to complete
       if (numValue === targetValue) {
         setVisibilityState('waiting')
+        if (!metReport.current) metReport.current = onTargetReached
       }
     },
-    [onValueChange, targetValue]
+    [onValueChange, targetValue, onTargetReached]
+  )
+
+  // The exit's timers, cleared on unmount: a help abacus put away (help
+  // moved to another number, closed, the problem changed) reports nothing (A55)
+  const exitTimers = useRef<ReturnType<typeof setTimeout>[]>([])
+  useEffect(
+    () => () => {
+      for (const t of exitTimers.current) clearTimeout(t)
+      exitTimers.current = []
+    },
+    []
   )
 
   // Handle value change complete (called after animations settle)
@@ -119,15 +135,24 @@ export function HelpAbacus({
     (newValue: number | bigint) => {
       const numValue = typeof newValue === 'bigint' ? Number(newValue) : newValue
       // Only trigger dismissal after animation completes
-      if (numValue === targetValue) {
+      // One exit at a time (A55): while one is pending, none is started
+      // (the first keeps main's moments; the beads cannot move once it fades)
+      if (numValue === targetValue && exitTimers.current.length === 0) {
         // Wait a moment to let user see the completed state, then start exit animation
-        setTimeout(() => {
-          setVisibilityState('exiting')
-          // After exit animation completes, notify parent
+        const report = metReport.current ?? onTargetReached
+        exitTimers.current.push(
           setTimeout(() => {
-            onTargetReached?.()
-          }, 300) // Match CSS transition duration
-        }, 600) // Delay before starting exit
+            setVisibilityState('exiting')
+            // After exit animation completes, notify parent
+            exitTimers.current.push(
+              setTimeout(() => {
+                exitTimers.current = []
+                metReport.current = undefined
+                report?.()
+              }, 300) // Match CSS transition duration
+            )
+          }, 600) // Delay before starting exit
+        )
       }
     },
     [targetValue, onTargetReached]

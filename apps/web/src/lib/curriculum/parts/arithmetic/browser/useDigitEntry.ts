@@ -479,9 +479,18 @@ export interface UseDigitEntryReturn {
   /**
    * Help's target reached (help mode only): the box shows it, set whole (A51:
    * no digit of it typed), the record's step moves to the next running
-   * total, and the number help was on is one help was used on (A52)
+   * total, and the number help was on is one help was used on (A52). It
+   * belongs to the number `termIndex` (A55): with help on another number by
+   * then, nothing changes
    */
-  showHelpTarget: (value: string) => void
+  showHelpTarget: (value: string, termIndex: number) => void
+  /**
+   * The beads met number `termIndex`'s target (A55): the number joins the
+   * try's `helpedTerms` at that moment, carried by the event, if help is on
+   * that number in the state the update reads (otherwise nothing). Draws
+   * nothing
+   */
+  markHelped: (termIndex: number) => void
 }
 
 /**
@@ -862,10 +871,27 @@ export function useDigitEntry(
     [setPhase]
   )
 
-  const showHelpTarget = useCallback(
-    (value: string) => {
+  const markHelped = useCallback(
+    (termIndex: number) => {
       setPhase((prev) => {
-        if (prev.phase !== 'helpMode') return prev
+        // Only while help is on that number, read from the state itself
+        if (prev.phase !== 'helpMode' || prev.helpContext.termIndex !== termIndex) return prev
+        const helpedTerms = withHelpedTerm(prev.attempt.helpedTerms, termIndex)
+        if (helpedTerms.length === (prev.attempt.helpedTerms ?? []).length) return prev
+        return {
+          phase: 'helpMode',
+          attempt: { ...prev.attempt, helpedTerms },
+          helpContext: prev.helpContext,
+        }
+      })
+    },
+    [setPhase]
+  )
+
+  const showHelpTarget = useCallback(
+    (value: string, termIndex: number) => {
+      setPhase((prev) => {
+        if (prev.phase !== 'helpMode' || prev.helpContext.termIndex !== termIndex) return prev
         return {
           phase: 'helpMode',
           attempt: {
@@ -920,5 +946,6 @@ export function useDigitEntry(
     setAnswer,
     setAnswerOffKeys,
     showHelpTarget,
+    markHelped,
   }
 }

@@ -10,6 +10,7 @@
  */
 
 import { getSkillTutorialConfig } from '../skill-tutorial-config'
+import { type MoveCard, moveCard } from './cards'
 import type { Focus, KidReport, LineId, LineState, Span, Tally } from './reading'
 import {
   MIN_ANSWERS,
@@ -49,12 +50,39 @@ const STATE_WORDS: Readonly<Record<LineState, string>> = {
 }
 
 /**
- * A move's name. For now its skill id and its tutorial's title; plain names
- * are a later step, and only this function changes then.
+ * A move's name: its card's plain name (A56). A skill with no card falls back
+ * to its tutorial's title, never a raw id; with neither, "a move with no
+ * name yet".
  */
 export function moveName(skillId: string): string {
-  const title = getSkillTutorialConfig(skillId)?.title
-  return title ? `${skillId} ("${title}")` : skillId
+  return (
+    moveCard(skillId)?.name ?? getSkillTutorialConfig(skillId)?.title ?? 'a move with no name yet'
+  )
+}
+
+/**
+ * What to do next session when no move stands out, per lowest line, and why
+ * that and not more (the owner's approved words, A56)
+ */
+export const LINE_ADVICE: Readonly<
+  Record<Exclude<LineId, 'knowsTheMoves'>, { say: string; why: string }>
+> = {
+  getsItRight: {
+    say: "Sit with them for the first five sums. Ask them to say each number as they set it. Don't correct; just see where the answer goes wrong.",
+    why: "The report can't see why a sum went wrong, only that it did. Five watched sums usually show it.",
+  },
+  quick: {
+    say: 'Leave speed alone this week. Speed comes when the moves stop needing thought.',
+    why: 'Asking a kid to hurry makes more wrong answers, not faster right ones.',
+  },
+  steady: {
+    say: 'Look at when the off days were: late in the day, after something else, a long session?',
+    why: 'The report knows the day went badly, not what was going on that day.',
+  },
+  holdsNumbers: {
+    say: 'Play one round of Flash together and ask what they pictured.',
+    why: 'Shown only once Flash has moved the kid off its first setting.',
+  },
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -75,6 +103,19 @@ export function dayIn(seconds: number, timeZone: string): { y: number; m: number
 export function dayWords(seconds: number, options: WordsOptions = UTC): string {
   const { y, m, d } = dayIn(seconds, options.timeZone)
   return `${d} ${MONTHS[m - 1]} ${y}`
+}
+
+/** A moment's time of day in the reader's time zone: "7:42 pm" */
+export function clockWords(seconds: number, options: WordsOptions = UTC): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: options.timeZone,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+    .format(new Date(seconds * 1000))
+    .replace(/\u202f|\s/g, ' ')
+    .replace(/ (AM|PM)$/, (_, ap: string) => ` ${ap.toLowerCase()}`)
 }
 
 /** A share in tenths, never a percentage: "about 7 in 10", "all", "almost none" */
@@ -152,9 +193,17 @@ function getsItRight(r: KidReport, o: WordsOptions): [string, string] {
   return [say, from]
 }
 
-function listMoves(names: readonly string[]): string {
-  if (names.length <= 3) return names.join(', ')
-  return `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`
+/** A move's plain name inside a sentence, in curly quotes: “Adding 6 when there's no room” */
+export function quotedMoveName(skillId: string): string {
+  return `“${moveName(skillId)}”`
+}
+
+/** Quoted names as a list: “A”, “B” and “C”; past three, “A”, “B”, “C” and 2 more */
+export function listMoves(names: readonly string[]): string {
+  const q = names.map((n) => `“${n}”`)
+  if (q.length <= 1) return q.join('')
+  if (q.length <= 3) return `${q.slice(0, -1).join(', ')} and ${q[q.length - 1]}`
+  return `${q.slice(0, 3).join(', ')} and ${q.length - 3} more`
 }
 
 function knowsTheMoves(r: KidReport, o: WordsOptions): [string, string] {
@@ -163,7 +212,7 @@ function knowsTheMoves(r: KidReport, o: WordsOptions): [string, string] {
   const compared = `${count(j, 'move', 'moves')} compared`
   let say: string
   if (l.standingOut.length === 1) {
-    say = `Sums that need ${moveName(l.standingOut[0].skillId)} came out wrong much more often than this kid's other sums (${compared}).`
+    say = `Sums that need ${quotedMoveName(l.standingOut[0].skillId)} came out wrong much more often than this kid's other sums (${compared}).`
   } else if (l.standingOut.length > 1) {
     const names = listMoves(l.standingOut.map((m) => moveName(m.skillId)))
     say = `For ${l.standingOut.length} moves, sums that need the move came out wrong much more often than this kid's other sums: ${names} (${compared}).`
@@ -181,7 +230,9 @@ function knowsTheMoves(r: KidReport, o: WordsOptions): [string, string] {
   const biggest = l.judged
     .filter((m) => m.gap > 0)
     .slice(0, 3)
-    .map((m) => `${moveName(m.skillId)}: ${of(m.with)} right with it, ${of(m.without)} without`)
+    .map(
+      (m) => `${quotedMoveName(m.skillId)}: ${of(m.with)} right with it, ${of(m.without)} without`
+    )
     .join('; ')
   const half = (t: { judged: number; standingOut: number }) =>
     t.judged === 0 ? 'none compared' : `${t.judged} compared, ${t.standingOut} far behind`
@@ -217,9 +268,16 @@ function steady(r: KidReport, o: WordsOptions): [string, string] {
       : 'no sums'
   const half = (t: { judged: number; offDays: number }) =>
     t.judged === 0 ? 'none judged' : `${t.judged} judged, ${t.offDays} off`
+  const when =
+    l.offDaysAt.length > 0
+      ? `The off ${l.offDaysAt.length === 1 ? 'day' : 'days'}: ${l.offDaysAt
+          .map((t) => `${dayWords(t, o)} (finished ${clockWords(t, o)})`)
+          .join(', ')}. `
+      : ''
   const from =
     `The usual: ${usual}. A session is judged when it has ${STEADY_MIN_SUMS_PER_SESSION} or more sums; ` +
     'an off day is one whose share right is more than 2 in 10 below the usual. ' +
+    when +
     newerOlder(r, o, half(l.newer), half(l.older))
   return [say, from]
 }
@@ -268,15 +326,43 @@ export function focusWords(focus: Focus): string {
   switch (focus.kind) {
     case 'move': {
       const m = focus.move
-      return `Practise the move ${moveName(m.skillId)}. Sums that need it came out right ${of(m.with)} times; this kid's other sums ${of(m.without)}.`
+      const card = moveCard(m.skillId)
+      const teach = card
+        ? `Teach it: ${card.name}. ${card.sum}: "${card.say}"`
+        : `Teach it: ${moveName(m.skillId)}.`
+      return `${teach} Sums that need it came out right ${of(m.with)} times; this kid's other sums ${of(m.without)}.`
     }
     case 'line':
-      return `The lowest line is ${LINE_NAMES[focus.line]} (${STATE_WORDS[focus.mark]}); work on that.`
+      return `The lowest line is ${LINE_NAMES[focus.line]} (${STATE_WORDS[focus.mark]}). ${LINE_ADVICE[focus.line].say}`
     case 'nothing-to-fix':
       return 'Nothing to fix: every line with enough to go on says yes.'
     case 'not-enough-yet':
       return 'Not enough practice yet to pick one thing.'
   }
+}
+
+/** Why the "Next session" advice is that and not more, or null (only a line's advice has one) */
+export function focusWhy(focus: Focus): string | null {
+  return focus.kind === 'line' ? LINE_ADVICE[focus.line].why : null
+}
+
+/** The focus move's card, or null (no move is the focus, or it has no card) */
+export function focusCard(focus: Focus): MoveCard | null {
+  return focus.kind === 'move' ? moveCard(focus.move.skillId) : null
+}
+
+/** A card in words: name, sum, the steps with their captions, what, say */
+export function moveCardWords(card: MoveCard): string {
+  const steps = card.values.map((v, i) =>
+    i === 0 ? `Start: ${v}` : `Step ${i}: ${card.captions[i]} (the abacus shows ${v})`
+  )
+  return [
+    `${card.name} (${card.family})`,
+    `  A sum to try: ${card.sum}`,
+    ...steps.map((s) => `  ${s}`),
+    `  What is happening: ${card.what}`,
+    `  Say: ${card.say}`,
+  ].join('\n')
 }
 
 /** The plain word of a line's state */
@@ -317,7 +403,10 @@ export function kidReportWords(report: KidReport, options: WordsOptions = UTC): 
   for (const [id, [say]] of lines) {
     out.push(`${LINE_NAMES[id]}: ${STATE_WORDS[report[id].state]}. ${say}`)
   }
-  out.push('', `Next session: ${focusWords(report.focus)}`, '', 'Where this comes from')
+  out.push('', `Next session: ${focusWords(report.focus)}`)
+  const why = focusWhy(report.focus)
+  if (why) out.push(`Why: ${why}`)
+  out.push('', 'Where this comes from')
   const unread =
     report.unreadableSessions > 0
       ? ` ${count(report.unreadableSessions, 'session could not be read and is', 'sessions could not be read and are')} left out.`
