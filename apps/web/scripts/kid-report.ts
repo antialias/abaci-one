@@ -32,6 +32,7 @@
 
 import { readFileSync } from 'node:fs'
 import type { StoredSession } from '../src/lib/curriculum/kid-report/answers'
+import { storedSessionOf } from '../src/lib/curriculum/kid-report/stored'
 import {
   kidReportAsOf,
   type KidReport,
@@ -135,34 +136,8 @@ export function dayOf(seconds: number, timeZone = 'UTC'): string {
 }
 const short = (id: string) => id.slice(0, 4)
 
-/** A JSON column as stored; text that will not parse is kept as it is, so the reading finds it unreadable */
-function jsonColumn(value: unknown): unknown {
-  if (typeof value !== 'string') return value
-  try {
-    return JSON.parse(value)
-  } catch {
-    return value
-  }
-}
-
-function seconds(value: unknown): number | null {
-  if (value instanceof Date) return Math.floor(value.getTime() / 1000)
-  return typeof value === 'number' ? value : null
-}
-
-/** A row (from the file or the database) as the reading takes it */
-export function storedSessionOf(row: Record<string, unknown>): StoredSession {
-  return {
-    id: String(row.id),
-    playerId: String(row.playerId ?? ''),
-    status: String(row.status),
-    createdAt: seconds(row.createdAt),
-    startedAt: seconds(row.startedAt),
-    completedAt: seconds(row.completedAt),
-    parts: jsonColumn(row.parts),
-    results: jsonColumn(row.results),
-  }
-}
+/** A row (from the file or the database) as the reading takes it (shared with the report route) */
+export { storedSessionOf }
 
 /** The sessions of a JSONL file, one row per line (blank lines skipped) */
 export function sessionsFromJsonl(text: string): StoredSession[] {

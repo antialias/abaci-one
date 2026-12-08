@@ -41,15 +41,22 @@ async function saveSessionPreferences(
 }
 
 /**
- * Hook: Fetch persisted session preferences for a student
+ * Hook: Fetch persisted session preferences for a student. With `fresh`, a
+ * mount always reads them again whatever the cache holds: the start screen
+ * must see the "Make it the focus" request as it stands (A58), which another
+ * tab, the report, or a session start may have changed.
  */
-export function usePlayerSessionPreferences(playerId: string | null) {
+export function usePlayerSessionPreferences(
+  playerId: string | null,
+  { fresh = false }: { fresh?: boolean } = {}
+) {
   return useQuery({
     queryKey: sessionPreferencesKeys.detail(playerId ?? 'anonymous'),
     queryFn: () => fetchSessionPreferences(playerId as string),
     enabled: Boolean(playerId),
     // Preferences don't change often — keep stale longer
     staleTime: 1000 * 60 * 30,
+    refetchOnMount: fresh ? 'always' : true,
   })
 }
 

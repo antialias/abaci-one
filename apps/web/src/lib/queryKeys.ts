@@ -121,6 +121,12 @@ export const sessionPreferencesKeys = {
   detail: (playerId: string) => [...sessionPreferencesKeys.all, playerId] as const,
 }
 
+// The kid's report (practice-kinds A58)
+export const kidReportKeys = {
+  all: ['kid-report'] as const,
+  detail: (playerId: string) => [...kidReportKeys.all, playerId] as const,
+}
+
 // Player abacus identity query keys (the player-bound "my abacus" style/form)
 export const playerAbacusIdentityKeys = {
   all: ['player-abacus-identity'] as const,

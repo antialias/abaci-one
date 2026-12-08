@@ -24,6 +24,7 @@ import {
 } from '@/components/practice'
 import { ContentBannerSlot, ProjectingBanner } from '@/components/practice/BannerSlots'
 import { ManualSkillSelector } from '@/components/practice/ManualSkillSelector'
+import { KidReportCard } from '@/components/practice/kid-report/KidReportCard'
 import { NumberSentencesPanel } from '@/components/practice/NumberSentencesPanel'
 import { getExtendedClassification, type SkillDistribution } from '@/contexts/BktContext'
 import { useIncomingTransition } from '@/contexts/PageTransitionContext'
@@ -1904,12 +1905,21 @@ function OverviewTab({
   }
 
   return (
-    <ProgressDashboard
-      student={student}
-      currentPhase={currentPhase}
-      skillHealth={skillHealth}
-      onStartPractice={onStartPractice}
-    />
+    <>
+      {/* The kid's report, first glance (practice-kinds A58): above everything else on Overview */}
+      <KidReportCard
+        studentId={student.id}
+        studentName={student.name}
+        emoji={student.emoji}
+        color={student.color}
+      />
+      <ProgressDashboard
+        student={student}
+        currentPhase={currentPhase}
+        skillHealth={skillHealth}
+        onStartPractice={onStartPractice}
+      />
+    </>
   )
 }
 

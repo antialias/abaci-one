@@ -4,7 +4,10 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
-import type { PlayerSessionPreferencesConfig } from '@/db/schema/player-session-preferences'
+import type {
+  NextSessionFocus,
+  PlayerSessionPreferencesConfig,
+} from '@/db/schema/player-session-preferences'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import type { PreferencesSave } from '@/hooks/usePlayerSessionPreferences'
@@ -41,6 +44,7 @@ import {
 } from './start-practice-modal'
 import { OfferCard } from './start-screen/OfferCard'
 import { PlanStrip } from './start-screen/PlanStrip'
+import { FocusRequestLine } from './start-screen/FocusRequestLine'
 import { dialogWidthFor } from './start-screen/plan-view'
 import { SummaryRow } from './start-screen/SummaryRow'
 import { type SaveStatus, useDebouncedSave } from './start-screen/useDebouncedSave'
@@ -104,7 +108,11 @@ export function StartPracticeModal({
   // We must wait for the query to settle before rendering the provider,
   // because useState initializers only run on first mount — if the provider
   // mounts before the query resolves, saved values are ignored.
-  const { data: savedPreferences, isLoading: prefsLoading } = usePlayerSessionPreferences(studentId)
+  // Read again on every open, so the "Make it the focus" request is as it
+  // stands now and a draft made with an older one is not reused (A58)
+  const prefsQuery = usePlayerSessionPreferences(studentId, { fresh: true })
+  const savedPreferences = prefsQuery.data
+  const prefsLoading = !prefsQuery.isFetchedAfterMount
   const saveMutation = useSavePlayerSessionPreferences(studentId)
   // The plan, every part's standing and the offer (practice-kinds A28.5).
   // When it cannot be read the screen draws the plan from the preferences.
@@ -162,6 +170,7 @@ export function StartPracticeModal({
         open={open}
         saveStatus={saveStatus}
         flushPendingPreferences={flushPendingPreferences}
+        focusRequest={savedPreferences?.nextSessionFocus ?? null}
       />
     </StartPracticeModalProvider>
   )
@@ -175,6 +184,8 @@ interface StartPracticeModalContentProps {
   open: boolean
   saveStatus: SaveStatus
   flushPendingPreferences: () => void
+  /** The stored "Make it the focus" request (A57), or null */
+  focusRequest: NextSessionFocus | null
 }
 
 function StartPracticeModalContent({
@@ -185,6 +196,7 @@ function StartPracticeModalContent({
   open,
   saveStatus,
   flushPendingPreferences,
+  focusRequest,
 }: StartPracticeModalContentProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
@@ -658,6 +670,11 @@ function StartPracticeModalContent({
                     may be distorted by unusual/broken timings; taps through to
                     the review page. Renders nothing when there is nothing to review. */}
                 <TimingDataNotice />
+
+                {/* The grown-up's "Make it the focus" request, with Take it off (A58) */}
+                {focusRequest && (
+                  <FocusRequestLine studentId={studentId} request={focusRequest} />
+                )}
 
                 {/* Error display */}
                 <ErrorDisplay />
