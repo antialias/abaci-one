@@ -38,27 +38,30 @@ export interface KidReportData {
 
 /**
  * The most stored JSON (in characters) one read brings back. The production
- * database refuses an answer over its response limit: a read of about 8.5 MB
- * passes, while one kid's whole history, about 16 MB, was refused
- * (RESPONSE_TOO_LARGE). So the history is read in pages of at most this
- * much, a fraction of the limit, which leaves room for escaping and for
- * sessions that grow.
+ * database (sqld) refuses an answer over its response limit, 10 MB a
+ * statement by default, counted in the text's UTF-8 bytes, and holds every
+ * answer in flight to a shared 32 MB: one kid's whole history, about 16 MB,
+ * was refused (RESPONSE_TOO_LARGE). So the history is read a page at a
+ * time, each page at most this much: at most 8 MB even were every character
+ * four bytes, and never more than one page of a report in flight.
  */
 export const PAGE_CHARS = 2_000_000
 
-/** Pages read at once */
-const PAGES_AT_ONCE = 4
-
 /**
  * Session ids grouped into pages of at most `budget` characters, in the
- * order given; a row larger than the budget is a page on its own
+ * order given. A row larger than the budget is a page on its own, and so is
+ * a row whose size cannot be read: it fails safe, a page a row, never one
+ * page of everything.
  */
-export function pagesOf(rows: readonly { id: string; size: unknown }[], budget: number): string[][] {
+export function pagesOf(
+  rows: readonly { id: string; size: unknown }[],
+  budget: number
+): string[][] {
   const pages: string[][] = []
   let page: string[] = []
   let filled = 0
   for (const { id, size } of rows) {
-    const n = typeof size === 'number' && Number.isFinite(size) && size > 0 ? size : 0
+    const n = sizeOf(size) ?? budget
     if (page.length > 0 && filled + n > budget) {
       pages.push(page)
       page = []
@@ -71,9 +74,16 @@ export function pagesOf(rows: readonly { id: string; size: unknown }[], budget: 
   return pages
 }
 
+/** A row's size as the database gives it (a number, or a bigint in `intMode: 'bigint'`); null when it is not one */
+function sizeOf(size: unknown): number | null {
+  const n = typeof size === 'bigint' ? Number(size) : size
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null
+}
+
 /**
  * The kid's finished sessions, as the reading takes them: first each row's
- * size (cheap), then the rows a page at a time, each page at most `budget`
+ * size (a small answer, though the database still reads each value to
+ * measure it), then the rows a page at a time, each page at most `budget`
  * (a row larger than that alone)
  */
 export async function finishedSessions(playerId: string, budget = PAGE_CHARS) {
@@ -88,26 +98,22 @@ export async function finishedSessions(playerId: string, budget = PAGE_CHARS) {
     .where(finished)
   const pages = pagesOf(sizes, budget)
   const rows: Record<string, unknown>[] = []
-  for (let i = 0; i < pages.length; i += PAGES_AT_ONCE) {
-    const read = await Promise.all(
-      pages.slice(i, i + PAGES_AT_ONCE).map((ids) =>
-        db
-          .select({
-            id: t.id,
-            playerId: t.playerId,
-            status: t.status,
-            createdAt: t.createdAt,
-            startedAt: t.startedAt,
-            completedAt: t.completedAt,
-            parts: t.parts,
-            results: t.results,
-            summary: t.summary,
-          })
-          .from(t)
-          .where(and(finished, inArray(t.id, ids)))
-      )
-    )
-    for (const page of read) rows.push(...(page as unknown as Record<string, unknown>[]))
+  for (const ids of pages) {
+    const page = await db
+      .select({
+        id: t.id,
+        playerId: t.playerId,
+        status: t.status,
+        createdAt: t.createdAt,
+        startedAt: t.startedAt,
+        completedAt: t.completedAt,
+        parts: t.parts,
+        results: t.results,
+        summary: t.summary,
+      })
+      .from(t)
+      .where(and(finished, inArray(t.id, ids)))
+    rows.push(...(page as unknown as Record<string, unknown>[]))
   }
   return rows.map((r) => storedSessionOf(r))
 }
