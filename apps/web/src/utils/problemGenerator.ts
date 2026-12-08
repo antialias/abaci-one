@@ -149,6 +149,12 @@ export interface ProblemConstraints {
    */
   maxComplexityBudgetPerTerm?: number
   /**
+   * A grown-up's asked-for move (practice-kinds A57), on the slots that lean
+   * on it: its cost does not count against `maxComplexityBudgetPerTerm`.
+   * Every other skill in the term still counts. Absent on every other slot.
+   */
+  askedForMove?: string
+  /**
    * Minimum complexity budget per term.
    *
    * If set, terms with total cost < budget are rejected during generation.
@@ -911,6 +917,20 @@ interface TermWithSkills {
 }
 
 /**
+ * A term's cost as the per-term cap reads it on a slot that leans on a
+ * grown-up's asked-for move (A57): every skill's cost but that move's, which
+ * the cap does not count. Without an asked-for move the cap reads the whole
+ * cost, as before.
+ */
+function costAgainstCap(
+  stepSkills: string[],
+  costCalculator: SkillCostCalculator,
+  askedForMove: string
+): number {
+  return costCalculator.calculateTermCost(stepSkills.filter((s) => s !== askedForMove))
+}
+
+/**
  * Collects all valid terms from a given state, categorized by complexity.
  *
  * This is the core of the state-aware generation algorithm. Instead of
@@ -964,7 +984,13 @@ function collectValidTerms(
     const termCost = costCalculator ? costCalculator.calculateTermCost(stepSkills) : undefined
 
     // Check max budget - skip if too complex for this student
-    if (termCost !== undefined && maxBudget !== undefined && termCost > maxBudget) return
+    if (termCost !== undefined && maxBudget !== undefined) {
+      const capCost =
+        costCalculator && constraints.askedForMove
+          ? costAgainstCap(stepSkills, costCalculator, constraints.askedForMove)
+          : termCost
+      if (capCost > maxBudget) return
+    }
 
     // Determine if this term meets the min budget requirement
     const meetsMin = minBudget === undefined || termCost === undefined || termCost >= minBudget

@@ -175,16 +175,35 @@ export function joinWithAnd(names: readonly string[]): string {
 
 /**
  * Whether Start may reuse an earlier session plan nobody started (review D):
- * only one built from the plan on screen, at this length. A session with no
- * plan trace (from before K6a-1), or any difference, is built anew.
+ * only one built from the plan on screen, at this length, and (when nobody has
+ * started it) with the "Make it the focus" request the screen read (A57). A
+ * session with no plan trace (from before K6a-1), or any difference, is built
+ * anew.
  */
 export function builtFromPlan(
-  session: { targetDurationMinutes: number; summary?: unknown },
+  session: { targetDurationMinutes: number; status?: string; summary?: unknown },
   plan: PracticePlan,
-  durationMinutes: number
+  durationMinutes: number,
+  focusId: string | null
 ): boolean {
   if (session.targetDurationMinutes !== durationMinutes) return false
   const trace = traceOf(session.summary as Parameters<typeof traceOf>[0])
   if (!trace) return false
+  if (ignoresFocus(session, focusId)) return false
   return JSON.stringify(canonicalize(plan).plan) === JSON.stringify(trace.plan)
+}
+
+/**
+ * Whether a plan nobody has started (`draft` or `approved`) ignores the focus
+ * request `focusId` the screen read (A57): its `focusRequest.id` differs, both
+ * absent counting as equal. Such a plan is built anew. A started session never
+ * ignores it: its start used its request up, and it is resumed as it is.
+ */
+export function ignoresFocus(
+  session: { status?: string; summary?: unknown },
+  focusId: string | null
+): boolean {
+  if (session.status !== 'draft' && session.status !== 'approved') return false
+  const trace = traceOf(session.summary as Parameters<typeof traceOf>[0])
+  return (trace?.focusRequest?.id ?? null) !== focusId
 }

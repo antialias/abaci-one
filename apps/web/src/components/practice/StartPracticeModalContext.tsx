@@ -46,7 +46,13 @@ import {
   TIME_ESTIMATION_DEFAULTS,
 } from '@/lib/curriculum/time-estimation'
 import type { PaceAssessment } from '@/lib/curriculum/timing/pace-estimation'
-import { builtFromPlan, fallbackOffers, type PlanView, planViewOf } from './start-screen/plan-view'
+import {
+  builtFromPlan,
+  fallbackOffers,
+  ignoresFocus,
+  type PlanView,
+  planViewOf,
+} from './start-screen/plan-view'
 import { type PlanDraft, usePlanDraft, visibleOffer } from './start-screen/usePlanDraft'
 
 // Problem length preference type and comfort adjustments
@@ -811,14 +817,20 @@ export function StartPracticeModalProvider({
     playerEnabledGames,
   ])
 
+  /** The "Make it the focus" request the screen read (A57), or null */
+  const focusId = savedPreferences?.nextSessionFocus?.id ?? null
+
   const handleStart = useCallback(async () => {
     resetMutations()
 
     try {
       // Reuse the session nobody started only when it was built from the plan
-      // on screen at this length (review D)
+      // on screen at this length (review D), with the focus request the
+      // screen read (A57)
       const reusable =
-        !startFresh && existingPlan && builtFromPlan(existingPlan, plan.draft, durationMinutes)
+        !startFresh &&
+        existingPlan &&
+        builtFromPlan(existingPlan, plan.draft, durationMinutes, focusId)
       if (existingPlan && reusable) {
         setIsStartFlow(true)
         await approvePlan.mutateAsync({ playerId: studentId, planId: existingPlan.id })
@@ -840,7 +852,9 @@ export function StartPracticeModalProvider({
         // Don't set isStartFlow to false — the effect will handle the rest
       } catch (err) {
         if (err instanceof ActiveSessionExistsClientError) {
-          if (startFresh) {
+          // An unstarted plan made without the focus request on screen (A57)
+          // is built anew, as a fresh start is; a started one is resumed
+          if (startFresh || ignoresFocus(err.existingPlan, focusId)) {
             // Abandon and retry — shouldn't normally happen since we abandoned above,
             // but handles race conditions
             const plan = err.existingPlan
@@ -870,6 +884,7 @@ export function StartPracticeModalProvider({
     startFresh,
     existingPlan,
     plan.draft,
+    focusId,
     generatePlanParams,
     generatePlan,
     approvePlan,

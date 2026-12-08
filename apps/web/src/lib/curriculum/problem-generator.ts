@@ -129,6 +129,7 @@ export function generateProblemFromConstraints(
     problemCount: 1,
     minComplexityBudgetPerTerm: constraints.minComplexityBudgetPerTerm,
     maxComplexityBudgetPerTerm: constraints.maxComplexityBudgetPerTerm,
+    ...(constraints.askedForMove !== undefined && { askedForMove: constraints.askedForMove }),
   }
 
   const { problem: generatedProblem, diagnostics } = generateSingleProblemWithDiagnostics({

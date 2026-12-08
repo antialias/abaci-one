@@ -21,6 +21,7 @@ import type { PlanPart, PracticePlan } from '@/db/schema/player-session-preferen
 import type { PlanGenerationConfig } from '@/db/schema/session-plans'
 import { getFlag } from '@/lib/feature-flags'
 import type { ProblemGenerationMode } from '../config'
+import type { FocusLean, FocusSlotCounts } from '../plan/trace'
 import type { SessionMode } from '../session-mode'
 import { arithmeticPlanner } from './arithmetic/planner'
 import { countingPlanner } from './counting-by/planner'
@@ -78,6 +79,12 @@ export interface PlanRequest {
    * are never wider than the plan's Abacus)
    */
   plan?: PracticePlan
+  /**
+   * The move a grown-up asked this session to lean on (A57), read by the host
+   * from the kid's stored request; never a caller's option. A part that leans
+   * (`leansOn`) aims its focus and reinforce slots at it alone.
+   */
+  focusMove?: string
 }
 
 /** What a session load takes: the request, before the facts exist. */
@@ -171,6 +178,17 @@ export interface PartPlanner<Ctx, Part extends StoredPart = StoredPart> {
   /** One plan part → one or more session parts, numbered from `spec.firstPartNumber` */
   plan(spec: PlanSpec, ctx: Ctx, request: PlanRequest): Promise<PlannedPart<Part>[]>
   sessionFields?(ctx: Ctx): SessionFields
+  /**
+   * Whether this plan part leans on a requested move (A57), and why not; the
+   * rule `plan` follows when `request.focusMove` is set. Absent: the kind
+   * cannot lean.
+   */
+  leansOn?(spec: PlanSpec, ctx: Ctx, skillId: string): FocusLean
+  /**
+   * What the parts this plan part built did with a requested move (A57), for
+   * the plan's record; the kind reads its own items. Absent: all zero.
+   */
+  focusCounts?(built: readonly PlannedPart<Part>[], skillId: string): FocusSlotCounts
 }
 
 /** The registry holds planners of every context type */

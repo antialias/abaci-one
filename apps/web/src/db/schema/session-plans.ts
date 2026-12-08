@@ -155,6 +155,12 @@ export interface ProblemConstraints {
    * If set, terms with total cost > budget are rejected during generation.
    */
   maxComplexityBudgetPerTerm?: number
+  /**
+   * A grown-up's asked-for move (practice-kinds A57), on the slots that lean
+   * on it: its cost does not count against `maxComplexityBudgetPerTerm`.
+   * Every other skill in the term still counts. Absent on every other slot.
+   */
+  askedForMove?: string
 
   /**
    * Minimum complexity budget per term.

@@ -14,7 +14,12 @@
 import { createId } from '@paralleldrive/cuid2'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { db, schema } from '@/db'
-import type { PlanPart, PracticePlan } from '@/db/schema/player-session-preferences'
+import type {
+  NextSessionFocus,
+  PlayerSessionPreferencesConfig,
+  PlanPart,
+  PracticePlan,
+} from '@/db/schema/player-session-preferences'
 import {
   calculateSessionHealth,
   DEFAULT_GAME_BREAK_SETTINGS,
@@ -57,8 +62,17 @@ import { isPartPlayable, plannedItemCount } from './parts/registry'
 import { NoEligiblePartsError } from './plan/errors'
 import { allotMinutes, displayMinutes, FLOOR_MINUTES } from './plan/minutes'
 import { canonicalize, planFromLegacy, planKey, settingsOf } from './plan/practice-plan'
-import { loadPreferences, planOfPreferences } from './plan/preferences'
-import type { PlanSource, PlanTrace, PlanTracePart, PlanTraceSatOut } from './plan/trace'
+import { clearNextSessionFocus, loadPreferences, planOfPreferences } from './plan/preferences'
+import {
+  type FocusLean,
+  type FocusRequestTracePart,
+  type FocusSlotCounts,
+  type PlanSource,
+  type PlanTrace,
+  type PlanTracePart,
+  type PlanTraceSatOut,
+  traceOf,
+} from './plan/trace'
 import { noWrite, setPlanFields, withRowCas } from './row-cas'
 import {
   applyFlowEvent,
@@ -212,6 +226,12 @@ export async function generateSessionPlan(
     }
   }
 
+  // The kid's stored preferences: the plan when the caller sends none, and
+  // a grown-up's "Make it the focus" request (A57), read here for every
+  // caller and never taken from the options
+  const preferences = await preferencesForPlan(playerId)
+  const focus = focusOf(preferences?.nextSessionFocus)
+
   // The plan (A28.1's precedence): the body's; an older tab's toggles and
   // weights; the kid's stored plan; derived from the stored weights or the
   // defaults'.
@@ -224,7 +244,7 @@ export async function generateSessionPlan(
     requestedPlan = planFromLegacy(enabledParts, config.partTimeWeights)
     planSource = options.planSource ?? 'legacy-body'
   } else {
-    const stored = planOfPreferences(await loadPreferences(playerId))
+    const stored = planOfPreferences(preferences)
     requestedPlan = stored.plan
     planSource = stored.source
   }
@@ -255,6 +275,7 @@ export async function generateSessionPlan(
     shufflePurposes,
     comfortAdjustment,
     overrideProblemsPerPart,
+    ...(focus ? { focusMove: focus.skillId } : {}),
     onProgress:
       onProgress || process.env.DEBUG_SESSION_PLANNER === 'true'
         ? (event) => {
@@ -363,10 +384,12 @@ export async function generateSessionPlan(
   // 4. The session parts, plan part by plan part, in order
   const parts: PlannedPart[] = []
   const sessionPartsOf: number[][] = []
+  const builtOf: PlannedPart[][] = []
   for (const { planner, ctx, spec } of specs) {
     const built = await planner.plan(spec, ctx, request)
     parts.push(...built)
     sessionPartsOf.push(built.map((part) => part.partNumber))
+    builtOf.push(built)
   }
 
   // 5. Build summary, with the trace of how the plan became these parts (A28.9)
@@ -392,6 +415,25 @@ export async function generateSessionPlan(
     parts: traceParts,
     satOut,
     standing: standings,
+    ...(focus
+      ? {
+          focusRequest: {
+            ...focus,
+            parts: specs.map(({ planner, ctx, spec }, i) =>
+              focusTracePartOf(
+                planKey(spec.part),
+                spec.part.presentation,
+                planner.leansOn?.(spec, ctx, focus.skillId) ?? {
+                  leans: false,
+                  reason: 'kind-cannot-lean',
+                },
+                builtOf[i],
+                planner.focusCounts?.(builtOf[i], focus.skillId)
+              )
+            ),
+          },
+        }
+      : {}),
   }
   // The session-wide fields from the running parts' planners, in plan order,
   // else the host's own defaults
@@ -467,6 +509,64 @@ export async function generateSessionPlan(
   })
 
   return savedPlan
+}
+
+/**
+ * The kid's stored preferences for plan generation: a row that will not parse
+ * reads as no row (no request, the default plan), logged, so generation goes
+ * on (A57). Any other failure (the database's) still throws.
+ */
+async function preferencesForPlan(
+  playerId: string
+): Promise<PlayerSessionPreferencesConfig | null> {
+  try {
+    return await loadPreferences(playerId)
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    console.error(
+      `[session-planner] preferences row for ${playerId} will not parse; planning without it:`,
+      error.message
+    )
+    return null
+  }
+}
+
+/** A stored focus request (A57) with its fields, else null (a malformed one is read as absent) */
+function focusOf(stored: unknown): NextSessionFocus | null {
+  if (!stored || typeof stored !== 'object') return null
+  const { id, skillId, requestedBy, requestedAt } = stored as Record<string, unknown>
+  if (typeof id !== 'string' || typeof skillId !== 'string') return null
+  return {
+    id,
+    skillId,
+    requestedBy: typeof requestedBy === 'string' ? requestedBy : '',
+    requestedAt: typeof requestedAt === 'string' ? requestedAt : '',
+  }
+}
+
+/**
+ * One running plan part's line of the focus record (A57); its kind counts the
+ * items. It leaned only when a slot was aimed at the move: a part that could
+ * lean but had no focus or reinforce slot says `no-focus-slots`.
+ */
+export function focusTracePartOf(
+  key: string,
+  presentation: string,
+  lean: FocusLean,
+  built: readonly PlannedPart[],
+  counts: FocusSlotCounts | undefined
+): FocusRequestTracePart {
+  const counted = counts ?? { targetedSlots: 0, slotsUsingMove: 0, slots: 0 }
+  const leaned = lean.leans && counted.targetedSlots > 0
+  const reason = lean.leans ? 'no-focus-slots' : lean.reason
+  return {
+    part: key,
+    type: presentation,
+    sessionParts: built.map((p) => p.partNumber),
+    leaned,
+    ...(leaned ? {} : { reason }),
+    ...counted,
+  }
 }
 
 // ============================================================================
@@ -589,7 +689,7 @@ export async function startSessionPlan(planId: string): Promise<SessionPlan> {
     avgResponseTimeMs: 0,
   }
 
-  return setPlanFields(planId, (plan) => ({
+  const started = await setPlanFields(planId, (plan) => ({
     status: 'in_progress',
     flowState: 'practicing',
     flowUpdatedAt: now,
@@ -597,6 +697,20 @@ export async function startSessionPlan(planId: string): Promise<SessionPlan> {
     startedAt: now,
     sessionHealth: initialHealth,
   }))
+
+  // A "Make it the focus" request is used once (A57): the start of a plan
+  // made with it clears it, compared by id, so a newer request, or one made
+  // after this plan was, waits for the next plan. A failed clear never fails
+  // the kid's start.
+  const focusId = traceOf(started.summary)?.focusRequest?.id
+  if (focusId) {
+    try {
+      await clearNextSessionFocus(started.playerId, focusId)
+    } catch (error) {
+      console.error('[startSessionPlan] could not clear the focus request', { planId, error })
+    }
+  }
+  return started
 }
 
 // ============================================================================

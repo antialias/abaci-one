@@ -43,6 +43,7 @@ import {
 import { explainLinearReadiness } from '../../linear-readiness'
 import { NoSkillsEnabledError } from '../../plan/errors'
 import { settingsOf } from '../../plan/practice-plan'
+import type { FocusLean, FocusSlotCounts } from '../../plan/trace'
 import { loadPreferences, planOfPreferences } from '../../plan/preferences'
 import {
   getAllSkillMastery,
@@ -773,6 +774,63 @@ function structuresOf(spec: PlanSpec, ctx: ArithmeticContext, request: PlanReque
   ] satisfies PartStructure[]
 }
 
+/**
+ * The skills a session part may use: abacus → abacus constraints;
+ * visualization → visual constraints; linear → derived linear constraints.
+ * `linearConstraints` is non-null whenever a linear part survives the flag-on
+ * gate; the `?? visualConstraints` fallback preserves today's behavior when
+ * the linear-readiness flag is off.
+ */
+function constraintsOf(session: ArithmeticSessionContext, partType: SessionPartType): Constraints {
+  return partType === 'abacus'
+    ? session.abacusConstraints
+    : partType === 'visualization'
+      ? session.visualConstraints
+      : (session.linearConstraints ?? session.visualConstraints)
+}
+
+/** The presentations whose slots have purposes to aim (A57); Flash and Listening have none */
+const LEANING_PRESENTATIONS: ReadonlySet<string> = new Set(['abacus', 'visualization', 'linear'])
+
+/**
+ * Whether a plan part leans on a requested move (A57): an Abacus, Visualize
+ * or Linear part whose allowed skills include it. The planner's
+ * weak-skill path then aims the part's focus and reinforce slots at the move
+ * alone (`addWeakSkillsToTargets`); review and challenge stay as they are.
+ */
+function leansOn(spec: PlanSpec, ctx: ArithmeticContext, skillId: string): FocusLean {
+  const presentation = spec.part.presentation
+  if (!LEANING_PRESENTATIONS.has(presentation)) return { leans: false, reason: 'kind-cannot-lean' }
+  if (!ctx.session) return { leans: false, reason: 'not-open' }
+  const [category, key] = skillId.split('.')
+  const allowed = constraintsOf(ctx.session, presentation as SessionPartType).allowedSkills as
+    | Record<string, Record<string, boolean> | undefined>
+    | undefined
+  return allowed?.[category]?.[key] === true
+    ? { leans: true }
+    : { leans: false, reason: 'not-open' }
+}
+
+/** What the parts built did with a requested move (A57): the slots aimed at it alone, those whose problem needs it */
+function focusCounts(built: readonly PlannedPart<SessionPart>[], skillId: string): FocusSlotCounts {
+  const counts: FocusSlotCounts = { targetedSlots: 0, slotsUsingMove: 0, slots: 0 }
+  for (const part of built) {
+    for (const slot of part.slots) {
+      const targets = Object.entries(slot.constraints.targetSkills ?? {}).flatMap(
+        ([category, keys]) =>
+          Object.entries(keys ?? {})
+            .filter(([, on]) => on === true)
+            .map(([key]) => `${category}.${key}`)
+      )
+      if (targets.length === 1 && targets[0] === skillId) counts.targetedSlots++
+      if (!slot.problem) continue
+      counts.slots++
+      if (slot.problem.skillsRequired.includes(skillId)) counts.slotsUsingMove++
+    }
+  }
+  return counts
+}
+
 export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
   kind: 'arithmetic',
   presentationFlags: { [FLASH_ANZAN]: FLASH_FLAG, [LISTENING]: LISTENING_FLAG },
@@ -877,16 +935,15 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
     } of structuresOf(spec, ctx, request)) {
       const partStartTime = performance.now()
 
-      // Abacus → abacus constraints; visualization → visual constraints; linear →
-      // derived linear constraints. `linearConstraints` is non-null whenever a linear
-      // part survives the flag-on gate; the `?? visualConstraints` fallback preserves
-      // today's behavior when the linear-readiness flag is off.
-      const partConstraints =
-        partType === 'abacus'
-          ? session.abacusConstraints
-          : partType === 'visualization'
-            ? session.visualConstraints
-            : (session.linearConstraints ?? session.visualConstraints)
+      const partConstraints = constraintsOf(session, partType)
+      // A grown-up's "Make it the focus" (A57): a part whose skills include
+      // the move aims its focus and reinforce slots at it alone; a part
+      // without it keeps the session's weak skills
+      const askedForMove =
+        request.focusMove && leansOn(spec, ctx, request.focusMove).leans
+          ? request.focusMove
+          : undefined
+      const weakSkills = askedForMove ? [askedForMove] : session.weakSkills
 
       // Number size (N2): the part's width and its stretch slots, when the flag is on
       const sizePlan =
@@ -907,7 +964,7 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
         normalizedWeight,
         session.costCalculator,
         session.studentMaxSkillCost,
-        session.weakSkills,
+        weakSkills,
         request.overrideProblemsPerPart,
         request.shufflePurposes,
         adjustedModeComfortLevel,
@@ -926,7 +983,8 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
               })
             }
           : undefined,
-        sizeRequest
+        sizeRequest,
+        askedForMove
       )
       const size = sizePlan ? partSizeOf(sizePlan, sizeRequest, rawPart.slots) : undefined
 
@@ -952,6 +1010,9 @@ export const arithmeticPlanner: PartPlanner<ArithmeticContext, SessionPart> = {
     }
     return parts
   },
+
+  leansOn,
+  focusCounts,
 
   sessionFields(ctx) {
     const session = sessionOf(ctx)
