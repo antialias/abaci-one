@@ -2044,3 +2044,13 @@ The report (step 1, A56) and the request under its button (A57) get their page. 
 | The loading placeholder | `KidReportCard.test.tsx` (keeps its place while loading) |
 
 **Cost and exposure.** The route reads the kid's whole finished history on every call (`loadKidReportData` selects every completed session's columns, summary included) and the reading then keeps its window: measured at 150 sessions (58–77 ms on the dev server); heavier histories are unmeasured. `requestedBy` (the asking grown-up's user id) is left out of this route's answer, but stays visible to anyone with the view right through the preferences GET and the plan's record, as A57 §1 says.
+
+### A59: The report reads a kid's history in pages (2026-12-08)
+
+**What broke.** On the day A58 went live, the report could not be read for the kid with the longest history: the route's one query asked for every finished session whole (`parts`, `results`, `summary`), about 16 MB of stored JSON for 188 sessions, and the production database refused the answer (`LibsqlError: RESPONSE_TOO_LARGE`). Every Overview showed "The report could not be read just now." for that kid. A read of about 8.5 MB passes; the limit lies between.
+
+**The change.** `finishedSessions` (`kid-report/load.ts`) first reads each finished row's size (the stored JSON's length, cheap), groups the ids into pages of at most `PAGE_CHARS` (2,000,000 characters, a fraction of the limit; a row larger than that is a page alone), then reads the pages, four at a time, each with the same player and status filter plus its ids. The rows and the report are the same as a whole read gives. The loading box now says "Reading the report…" instead of standing empty.
+
+**Tests.** `kid-report/__tests__/load.test.ts`: a stand-in database with a response limit refuses the made-up kid's padded history read whole, and the paged read returns every finished session of that kid once (not another kid's, not an unfinished one) with no answer over its page, and the same report as the sessions read whole. Reading everything as one page again fails two of them.
+
+**Not changed, and close to the same limit.** `getRecentSessionResults` (`lib/curriculum/session-history.ts`), behind the dashboard's curriculum read, the skills metrics, problem history and the classroom leaderboard, selects every finished session's `results` for its players and caps the count per player only afterwards, in JavaScript. For the same kid that is about 8.5 MB today, and it grows with each session.

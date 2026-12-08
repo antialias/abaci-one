@@ -5,7 +5,7 @@
  * (`readLean`). Numbers only; the browser writes the words (`words.ts`).
  */
 
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db, schema } from '@/db'
 import { loadNextSessionFocus } from '../plan/preferences'
 import { type SessionLean, readLean } from './lean'
@@ -36,24 +36,80 @@ export interface KidReportData {
   lastLean: LastLean | null
 }
 
-/** The kid's finished sessions, as the reading takes them */
-async function finishedSessions(playerId: string) {
+/**
+ * The most stored JSON (in characters) one read brings back. The production
+ * database refuses an answer over its response limit: a read of about 8.5 MB
+ * passes, while one kid's whole history, about 16 MB, was refused
+ * (RESPONSE_TOO_LARGE). So the history is read in pages of at most this
+ * much, a fraction of the limit, which leaves room for escaping and for
+ * sessions that grow.
+ */
+export const PAGE_CHARS = 2_000_000
+
+/** Pages read at once */
+const PAGES_AT_ONCE = 4
+
+/**
+ * Session ids grouped into pages of at most `budget` characters, in the
+ * order given; a row larger than the budget is a page on its own
+ */
+export function pagesOf(rows: readonly { id: string; size: unknown }[], budget: number): string[][] {
+  const pages: string[][] = []
+  let page: string[] = []
+  let filled = 0
+  for (const { id, size } of rows) {
+    const n = typeof size === 'number' && Number.isFinite(size) && size > 0 ? size : 0
+    if (page.length > 0 && filled + n > budget) {
+      pages.push(page)
+      page = []
+      filled = 0
+    }
+    page.push(id)
+    filled += n
+  }
+  if (page.length > 0) pages.push(page)
+  return pages
+}
+
+/**
+ * The kid's finished sessions, as the reading takes them: first each row's
+ * size (cheap), then the rows a page at a time, each page at most `budget`
+ * (a row larger than that alone)
+ */
+export async function finishedSessions(playerId: string, budget = PAGE_CHARS) {
   const t = schema.sessionPlans
-  const rows = await db
+  const finished = and(eq(t.playerId, playerId), eq(t.status, 'completed'))
+  const sizes = await db
     .select({
       id: t.id,
-      playerId: t.playerId,
-      status: t.status,
-      createdAt: t.createdAt,
-      startedAt: t.startedAt,
-      completedAt: t.completedAt,
-      parts: t.parts,
-      results: t.results,
-      summary: t.summary,
+      size: sql<number>`coalesce(length(${t.parts}), 0) + coalesce(length(${t.results}), 0) + coalesce(length(${t.summary}), 0)`,
     })
     .from(t)
-    .where(and(eq(t.playerId, playerId), eq(t.status, 'completed')))
-  return rows.map((r) => storedSessionOf(r as unknown as Record<string, unknown>))
+    .where(finished)
+  const pages = pagesOf(sizes, budget)
+  const rows: Record<string, unknown>[] = []
+  for (let i = 0; i < pages.length; i += PAGES_AT_ONCE) {
+    const read = await Promise.all(
+      pages.slice(i, i + PAGES_AT_ONCE).map((ids) =>
+        db
+          .select({
+            id: t.id,
+            playerId: t.playerId,
+            status: t.status,
+            createdAt: t.createdAt,
+            startedAt: t.startedAt,
+            completedAt: t.completedAt,
+            parts: t.parts,
+            results: t.results,
+            summary: t.summary,
+          })
+          .from(t)
+          .where(and(finished, inArray(t.id, ids)))
+      )
+    )
+    for (const page of read) rows.push(...(page as unknown as Record<string, unknown>[]))
+  }
+  return rows.map((r) => storedSessionOf(r))
 }
 
 /** The report as of `asOf` (seconds since the epoch), the stored request and the last lean */

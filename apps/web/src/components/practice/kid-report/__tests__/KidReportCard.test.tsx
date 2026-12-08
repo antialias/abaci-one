@@ -327,6 +327,7 @@ describe('reading and loading', () => {
     const box = q('[data-component="kid-report"]')
     expect(box?.dataset.state).toBe('loading')
     expect(box?.style.minHeight).toBe('420px')
+    expect(box?.textContent).toBe('Reading the report…')
   })
 
   it('hidden without the start-session right (and no Undo either)', async () => {

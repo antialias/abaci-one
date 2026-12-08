@@ -4,7 +4,8 @@
  * turned away), the answer's shape (the report as of now, the stored request
  * without who asked, the latest lean, the zone, `canStart`), and a bad zone
  * read as UTC. The kid's sessions are made up; the database is a stand-in
- * that answers the loader's one query.
+ * that answers each of the loader's queries with the made-up rows (they
+ * carry no size, so they make one page).
  */
 
 import { NextRequest } from 'next/server'
@@ -34,7 +35,12 @@ vi.mock('@/db', () => {
     },
   }
 })
-vi.mock('drizzle-orm', () => ({ and: () => null, eq: () => null }))
+vi.mock('drizzle-orm', () => ({
+  and: () => null,
+  eq: () => null,
+  inArray: () => null,
+  sql: () => null,
+}))
 vi.mock('@/lib/auth/withAuth', () => ({ withAuth: (handler: unknown) => handler }))
 vi.mock('@/lib/viewer', () => ({ getUserId: vi.fn(async () => 'made-up-grown-up') }))
 vi.mock('@/lib/classroom', () => ({ canPerformAction: vi.fn(async () => true) }))
