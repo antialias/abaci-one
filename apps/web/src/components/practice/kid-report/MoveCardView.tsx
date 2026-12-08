@@ -41,7 +41,12 @@ export function CardAbacus({
   )
 }
 
-const arrow = css({ color: '#98a2b3', fontSize: '18px', alignSelf: 'center', paddingBottom: '22px' })
+const arrow = css({
+  color: '#98a2b3',
+  fontSize: '18px',
+  alignSelf: 'center',
+  paddingBottom: '22px',
+})
 
 export function MoveCardView({ card }: { card: MoveCard }) {
   const columns = rodsFor(card.values)

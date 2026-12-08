@@ -4,10 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTheme } from '@/contexts/ThemeContext'
-import type {
-  NextSessionFocus,
-  PlayerSessionPreferencesConfig,
-} from '@/db/schema/player-session-preferences'
+import type { NextSessionFocus } from '@/db/schema/player-session-preferences'
 import type { SessionPlan } from '@/db/schema/session-plans'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import type { PreferencesSave } from '@/hooks/usePlayerSessionPreferences'
@@ -672,9 +669,7 @@ function StartPracticeModalContent({
                 <TimingDataNotice />
 
                 {/* The grown-up's "Make it the focus" request, with Take it off (A58) */}
-                {focusRequest && (
-                  <FocusRequestLine studentId={studentId} request={focusRequest} />
-                )}
+                {focusRequest && <FocusRequestLine studentId={studentId} request={focusRequest} />}
 
                 {/* Error display */}
                 <ErrorDisplay />

@@ -162,7 +162,12 @@ export interface HalfWords {
   value: string
 }
 
-function halfWords(span: Span, o: WordsOptions, which: 'Newer' | 'Older', tally: string): HalfWords {
+function halfWords(
+  span: Span,
+  o: WordsOptions,
+  which: 'Newer' | 'Older',
+  tally: string
+): HalfWords {
   const first = span.first === null ? '' : dayWords(span.first, o)
   const last = span.last === null ? '' : dayWords(span.last, o)
   return {
@@ -430,7 +435,11 @@ export function nextSessionWords(focus: Focus): NextSessionWords {
         body: `The lowest line is ${LINE_NAMES[focus.line]} (${STATE_WORDS[focus.mark]}). ${LINE_ADVICE[focus.line].say}`,
       }
     case 'nothing-to-fix':
-      return { title: null, card: null, body: 'Nothing to fix: every line with enough to go on says yes.' }
+      return {
+        title: null,
+        card: null,
+        body: 'Nothing to fix: every line with enough to go on says yes.',
+      }
     case 'not-enough-yet':
       return { title: null, card: null, body: 'Not enough practice yet to pick one thing.' }
   }
@@ -691,9 +700,7 @@ export function leanWords(lean: {
     else {
       lines.push(
         `${t.neededMove} of ${t.answered} ${kinds} ${t.answered === 1 ? 'sum' : 'sums'} needed the move.` +
-          (t.neededMove > 0
-            ? ` ${t.neededMoveRight} of those ${t.neededMove} came out right.`
-            : '')
+          (t.neededMove > 0 ? ` ${t.neededMoveRight} of those ${t.neededMove} came out right.` : '')
       )
     }
     if (notOpen.length > 0) {

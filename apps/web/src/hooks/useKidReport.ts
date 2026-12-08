@@ -1,7 +1,10 @@
 'use client'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { NextSessionFocus, PlayerSessionPreferencesConfig } from '@/db/schema/player-session-preferences'
+import type {
+  NextSessionFocus,
+  PlayerSessionPreferencesConfig,
+} from '@/db/schema/player-session-preferences'
 import type { FocusRequestView, LastLean } from '@/lib/curriculum/kid-report/load'
 import type { KidReport } from '@/lib/curriculum/kid-report/reading'
 import { api } from '@/lib/queryClient'

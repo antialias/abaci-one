@@ -15,30 +15,30 @@ export const MARK_COLORS = {
 
 export function MarkIcon({ state, size = 20 }: { state: LineState; size?: number }) {
   const r = 8
-  const common = { width: size, height: size, viewBox: '0 0 20 20', 'aria-hidden': true } as const
+  const common = { width: size, height: size, viewBox: '0 0 20 20' } as const
   switch (state) {
     case 'yes':
       return (
-        <svg {...common} data-mark="yes">
+        <svg {...common} aria-hidden="true" data-mark="yes">
           <circle cx="10" cy="10" r={r + 1} fill={MARK_COLORS.yes} />
         </svg>
       )
     case 'getting-there':
       return (
-        <svg {...common} data-mark="getting-there">
+        <svg {...common} aria-hidden="true" data-mark="getting-there">
           <circle cx="10" cy="10" r={r} fill="#fff" stroke={MARK_COLORS.part} strokeWidth="2" />
           <path d={`M10 2 A8 8 0 0 0 10 18 Z`} fill={MARK_COLORS.part} />
         </svg>
       )
     case 'not-yet':
       return (
-        <svg {...common} data-mark="not-yet">
+        <svg {...common} aria-hidden="true" data-mark="not-yet">
           <circle cx="10" cy="10" r={r - 0.5} fill="none" stroke={MARK_COLORS.no} strokeWidth="3" />
         </svg>
       )
     default:
       return (
-        <svg {...common} data-mark={state}>
+        <svg {...common} aria-hidden="true" data-mark={state}>
           <circle
             cx="10"
             cy="10"

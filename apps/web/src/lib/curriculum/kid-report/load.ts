@@ -91,7 +91,7 @@ export async function loadKidReportData(playerId: string, asOf: number): Promise
 
 /** The zone the browser sent, when it is a real IANA name; else UTC */
 export function timeZoneOf(tz: string | null): string {
-  if (!tz || tz.length > 64 || !/^[A-Za-z0-9_+\-/]+$/.test(tz)) return 'UTC'
+  if (!tz || tz.length > 64) return 'UTC'
   try {
     return new Intl.DateTimeFormat('en-US', { timeZone: tz }).resolvedOptions().timeZone
   } catch {

@@ -19,7 +19,11 @@
  */
 
 import { useState } from 'react'
-import { useClearNextSessionFocus, useKidReport, useSetNextSessionFocus } from '@/hooks/useKidReport'
+import {
+  useClearNextSessionFocus,
+  useKidReport,
+  useSetNextSessionFocus,
+} from '@/hooks/useKidReport'
 import type { LineId } from '@/lib/curriculum/kid-report/reading'
 import {
   type LeanWords,
@@ -145,7 +149,12 @@ export function KidReportCard({ studentId, studentName, emoji, color }: KidRepor
   if (depth.at === 'from') {
     const line = words.lines.find((l) => l.id === depth.line) as LineWords
     return (
-      <section data-component="kid-report" data-depth="from" data-line={line.id} className={cardBox}>
+      <section
+        data-component="kid-report"
+        data-depth="from"
+        data-line={line.id}
+        className={cardBox}
+      >
         <button
           type="button"
           data-action="back-to-lines"
@@ -306,11 +315,12 @@ function NextSession({
   const failed = setFocus.isError || clearFocus.isError
 
   const actions = move !== null && (
-    <div
-      className={css({ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' })}
-    >
+    <div className={css({ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' })}>
       {pending ? (
-        <div data-element="focus-pending" className={css({ display: 'flex', flexDirection: 'column', gap: '4px' })}>
+        <div
+          data-element="focus-pending"
+          className={css({ display: 'flex', flexDirection: 'column', gap: '4px' })}
+        >
           <span className={css({ color: '#8fe3b5', fontWeight: 700 })}>
             ✓ The next session will lean on this
           </span>
@@ -357,7 +367,11 @@ function NextSession({
   return (
     <div className={css({ display: 'flex', flexDirection: 'column', gap: '12px' })}>
       {lean && leanIsThisMove ? (
-        <div data-element="next-session" data-lean={lean.leaned ? 'leaned' : 'could-not'} className={darkCard}>
+        <div
+          data-element="next-session"
+          data-lean={lean.leaned ? 'leaned' : 'could-not'}
+          className={darkCard}
+        >
           <LeanBody lean={lean} />
           {actions}
         </div>
@@ -365,7 +379,9 @@ function NextSession({
         <div data-element="next-session" className={darkCard}>
           <div className={eyebrow}>Next session</div>
           {words.title && (
-            <h3 className={css({ margin: 0, fontSize: '19px', lineHeight: 1.25 })}>{words.title}</h3>
+            <h3 className={css({ margin: 0, fontSize: '19px', lineHeight: 1.25, fontWeight: 700 })}>
+              {words.title}
+            </h3>
           )}
           {card && (
             <div
@@ -381,19 +397,25 @@ function NextSession({
                 gap: '8px',
               })}
             >
-              <CardAbacus value={card.values[0]} columns={rodsFor(card.values)} scale={0.45} />
+              <CardAbacus value={card.values[0]} columns={rodsFor(card.values)} scale={0.55} />
               <span className={css({ color: '#98a2b3' })}>→</span>
               <CardAbacus
                 value={card.values[card.values.length - 1]}
                 columns={rodsFor(card.values)}
-                scale={0.45}
+                scale={0.55}
               />
               <span className={css({ fontSize: '15px' })}>
                 <b>{card.sum}:</b> “{card.say}”
               </span>
             </div>
           )}
-          <p className={css({ margin: 0, fontSize: words.title ? '15px' : '17px', color: words.title ? '#d5d9e4' : '#fff' })}>
+          <p
+            className={css({
+              margin: 0,
+              fontSize: words.title ? '15px' : '17px',
+              color: words.title ? '#d5d9e4' : '#fff',
+            })}
+          >
             {words.body}
           </p>
           {why && (
@@ -403,7 +425,11 @@ function NextSession({
         </div>
       )}
       {lean && !leanIsThisMove && (
-        <div data-element="last-lean" data-lean={lean.leaned ? 'leaned' : 'could-not'} className={darkCard}>
+        <div
+          data-element="last-lean"
+          data-lean={lean.leaned ? 'leaned' : 'could-not'}
+          className={darkCard}
+        >
           <LeanBody lean={lean} />
         </div>
       )}
@@ -421,9 +447,14 @@ function LeanBody({ lean }: { lean: LeanWords }) {
   return (
     <>
       <div className={eyebrow}>{lean.heading}</div>
-      <h3 className={css({ margin: 0, fontSize: '19px', lineHeight: 1.25 })}>{lean.moveName}</h3>
+      <h3 className={css({ margin: 0, fontSize: '19px', lineHeight: 1.25, fontWeight: 700 })}>
+        {lean.moveName}
+      </h3>
       {lean.lines.map((l, i) => (
-        <p key={l} className={css({ margin: 0, fontSize: '15px', color: i === 0 ? '#fff' : '#d5d9e4' })}>
+        <p
+          key={l}
+          className={css({ margin: 0, fontSize: '15px', color: i === 0 ? '#fff' : '#d5d9e4' })}
+        >
           {l}
         </p>
       ))}
@@ -459,7 +490,9 @@ function Bar({ right, of }: { right: number; of: number }) {
 
 function WhereFrom({ line }: { line: LineWords }) {
   return (
-    <div className={css({ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '4px' })}>
+    <div
+      className={css({ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '4px' })}
+    >
       <h3
         className={css({
           margin: 0,
@@ -467,6 +500,7 @@ function WhereFrom({ line }: { line: LineWords }) {
           alignItems: 'center',
           gap: '8px',
           fontSize: '18px',
+          fontWeight: 700,
         })}
       >
         <MarkIcon state={line.state} />
@@ -505,8 +539,12 @@ function WhereFrom({ line }: { line: LineWords }) {
           <thead>
             <tr className={css({ color: MUTED, fontSize: '13.5px', textAlign: 'left' })}>
               <th className={css({ fontWeight: 600, padding: '6px 4px' })}>The biggest gaps</th>
-              <th className={css({ fontWeight: 600, padding: '6px 4px', width: '28%' })}>Right with it</th>
-              <th className={css({ fontWeight: 600, padding: '6px 4px', width: '28%' })}>Right without</th>
+              <th className={css({ fontWeight: 600, padding: '6px 4px', width: '28%' })}>
+                Right with it
+              </th>
+              <th className={css({ fontWeight: 600, padding: '6px 4px', width: '28%' })}>
+                Right without
+              </th>
             </tr>
           </thead>
           <tbody>
