@@ -3,12 +3,14 @@
  * next session lean on one move.
  *
  * PUT    /api/curriculum/[playerId]/next-session-focus  { skillId }  → { focus }
- * DELETE /api/curriculum/[playerId]/next-session-focus               → { cleared }
+ * DELETE /api/curriculum/[playerId]/next-session-focus?id=<id>       → { cleared }
  *
  * The only writer of `nextSessionFocus` on the kid's preferences: the general
  * preferences PUT never sets or drops it. A PUT replaces any stored request
- * with a new one (a fresh id, the server's time, the asking user); a DELETE
- * takes off whatever is stored. Same right as the preferences PUT
+ * with a new one (a fresh id, the server's time, the asking user). A DELETE
+ * names the request it takes off (A58): it clears only that one, a
+ * compare-and-swap as a session start's clear; another request stored
+ * answers 409 and clears nothing; none stored answers `{ cleared: false }`. Same right as the preferences PUT
  * (`start-session`). The skill must be a known one (`SKILL_CATEGORIES`).
  *
  * The session planner reads the stored request itself (`generateSessionPlan`);
@@ -20,7 +22,7 @@ import { getSkillCategory } from '@/constants/skillCategories'
 import { withAuth } from '@/lib/auth/withAuth'
 import { canPerformAction } from '@/lib/classroom'
 import {
-  clearNextSessionFocus,
+  clearNextSessionFocusIf,
   PreferencesConflictError,
   setNextSessionFocus,
 } from '@/lib/curriculum/plan/preferences'
@@ -73,12 +75,20 @@ export const PUT = withAuth(async (request, { params }) => {
   }
 })
 
-export const DELETE = withAuth(async (_request, { params }) => {
+export const DELETE = withAuth(async (request, { params }) => {
   try {
     const auth = await authorize(params)
     if (!auth.ok) return auth.error
-    const cleared = await clearNextSessionFocus(auth.playerId)
-    return NextResponse.json({ cleared })
+    const id = new URL(request.url).searchParams.get('id')
+    if (!id) return NextResponse.json({ error: 'id of the request is required' }, { status: 400 })
+    const outcome = await clearNextSessionFocusIf(auth.playerId, id)
+    if (outcome === 'changed') {
+      return NextResponse.json(
+        { error: 'Another request is stored now', changed: true },
+        { status: 409 }
+      )
+    }
+    return NextResponse.json({ cleared: outcome === 'cleared' })
   } catch (error) {
     return failed(error, 'clearing')
   }

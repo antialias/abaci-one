@@ -23,7 +23,9 @@ describe('moveName without a card', () => {
       without: { right: 9, of: 10 },
     }
     const words = focusWords({ kind: 'move', move } as Parameters<typeof focusWords>[0])
-    expect(words).toContain(`Teach it: ${getSkillTutorialConfig('tenComplements.6=10-4')?.title}.`)
+    expect(words).toContain(
+      `Practise it: ${getSkillTutorialConfig('tenComplements.6=10-4')?.title}.`
+    )
     expect(words).not.toContain('tenComplements')
   })
 })

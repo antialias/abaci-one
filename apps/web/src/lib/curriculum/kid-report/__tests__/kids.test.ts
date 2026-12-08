@@ -86,7 +86,7 @@ describe('the made-up kids', () => {
     const text = kidReportWords(r)
     expectHonestWords(text)
     expect(text).toContain(
-      'Next session: Teach it: Adding 7 when there\'s no room. 3 + 7: "No room for 7? Ten on, 3 off."'
+      'Next session: Practise it: Adding 7 when there\'s no room. 3 + 7: "No room for 7? Ten on, 3 off."'
     )
     expect(text).not.toContain('tenComplements')
     expect(text).toContain(
@@ -267,7 +267,7 @@ describe('the tool', () => {
     expect(out).toContain(
       [
         'The move to teach',
-        "Adding 7 when there's no room (Adding when the rod is full: ten on, some off)",
+        "Adding 7 when there's no room (Adding when there's no room: ten on, some off)",
         '  A sum to try: 3 + 7',
         '  Start: 3',
         '  Step 1: one ten on (the abacus shows 13)',

@@ -180,7 +180,7 @@ describe('moveName and the Next session words', () => {
       without: { right: 40, of: 50 },
     }
     expect(focusWords({ kind: 'move', move } as Parameters<typeof focusWords>[0])).toBe(
-      'Teach it: Taking away 2 with the five bead. 5 − 2: "Can\'t take 2? Five off, 3 on." Sums that need it came out right 3 of 8 times; this kid\'s other sums 40 of 50.'
+      'Practise it: Taking away 2 with the five bead. 5 − 2: "Can\'t take 2? Five off, 3 on." Sums that need it came out right 3 of 8 times; this kid\'s other sums 40 of 50.'
     )
   })
 

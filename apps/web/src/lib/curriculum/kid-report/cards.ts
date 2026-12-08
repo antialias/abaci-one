@@ -216,7 +216,7 @@ export const MOVE_FAMILIES: readonly MoveFamily[] = [
     skillIds: ['-4=-5+1', '-3=-5+2', '-2=-5+3', '-1=-5+4'].map((k) => `fiveComplementsSub.${k}`),
   },
   {
-    title: 'Adding when the rod is full: ten on, some off',
+    title: "Adding when there's no room: ten on, some off",
     intro: 'The rod has no room, so a ten goes on next door.',
     skillIds: [
       '9=10-1',

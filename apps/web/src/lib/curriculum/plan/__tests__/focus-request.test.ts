@@ -64,9 +64,9 @@ const ABACUS_ONLY: PracticePlan = {
 async function call(
   handler: unknown,
   playerId: string,
-  init?: { method: string; body?: unknown }
+  init?: { method: string; body?: unknown; query?: string }
 ): Promise<{ status: number; json: Record<string, unknown> }> {
-  const req = new Request(`http://test/api/curriculum/${playerId}/x`, {
+  const req = new Request(`http://test/api/curriculum/${playerId}/x${init?.query ?? ''}`, {
     method: init?.method ?? 'GET',
     headers: { 'Content-Type': 'application/json' },
     ...(init?.body !== undefined && { body: JSON.stringify(init.body) }),
@@ -389,12 +389,34 @@ describe('Make it the focus (A57)', () => {
       expect(
         (await call(focusRoute.PUT, kid, { method: 'PUT', body: { skillId: MOVE } })).status
       ).toBe(403)
-      expect((await call(focusRoute.DELETE, kid, { method: 'DELETE' })).status).toBe(403)
+      const del = (id: string) =>
+        call(focusRoute.DELETE, kid, { method: 'DELETE', query: `?id=${id}` })
+      expect((await del(String(focus.id))).status).toBe(403)
       expect(await loadNextSessionFocus(kid)).toEqual(focus)
       auth.allowed = true
 
-      const cleared = await call(focusRoute.DELETE, kid, { method: 'DELETE' })
+      const cleared = await del(String(focus.id))
       expect(cleared).toEqual({ status: 200, json: { cleared: true } })
+      expect(await loadNextSessionFocus(kid)).toBeNull()
+    })
+
+    it('DELETE takes off only the request it names (A58)', async () => {
+      const del = (query: string) => call(focusRoute.DELETE, kid, { method: 'DELETE', query })
+      const first = (await call(focusRoute.PUT, kid, { method: 'PUT', body: { skillId: MOVE } }))
+        .json.focus as { id: string }
+      const second = (await call(focusRoute.PUT, kid, { method: 'PUT', body: { skillId: MOVE } }))
+        .json.focus as { id: string }
+
+      // No id: refused, nothing cleared
+      expect((await del('')).status).toBe(400)
+      // The old one, replaced since: 409, the new one stays
+      const stale = await del(`?id=${first.id}`)
+      expect(stale.status).toBe(409)
+      expect(stale.json.changed).toBe(true)
+      expect((await loadNextSessionFocus(kid))?.id).toBe(second.id)
+      // The one stored: cleared; again: nothing stored, nothing to clear
+      expect(await del(`?id=${second.id}`)).toEqual({ status: 200, json: { cleared: true } })
+      expect(await del(`?id=${second.id}`)).toEqual({ status: 200, json: { cleared: false } })
       expect(await loadNextSessionFocus(kid)).toBeNull()
     })
 

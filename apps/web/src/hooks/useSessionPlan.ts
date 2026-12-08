@@ -24,7 +24,7 @@ import type { SessionFlowEvent } from '@/lib/curriculum/session-flow'
 import type { SessionMode } from '@/lib/curriculum/session-mode'
 import { envelopeOfScreenTry } from '@/lib/curriculum/try-wire'
 import { api } from '@/lib/queryClient'
-import { sessionPlanKeys } from '@/lib/queryKeys'
+import { kidReportKeys, sessionPlanKeys, sessionPreferencesKeys } from '@/lib/queryKeys'
 import { useBackgroundTask } from './useBackgroundTask'
 
 // Re-export query keys for consumers
@@ -749,6 +749,10 @@ export function useStartSessionPlan() {
     onSuccess: (plan, { playerId }) => {
       queryClient.setQueryData(sessionPlanKeys.active(playerId), plan)
       queryClient.setQueryData(sessionPlanKeys.detail(plan.id), plan)
+      // The start uses the "Make it the focus" request up (A57 §5): the
+      // report and the preferences read it again (A58)
+      void queryClient.invalidateQueries({ queryKey: kidReportKeys.detail(playerId) })
+      void queryClient.invalidateQueries({ queryKey: sessionPreferencesKeys.detail(playerId) })
     },
     onError: (err) => {
       console.error('Failed to start session plan:', err.message)

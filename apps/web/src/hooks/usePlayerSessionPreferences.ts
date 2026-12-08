@@ -41,16 +41,42 @@ async function saveSessionPreferences(
 }
 
 /**
- * Hook: Fetch persisted session preferences for a student
+ * Hook: Fetch persisted session preferences for a student. With `fresh`, a
+ * mount always reads them again whatever the cache holds: the start screen
+ * must see the "Make it the focus" request as it stands (A58), which another
+ * tab, the report, or a session start may have changed.
  */
-export function usePlayerSessionPreferences(playerId: string | null) {
+export function usePlayerSessionPreferences(
+  playerId: string | null,
+  { fresh = false }: { fresh?: boolean } = {}
+) {
   return useQuery({
     queryKey: sessionPreferencesKeys.detail(playerId ?? 'anonymous'),
     queryFn: () => fetchSessionPreferences(playerId as string),
     enabled: Boolean(playerId),
     // Preferences don't change often — keep stale longer
     staleTime: 1000 * 60 * 30,
+    refetchOnMount: fresh ? 'always' : true,
   })
+}
+
+/**
+ * `next` with the "Make it the focus" request `current` holds (A58). A
+ * settings save never moves the request in the cache: only the focus PUT and
+ * DELETE and a fresh read do. A save's answer read before a Take it off, or
+ * the snapshot a failed save restores, still carries the old request; written
+ * back whole, it would bring that request back and the start screen would
+ * reuse the draft made for it.
+ */
+export function keepingFocusOf(
+  current: PlayerSessionPreferencesConfig | null | undefined,
+  next: PlayerSessionPreferencesConfig | null | undefined
+): PlayerSessionPreferencesConfig | null | undefined {
+  if (!next) return next
+  const { nextSessionFocus: _theirs, ...rest } = next
+  return current?.nextSessionFocus
+    ? { ...rest, nextSessionFocus: current.nextSessionFocus }
+    : (rest as PlayerSessionPreferencesConfig)
 }
 
 /**
@@ -75,25 +101,34 @@ export function useSavePlayerSessionPreferences(playerId: string) {
       queryClient.setQueryData<PlayerSessionPreferencesConfig | null>(
         sessionPreferencesKeys.detail(playerId),
         (stored) =>
-          stored
-            ? {
-                ...stored,
-                ...preferences,
-                offersPutAway: { ...stored.offersPutAway, ...preferences.offersPutAway },
-              }
-            : (preferences as PlayerSessionPreferencesConfig)
+          keepingFocusOf(
+            stored,
+            stored
+              ? {
+                  ...stored,
+                  ...preferences,
+                  offersPutAway: { ...stored.offersPutAway, ...preferences.offersPutAway },
+                }
+              : (preferences as PlayerSessionPreferencesConfig)
+          )
       )
 
       return { previous }
     },
     onError: (_err, _prefs, context) => {
       if (context?.previous !== undefined) {
-        queryClient.setQueryData(sessionPreferencesKeys.detail(playerId), context.previous)
+        queryClient.setQueryData<PlayerSessionPreferencesConfig | null>(
+          sessionPreferencesKeys.detail(playerId),
+          (current) => keepingFocusOf(current, context.previous) ?? null
+        )
       }
     },
     onSettled: (savedPreferences) => {
       if (savedPreferences) {
-        queryClient.setQueryData(sessionPreferencesKeys.detail(playerId), savedPreferences)
+        queryClient.setQueryData<PlayerSessionPreferencesConfig | null>(
+          sessionPreferencesKeys.detail(playerId),
+          (current) => keepingFocusOf(current, savedPreferences) ?? null
+        )
       }
       // The plan and the put-away offers live in /offers' answer too
       return queryClient.invalidateQueries({ queryKey: practiceOffersKeys.detail(playerId) })
