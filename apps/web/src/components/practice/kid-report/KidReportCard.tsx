@@ -94,7 +94,9 @@ export function KidReportCard({ studentId, studentName, emoji, color }: KidRepor
         aria-busy="true"
         className={cardBox}
         style={{ minHeight: 420 }}
-      />
+      >
+        <p className={css({ margin: 0, color: MUTED })}>Reading the report…</p>
+      </section>
     )
   }
   if (query.isError || !query.data) {
