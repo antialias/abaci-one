@@ -186,20 +186,17 @@ describe('commitmentSummary', () => {
   it('describes paired filaments that print true', () => {
     expect(summary({}, paired(), wirePlan(0, 10)).filaments).toEqual({
       value: '2 filaments loaded · prints true',
-      held: ['Your multi-color design collapses to one filament.'],
     })
   })
   it('describes two paired color shifts', () => {
     expect(summary({}, paired(), wirePlan(20, 30)).filaments).toEqual({
       value: '2 filaments loaded · 2 colors shift',
-      held: ['Your multi-color design collapses to one filament.'],
     })
   })
   it('describes a paired external monochrome spool', () => {
     expect(summary({}, paired({ monochromeExternal: true })).filaments).toEqual({
       value: 'No AMS · one color: Black',
       note: 'Your multi-color design collapses to one filament.',
-      held: ['Your multi-color design collapses to one filament.'],
     })
   })
   it('describes unpaired slicer filaments', () => {
@@ -259,12 +256,13 @@ describe('commitmentSummary', () => {
     expect(summary({}, feetOnly).jobs.value).toMatch(/^two jobs · only the feet/)
   })
   it('holds room only for the notes the printer turns on by itself', () => {
-    // printer-driven: the packer's answer, the roster's one external spool, and
+    // printer-driven: the packer’s answer, and
     // two-stage once asked for (it also needs the printer's feet tray)
     expect(summary({ seam_mode: 'modular' }, paired({ kit: 'pending' })).pieces.held).toEqual([
       'The plate preview below says which modules spill.',
     ])
-    expect(summary({}, paired()).filaments.held).toHaveLength(1)
+    // the printer's hardware, not an answer that changes on its own: not held
+    expect(summary({}, paired()).filaments.held).toBeUndefined()
     const asked = paired({ twoStage: { on: false, feetSpool: null, wanted: true } })
     expect(summary({}, asked).supports.held).toEqual([
       'Its floor is a sparse comb against the plate, so it peels off instead of bonding.',

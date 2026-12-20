@@ -1541,9 +1541,14 @@ export function PrintPanel(props: PrintPanelProps) {
               onToggle={() => setTwoStageWanted((v) => !v)}
             />
           )}
-          {twoStageOn && (
+          {twoStageWanted && params.feet_mode === 'printed' && (
+            // drawn on the user's own two choices (printed feet, split at the
+            // feet), not on `twoStageOn`: that also needs the printer's feet
+            // tray, and a spool swapped at the printer would take the row away
+            // on its own and pull everything under it up
             <FeetOnlyRow
               on={feetOnlyOn}
+              twoStageReady={twoStage.ok}
               availability={feetOnly}
               kit={!!kit}
               onChange={setFeetOnlyWanted}

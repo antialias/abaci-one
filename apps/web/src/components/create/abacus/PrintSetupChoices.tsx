@@ -187,23 +187,30 @@ function feetOnlyNotes(kit: boolean): Record<FeetOnlyNote, ReactNode> {
 
 export function FeetOnlyRow({
   on,
+  twoStageReady = true,
   availability,
   kit,
   onChange,
 }: {
   on: boolean
+  /** two-stage itself can be offered right now. When the printer's feet tray
+   *  stops allowing it, the row STAYS and its checkbox waits, disabled — the
+   *  card above says why — rather than leaving and moving what is under it. */
+  twoStageReady?: boolean
   availability: FeetOnlyAvailability
   /** the design is a module kit (the user's own choice): only then can the
    *  note say why kits are not offered */
   kit: boolean
   onChange: (checked: boolean) => void
 }) {
-  const ok = availability.ok
+  const ok = availability.ok && twoStageReady
   return (
     <label
       data-element="two-stage-feet-only"
       data-active={on || undefined}
-      data-unavailable={availability.ok ? undefined : availability.reason}
+      data-unavailable={
+        availability.ok ? (twoStageReady ? undefined : 'two-stage') : availability.reason
+      }
       style={{
         ...toggleRow(on),
         alignItems: 'flex-start',

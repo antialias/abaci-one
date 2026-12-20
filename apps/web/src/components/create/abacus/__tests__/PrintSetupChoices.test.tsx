@@ -146,6 +146,30 @@ describe('TwoStageCard', () => {
 })
 
 describe('FeetOnlyRow', () => {
+  it('stays, with its checkbox waiting, when two-stage stops being offered', () => {
+    const { container, rerender } = render(
+      <FeetOnlyRow on={false} availability={{ ok: true }} kit={false} onChange={() => {}} />
+    )
+    const row = container.querySelector('[data-element="two-stage-feet-only"]') as Element
+    const before = elements(row)
+    const box = row.querySelector('[data-action="toggle-feet-only"]') as HTMLInputElement
+    expect(box.disabled).toBe(false)
+    // the printer's feet tray changed: two-stage is no longer offered
+    rerender(
+      <FeetOnlyRow
+        on={false}
+        twoStageReady={false}
+        availability={{ ok: true }}
+        kit={false}
+        onChange={() => {}}
+      />
+    )
+    expect(container.querySelector('[data-element="two-stage-feet-only"]')).toBe(row)
+    expect(elements(row)).toEqual(before)
+    expect(box.disabled).toBe(true)
+    expect(row.getAttribute('data-unavailable')).toBe('two-stage')
+  })
+
   it('swaps its note in place when the plan changes the answer', () => {
     const { container, rerender } = render(
       <FeetOnlyRow on={false} availability={{ ok: true }} kit={false} onChange={() => {}} />

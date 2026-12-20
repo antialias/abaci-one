@@ -180,8 +180,10 @@ export function commitmentSummary({
       value: `${plural(facts.loaded, 'filament')} loaded · ${facts.shifted === 0 ? 'prints true' : `${plural(facts.shifted, 'color')} shift`}`,
     }
 
-  // the roster's answer (one external spool) — held whenever a printer answers
-  if (printer.kind === 'paired') filaments.held = [MONOCHROME_NOTE]
+  // NOT held: the one-external-spool note follows the printer's hardware (an
+  // AMS or none), which is known before this card is drawn and changes only
+  // when somebody changes the printer. Holding room for it would leave an empty
+  // line under "filaments" for everyone with an AMS.
 
   let supports: CommitmentLine
   if (printer.kind === 'unpaired')
