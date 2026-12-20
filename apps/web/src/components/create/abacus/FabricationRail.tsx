@@ -46,6 +46,7 @@ import {
 } from './ModularSeamPanel'
 import { PrintCommitmentCard } from './PrintCommitmentCard'
 import { PrintPanel } from './PrintPanel'
+import { rosterReadLabel } from './printer-not-answering'
 
 /**
  * ExportFiles — the "Files" section: what you can carry to a slicer yourself.
@@ -196,6 +197,11 @@ export function FabricationRail() {
     servicePlanUnavailable,
     servicePlanUnavailableDetail,
     planPending,
+    printerNotAnswering,
+    rosterNotAnswering,
+    planNotAnswering,
+    recheckPrinter,
+    printerRechecking,
     unplacedRoles,
     filamentMap,
     solveResult,
@@ -241,6 +247,13 @@ export function FabricationRail() {
     !thhFilaments.rosterEmpty
   const files = <ExportFiles primary={!submitOffered} busy={seamBusy} onBusy={setSeamBusy} />
 
+  // The printer stopped answering, and the rail is still standing on what it said
+  // last (the hooks keep it — see `not-answering.ts`). Shown only while there IS
+  // something on screen to explain: when nothing earlier is in hand the print
+  // panel's own "unreachable" state says it instead.
+  const showNotAnswering =
+    printerNotAnswering && (thhFilaments.unavailable ?? servicePlanUnavailable) == null
+
   return (
     <div
       data-component="fabrication-rail"
@@ -255,6 +268,44 @@ export function FabricationRail() {
     >
       <div style={{ ...STUDIO.type.heading, letterSpacing: '0.02em' }}>3D print</div>
 
+      {showNotAnswering && (
+        <StudioNotice
+          tone="warn"
+          dataElement="printer-not-answering"
+          title="Your printer isn’t answering right now"
+          actions={
+            <button
+              type="button"
+              data-action="recheck-printer"
+              disabled={printerRechecking}
+              onClick={recheckPrinter}
+              style={{
+                ...button('fix', { disabled: printerRechecking }),
+                cursor: printerRechecking ? 'progress' : 'pointer',
+              }}
+            >
+              {printerRechecking ? 'Checking…' : 'Try again'}
+            </button>
+          }
+        >
+          {/* Say only what is actually being held. The filament list and the
+              mapping fail separately: a fresh list with a held mapping is not
+              "the filaments last read". */}
+          {rosterNotAnswering ? (
+            <>
+              Still showing the filaments last read from your AMS
+              {thhFilaments.rosterReadAt != null && (
+                <> ({rosterReadLabel(thhFilaments.rosterReadAt)})</>
+              )}
+              .
+            </>
+          ) : (
+            <>Still showing the filament mapping it last gave.</>
+          )}{' '}
+          Changes you make now get checked when it answers.
+        </StudioNotice>
+      )}
+
       {/* the single part-aware filament↔color list (Gitea #17): one row per abacus
           part, each with a thumbnail + a flecked tile of the filament it prints on.
           Hovering a row highlights that part on the 3D hero (onHighlightRole);
@@ -268,6 +319,7 @@ export function FabricationRail() {
         servicePlan={servicePlan}
         unpinnedServicePlan={unpinnedServicePlan}
         planPending={planPending}
+        notAnswering={showNotAnswering}
         onOverridesChange={setOverrides}
         onRevealIntrinsic={setRevealIntrinsic}
         onHighlightRole={setHighlightRole}
@@ -448,6 +500,8 @@ export function FabricationRail() {
         // the planner's words.
         unavailable={thhFilaments.unavailable ?? servicePlanUnavailable}
         unavailableDetail={servicePlanUnavailableDetail}
+        planNotAnswering={planNotAnswering}
+        planPending={planPending}
         exportBlocked={exportBlocked}
         unplacedRoles={unplacedRoles}
         requestExportParts={requestExportParts}

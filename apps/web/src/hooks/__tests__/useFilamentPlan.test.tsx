@@ -16,12 +16,15 @@
  *   • a coded refusal ({detail:{code,message}}) is carried with the service's
  *     own words, not collapsed into a status — told apart by SHAPE, because the
  *     proxy's own 4xx wear a different envelope
+ *   • a question the printer did not ANSWER is never stored as its answer: the
+ *     last real answer stays on screen, flagged, and the question is asked again
  */
 import type { FilamentPlanRequestV1 } from '@eink/print-dialog'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NOT_ANSWERING_RECHECK_MS } from '@/lib/abacus/print/not-answering'
 import { api } from '@/lib/queryClient'
 import { abacusPrintKeys } from '@/lib/queryKeys'
 import { useFilamentPlan } from '../useFilamentPlan'
@@ -333,5 +336,326 @@ describe('useFilamentPlan — a refusal is not a failure', () => {
     // no stale sentence can survive a success
     expect(result.current.unavailable).toBeNull()
     expect(result.current.unavailableDetail).toBeNull()
+  })
+})
+
+/**
+ * The key's staleTime is Infinity, so whatever is stored under it IS the plan for
+ * that design until the design changes. A timeout used to be stored there like
+ * any other result: one slow answer left "unreachable" as the design's plan, and
+ * wiped the mapping the printer had given a moment earlier.
+ */
+describe('useFilamentPlan — the printer stops answering', () => {
+  type Props = { colorHex: string; sig?: string; loadout?: string; printerId?: string }
+  const renderPlan = (initialProps: Props = { colorHex: '#123456' }) =>
+    renderHook(
+      (props: Props) =>
+        useFilamentPlan({
+          printerId: props.printerId ?? 'p1',
+          request: request(props.colorHex),
+          rosterSignature: props.sig ?? 'roster-a',
+          loadoutSignature: props.loadout,
+        }),
+      { wrapper, initialProps }
+    )
+  /** Start a re-ask that stays in flight until released. */
+  const reaskInFlight = async (result: { current: ReturnType<typeof useFilamentPlan> }) => {
+    let release: ((r: Response) => void) | undefined
+    mockApi.mockImplementation(
+      () =>
+        new Promise<Response>((r) => {
+          release = r
+        })
+    )
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: abacusPrintKeys.all })
+    })
+    await waitFor(() => expect(result.current.isFetching).toBe(true))
+    return async (response: Response) => {
+      await act(async () => {
+        release?.(response)
+      })
+      await waitFor(() => expect(result.current.isFetching).toBe(false))
+    }
+  }
+  const slot = (result: { current: ReturnType<typeof useFilamentPlan> }) =>
+    result.current.plan?.assignments[0].filament?.slotId
+  /** What "Try again" and the doorbell do: ask every print-service read again. */
+  const askAgain = () =>
+    act(async () => {
+      await queryClient.invalidateQueries({ queryKey: abacusPrintKeys.all })
+    })
+  /** A mapping on screen, then a changed design the printer does not answer. */
+  const heldAfterChange = async (failure: Response | 'offline' = err(502)) => {
+    const hook = renderPlan()
+    await waitFor(() => expect(hook.result.current.plan).not.toBeNull())
+    if (failure === 'offline') mockApi.mockRejectedValue(new Error('offline'))
+    else mockApi.mockResolvedValue(failure)
+    hook.rerender({ colorHex: '#abcdef' })
+    await waitFor(() => expect(hook.result.current.notAnswering).toBe(true))
+    return hook
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('never stores an unanswered question as that design\'s plan', async () => {
+    mockApi.mockResolvedValue(err(502))
+    const { result, rerender } = renderPlan()
+    await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
+    expect(
+      queryClient.getQueryData(
+        abacusPrintKeys.filamentPlan('p1', JSON.stringify(request('#123456')), 'roster-a', undefined)
+      )
+    ).toBeUndefined()
+
+    // away to another design and back — the path that used to serve the stored
+    // failure forever, because nothing about the key had changed
+    mockApi.mockResolvedValue(ok(planBody('0.1')))
+    rerender({ colorHex: '#abcdef' })
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    const asked = mockApi.mock.calls.length
+    rerender({ colorHex: '#123456' })
+    await waitFor(() => expect(mockApi.mock.calls.length).toBe(asked + 1))
+    await waitFor(() => expect(result.current.isPlaceholder).toBe(false))
+    expect(result.current.plan).not.toBeNull()
+    expect(result.current.unavailable).toBeNull()
+  })
+
+  it('an ANSWER of no is still stored — a refusal is not re-asked', async () => {
+    mockApi.mockResolvedValue(refusal(400, 'palette_too_large', 'too many colors'))
+    const { result, rerender } = renderPlan()
+    await waitFor(() => expect(result.current.unavailable).toBe('refused'))
+    mockApi.mockResolvedValue(ok(planBody('0.1')))
+    rerender({ colorHex: '#abcdef' })
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    const asked = mockApi.mock.calls.length
+    rerender({ colorHex: '#123456' })
+    await waitFor(() => expect(result.current.unavailable).toBe('refused'))
+    expect(mockApi.mock.calls.length).toBe(asked)
+  })
+
+  it.each([
+    ['the proxy could not reach it (502)', err(502)],
+    ['the service faulted (500)', err(500)],
+    ['the request never left the browser', 'offline'],
+  ] as const)('keeps the last mapping on screen when %s', async (_label, failure) => {
+    const { result } = await heldAfterChange(failure)
+    // the printer's last answer, not a blank and not a local guess
+    expect(slot(result)).toBe('0.1')
+    // nothing is told the plan is unavailable — the mapping is on screen
+    expect(result.current.unavailable).toBeNull()
+    expect(result.current.unavailableDetail).toBeNull()
+    // and it has settled: this is not "asking your printer…"
+    expect(result.current.isLoading).toBe(false)
+    expect(result.current.isPlaceholder).toBe(false)
+  })
+
+  it('keeps it when the roster read moved but the SAME spools are loaded', async () => {
+    // The common order during a stall: the filament list comes back with a new
+    // reading (filament left, the slice-temperature window going unknown), which
+    // moves the plan's key — and the plan for it times out. Same spools in the
+    // same slots, so the printer's last answer still describes them.
+    const { result, rerender } = renderPlan({ colorHex: '#123456', loadout: 'spools-1' })
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(err(502))
+    rerender({ colorHex: '#123456', sig: 'roster-b', loadout: 'spools-1' })
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+    expect(slot(result)).toBe('0.1')
+    expect(result.current.unavailable).toBeNull()
+  })
+
+  it('does NOT hold a mapping once a different spool is loaded', async () => {
+    // A held slot would now be a different spool, or none — and `materialize`
+    // would say "no loaded filament can serve this" about a roster the planner
+    // never saw. Nothing can be said about the new loadout without the printer.
+    const { result, rerender } = renderPlan({ colorHex: '#123456', loadout: 'spools-1' })
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(err(502))
+    rerender({ colorHex: '#123456', sig: 'roster-b', loadout: 'spools-2' })
+    await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
+    expect(result.current.plan).toBeNull()
+    expect(result.current.notAnswering).toBe(false)
+
+    // …and it is held again if the loadout comes back (an AMS wake blip)
+    rerender({ colorHex: '#123456', sig: 'roster-a2', loadout: 'spools-1' })
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+    expect(slot(result)).toBe('0.1')
+  })
+
+  it('with no loadout given, any change to the roster drops the held mapping', async () => {
+    const { result, rerender } = renderPlan()
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(err(502))
+    rerender({ colorHex: '#123456', sig: 'roster-b' })
+    await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
+    expect(result.current.plan).toBeNull()
+  })
+
+  it('does NOT carry one printer\'s mapping over to another', async () => {
+    const { result, rerender } = renderPlan()
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(err(502))
+    rerender({ colorHex: '#123456', printerId: 'p2' })
+    await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
+    expect(result.current.plan).toBeNull()
+    expect(result.current.notAnswering).toBe(false)
+
+    // …including for the length of every re-ask, when the query is back in
+    // flight and `keepPreviousData` would hand the other printer's plan back
+    const settle = await reaskInFlight(result)
+    expect(result.current.plan).toBeNull()
+    expect(result.current.unavailable).toBe('unreachable')
+    expect(result.current.isPlaceholder).toBe(false)
+    await settle(err(502))
+    expect(result.current.plan).toBeNull()
+    expect(result.current.unavailable).toBe('unreachable')
+  })
+
+  it('a refusal replaces what is held — an older plan does not come back after it', async () => {
+    const { result, rerender } = renderPlan()
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(refusal(400, 'palette_too_large', 'too many colors'))
+    rerender({ colorHex: '#abcdef' })
+    await waitFor(() => expect(result.current.unavailable).toBe('refused'))
+    mockApi.mockResolvedValue(err(502))
+    rerender({ colorHex: '#fedcba' })
+    await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
+    expect(result.current.plan).toBeNull()
+    expect(result.current.notAnswering).toBe(false)
+
+    // and the old refusal, with its sentence, does not come back during a re-ask
+    const settle = await reaskInFlight(result)
+    expect(result.current.unavailable).toBe('unreachable')
+    expect(result.current.unavailableDetail).toBeNull()
+    await settle(err(502))
+    expect(result.current.unavailable).toBe('unreachable')
+  })
+
+  it('stays flagged, with the mapping up, for the whole of each re-ask', async () => {
+    // Each re-ask puts the query back in flight. The note must not blink off for
+    // the length of every attempt, and the mapping must not blank under it.
+    const { result } = await heldAfterChange()
+    const settle = await reaskInFlight(result)
+    expect(result.current.notAnswering).toBe(true)
+    expect(slot(result)).toBe('0.1')
+    expect(result.current.unavailable).toBeNull()
+    // one steady state: not "asking your printer…" every half minute
+    expect(result.current.isLoading).toBe(false)
+    expect(result.current.isPlaceholder).toBe(false)
+
+    // unanswered again: still flagged, still up
+    await settle(err(502))
+    expect(result.current.notAnswering).toBe(true)
+    expect(slot(result)).toBe('0.1')
+  })
+
+  it('with nothing to hold, a re-ask does not flip the panel back to "asking"', async () => {
+    mockApi.mockResolvedValue(err(502))
+    const { result } = renderPlan()
+    await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
+    const settle = await reaskInFlight(result)
+    expect(result.current.unavailable).toBe('unreachable')
+    expect(result.current.isLoading).toBe(false)
+    await settle(ok(planBody('0.1')))
+    expect(slot(result)).toBe('0.1')
+    expect(result.current.unavailable).toBeNull()
+  })
+
+  it('a failed refetch over an ANSWERED design leaves it answered', async () => {
+    // "Try again" (and the doorbell) refetch every print query, answered plans
+    // included. The key names every input, so the stored answer is still right:
+    // this is not "the printer has not checked this version of the design".
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { result } = renderPlan()
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(err(502))
+    await askAgain()
+    expect(slot(result)).toBe('0.1')
+    expect(result.current.notAnswering).toBe(false)
+    expect(result.current.unavailable).toBeNull()
+    expect(result.current.isPlaceholder).toBe(false)
+
+    // and an answered question is not put on the recheck — it is settled
+    const asked = mockApi.mock.calls.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOT_ANSWERING_RECHECK_MS * 2)
+    })
+    expect(mockApi.mock.calls.length).toBe(asked)
+    expect(result.current.notAnswering).toBe(false)
+  })
+
+  it('holds through the retry the app makes before giving up', async () => {
+    // Production retries a thrown read once. Until that retry has failed too the
+    // question is still in flight (the previous answer shows as a placeholder);
+    // only then is it "not answering".
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 1 } } })
+    const { result, rerender } = renderPlan()
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(err(502))
+    const asked = mockApi.mock.calls.length
+    rerender({ colorHex: '#abcdef' })
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+    expect(mockApi.mock.calls.length).toBe(asked + 2)
+    expect(slot(result)).toBe('0.1')
+    expect(result.current.unavailable).toBeNull()
+  })
+
+  it('picks back up with the printer\'s answer for the design as it now stands', async () => {
+    const { result } = await heldAfterChange()
+    mockApi.mockResolvedValue(ok(planBody('0.2')))
+    await askAgain()
+    await waitFor(() => expect(result.current.notAnswering).toBe(false))
+    expect(slot(result)).toBe('0.2')
+    expect(result.current.unavailable).toBeNull()
+    expect(JSON.parse(String(mockApi.mock.calls.at(-1)?.[1]?.body))).toEqual(request('#abcdef'))
+  })
+
+  it('going back to a design the printer already answered is not "not answering"', async () => {
+    const { result, rerender } = await heldAfterChange()
+    const asked = mockApi.mock.calls.length
+    rerender({ colorHex: '#123456' })
+    await waitFor(() => expect(result.current.notAnswering).toBe(false))
+    expect(slot(result)).toBe('0.1')
+    expect(mockApi.mock.calls.length).toBe(asked)
+  })
+
+  it('asks again on its own while unanswered, and not once it is answered', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { result } = await heldAfterChange()
+    mockApi.mockResolvedValue(ok(planBody('0.2')))
+    const asked = mockApi.mock.calls.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOT_ANSWERING_RECHECK_MS - 1_000)
+    })
+    expect(mockApi.mock.calls.length).toBe(asked)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+    await waitFor(() => expect(slot(result)).toBe('0.2'))
+    expect(result.current.notAnswering).toBe(false)
+    expect(mockApi.mock.calls.length).toBe(asked + 1)
+
+    // answered: the question is settled and is never asked again
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOT_ANSWERING_RECHECK_MS * 2)
+    })
+    expect(mockApi.mock.calls.length).toBe(asked + 1)
+  })
+
+  it('with nothing to hold, it still asks again on its own and recovers', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    mockApi.mockResolvedValue(err(502))
+    const { result } = renderPlan()
+    await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
+    expect(result.current.notAnswering).toBe(false)
+
+    mockApi.mockResolvedValue(ok(planBody('0.1')))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOT_ANSWERING_RECHECK_MS + 1_000)
+    })
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    expect(result.current.unavailable).toBeNull()
   })
 })

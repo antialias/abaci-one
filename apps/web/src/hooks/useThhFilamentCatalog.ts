@@ -1,9 +1,10 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { type QueryClient, type QueryKey, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import {
   type FilamentCatalog,
+  loadoutSignature as loadoutSignatureOf,
   thhFilamentsToCatalog,
 } from '@/components/create/abacus/abacus-catalog'
 import type {
@@ -11,40 +12,81 @@ import type {
   ThhFilamentsResponse,
   ThhPrintersResponse,
 } from '@/lib/abacus/print/filament-wire'
+import {
+  type NotAnsweringReason,
+  notAnsweringReason,
+  PrintNotAnswering,
+  reasonOfError,
+  recheckWhileNotAnswering,
+  statusIsNotAnswering,
+} from '@/lib/abacus/print/not-answering'
 import { api } from '@/lib/queryClient'
 import { abacusPrintKeys } from '@/lib/queryKeys'
 
 /**
- * A read whose failures are all data, never thrown. The proxy expresses its
- * failure modes as HTTP statuses; we turn EVERY non-2xx into a surfaced reason
- * so (a) React Query never retry-storms a printer that's simply offline, and
- * (b) nothing gets swallowed into a dead loader. "Falling back" used to mean an
- * unmapped status threw, React Query went to `isError`, and the panel — which
- * only reads `data` — showed an eternal spinner with no error and no
- * remediation. Now the status becomes a `reason` the panel can act on.
+ * A read whose failures are data. The proxy expresses its failure modes as HTTP
+ * statuses; we turn EVERY non-2xx into a surfaced reason so (a) React Query never
+ * retry-storms a printer that's simply offline, and (b) nothing gets swallowed
+ * into a dead loader. "Falling back" used to mean an unmapped status threw, React
+ * Query went to `isError`, and the panel — which only reads `data` — showed an
+ * eternal spinner with no error and no remediation. Now the status becomes a
+ * `reason` the panel can act on.
+ *
+ * `notAnswered` marks the failures that say nothing about the printer — the proxy
+ * could not reach it, it faulted, the request never left the browser — as opposed
+ * to an answer of "no" (not paired, bad token). See `not-answering.ts`.
  */
-type Degradable<T> = { ok: true; value: T } | { ok: false; reason: PrintUnavailableReason }
+type Degradable<T> =
+  | { ok: true; value: T }
+  | { ok: false; reason: PrintUnavailableReason; notAnswered?: false }
+  | { ok: false; reason: NotAnsweringReason; notAnswered: true }
 
 function degradeReason(status: number): PrintUnavailableReason {
   if (status === 404) return 'not-configured'
-  if (status === 502) return 'unreachable'
   if (status === 401 || status === 403) return 'unauthorized'
-  // 400 (ambiguous connection), 5xx, anything else: a real failure the user must
-  // see. Surfaced generically rather than masked.
+  // 400 (ambiguous connection), anything else: a real failure the user must see.
+  // Surfaced generically rather than masked.
   return 'error'
 }
 
 async function fetchDegradable<T>(path: string): Promise<Degradable<T>> {
   try {
     const res = await api(path)
-    if (!res.ok) return { ok: false, reason: degradeReason(res.status) }
+    if (!res.ok) {
+      return statusIsNotAnswering(res.status)
+        ? { ok: false, reason: notAnsweringReason(res.status), notAnswered: true }
+        : { ok: false, reason: degradeReason(res.status) }
+    }
     return { ok: true, value: (await res.json()) as T }
   } catch {
     // A rejected fetch or malformed body — the proxy itself is down or broke.
     // Surface it as state instead of throwing into React Query's error path
     // (which the studio renders as a contentless loader).
-    return { ok: false, reason: 'error' }
+    return { ok: false, reason: 'error', notAnswered: true }
   }
+}
+
+/**
+ * A read that went unanswered must not REPLACE an answer already in hand.
+ *
+ * With nothing earlier to keep, the failure is returned as data exactly as
+ * before, and the panel says the service is unreachable. With a good answer in
+ * the cache, the failure is THROWN instead: React Query keeps the good answer as
+ * `data`, records the failure as `error`, and the studio goes on showing the
+ * filaments last read from the AMS (with a note) instead of dropping to the
+ * designed colors because one read timed out.
+ */
+async function keepingLastAnswer<T>(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  read: () => Promise<Degradable<T>>
+): Promise<Degradable<T>> {
+  const result = await read()
+  if (!result.ok && result.notAnswered) {
+    const last = queryClient.getQueryData<Degradable<T>>(queryKey)
+    if (last?.ok) throw new PrintNotAnswering(result.reason)
+  }
+  return result
 }
 
 /**
@@ -54,9 +96,14 @@ async function fetchDegradable<T>(path: string): Promise<Degradable<T>> {
  *
  * Server state, so it lives behind React Query (never `fetch()` in a
  * component). Returns `catalog: null` plus an `unavailable` reason whenever
- * the service isn't paired or reachable — the studio then falls back to the
- * params-derived, color-only catalog. AMS state changes slowly, so reads are
- * cached for a minute; doorbell invalidations (#8.4) refresh them early.
+ * the service isn't paired, or isn't reachable and no roster was read earlier —
+ * the studio then falls back to the params-derived, color-only catalog. AMS
+ * state changes slowly, so reads are cached for a minute; doorbell invalidations
+ * (#8.4) refresh them early.
+ *
+ * Once a roster HAS been read, a later read that goes unanswered keeps it:
+ * `catalog` stays, `unavailable` stays null, `notAnswering` turns true, and the
+ * read is asked again every `NOT_ANSWERING_RECHECK_MS` until the printer answers.
  *
  * `enabled` gates the whole read: the paper/express fabrication lane passes
  * false so it never touches the print service (no printer discovery, no AMS
@@ -75,11 +122,19 @@ export function useThhFilamentCatalog({
   connectionId,
 }: UseThhFilamentCatalogOptions = {}) {
   const cq = connectionId ? `?connectionId=${encodeURIComponent(connectionId)}` : ''
+  const queryClient = useQueryClient()
+  const printersKey = abacusPrintKeys.printers(connectionId)
   const printers = useQuery({
-    queryKey: abacusPrintKeys.printers(connectionId),
-    queryFn: () => fetchDegradable<ThhPrintersResponse>(`abacus/print/printers${cq}`),
+    queryKey: printersKey,
+    queryFn: () =>
+      keepingLastAnswer(queryClient, printersKey, () =>
+        fetchDegradable<ThhPrintersResponse>(`abacus/print/printers${cq}`)
+      ),
     enabled,
     staleTime: 60_000,
+    // Ask again while the printer is not answering, so the studio picks back up
+    // on its own when it does. Idle otherwise.
+    refetchInterval: recheckWhileNotAnswering,
   })
 
   // The printer the roster + submit target: the AMS-equipped one if any, else the
@@ -93,14 +148,18 @@ export function useThhFilamentCatalog({
   }, [printers.data])
   const printerId = chosenPrinter?.id ?? null
 
+  const filamentsKey = abacusPrintKeys.filaments(printerId ?? 'none', connectionId)
   const filaments = useQuery({
-    queryKey: abacusPrintKeys.filaments(printerId ?? 'none', connectionId),
+    queryKey: filamentsKey,
     queryFn: () =>
-      fetchDegradable<ThhFilamentsResponse>(
-        `abacus/print/printers/${encodeURIComponent(printerId ?? '')}/filaments${cq}`
+      keepingLastAnswer(queryClient, filamentsKey, () =>
+        fetchDegradable<ThhFilamentsResponse>(
+          `abacus/print/printers/${encodeURIComponent(printerId ?? '')}/filaments${cq}`
+        )
       ),
     enabled: enabled && printerId !== null,
     staleTime: 60_000,
+    refetchInterval: recheckWhileNotAnswering,
   })
 
   const catalog: FilamentCatalog | null = useMemo(() => {
@@ -126,14 +185,32 @@ export function useThhFilamentCatalog({
     [filaments.data]
   )
 
+  // Which spool sits where, without the readings that move on their own — what a
+  // held plan must still be a description of. See `loadoutSignature`.
+  const loadoutSignature = useMemo(() => loadoutSignatureOf(catalog), [catalog])
+
+  // A query in `error` with no data is not a state the reads above produce (an
+  // unanswered read with nothing to keep is stored as data) — it would mean a
+  // queryFn threw something else. It still surfaces as a reason, never a loader.
   const unavailable: PrintUnavailableReason | null =
     printers.data && !printers.data.ok
       ? printers.data.reason
-      : printers.data?.ok && printerId === null
-        ? 'no-printer'
-        : filaments.data && !filaments.data.ok
-          ? filaments.data.reason
-          : null
+      : !printers.data && printers.isError
+        ? reasonOfError(printers.error)
+        : printers.data?.ok && printerId === null
+          ? 'no-printer'
+          : filaments.data && !filaments.data.ok
+            ? filaments.data.reason
+            : !filaments.data && filaments.isError
+              ? reasonOfError(filaments.error)
+              : null
+
+  // The roster on screen is the last one read from the AMS, and the latest read
+  // went unanswered (see `keepingLastAnswer`). Not a failure — `unavailable` stays
+  // null and everything downstream keeps working from that roster — but the panel
+  // says so, with when it was read. Clears on the next read that answers.
+  const notAnswering =
+    enabled && filaments.data?.ok === true && (printers.isError || filaments.isError)
 
   // Printer found + roster read cleanly, but it reports zero loaded spools. This
   // is NOT a failure (unavailable stays null) — the service is fine, there's just
@@ -165,6 +242,7 @@ export function useThhFilamentCatalog({
   return {
     catalog,
     rosterSignature,
+    loadoutSignature,
     printerId,
     printerMultiMaterial: chosenPrinter?.multiMaterial ?? false,
     printerBed: chosenPrinter?.bed,
@@ -173,6 +251,10 @@ export function useThhFilamentCatalog({
     amsPresent,
     externalUnprintable,
     unavailable,
+    notAnswering,
+    /** When the roster on screen was read from the printer (epoch ms), or null
+     *  when there is none. */
+    rosterReadAt: filaments.data?.ok ? filaments.dataUpdatedAt : null,
     isLoading: printers.isLoading || (printerId !== null && filaments.isLoading),
     isFetching: printers.isFetching || filaments.isFetching,
   }

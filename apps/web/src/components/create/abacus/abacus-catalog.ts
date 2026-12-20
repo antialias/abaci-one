@@ -116,6 +116,36 @@ export type FilamentCatalog = {
   fetchedAt?: string
 }
 
+/**
+ * What is LOADED, as one comparable string: which spool sits where.
+ *
+ * Deliberately narrower than the roster's own signature (the raw rows, which is
+ * what a filament plan is KEYED on). The raw rows also carry readings that move
+ * on their own — how much filament is left, the slice-temperature window, which
+ * the service reports as unknown whenever its slicer is slow to answer — and a
+ * plan the printer gave is still a description of the same spools in the same
+ * slots after one of those moves. It stops being one the moment a spool is
+ * swapped, added, removed or moved, and every field that says so is in here.
+ *
+ * `useFilamentPlan` holds the printer's last answer on screen, while the printer
+ * is not answering, only for as long as this is unchanged.
+ */
+export function loadoutSignature(catalog: FilamentCatalog | null): string {
+  if (!catalog) return ''
+  return JSON.stringify(
+    catalog.spools.map((s) => [
+      s.id,
+      s.external === true,
+      s.material,
+      s.hex,
+      s.profileKey ?? null,
+      s.brand ?? null,
+      s.product ?? null,
+      s.supportKind ?? null,
+    ])
+  )
+}
+
 // The offline catalog: the up-to-8 loaded slots from the params surface, in
 // filament_1..count order (clamped to [1,8], matching the historical filament
 // map). Color-only — every spool defaults to PLA because the params carry no

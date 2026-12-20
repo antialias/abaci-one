@@ -15,6 +15,7 @@ import {
   abacusPrintPanelState,
   designSlotIds,
   feetSupportGate,
+  mappingGate,
   SLOW_FIRST_LAYER_PROCESS,
   slowFirstLayerEnabled,
   supportsEnabled,
@@ -362,5 +363,20 @@ describe('designSlotIds (the support-interface pick can never be a design slot)'
       '0.2',
       '0.3',
     ])
+  })
+})
+
+describe('mappingGate (Gitea #37)', () => {
+  it("truth table: submission waits unless the mapping is the printer's settled answer", () => {
+    const cases: Array<[boolean, boolean, boolean, 'not-answering' | null]> = [
+      // [planPending, planNotAnswering, blocked, notice]
+      [false, false, false, null], // answered for the design as it stands
+      [true, false, true, null], // a change is being checked — brief, so silent
+      [false, true, true, 'not-answering'], // the outage: held answer, say why
+      [true, true, true, 'not-answering'], // never both in practice; the outage wins
+    ]
+    for (const [planPending, planNotAnswering, blocked, notice] of cases) {
+      expect(mappingGate({ planPending, planNotAnswering })).toEqual({ blocked, notice })
+    }
   })
 })

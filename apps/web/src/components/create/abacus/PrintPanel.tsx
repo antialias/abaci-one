@@ -61,6 +61,7 @@ import {
   designSlotIds,
   FEET_SUPPORT_PROCESS,
   feetSupportGate,
+  mappingGate,
   SLOW_FIRST_LAYER_PROCESS,
   slowFirstLayerEnabled,
   supportsEnabled,
@@ -165,6 +166,14 @@ export interface PrintPanelProps {
    *  it names WHICH constraint it refused ("palette supports at most 8 entries")
    *  and nothing client-side can reconstruct that. Only rendered for 'refused'. */
   unavailableDetail?: string | null
+  /** The mapping on screen is the printer's answer to an EARLIER question: it has
+   *  not answered for the design as it stands (see `useFilamentPlan`). Blocks the
+   *  submit and says why; everything else in the panel stays usable. */
+  planNotAnswering?: boolean
+  /** The plan for the design as it stands is still in flight (first load, or the
+   *  previous answer held while a change is checked). Blocks the submit for that
+   *  moment, silently — see `mappingGate`. */
+  planPending?: boolean
   /** Solver gate — a design that won't print can't be submitted either. */
   exportBlocked: boolean
   /** Role labels the filament planner could not serve from the loaded roster
@@ -298,6 +307,8 @@ export function PrintPanel(props: PrintPanelProps) {
     connectionId,
     unavailable,
     unavailableDetail = null,
+    planNotAnswering = false,
+    planPending = false,
     exportBlocked,
     unplacedRoles = EMPTY_ROLES,
     requestExportParts,
@@ -916,6 +927,7 @@ export function PrintPanel(props: PrintPanelProps) {
   // would print a floating first layer. Blocked with a one-click fix (below),
   // never a silent style injection (see feetSupportGate).
   const feetGate = feetSupportGate(params, style)
+  const mapping = mappingGate({ planPending, planNotAnswering })
   // The two-stage hand-off (Gitea #38): what Stage A is doing, and whether Stage
   // B can go. Phases come from the same roster the rows render from.
   const handoff = twoStageRecord
@@ -997,6 +1009,9 @@ export function PrintPanel(props: PrintPanelProps) {
     !style ||
     catalog.source !== 'thh-ams' ||
     unplacedRoles.length > 0 ||
+    // The printer has not judged THIS mapping (pins included) — it is an earlier
+    // answer, in flight or held through an outage. See `mappingGate`.
+    mapping.blocked ||
     submit.isPending ||
     feetGate.blocked
   // Stage A shares the ordinary gate plus the seam: THH can only split between
@@ -1007,6 +1022,23 @@ export function PrintPanel(props: PrintPanelProps) {
   const stageBBlocked = submitBlocked || !twoStage.ok || seamMisses
 
   const gates: ReactNode[] = []
+  if (mapping.notice === 'not-answering') {
+    gates.push(
+      <StudioNotice
+        key="plan-not-answering"
+        tone="warn"
+        dataElement="print-plan-not-answering-gate"
+      >
+        <span style={{ display: 'flex', gap: 8 }}>
+          <span aria-hidden="true">⏳</span>
+          <span>
+            Your printer hasn’t checked this version of the design yet. Printing opens again when it
+            answers.
+          </span>
+        </span>
+      </StudioNotice>
+    )
+  }
   if (unplacedRoles.length > 0) {
     gates.push(
       <StudioNotice key="unplaced-roles" tone="warn" dataElement="print-unplaced-roles-gate">
