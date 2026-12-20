@@ -51,6 +51,11 @@ import type { SubmitFailure } from './print-submit-failure'
  *  print on its return). */
 export const STOP_WINDOW_MS = 120_000
 
+/** A held cancel is sent at its deadline or not at all: looked at later than
+ *  this past the deadline (the row was away, the tab asleep), it is dropped
+ *  unsent and the person is told to press Cancel again. */
+export const HOLD_GRACE_MS = 3_000
+
 /** The slice of a job the cancel decides on. */
 export type CancelJobView = {
   /** `control.cancel`, or what the phase implies for an older service. */
@@ -71,6 +76,10 @@ export type OvertakenReason =
   | 'started-first'
   /** The print started too long after the click to stop it on that click. */
   | 'lapsed'
+  /** The printer did not answer the start in time; the job is not printing. */
+  | 'start-unanswered'
+  /** The hold was not sent at its deadline (the row was away). */
+  | 'hold-missed'
 
 export type CancelIntent =
   | { kind: 'idle' }
@@ -130,6 +139,15 @@ function windowOpen(pressedAtMs: number, nowMs: number): boolean {
   return nowMs - pressedAtMs <= STOP_WINDOW_MS
 }
 
+/** A cancel waiting on the start that outlived the window: say what happened. */
+function lapse(job: CancelJobView): CancelIntent {
+  return overtaken(job.printing || job.mode === 'stop' ? 'lapsed' : 'start-unanswered')
+}
+
+function holdMissed(state: { deadlineMs: number }, nowMs: number): boolean {
+  return nowMs > state.deadlineMs + HOLD_GRACE_MS
+}
+
 /** The cancel is the person's; is there one in hand (held, waiting or going)? */
 export function cancelInHand(intent: CancelIntent): boolean {
   return (
@@ -152,6 +170,7 @@ function onRead(state: CancelIntent, job: CancelJobView, nowMs: number): CancelI
   switch (state.kind) {
     case 'holding':
       if (job.over) return IDLE
+      if (holdMissed(state, nowMs)) return overtaken('hold-missed')
       if (!job.printing && job.mode === 'deferred') return state
       // An older service without a mode: the hold decides.
       if (!job.printing && job.mode === null) return state
@@ -164,11 +183,12 @@ function onRead(state: CancelIntent, job: CancelJobView, nowMs: number): CancelI
       return overtaken('started-first')
     case 'awaiting-start':
       if (job.over) return IDLE
-      if (!windowOpen(state.pressedAtMs, nowMs)) return overtaken('lapsed')
+      if (!windowOpen(state.pressedAtMs, nowMs)) return lapse(job)
       if (job.printing || job.mode === 'stop') return send(true, state.pressedAtMs, false)
       if (job.mode === 'wait') return state
       // The start did not go ahead and the job is back before it: a plain cancel.
-      return send(false, state.pressedAtMs, true)
+      // Back waiting for a person, a later start is theirs: it may not escalate.
+      return send(false, state.pressedAtMs, !job.waiting)
     case 'sent':
     case 'refused':
     case 'stop-unreached':
@@ -235,7 +255,7 @@ export function cancelReducer(state: CancelIntent, event: CancelEvent): CancelIn
           return job.printing || job.mode === 'stop' ? onRead(waiting, job, nowMs) : waiting
         }
         if (state.stopPrint) return { kind: 'refused', failure: outcome.failure }
-        if (!windowOpen(state.pressedAtMs, nowMs)) return overtaken('lapsed')
+        if (!windowOpen(state.pressedAtMs, nowMs)) return lapse(job)
         return send(true, state.pressedAtMs, false)
       }
       if (job.over) return IDLE
@@ -271,10 +291,16 @@ export function cancelStatusLine(intent: CancelIntent, nowMs: number): string | 
         ? 'The stop did not reach the printer. Stop the print at the printer.'
         : 'The stop was sent, but the printer has not confirmed it. Check the printer.'
     case 'overtaken':
-      return intent.reason === 'started-first'
-        ? 'This job was started before the cancel went out.'
-        : 'The print started before the cancel could be made. Stop print ends it.'
+      return OVERTAKEN_LINE[intent.reason]
     default:
       return null
   }
+}
+
+const OVERTAKEN_LINE: Record<OvertakenReason, string> = {
+  'started-first': 'This job was started before the cancel went out.',
+  lapsed: 'The print started before the cancel could be made. Stop print ends it.',
+  'start-unanswered':
+    'The printer did not answer the start in time, so the cancel was not made. Press Cancel again to cancel.',
+  'hold-missed': 'The cancel was not sent. Press Cancel again to cancel this job.',
 }

@@ -116,6 +116,9 @@ export interface JobLiveProps {
   job: JobRow
   /** The latest ask about this job went unanswered. */
   unanswered: boolean
+  /** The job is not being asked about (gone), or its last ask was refused by
+   *  this site's own sign-in: no "not answering" line for it. */
+  quiet?: boolean
   onStart: (acknowledge: string[]) => void
   startPending: boolean
   startFailure: SubmitFailure | null
@@ -126,7 +129,14 @@ export interface JobLiveProps {
  * paused-job card, and the cancel. Owns the job's cancel, so the paused card's
  * Cancel / Stop and the row's own go through the same hold, Undo and retries.
  */
-export function JobLive({ job, unanswered, onStart, startPending, startFailure }: JobLiveProps) {
+export function JobLive({
+  job,
+  unanswered,
+  quiet = false,
+  onStart,
+  startPending,
+  startFailure,
+}: JobLiveProps) {
   const cancel = useJobCancel(job)
   const stages = job.stages ?? []
   const following = needsFollowing(job)
@@ -134,7 +144,9 @@ export function JobLive({ job, unanswered, onStart, startPending, startFailure }
     activeStages(stages).length > 0 || cancel.intent.kind === 'holding' || (following && unanswered)
   const nowMs = useSecondTicker(ticking || following)
   const showParked = isParked(job.phase) || job.attention.length > 0
-  const stale = following ? notAnsweringLine(job.receivedAtMs ?? null, nowMs, unanswered) : null
+  const stale = following
+    ? notAnsweringLine(job.receivedAtMs ?? null, nowMs, unanswered, quiet)
+    : null
 
   return (
     <>
@@ -171,6 +183,11 @@ export function JobLive({ job, unanswered, onStart, startPending, startFailure }
           }}
           onCancel={cancel.cancel}
           startPending={startPending}
+          startBlockedReason={
+            cancel.intent.kind === 'sending' || cancel.intent.kind === 'sent'
+              ? 'This job is being cancelled.'
+              : null
+          }
           cancelPending={cancelInHand(cancel.intent)}
           startFailure={startFailure}
           cancelFailure={cancel.intent.kind === 'refused' ? cancel.intent.failure : null}

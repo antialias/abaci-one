@@ -15,6 +15,7 @@ import {
   cancelReducer,
   cancelStatusLine,
   IDLE,
+  HOLD_GRACE_MS,
   STOP_WINDOW_MS,
 } from '../job-cancel'
 import { describeSubmitFailure } from '../print-submit-failure'
@@ -249,7 +250,19 @@ describe('the stop window', () => {
         job: view({ mode: 'wait' }),
         nowMs: STOP_WINDOW_MS + 1,
       })
-    ).toEqual({ kind: 'overtaken', reason: 'lapsed' })
+    ).toEqual({ kind: 'overtaken', reason: 'start-unanswered' })
+  })
+
+  it('a lapse while the job still waits says the start went unanswered, not that it printed', () => {
+    const s = read(waiting, view({ mode: 'wait' }), STOP_WINDOW_MS + 1)
+    expect(s).toEqual({ kind: 'overtaken', reason: 'start-unanswered' })
+    expect(cancelStatusLine(s, 0)).toBe(
+      'The printer did not answer the start in time, so the cancel was not made. Press Cancel again to cancel.'
+    )
+    expect(read(waiting, parked(), STOP_WINDOW_MS + 1)).toEqual({
+      kind: 'overtaken',
+      reason: 'start-unanswered',
+    })
   })
 
   it('a job_printing answer past the window lapses rather than stops', () => {
@@ -331,5 +344,48 @@ describe("the service's answers, judged against what the job reads now", () => {
         nowMs: 0,
       })
     ).toBe(sending)
+  })
+})
+
+describe('a hold is sent at its deadline or not at all', () => {
+  const held = click(view(), 0)
+
+  it('looked at within the grace, it still goes', () => {
+    expect(
+      sent(cancelReducer(held, { type: 'deadline', job: view(), nowMs: 8000 + HOLD_GRACE_MS }))
+    ).toEqual({ stopPrint: false })
+  })
+
+  it('looked at later (by a read or the timer), it is dropped unsent with a notice', () => {
+    const late = 8000 + HOLD_GRACE_MS + 1
+    const viaTimer = cancelReducer(held, { type: 'deadline', job: view(), nowMs: late })
+    expect(viaTimer).toEqual({ kind: 'overtaken', reason: 'hold-missed' })
+    expect(read(held, view(), late)).toEqual({ kind: 'overtaken', reason: 'hold-missed' })
+    expect(cancelInHand(viaTimer)).toBe(false)
+    expect(cancelStatusLine(viaTimer, 0)).toBe(
+      'The cancel was not sent. Press Cancel again to cancel this job.'
+    )
+    expect(cancelReducer(viaTimer, { type: 'dismiss' })).toEqual(IDLE)
+  })
+})
+
+describe('a waiting cancel whose job falls back to waiting for a person', () => {
+  it('sends the plain cancel with no escalation, so a later start is left running', () => {
+    const waiting = click(view({ mode: 'wait' }), 0)
+    const s = read(waiting, parked(), 5000)
+    expect(s).toMatchObject({ kind: 'sending', stopPrint: false, mayEscalate: false })
+    // reviewer probe escalate2: someone starts it at the printer meanwhile
+    expect(answer(s, refused(409, 'start_sent'), view({ mode: 'wait' }), 9000)).toEqual({
+      kind: 'overtaken',
+      reason: 'started-first',
+    })
+  })
+
+  it('back to a stage running on its own, the plain cancel may still escalate', () => {
+    const waiting = click(view({ mode: 'wait' }), 0)
+    expect(read(waiting, view({ mode: 'immediate' }), 5000)).toMatchObject({
+      kind: 'sending',
+      mayEscalate: true,
+    })
   })
 })

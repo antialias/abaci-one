@@ -78,6 +78,7 @@ import {
 import { buildAbacusAuthoring, buildAbacusTicket } from './abacus-ticket'
 import { JobNotices } from './JobNotices'
 import {
+  cancelViewOf,
   createJobCancelStore,
   JobCancelStoreProvider,
   useJobsWithCancelInHand,
@@ -922,13 +923,34 @@ export function PrintPanel(props: PrintPanelProps) {
   // The roster is read when the service is ready and re-read on rings; each job
   // that is not over is followed on its own while the panel is shown — even
   // through an outage, so its row keeps its last stages and says how old they are.
-  const { jobRows } = useAbacusPrintJobs({ enabled: visible && serviceReady, connectionId })
+  const { jobRows, data: rosterData } = useAbacusPrintJobs({
+    enabled: visible && serviceReady,
+    connectionId,
+  })
   // Each row's cancel lives here, above the rows, so a row remounted by the
   // list moving in the page keeps its hold or its wait; a job with a cancel in
   // hand stays listed (and followed) even past the newest five.
   const [cancelStore] = useState(createJobCancelStore)
   const cancelsInHand = useJobsWithCancelInHand(cancelStore)
-  const { unanswered } = useFollowLiveJobs({
+  // Every read of the roster goes to the store as well as the rows, so a cancel
+  // is judged on the freshest read even while its row is away; and a job the
+  // roster no longer lists takes its cancel with it.
+  const rosterRead = rosterData !== undefined
+  const rosterViewsKey = jobRows
+    .map((job) => {
+      const v = cancelViewOf(job)
+      return `${job.id}|${v.mode}|${v.printing}|${v.over}|${v.waiting}`
+    })
+    .join('\n')
+  useEffect(() => {
+    if (!rosterRead) return
+    const nowMs = Date.now()
+    for (const job of jobRows) {
+      cancelStore.dispatch(job.id, { type: 'job', job: cancelViewOf(job), nowMs })
+    }
+    cancelStore.keepOnly(new Set(jobRows.map((job) => job.id)))
+  }, [rosterViewsKey, rosterRead, cancelStore])
+  const { unanswered, quiet } = useFollowLiveJobs({
     jobRows,
     enabled: visible,
     connectionId,
@@ -1049,7 +1071,6 @@ export function PrintPanel(props: PrintPanelProps) {
   )
   const bedHeldCopy = describeBedHold({
     ownSettlingRecent: jobRows.some((job) => settlingNow(job, nowMs)),
-    ownSettling: jobRows.some((job) => job.settling === true),
     ownBedCheck: ownBedCheckRunning,
     printerBedCheckActive,
   })
@@ -1304,6 +1325,7 @@ export function PrintPanel(props: PrintPanelProps) {
               <JobLive
                 job={job}
                 unanswered={unanswered.has(job.id)}
+                quiet={quiet.has(job.id)}
                 onStart={(acknowledge) => startJob.mutate({ jobId: job.id, acknowledge })}
                 startPending={startJob.isPending && startJob.variables?.jobId === job.id}
                 startFailure={startFailureFor(job.id)}

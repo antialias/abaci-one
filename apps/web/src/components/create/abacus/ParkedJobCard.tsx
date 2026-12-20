@@ -28,6 +28,9 @@ export interface ParkedJobCardProps {
   /** Cancel (`false`) a parked job, or stop (`true`) one that's printing. */
   onCancel: (stopPrint: boolean) => void
   startPending?: boolean
+  /** Why Start cannot be pressed now (a cancel for this job is going or gone
+   *  out), or null. It becomes the button's title, as elsewhere in the studio. */
+  startBlockedReason?: string | null
   cancelPending?: boolean
   /** The service's honest reason a start was refused, if the last one was. */
   startFailure?: SubmitFailure | null
@@ -89,6 +92,7 @@ export function ParkedJobCard({
   onStart,
   onCancel,
   startPending = false,
+  startBlockedReason = null,
   cancelPending = false,
   startFailure = null,
   cancelFailure = null,
@@ -137,8 +141,9 @@ export function ParkedJobCard({
           : 'Paused before printing — the printer flagged something to check.'
       : 'Sliced and waiting — start it when you’re ready.'
 
+  const startDisabled = startPending || chainStartDisabled || startBlockedReason !== null
   const handleStart = () => {
-    if (startPending) return
+    if (startPending || startBlockedReason !== null) return
     onStart(job.attention.map((r) => r.code))
   }
   const handleStop = () => {
@@ -240,17 +245,18 @@ export function ParkedJobCard({
             type="button"
             data-action="acknowledge-start"
             onClick={handleStart}
-            disabled={startPending || chainStartDisabled}
+            disabled={startDisabled}
             title={
-              chainStartDisabled
+              startBlockedReason ??
+              (chainStartDisabled
                 ? 'The print service refuses chained same-plate starts (CHAINED_START_ENABLED is off) — acknowledging cannot override it.'
-                : undefined
+                : undefined)
             }
             aria-label={
               hasReasons ? `Acknowledge and start, despite: ${reasonText(job)}` : undefined
             }
             style={{
-              ...button('primary', { disabled: startPending || chainStartDisabled }),
+              ...button('primary', { disabled: startDisabled }),
               flex: 1,
             }}
           >

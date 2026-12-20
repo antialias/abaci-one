@@ -194,6 +194,8 @@ describe('following: what counts as the service not answering', () => {
     await waitFor(() => expect(mockApi).toHaveBeenCalled())
     await new Promise((r) => setTimeout(r, 20))
     expect(result.current.unanswered.has('live')).toBe(false)
+    // and its row says nothing about the printer service, however old
+    expect(result.current.quiet.has('live')).toBe(true)
   })
 
   it('a 404 job is gone: not followed again, and the roster is read again', async () => {
@@ -206,6 +208,7 @@ describe('following: what counts as the service not answering', () => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: abacusPrintKeys.jobs(undefined) })
     )
     expect(result.current.unanswered.has('live')).toBe(false)
+    await waitFor(() => expect(result.current.quiet.has('live')).toBe(true))
     const calls = mockApi.mock.calls.length
     await new Promise((r) => setTimeout(r, 50))
     expect(mockApi.mock.calls.length).toBe(calls)

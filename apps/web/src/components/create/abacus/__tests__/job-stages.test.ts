@@ -121,10 +121,21 @@ describe('formatting', () => {
     expect(formatElapsed(120)).toBe('2 min')
     expect(formatElapsed(3840)).toBe('1 h 4 min')
   })
-  it('about', () => {
-    expect(formatAbout(18.2)).toBe('about 20 s')
-    expect(formatAbout(331.5)).toBe('about 6 min')
-    expect(formatAbout(2)).toBe('about 5 s')
+  it('about: rounded as the print service rounds it', () => {
+    expect(formatAbout(null)).toBeNull()
+    expect(formatAbout(0)).toBeNull()
+    expect(formatAbout(-3)).toBeNull()
+    expect(formatAbout(0.2)).toBe('about 1 s')
+    expect(formatAbout(18.2)).toBe('about 18 s')
+    expect(formatAbout(59.4)).toBe('about 59 s')
+    expect(formatAbout(59.6)).toBe('about 1 min')
+    expect(formatAbout(75)).toBe('about 1½ min')
+    expect(formatAbout(331.5)).toBe('about 5½ min')
+    expect(formatAbout(420)).toBe('about 7 min')
+    expect(formatAbout(599)).toBe('about 10 min')
+    expect(formatAbout(720)).toBe('about 12 min')
+    expect(formatAbout(3600)).toBe('about 1 h')
+    expect(formatAbout(4500)).toBe('about 1 h 15 min')
   })
 })
 
@@ -137,7 +148,7 @@ describe('stageLine', () => {
       label: 'Checking the bed',
       timing: '1 min 42 s',
       detail: 'photo 3 of 6',
-      note: 'waiting on the camera and the vision model · usually about 6 min',
+      note: 'waiting on the camera and the vision model · usually about 5½ min',
     })
   })
 
@@ -173,13 +184,19 @@ describe('stageLine', () => {
     })
   })
 
-  it('a skipped stage says so; a pending one says nothing more than its label', () => {
-    const [skipped, pending] = normalizeStages([
+  it('a skipped stage says so; a pending one says only its usual time, when known', () => {
+    const [skipped, pending, ahead] = normalizeStages([
       { key: 'bed_check', label: 'Checking the bed', state: 'skipped', detail: 'not run' },
       { key: 'slicing', label: 'Slicing', state: 'pending', waitingOn: 'the slicer' },
+      { key: 'warming', label: 'Printer getting ready', state: 'pending', typicalS: 420 },
     ])
     expect(stageLine(skipped, clock)).toMatchObject({ timing: 'skipped', detail: 'not run' })
     expect(stageLine(pending, clock)).toMatchObject({ timing: null, detail: null, note: null })
+    expect(stageLine(ahead, clock)).toMatchObject({
+      timing: 'usually about 7 min',
+      detail: null,
+      note: null,
+    })
   })
 
   it('does not assume one active stage', () => {
@@ -189,6 +206,10 @@ describe('stageLine', () => {
 })
 
 describe('notAnsweringLine', () => {
+  it('says nothing for a quiet job (gone, or refused by our own sign-in), however old', () => {
+    expect(notAnsweringLine(10_000, 60_000, false, true)).toBeNull()
+  })
+
   it('is quiet while answers arrive', () => {
     expect(notAnsweringLine(10_000, 13_000, false)).toBeNull()
   })
@@ -305,17 +326,24 @@ describe('the bed-check hold on the Print button', () => {
 
   const none = {
     ownSettlingRecent: false,
-    ownSettling: false,
     ownBedCheck: false,
     printerBedCheckActive: false,
   }
 
   it('does not hold on a stale settling row alone', () => {
-    expect(bedHeldCopy({ ...none, ownSettling: true })).toBeNull()
+    expect(bedHeldCopy(none)).toBeNull()
+  })
+
+  it('a stale settling row with the printer still checking: no time promised', () => {
+    // Our own job said settling 20 s ago; the printers read still says a bed
+    // check is running. That may be someone else's by now.
+    expect(bedHeldCopy({ ...none, printerBedCheckActive: true })).toBe(
+      'The printer is checking the bed for another print. Print opens when it finishes.'
+    )
   })
 
   it("promises about a minute only for this person's own settling job", () => {
-    expect(bedHeldCopy({ ...none, ownSettlingRecent: true, ownSettling: true })).toBe(
+    expect(bedHeldCopy({ ...none, ownSettlingRecent: true })).toBe(
       'The printer is finishing a bed check; ready in about a minute.'
     )
     expect(bedHeldCopy({ ...none, printerBedCheckActive: true, ownBedCheck: true })).toBe(

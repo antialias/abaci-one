@@ -114,8 +114,9 @@ describe('JobStageList', () => {
     expect(screen.getByText('· 1 min 43 s')).toBeInTheDocument()
     expect(screen.getByText('photo 3 of 6')).toBeInTheDocument()
     expect(screen.getByText('waiting on the camera and the vision model')).toBeInTheDocument()
-    // typicalS null: no "usually" line on the bed check
-    expect(screen.queryByText(/usually/)).not.toBeInTheDocument()
+    // typicalS null: no "usually" on the bed check; the slicing still ahead has one
+    expect(screen.getAllByText(/usually/)).toHaveLength(1)
+    expect(screen.getByText('· usually about 18 s')).toBeInTheDocument()
   })
 })
 
@@ -369,8 +370,11 @@ describe('a cancel never stops a print someone started on purpose', () => {
     update(liveJob(PRINTING))
     await flush()
     expect(mockApi).not.toHaveBeenCalled()
+    // The window ran out while the job still read wait: that is what it says.
     expect(
-      screen.getByText('The print started before the cancel could be made. Stop print ends it.')
+      screen.getByText(
+        'The printer did not answer the start in time, so the cancel was not made. Press Cancel again to cancel.'
+      )
     ).toBeInTheDocument()
   })
 
@@ -418,5 +422,116 @@ describe('a cancel in hand survives the row moving in the page', () => {
     rerender(panel(true, liveJob()))
     await flush()
     expect(bodies()).toEqual([{ stopPrint: false }])
+  })
+})
+
+describe('second review', () => {
+  const props = () => ({
+    unanswered: false,
+    onStart: vi.fn(),
+    startPending: false,
+    startFailure: null,
+  })
+
+  it('a held cancel whose row was away past its deadline is dropped, not sent late', async () => {
+    mockApi.mockResolvedValue(ok())
+    const store = createJobCancelStore()
+    const p = props()
+    const job = liveJob()
+    const tree = (show: boolean) =>
+      wrap(
+        <JobCancelStoreProvider store={store}>
+          {show ? <JobLive job={job} {...p} /> : null}
+        </JobCancelStoreProvider>
+      )
+    const utils = render(tree(true))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    utils.rerender(tree(false))
+    act(() => {
+      vi.advanceTimersByTime(600_000)
+    })
+    utils.rerender(tree(true))
+    await flush()
+    act(() => {
+      vi.advanceTimersByTime(10)
+    })
+    await flush()
+    expect(mockApi).not.toHaveBeenCalled()
+    expect(
+      screen.getByText('The cancel was not sent. Press Cancel again to cancel this job.')
+    ).toBeInTheDocument()
+  })
+
+  it('Start cannot be pressed while the cancel for that job is going or gone out', async () => {
+    let resolve!: (r: Response) => void
+    mockApi.mockImplementationOnce(
+      () =>
+        new Promise<Response>((r) => {
+          resolve = r
+        })
+    )
+    const { props: p } = renderLive(liveJob(PARKED))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    act(() => {
+      vi.advanceTimersByTime(8_000)
+    })
+    await flush()
+    const start = () =>
+      document.querySelector('[data-action="acknowledge-start"]') as HTMLButtonElement
+    expect(start().disabled).toBe(true)
+    expect(start().title).toBe('This job is being cancelled.')
+    expect(screen.getAllByText('Cancelling…').length).toBeGreaterThan(0)
+    fireEvent.click(start())
+    expect(p.onStart).not.toHaveBeenCalled()
+    resolve(ok())
+    await flush()
+    expect(start().disabled).toBe(true)
+  })
+
+  it('an answer is judged against the freshest read the store has, not only the row', async () => {
+    let resolve!: (r: Response) => void
+    mockApi.mockImplementationOnce(
+      () =>
+        new Promise<Response>((r) => {
+          resolve = r
+        })
+    )
+    mockApi.mockResolvedValue(ok())
+    const store = createJobCancelStore()
+    render(
+      wrap(
+        <JobCancelStoreProvider store={store}>
+          <JobLive
+            job={liveJob({ phase: 'starting', control: { cancel: 'immediate', undoS: 8 } })}
+            {...props()}
+          />
+        </JobCancelStoreProvider>
+      )
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await flush()
+    // The panel's roster read says printing; the row has not drawn it yet.
+    store.dispatch('job-1', {
+      type: 'job',
+      job: { mode: 'stop', printing: true, over: false, waiting: false, undoS: 8 },
+      nowMs: Date.now(),
+    })
+    resolve(fail(409, 'start_sent'))
+    await flush()
+    await flush()
+    expect(bodies()).toEqual([{ stopPrint: false }, { stopPrint: true }])
+  })
+
+  it('a roster read that no longer lists a job forgets its cancel', () => {
+    const store = createJobCancelStore()
+    store.dispatch('gone', {
+      type: 'cancel',
+      job: { mode: 'immediate', printing: false, over: false, waiting: false, undoS: 8 },
+      nowMs: 0,
+    })
+    expect(store.inHandKey()).toBe('gone')
+    store.keepOnly(new Set(['other']))
+    expect(store.inHandKey()).toBe('')
+    expect(store.get('gone').kind).toBe('idle')
   })
 })

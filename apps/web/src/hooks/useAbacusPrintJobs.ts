@@ -130,7 +130,7 @@ export function useFollowLiveJobs(options: {
   enabled: boolean
   connectionId?: string
   pinned?: ReadonlySet<string>
-}): { unanswered: ReadonlySet<string> } {
+}): { unanswered: ReadonlySet<string>; quiet: ReadonlySet<string> } {
   const { jobRows, enabled, connectionId, pinned } = options
   const queryClient = useQueryClient()
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set())
@@ -176,10 +176,15 @@ export function useFollowLiveJobs(options: {
   }, [goneKey, queryClient, connectionId])
 
   const unanswered = new Set<string>()
+  // Gone, or refused for a reason that is not the printer service: the row's
+  // age says nothing about the service, so it does not say "not answering".
+  const quiet = new Set<string>(gone)
   results.forEach((result, i) => {
-    if (result.isError && meansNotAnswering(result.error)) unanswered.add(ids[i])
+    if (!result.isError) return
+    if (meansNotAnswering(result.error)) unanswered.add(ids[i])
+    else quiet.add(ids[i])
   })
-  return { unanswered }
+  return { unanswered, quiet }
 }
 
 /** POST the start, throwing a {@link PrintServiceError} on refusal so the caller

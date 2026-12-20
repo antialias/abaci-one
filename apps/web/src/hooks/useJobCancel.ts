@@ -85,6 +85,11 @@ export interface JobCancelStore {
   /** The ids of jobs with a cancel in hand, as one stable string (sorted, joined
    *  by newlines) for `useSyncExternalStore`. */
   inHandKey(): string
+  /** The latest read of the job the store was given, if any. */
+  latestView(jobId: string): CancelJobView | undefined
+  /** A roster read listed only these jobs: forget the cancels of any other, so
+   *  a cancel for a job that is gone cannot keep the list showing for ever. */
+  keepOnly(listed: ReadonlySet<string>): void
 }
 
 export function createJobCancelStore(): JobCancelStore {
@@ -92,21 +97,33 @@ export function createJobCancelStore(): JobCancelStore {
   let inHand = ''
   const listeners = new Set<() => void>()
   const sent = new WeakSet<object>()
+  const views = new Map<string, CancelJobView>()
+  const changed = (next: Map<string, CancelIntent>) => {
+    intents = next
+    inHand = [...intents]
+      .filter(([, intent]) => cancelInHand(intent))
+      .map(([id]) => id)
+      .sort()
+      .join('\n')
+    for (const listener of listeners) listener()
+  }
   return {
     get: (jobId) => intents.get(jobId) ?? IDLE,
     dispatch(jobId, event) {
+      if (event.type === 'job') views.set(jobId, event.job)
       const prev = intents.get(jobId) ?? IDLE
       const next = cancelReducer(prev, event)
       if (next === prev) return
-      intents = new Map(intents)
-      if (next.kind === 'idle') intents.delete(jobId)
-      else intents.set(jobId, next)
-      inHand = [...intents]
-        .filter(([, intent]) => cancelInHand(intent))
-        .map(([id]) => id)
-        .sort()
-        .join('\n')
-      for (const listener of listeners) listener()
+      const map = new Map(intents)
+      if (next.kind === 'idle') map.delete(jobId)
+      else map.set(jobId, next)
+      changed(map)
+    },
+    latestView: (jobId) => views.get(jobId),
+    keepOnly(listed) {
+      const map = new Map([...intents].filter(([id]) => listed.has(id)))
+      for (const id of views.keys()) if (!listed.has(id)) views.delete(id)
+      if (map.size !== intents.size) changed(map)
     },
     subscribe(listener) {
       listeners.add(listener)
@@ -200,7 +217,8 @@ export function useJobCancel(job: JobRow): JobCancel {
         type: 'answered',
         request: intent,
         outcome,
-        job: viewRef.current,
+        // The freshest read anyone gave the store, not only this row's last.
+        job: store.latestView(jobId) ?? viewRef.current,
         nowMs: Date.now(),
       })
       queryClient.invalidateQueries({ queryKey: abacusPrintKeys.jobs() })

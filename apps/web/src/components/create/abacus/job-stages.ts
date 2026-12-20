@@ -161,15 +161,31 @@ export function formatElapsed(seconds: number): string {
   return m === 0 ? `${h} h` : `${h} h ${m} min`
 }
 
-/** "about 20 s", "about 6 min" — a typical duration, rounded the way a person
- *  would say it. */
-export function formatAbout(seconds: number): string {
-  const s = Math.max(0, seconds)
-  if (s < 55) return `about ${Math.max(5, Math.round(s / 5) * 5)} s`
-  if (s < 3600) return `about ${Math.max(1, Math.round(s / 60))} min`
-  const h = Math.floor(s / 3600)
-  const m = Math.round((s % 3600) / 60)
-  return m === 0 ? `about ${h} h` : `about ${h} h ${m} min`
+/**
+ * "about 18 s", "about 5½ min", "about 12 min": a typical duration, rounded as
+ * the print service's own card rounds it (THH `ui/lib/print/jobStages.ts`), so
+ * the two screens agree: whole seconds under a minute, half-minutes under ten
+ * minutes, whole minutes above. Null when there is no number to show.
+ */
+export function formatAbout(seconds: number | null | undefined): string | null {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return null
+  return `about ${roundedTypical(seconds)}`
+}
+
+function roundedTypical(s: number): string {
+  const secs = Math.max(1, Math.round(s))
+  if (secs < 60) return `${secs} s`
+  if (s < 600) {
+    const halves = Math.max(2, Math.round(s / 30))
+    const whole = Math.floor(halves / 2)
+    if (whole >= 10) return '10 min'
+    return halves % 2 === 0 ? `${whole} min` : `${whole}½ min`
+  }
+  const mins = Math.round(s / 60)
+  if (mins < 60) return `${mins} min`
+  const h = Math.floor(mins / 60)
+  const m = mins % 60
+  return m === 0 ? `${h} h` : `${h} h ${m} min`
 }
 
 /** What a stage row shows, worked out once so the component only lays it out. */
@@ -178,7 +194,8 @@ export type StageLine = {
   state: StageState
   /** Short marker drawn before the label. */
   marker: string
-  /** After the label: the ticking time, how long it took, "skipped". */
+  /** After the label: the ticking time, how long it took, "skipped", or for a
+   *  stage still ahead its usual time. */
   timing: string | null
   /** The service's own line for the stage. */
   detail: string | null
@@ -209,7 +226,8 @@ export function stageLine(
       timing = elapsed === null ? null : formatElapsed(elapsed)
       const parts: string[] = []
       if (stage.waitingOn) parts.push(`waiting on ${stage.waitingOn}`)
-      if (stage.typicalS !== null) parts.push(`usually ${formatAbout(stage.typicalS)}`)
+      const about = formatAbout(stage.typicalS)
+      if (about) parts.push(`usually ${about}`)
       note = parts.length > 0 ? parts.join(' · ') : null
       break
     }
@@ -227,10 +245,13 @@ export function stageLine(
     case 'skipped':
       timing = 'skipped'
       break
-    case 'pending':
-      // Nothing has happened yet, so there is nothing to say beyond the label.
+    case 'pending': {
+      // Nothing has happened yet: only what is ahead, and for how long.
       detail = null
+      const about = formatAbout(stage.typicalS)
+      timing = about ? `usually ${about}` : null
       break
+    }
     default:
       break
   }
@@ -247,9 +268,13 @@ export const NOT_ANSWERING_AFTER_MS = 12_000
 export function notAnsweringLine(
   receivedAtMs: number | null,
   nowMs: number,
-  lastAskFailed: boolean
+  lastAskFailed: boolean,
+  /** The job is not being asked about, or its last ask was refused for a reason
+   *  that is not the printer service (gone, or this site's own sign-in): its
+   *  age says nothing about the service. */
+  quiet = false
 ): string | null {
-  if (receivedAtMs === null) return null
+  if (receivedAtMs === null || quiet) return null
   const ageMs = Math.max(0, nowMs - receivedAtMs)
   if (!lastAskFailed && ageMs < NOT_ANSWERING_AFTER_MS) return null
   return `Printer service not answering. Last heard ${formatElapsed(ageMs / 1000)} ago.`
@@ -377,15 +402,14 @@ export function settlingNow(
 export function bedHeldCopy(facts: {
   /** One of this person's jobs said `settling` within {@link SETTLING_TRUST_MS}. */
   ownSettlingRecent: boolean
-  /** One of this person's jobs says `settling`, however long ago. */
-  ownSettling: boolean
   /** One of this person's live jobs is in its bed check. */
   ownBedCheck: boolean
   /** The printers read says a bed check is running on the chosen printer. */
   printerBedCheckActive: boolean
 }): string | null {
-  if (!facts.ownSettlingRecent && !facts.printerBedCheckActive) return null
-  if (facts.ownSettling) return 'The printer is finishing a bed check; ready in about a minute.'
+  if (facts.ownSettlingRecent)
+    return 'The printer is finishing a bed check; ready in about a minute.'
+  if (!facts.printerBedCheckActive) return null
   if (facts.ownBedCheck) return 'The printer is checking the bed for the job below.'
   return 'The printer is checking the bed for another print. Print opens when it finishes.'
 }
