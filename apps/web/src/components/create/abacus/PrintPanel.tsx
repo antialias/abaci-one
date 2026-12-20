@@ -1535,7 +1535,12 @@ export function PrintPanel(props: PrintPanelProps) {
             // drawn on the user's choice of printed feet, not on the printer's
             // answer: the card is there before the plan lands, and waits
             <TwoStageCard
-              state={twoStageCardState(twoStage)}
+              state={twoStageCardState(
+                twoStage,
+                // still on its way: no plan yet, one in flight, or the printer
+                // has not answered for the design as it stands
+                planPending || planNotAnswering || !servicePlan
+              )}
               atZMm={twoStage.ok ? twoStage.atZMm : params.feet_proud}
               on={twoStageOn}
               onToggle={() => setTwoStageWanted((v) => !v)}
@@ -1566,6 +1571,9 @@ export function PrintPanel(props: PrintPanelProps) {
                     layout={kitPlate.layout}
                     refusal={kitPlate.refusal}
                     pending={kitPlate.pending}
+                    bedMm={
+                      printerBed ? { wMm: printerBed.sizeMm.x, dMm: printerBed.sizeMm.y } : null
+                    }
                     filaments={kitPlate.filaments ?? undefined}
                   />
                 </div>

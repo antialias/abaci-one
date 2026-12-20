@@ -10,15 +10,16 @@
 //
 // Now it is ONE `StatusLine`, the same height in every state, in the same
 // place. The long words moved to a `NoticeLayer` behind a Details button at the
-// line's end; Try again sits beside it, at a fixed width so "Checking…" cannot
-// slide it. The link to Settings rides inside the layer, as its action.
+// line's end, where it is in every state; Try again sits on its inner side, at
+// a fixed width so "Checking…" cannot slide it. The link to Settings rides
+// inside the layer, as its action.
 //
 // `not-configured` is not drawn here: pairing a printer is a form
 // (PairPrinterPrompt), not a notice, and the user fills it in.
 
 import { useState } from 'react'
 import { NoticeItem, NoticeLayer } from '@/components/studio/NoticeLayer'
-import { StatusLine } from '@/components/studio/StatusLine'
+import { STATUS_LINE_CHIP, StatusLine } from '@/components/studio/StatusLine'
 import { button, STUDIO } from '@/components/studio/theme'
 import type { PrintUnavailableReason } from '@/lib/abacus/print/filament-wire'
 import type { AbacusPrintPanelState } from './abacus-print-panel-state'
@@ -40,15 +41,7 @@ export type PrintServiceLineState =
     }
   | { kind: 'roster-empty'; degrade: RosterEmptyKind }
 
-// small enough to sit inside the line's own height (the head line's chip)
-const LINE_CHIP = {
-  padding: '1px 10px',
-  lineHeight: '16px',
-  fontWeight: 500,
-  borderRadius: STUDIO.radius.notice,
-  background: 'transparent',
-  whiteSpace: 'nowrap',
-} as const
+const LINE_CHIP = STATUS_LINE_CHIP
 
 function rosterHeadline(degrade: RosterEmptyKind): string {
   return degrade === 'external-unprintable'
@@ -187,9 +180,11 @@ export function PrintServiceLine({
     </NoticeLayer>
   )
 
+  // Details is in every state, so it takes the line's end and never moves. Try
+  // again comes and goes with the reason, on its inner side, where its coming
+  // and going shifts no other control.
   const action = (
     <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-      {details}
       {retry && (
         <button
           type="button"
@@ -207,6 +202,7 @@ export function PrintServiceLine({
           {checking ? 'Checking…' : 'Try again'}
         </button>
       )}
+      {details}
     </span>
   )
 

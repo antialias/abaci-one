@@ -15,7 +15,7 @@
 // Presentational: PrintPanel works out the state, this draws it — so every
 // state can be mounted in a test without a paired printer.
 
-import type { ReactNode } from 'react'
+import { type ReactNode, useId } from 'react'
 import { HeldSlot } from '@/components/studio/HeldSlot'
 import { button, STUDIO, toggleRow } from '@/components/studio/theme'
 import { SLOW_FIRST_LAYER_PROCESS } from './abacus-print-panel-state'
@@ -58,6 +58,7 @@ export function SlowFirstLayerCard({
   onToggle: () => void
 }) {
   const disabled = state !== 'ready' || !styleReady
+  const noteId = useId()
   return (
     <div
       data-element="slow-first-layer-choice"
@@ -68,6 +69,7 @@ export function SlowFirstLayerCard({
       <span style={NOTE_COLUMN}>
         <strong style={STUDIO.type.strong}>Slow first layer</strong>
         <HeldSlot
+          id={noteId}
           active={state}
           dataElement="slow-first-layer-note"
           style={STUDIO.type.note}
@@ -87,6 +89,8 @@ export function SlowFirstLayerCard({
       <button
         type="button"
         data-action="toggle-slow-first-layer"
+        // the note says why the button waits, or what pressing it does
+        aria-describedby={noteId}
         aria-pressed={active}
         disabled={disabled}
         onClick={onToggle}
@@ -102,17 +106,18 @@ export function SlowFirstLayerCard({
 export type TwoStageCardState = 'ready' | 'waiting' | 'feet-slot-external' | 'feet-not-tpu'
 
 /** The card's state from the availability check. Called only while the user has
- *  chosen printed feet, so "feet not printed" there means the plan has not placed
- *  them yet — the printer's answer is still on its way. */
-export function twoStageCardState(availability: TwoStageAvailability): TwoStageCardState {
+ *  chosen printed feet. "Waiting" is said only while an answer really is on its
+ *  way (`asking`): once the printer has answered, feet it could not place — or a
+ *  printer with no AMS — are the same condition as feet that are not TPU, and
+ *  the card says what the offer needs instead of waiting for ever. */
+export function twoStageCardState(
+  availability: TwoStageAvailability,
+  asking = false
+): TwoStageCardState {
   if (availability.ok) return 'ready'
-  switch (availability.reason) {
-    case 'feet-slot-external':
-    case 'feet-not-tpu':
-      return availability.reason
-    default:
-      return 'waiting'
-  }
+  if (availability.reason === 'feet-slot-external') return 'feet-slot-external'
+  if (availability.reason === 'feet-not-tpu') return 'feet-not-tpu'
+  return asking ? 'waiting' : 'feet-not-tpu'
 }
 
 export function TwoStageCard({
@@ -128,6 +133,7 @@ export function TwoStageCard({
   onToggle: () => void
 }) {
   const disabled = state !== 'ready'
+  const noteId = useId()
   return (
     <div
       data-element="two-stage-choice"
@@ -138,6 +144,7 @@ export function TwoStageCard({
       <span style={NOTE_COLUMN}>
         <strong style={STUDIO.type.strong}>Two-stage feet</strong>
         <HeldSlot
+          id={noteId}
           active={state}
           dataElement="two-stage-note"
           style={STUDIO.type.note}
@@ -157,6 +164,7 @@ export function TwoStageCard({
       <button
         type="button"
         data-action="toggle-two-stage"
+        aria-describedby={noteId}
         aria-pressed={on}
         disabled={disabled}
         onClick={onToggle}

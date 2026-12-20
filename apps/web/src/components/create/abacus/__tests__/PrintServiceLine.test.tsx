@@ -5,7 +5,8 @@
  * own; each used to be a block of its own height with its buttons under text of
  * varying length. Pinned here: one fixed-height line in every state, nothing
  * new between the controls around it, the long words and the Settings link on a
- * layer behind Details, and Try again where it always was offered.
+ * layer behind Details at the line's end, and Try again on its inner side so
+ * its coming and going never slides Details.
  */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -116,7 +117,7 @@ describe('PrintServiceLine', () => {
     }
   })
 
-  it('offers Try again where it always was, at the line’s end', () => {
+  it('offers Try again for the reasons a retry can fix', () => {
     const offered = (state: PrintServiceLineState) => {
       const { unmount } = render(<Section state={state} />)
       const has = line().querySelector('[data-action="retry-print-service"]') !== null
@@ -130,6 +131,18 @@ describe('PrintServiceLine', () => {
     expect(offered({ kind: 'unavailable', reason: 'no-printer' })).toBe(false)
     expect(offered({ kind: 'unavailable', reason: 'refused' })).toBe(false)
     expect(offered({ kind: 'roster-empty', degrade: 'ams-empty' })).toBe(true)
+  })
+
+  it('keeps Details last on the line, so Try again coming or going cannot slide it', () => {
+    // the printer swaps these reasons by itself: unreachable (Try again) can
+    // become unauthorized (no Try again) on one recheck
+    for (const [state] of STATES) {
+      if (state.kind === 'loading') continue
+      const { unmount } = render(<Section state={state} />)
+      const buttons = [...line().querySelectorAll('button')]
+      expect(buttons.at(-1)?.getAttribute('data-action')).toBe('print-service-details')
+      unmount()
+    }
   })
 
   it('reads Checking… while the roster is re-read, at one width', () => {

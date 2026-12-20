@@ -144,6 +144,24 @@ describe('KitPlatePreview', () => {
     }
   })
 
+  it('takes the printer’s bed shape before any plate is packed', () => {
+    // the bed is known as soon as the printer is: the first answer must not
+    // resize the frame (a 350 × 320 bed is not square)
+    const frame = (c: HTMLElement) =>
+      c.querySelector('[data-element="kit-plate-frame"]') as HTMLElement
+    const { container, rerender } = render(
+      <KitPlatePreview layout={null} pending bedMm={{ wMm: 350, dMm: 320 }} />
+    )
+    expect(frame(container).style.aspectRatio).toBe('350 / 320')
+    rerender(
+      <KitPlatePreview
+        layout={layout({ bed: { wMm: 350, dMm: 320 } })}
+        bedMm={{ wMm: 350, dMm: 320 }}
+      />
+    )
+    expect(frame(container).style.aspectRatio).toBe('350 / 320')
+  })
+
   it('draws a refusal inside the frame, scrolling there rather than growing', () => {
     const { container } = render(
       <KitPlatePreview

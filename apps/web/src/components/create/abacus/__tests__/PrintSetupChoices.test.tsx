@@ -95,8 +95,13 @@ describe('TwoStageCard', () => {
   const spool = { id: '1', name: 'TPU', material: 'TPU' } as unknown as FilamentSpool
 
   it('reads its state from the availability check', () => {
-    expect(twoStageCardState({ ok: false, reason: 'feet-not-printed' })).toBe('waiting')
-    expect(twoStageCardState({ ok: false, reason: 'no-roster' })).toBe('waiting')
+    // an answer is on its way: the card waits
+    expect(twoStageCardState({ ok: false, reason: 'feet-not-printed' }, true)).toBe('waiting')
+    expect(twoStageCardState({ ok: false, reason: 'no-roster' }, true)).toBe('waiting')
+    // the printer HAS answered and the feet have no spool (or there is no AMS):
+    // "waiting" would be untrue for as long as that lasts
+    expect(twoStageCardState({ ok: false, reason: 'feet-not-printed' }, false)).toBe('feet-not-tpu')
+    expect(twoStageCardState({ ok: false, reason: 'no-roster' }, false)).toBe('feet-not-tpu')
     expect(twoStageCardState({ ok: false, reason: 'feet-slot-external' })).toBe(
       'feet-slot-external'
     )
@@ -104,6 +109,21 @@ describe('TwoStageCard', () => {
     expect(twoStageCardState({ ok: true, feetSlot: spool, feedFamily: 'TPU', atZMm: 2.4 })).toBe(
       'ready'
     )
+  })
+
+  it('points its waiting button at the note that says why', () => {
+    const { container } = render(
+      <TwoStageCard state="feet-not-tpu" atZMm={2.4} on={false} onToggle={() => {}} />
+    )
+    const button = container.querySelector('[data-action="toggle-two-stage"]') as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    const note = document.getElementById(button.getAttribute('aria-describedby') ?? '')
+    expect(note?.getAttribute('data-element')).toBe('two-stage-note')
+    // only the shown sentence is in the accessibility tree
+    const heard = [...(note?.children ?? [])].filter((el) => !el.hasAttribute('aria-hidden'))
+    expect(heard.map((el) => el.textContent)).toEqual([
+      'Offered when the feet print in TPU from the AMS',
+    ])
   })
 
   it('is drawn in every state, and a change of state mounts nothing new', () => {

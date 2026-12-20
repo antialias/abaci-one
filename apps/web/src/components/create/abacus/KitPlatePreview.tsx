@@ -40,6 +40,9 @@ export interface KitPlatePreviewProps {
    *  the bed: a refusal is not an empty bed, and drawing one as the other is how
    *  a user ends up waiting for a print that was never going to happen. */
   refusal?: { headline: string; remediation: string; modules: readonly string[] } | null
+  /** The printer's bed, which is known before any plate is packed: the frame
+   *  takes its shape from the start, so the first answer does not resize it. */
+  bedMm?: { wMm: number; dMm: number } | null
   /** The layout is being (re)computed — the export it needs takes a moment. */
   pending?: boolean
   /** Printer name for the caption. Falls back to the bed's size. */
@@ -122,6 +125,7 @@ export function KitPlatePreview({
   layout,
   refusal = null,
   pending = false,
+  bedMm = null,
   printerName,
   filaments,
 }: KitPlatePreviewProps) {
@@ -130,15 +134,16 @@ export function KitPlatePreview({
   // ONE FRAME THAT NEVER CHANGES SIZE. The packer answers on its own — a plate,
   // a refusal, or nothing yet — and each answer used to be a different height,
   // so the card under it jumped every time the design changed. The frame is the
-  // bed's shape: square until a layout has been seen, then the last layout's
-  // bed, remembered, so a refusal or a re-pack is drawn in the same box.
+  // bed's shape: the printer's own bed from the start (it is known before any
+  // plate is packed), then the last layout's bed, remembered, so a refusal or a
+  // re-pack is drawn in the same box. Square only when nobody has said.
   const [seenBed, setSeenBed] = useState<{ wMm: number; dMm: number } | null>(null)
   const bedW = layout?.bed.wMm
   const bedD = layout?.bed.dMm
   useEffect(() => {
     if (bedW !== undefined && bedD !== undefined) setSeenBed({ wMm: bedW, dMm: bedD })
   }, [bedW, bedD])
-  const aspect = layout ? layout.bed : seenBed
+  const aspect = layout?.bed ?? seenBed ?? bedMm
   const state = refusal ? 'refused' : layout ? 'packed' : pending ? 'pending' : 'idle'
 
   const caption =

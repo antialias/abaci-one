@@ -129,6 +129,17 @@ export function StatusIcon({ kind, style }: { kind: StatusIconKind; style?: CSSP
   }
 }
 
+/** A chip button small enough to sit inside the line's own height — spread it
+ *  over `button('chip')` for the line's `action` (Details, Why?, Try again). */
+export const STATUS_LINE_CHIP = {
+  padding: '1px 10px',
+  lineHeight: '16px',
+  fontWeight: 500,
+  borderRadius: STUDIO.radius.notice,
+  background: 'transparent',
+  whiteSpace: 'nowrap',
+} as const
+
 export interface StatusLineProps {
   tone: StatusTone
   /** the one line; cut with an ellipsis when the rail is narrower than it */
@@ -148,6 +159,10 @@ export interface StatusLineProps {
   ink?: string
   /** bold, for the dock's "N things before you can print" */
   strong?: boolean
+  /** announce a change of words to a screen reader (politely). Off for a line
+   *  whose words follow a control the user is moving — a number that changes on
+   *  every step of a drag would talk over the slider's own value. */
+  live?: boolean
   dataElement?: string
   dataAttrs?: Record<`data-${string}`, string | undefined>
 }
@@ -160,6 +175,7 @@ export function StatusLine({
   icon,
   ink,
   strong = false,
+  live = true,
   dataElement = 'studio-status-line',
   dataAttrs,
 }: StatusLineProps) {
@@ -171,7 +187,7 @@ export function StatusLine({
       data-tone={tone}
       // polite: the line changes on its own (a 30 s recheck, a plan landing) and
       // must never interrupt
-      role="status"
+      role={live ? 'status' : undefined}
       style={{
         display: 'flex',
         alignItems: 'center',

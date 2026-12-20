@@ -159,37 +159,39 @@ describe('commitmentSummary', () => {
     expect(summary({}, paired()).pieces.value).toMatch(/on a 256 × 256 mm bed$/)
   })
   it('describes the modular kit-none fallback with file count', () => {
-    expect(summary({ seam_mode: 'modular' }, paired({ kit: 'none' })).pieces).toEqual({
+    expect(summary({ seam_mode: 'modular' }, paired({ kit: 'none' })).pieces).toMatchObject({
       value: '13 modules · 3 files',
-      held: ['The plate preview below says which modules spill.'],
     })
+    // no printer, no packer: nothing to hold room for
+    expect(summary({ seam_mode: 'modular' }).pieces).toEqual({ value: '13 modules · 3 files' })
   })
   it('describes a modular kit that fits one plate', () => {
-    expect(summary({ seam_mode: 'modular' }, paired({ kit: 'fits' })).pieces).toEqual({
+    expect(summary({ seam_mode: 'modular' }, paired({ kit: 'fits' })).pieces).toMatchObject({
       value: '13 modules on one plate',
-      held: ['The plate preview below says which modules spill.'],
     })
+    expect(summary({ seam_mode: 'modular' }, paired({ kit: 'fits' })).pieces.note).toBeUndefined()
   })
   it('describes a modular kit while plate fitting is pending', () => {
-    expect(summary({ seam_mode: 'modular' }, paired({ kit: 'pending' })).pieces).toEqual({
+    expect(summary({ seam_mode: 'modular' }, paired({ kit: 'pending' })).pieces).toMatchObject({
       value: '13 modules · fitting the plate…',
-      held: ['The plate preview below says which modules spill.'],
     })
+    expect(
+      summary({ seam_mode: 'modular' }, paired({ kit: 'pending' })).pieces.note
+    ).toBeUndefined()
   })
   it('describes a modular kit that spills with its preview note', () => {
-    expect(summary({ seam_mode: 'modular' }, paired({ kit: 'spills' })).pieces).toEqual({
+    expect(summary({ seam_mode: 'modular' }, paired({ kit: 'spills' })).pieces).toMatchObject({
       value: '13 modules · more than one plate',
       note: 'The plate preview below says which modules spill.',
-      held: ['The plate preview below says which modules spill.'],
     })
   })
   it('describes paired filaments that print true', () => {
-    expect(summary({}, paired(), wirePlan(0, 10)).filaments).toEqual({
+    expect(summary({}, paired(), wirePlan(0, 10)).filaments).toMatchObject({
       value: '2 filaments loaded · prints true',
     })
   })
   it('describes two paired color shifts', () => {
-    expect(summary({}, paired(), wirePlan(20, 30)).filaments).toEqual({
+    expect(summary({}, paired(), wirePlan(20, 30)).filaments).toMatchObject({
       value: '2 filaments loaded · 2 colors shift',
     })
   })
@@ -255,27 +257,80 @@ describe('commitmentSummary', () => {
     )
     expect(summary({}, feetOnly).jobs.value).toMatch(/^two jobs · only the feet/)
   })
-  it('holds room only for the notes the printer turns on by itself', () => {
-    // printer-driven: the packer’s answer, and
-    // two-stage once asked for (it also needs the printer's feet tray)
-    expect(summary({ seam_mode: 'modular' }, paired({ kit: 'pending' })).pieces.held).toEqual([
-      'The plate preview below says which modules spill.',
-    ])
-    // the printer's hardware, not an answer that changes on its own: not held
-    expect(summary({}, paired()).filaments.held).toBeUndefined()
-    const asked = paired({ twoStage: { on: false, feetSpool: null, wanted: true } })
-    expect(summary({}, asked).supports.held).toEqual([
-      'Its floor is a sparse comb against the plate, so it peels off instead of bonding.',
-      'Experimental: nothing but the feet is TPU on the plate — the supports pop off and the feet peel.',
-    ])
-    // user-driven, or nothing to answer for: nothing held
-    expect(summary({}, paired()).supports.held).toBeUndefined()
-    expect(summary({}, paired()).pieces.held).toBeUndefined()
-    expect(summary().filaments.held).toBeUndefined()
-    expect(summary().supports.held).toBeUndefined()
+  it('holds room for every face the printer can swap in by itself', () => {
+    const faces = (line: { value: string; note?: string; heldAs?: readonly unknown[] }) => [
+      { value: line.value, ...(line.note ? { note: line.note } : {}) },
+      ...(line.heldAs ?? []),
+    ]
+    // the packer's answer: pending, fits and spills (with its note), whichever shows
+    for (const kit of ['none', 'pending', 'fits', 'spills'] as const) {
+      const all = faces(summary({ seam_mode: 'modular' }, paired({ kit })).pieces)
+      expect(all).toContainEqual({ value: '13 modules · fitting the plate…' })
+      expect(all).toContainEqual({ value: '13 modules on one plate' })
+      expect(all).toContainEqual({
+        value: '13 modules · more than one plate',
+        note: 'The plate preview below says which modules spill.',
+      })
+    }
+    // the printer's plan: prints true and colors shift
+    for (const plan of [wirePlan(0, 10), wirePlan(20, 30)]) {
+      const all = faces(summary({}, paired(), plan).filaments).map((f: any) => f.value)
+      expect(all).toContain('2 filaments loaded · prints true')
+      expect(all).toContain('2 filaments loaded · 2 colors shift')
+    }
+  })
+  it('keeps the two-stage rows the same height when the printer turns two-stage off by itself', () => {
+    // the user asked for two-stage; a spool swap or a recheck flips whether it is ON
+    const on = paired({ twoStage: { on: true, feetSpool: 'TPU', wanted: true } })
+    const off = paired({ twoStage: { on: false, feetSpool: null, wanted: true } })
+    const values = (line: { value: string; heldAs?: readonly { value: string }[] }) =>
+      [line.value, ...(line.heldAs ?? []).map((f) => f.value)].sort()
+    for (const key of ['jobs', 'time'] as const) {
+      // what shows differs…
+      expect(summary({}, on)[key].value).not.toBe(summary({}, off)[key].value)
+      // …but both hold the same set of faces, so the row is the same height
+      expect(values(summary({}, on)[key])).toEqual(values(summary({}, off)[key]))
+    }
+    expect(summary({}, off).jobs.value).toBe('one job')
+    expect(values(summary({}, off).jobs)).toContain(
+      'two jobs · feet first from the external spool, then the body after a spool swap'
+    )
+    expect(values(summary({}, off).jobs)).toContain(
+      'two jobs · only the feet from the external spool, then supports and the body after a spool swap'
+    )
+    expect(values(summary({}, off).time).some((v) => /Two jobs, with a spool swap/.test(v))).toBe(
+      true
+    )
+    // supports: its two-stage sentences and their notes are held too
+    const notes = (summary({}, off).supports.heldAs ?? []).map((f) => f.note)
+    expect(notes).toContain(
+      'Its floor is a sparse comb against the plate, so it peels off instead of bonding.'
+    )
+    expect(notes).toContain(
+      'Experimental: nothing but the feet is TPU on the plate — the supports pop off and the feet peel.'
+    )
+    expect(summary({}, off).supports.value).toBe('on · interface in Support PLA')
+  })
+  it('holds nothing for rows only the user changes', () => {
+    // two-stage never asked for: the printer cannot turn it on
+    expect(summary({}, paired()).supports.heldAs).toBeUndefined()
+    expect(summary({}, paired()).jobs.heldAs).toBeUndefined()
+    expect(summary({}, paired()).time.heldAs).toBeUndefined()
+    // one piece: no packer to answer
+    expect(summary({}, paired()).pieces.heldAs).toBeUndefined()
+    // the printer's hardware, known before the card draws
+    expect(summary({}, paired({ monochromeExternal: true })).filaments.heldAs).toBeUndefined()
+    // no printer at all
+    for (const key of ['pieces', 'filaments', 'supports', 'jobs', 'time'] as const)
+      expect(summary({ seam_mode: 'modular' })[key].heldAs).toBeUndefined()
     expect(
-      summary({ color_scheme: 'monochrome', infill_linked: false }).infill.held
+      summary({ color_scheme: 'monochrome', infill_linked: false }).infill.heldAs
     ).toBeUndefined()
+    // supports switched off or blocked: two-stage changes nothing they say
+    const asked = { twoStage: { on: false, feetSpool: null, wanted: true } }
+    expect(
+      summary({}, paired({ ...asked, supports: { enabled: false, interface: null } })).supports
+    ).toEqual({ value: 'off' })
   })
   it('describes feet variants', () => {
     expect(summary().feet.value).toBe('printed TPU feet · always solid')

@@ -35,7 +35,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Disclosure } from '@/components/studio/Disclosure'
 import { NoticeItem, NoticeLayer } from '@/components/studio/NoticeLayer'
 import { RailHead } from '@/components/studio/RailSlots'
-import { STATUS_LINE_HEIGHT, StatusLine } from '@/components/studio/StatusLine'
+import { StatusLine } from '@/components/studio/StatusLine'
 import { StudioSection } from '@/components/studio/StudioSection'
 import { StudioSelect } from '@/components/studio/StudioSelect'
 import { StudioSlider } from '@/components/studio/StudioSlider'
@@ -46,6 +46,7 @@ import { commitmentSummary } from './abacus-commitment'
 import { isModular } from './abacus-model'
 import { PRINTER_PROFILES } from './abacus-solver'
 import { downloadBlob } from './download-blob'
+import { ExportErrorSlot } from './ExportErrorSlot'
 import { FilamentPlanPanel } from './FilamentPlanPanel'
 import { InfillControls } from './InfillControls'
 import {
@@ -185,20 +186,7 @@ function ExportFiles({ primary, ...busyProps }: { primary: boolean } & SeamBusyP
       )}
       {/* The line under the buttons is always there, so a failed export can say
           so without pushing the print section down. */}
-      {exportError != null ? (
-        <StatusLine
-          tone="danger"
-          dataElement="abacus-studio-export-error"
-          title={`Export failed: ${exportError}`}
-        >
-          Export failed: {exportError}
-        </StatusLine>
-      ) : (
-        <div
-          data-element="abacus-studio-export-error-slot"
-          style={{ height: STATUS_LINE_HEIGHT }}
-        />
-      )}
+      <ExportErrorSlot error={exportError} dataElement="abacus-studio-export-error" />
     </StudioSection>
   )
 }

@@ -22,6 +22,9 @@ export interface HeldSlotProps<K extends string> {
   active: K
   /** every state the slot can be in — each holds its room whether shown or not */
   states: Record<K, ReactNode>
+  /** for `aria-describedby`: a control that waits can point at the slot saying
+   *  why — only the shown state is in the accessibility tree */
+  id?: string
   dataElement?: string
   style?: CSSProperties
 }
@@ -29,11 +32,13 @@ export interface HeldSlotProps<K extends string> {
 export function HeldSlot<K extends string>({
   active,
   states,
+  id,
   dataElement = 'studio-held-slot',
   style,
 }: HeldSlotProps<K>) {
   return (
     <div
+      id={id}
       data-component="studio-held-slot"
       data-element={dataElement}
       data-state={active}

@@ -228,12 +228,49 @@ describe('ModularFitPanel + ModuleKitExport (print rail)', () => {
     const { container } = render(<ModularFitPanel />)
     const ok = container.querySelector('[data-element="modular-seam-verdict-ok"]')
     // 45/64 % at stock constants — the flexure-gate number, shown as provenance
-    expect(ok?.textContent).toBe('Fit OK · strain 0.70% of 1.0%')
-    // the full sentence is one hover away
-    expect(ok?.querySelector('[data-element="status-line-text"]')?.getAttribute('title')).toMatch(
-      /snap-clip strain 0\.70% \(wood-PLA gate 1\.0%\)/
-    )
+    const words = ok?.querySelector('[data-element="status-line-text"]')
+    expect(words?.textContent).toBe('Fit OK · strain 0.70% of 1.0%')
+    // the full sentence is one hover away…
+    expect(words?.getAttribute('title')).toMatch(/snap-clip strain 0\.70% \(wood-PLA gate 1\.0%\)/)
     expect(container.querySelector('[data-element="modular-seam-verdict-bad"]')).toBeNull()
+  })
+
+  it('…and one tap away: the whole OK sentence opens behind Details', () => {
+    // a hover title alone leaves touch and keyboard with no way to read it
+    studio({ seam_mode: 'modular' })
+    const { container } = render(<ModularFitPanel />)
+    expect(screen.queryByText(/wood-PLA gate/)).toBeNull()
+    fireEvent.click(screen.getByText('Details'))
+    const layer = document.querySelector('[data-element="modular-seam-verdict-reasons"]')
+    expect(layer?.textContent).toMatch(/snap-clip strain 0\.70% \(wood-PLA gate 1\.0%\)/)
+    expect(container.querySelector('[data-element="modular-fit-panel"]')?.contains(layer)).toBe(
+      false
+    )
+  })
+
+  it('the verdict button is one button at one width in both states', () => {
+    studio({ seam_mode: 'modular' })
+    const { container, rerender } = render(<ModularFitPanel />)
+    const chip = () =>
+      container.querySelector('[data-action="toggle-seam-verdict"]') as HTMLButtonElement
+    const okWidth = chip().style.minWidth
+    expect(okWidth).not.toBe('')
+    expect(chip().textContent).toBe('Details')
+    studio({ scale_factor: 0.6, seam_mode: 'modular' })
+    rerender(<ModularFitPanel />)
+    expect(chip().textContent).toBe('Why?')
+    expect(chip().style.minWidth).toBe(okWidth)
+  })
+
+  it('does not announce the strain on every step of the drag, but does announce a failure', () => {
+    studio({ seam_mode: 'modular' })
+    const { container, rerender } = render(<ModularFitPanel />)
+    const ok = container.querySelector('[data-element="modular-seam-verdict-ok"]')
+    expect(ok?.getAttribute('role')).toBeNull()
+    studio({ scale_factor: 0.6, seam_mode: 'modular' })
+    rerender(<ModularFitPanel />)
+    const bad = container.querySelector('[data-element="modular-seam-verdict-bad"]')
+    expect(bad?.getAttribute('role')).toBe('status')
   })
 
   it('the verdict is one line above the slider in both states, its reasons on a layer', () => {
@@ -276,6 +313,19 @@ describe('ModularFitPanel + ModuleKitExport (print rail)', () => {
     await screen.findByText(/Export failed: no triangles/)
     expect(panel.children.length).toBe(before)
     expect(container.querySelector('[data-element="modular-seam-coupon-error"]')).not.toBeNull()
+  })
+
+  it('a long export error can be read whole behind Details, not only on hover', async () => {
+    const long = `the seam_coupon render has no triangles ${'and more '.repeat(20)}`.trim()
+    requestExportPass.mockRejectedValue(new Error(long))
+    const { container } = render(<ModularFitPanel />)
+    fireEvent.click(screen.getByText('⬇ Seam coupon (STL)'))
+    await screen.findByText(/Export failed: the seam_coupon/)
+    const line = container.querySelector('[data-element="modular-seam-coupon-error"]') as Element
+    fireEvent.click(line.querySelector('[data-action="export-error-details"]') as Element)
+    const layer = document.querySelector('[data-element="modular-seam-coupon-error-details"]')
+    expect(layer?.textContent).toContain(long)
+    expect(container.contains(layer)).toBe(false)
   })
 
   it('a failing seamFit blocks both downloads and names the knobs', () => {
@@ -335,8 +385,9 @@ describe('ModularFitPanel + ModuleKitExport (print rail)', () => {
     // one flexure in this topology — the detent's male tongue — so the ok line
     // carries its strain alongside the self-holding taper
     const ok = container.querySelector('[data-element="modular-seam-verdict-ok"]')
-    expect(ok?.textContent).toBe('Fit OK · strain 0.69% of 1.0%')
-    const full = ok?.querySelector('[data-element="status-line-text"]')?.getAttribute('title')
+    const words = ok?.querySelector('[data-element="status-line-text"]')
+    expect(words?.textContent).toBe('Fit OK · strain 0.69% of 1.0%')
+    const full = words?.getAttribute('title')
     expect(full).toContain('self-holding')
     expect(full).toMatch(/detent strain 0\.69%/)
   })
