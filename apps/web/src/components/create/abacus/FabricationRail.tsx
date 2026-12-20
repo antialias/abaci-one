@@ -58,6 +58,9 @@ import { PrintCommitmentCard } from './PrintCommitmentCard'
 import { PrintPanel } from './PrintPanel'
 import { printerStatus } from './printer-status'
 
+/** a button in the FILES row: an equal share of it, however long its label */
+const EXPORT_ROW_BUTTON = { flex: '1 1 0', minWidth: 0 } as const
+
 /**
  * ExportFiles — the "Files" section: what you can carry to a slicer yourself.
  * `primary` is true only when nothing else in the rail is the primary action
@@ -146,7 +149,8 @@ function ExportFiles({ primary, ...busyProps }: { primary: boolean } & SeamBusyP
           </div>
         </>
       ) : (
-        <>
+        // the FILES row: the two files side by side, equal widths
+        <div data-element="abacus-studio-export-row" style={{ display: 'flex', gap: 8 }}>
           <button
             type="button"
             data-action="export-3mf"
@@ -159,11 +163,12 @@ function ExportFiles({ primary, ...busyProps }: { primary: boolean } & SeamBusyP
                   ? 'Download a print-ready multi-material 3MF'
                   : 'Preparing the 3D exporter…'
             }
-            style={
-              primary
+            style={{
+              ...(primary
                 ? button('primary', { disabled: !canExport })
-                : button('secondary', { disabled: !canExport })
-            }
+                : button('secondary', { disabled: !canExport })),
+              ...EXPORT_ROW_BUTTON,
+            }}
           >
             ⬇ 3MF
           </button>
@@ -172,11 +177,11 @@ function ExportFiles({ primary, ...busyProps }: { primary: boolean } & SeamBusyP
             data-action="export-stl"
             onClick={onExportPlainStl}
             disabled={!canExport}
-            style={button('secondary', { disabled: !canExport })}
+            style={{ ...button('secondary', { disabled: !canExport }), ...EXPORT_ROW_BUTTON }}
           >
             ⬇ plain STL
           </button>
-        </>
+        </div>
       )}
       {/* The line under the buttons is always there, so a failed export can say
           so without pushing the print section down. */}

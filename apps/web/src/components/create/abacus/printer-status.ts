@@ -66,20 +66,24 @@ export interface PrinterStatusInput {
   now?: number
 }
 
+/** One line for a reason the service has no answer — the head's line and the
+ *  print section's line say it the same way. */
+export function unavailableStatus(unavailable: PrintUnavailableReason): PrinterStatus {
+  return {
+    tone:
+      unavailable === 'not-configured' ? 'quiet' : unavailable === 'refused' ? 'danger' : 'warn',
+    text: UNAVAILABLE_LINE[unavailable],
+    title: UNAVAILABLE_COPY[unavailable],
+    // a refusal is an answer: the same design gets it again. Missing
+    // credentials and a missing printer are fixed elsewhere, not by asking.
+    retry: unavailable === 'unreachable' || unavailable === 'error',
+  }
+}
+
 /** The head's status line: what the printer is doing right now. */
 export function printerStatus(input: PrinterStatusInput): PrinterStatus {
   const { unavailable, rosterReadAt, now } = input
-  if (unavailable !== null) {
-    return {
-      tone:
-        unavailable === 'not-configured' ? 'quiet' : unavailable === 'refused' ? 'danger' : 'warn',
-      text: UNAVAILABLE_LINE[unavailable],
-      title: UNAVAILABLE_COPY[unavailable],
-      // a refusal is an answer: the same design gets it again. Missing
-      // credentials and a missing printer are fixed elsewhere, not by asking.
-      retry: unavailable === 'unreachable' || unavailable === 'error',
-    }
-  }
+  if (unavailable !== null) return unavailableStatus(unavailable)
   if (input.notAnswering) {
     // One wording for both ways of standing on an earlier answer: the filament
     // list itself is held, or the list is current and only the mapping is. What

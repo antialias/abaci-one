@@ -161,38 +161,45 @@ describe('commitmentSummary', () => {
   it('describes the modular kit-none fallback with file count', () => {
     expect(summary({ seam_mode: 'modular' }, paired({ kit: 'none' })).pieces).toEqual({
       value: '13 modules · 3 files',
+      held: ['The plate preview below says which modules spill.'],
     })
   })
   it('describes a modular kit that fits one plate', () => {
     expect(summary({ seam_mode: 'modular' }, paired({ kit: 'fits' })).pieces).toEqual({
       value: '13 modules on one plate',
+      held: ['The plate preview below says which modules spill.'],
     })
   })
   it('describes a modular kit while plate fitting is pending', () => {
     expect(summary({ seam_mode: 'modular' }, paired({ kit: 'pending' })).pieces).toEqual({
       value: '13 modules · fitting the plate…',
+      held: ['The plate preview below says which modules spill.'],
     })
   })
   it('describes a modular kit that spills with its preview note', () => {
     expect(summary({ seam_mode: 'modular' }, paired({ kit: 'spills' })).pieces).toEqual({
       value: '13 modules · more than one plate',
       note: 'The plate preview below says which modules spill.',
+      held: ['The plate preview below says which modules spill.'],
     })
   })
   it('describes paired filaments that print true', () => {
     expect(summary({}, paired(), wirePlan(0, 10)).filaments).toEqual({
       value: '2 filaments loaded · prints true',
+      held: ['Your multi-color design collapses to one filament.'],
     })
   })
   it('describes two paired color shifts', () => {
     expect(summary({}, paired(), wirePlan(20, 30)).filaments).toEqual({
       value: '2 filaments loaded · 2 colors shift',
+      held: ['Your multi-color design collapses to one filament.'],
     })
   })
   it('describes a paired external monochrome spool', () => {
     expect(summary({}, paired({ monochromeExternal: true })).filaments).toEqual({
       value: 'No AMS · one color: Black',
       note: 'Your multi-color design collapses to one filament.',
+      held: ['Your multi-color design collapses to one filament.'],
     })
   })
   it('describes unpaired slicer filaments', () => {
@@ -250,6 +257,27 @@ describe('commitmentSummary', () => {
       'on · PLA from the frame spool, printed in the body stage around the standing feet, interface in Support PLA'
     )
     expect(summary({}, feetOnly).jobs.value).toMatch(/^two jobs · only the feet/)
+  })
+  it('holds room only for the notes the printer turns on by itself', () => {
+    // printer-driven: the packer's answer, the roster's one external spool, and
+    // two-stage once asked for (it also needs the printer's feet tray)
+    expect(summary({ seam_mode: 'modular' }, paired({ kit: 'pending' })).pieces.held).toEqual([
+      'The plate preview below says which modules spill.',
+    ])
+    expect(summary({}, paired()).filaments.held).toHaveLength(1)
+    const asked = paired({ twoStage: { on: false, feetSpool: null, wanted: true } })
+    expect(summary({}, asked).supports.held).toEqual([
+      'Its floor is a sparse comb against the plate, so it peels off instead of bonding.',
+      'Experimental: nothing but the feet is TPU on the plate — the supports pop off and the feet peel.',
+    ])
+    // user-driven, or nothing to answer for: nothing held
+    expect(summary({}, paired()).supports.held).toBeUndefined()
+    expect(summary({}, paired()).pieces.held).toBeUndefined()
+    expect(summary().filaments.held).toBeUndefined()
+    expect(summary().supports.held).toBeUndefined()
+    expect(
+      summary({ color_scheme: 'monochrome', infill_linked: false }).infill.held
+    ).toBeUndefined()
   })
   it('describes feet variants', () => {
     expect(summary().feet.value).toBe('printed TPU feet · always solid')

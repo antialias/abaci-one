@@ -113,6 +113,52 @@ describe('KitPlatePreview', () => {
     expect(container.querySelector('svg')).toBeNull()
   })
 
+  it('keeps one frame and one caption line through every state the packer can answer', () => {
+    const refusal = {
+      headline: 'this kit needs 2 build plates',
+      remediation: 'Print fewer columns.',
+      modules: ['mid 11 of 11'],
+    }
+    const wide = layout({ bed: { wMm: 300, dMm: 200 } })
+    const frame = (c: HTMLElement) =>
+      c.querySelector('[data-element="kit-plate-frame"]') as HTMLElement
+    const caption = (c: HTMLElement) =>
+      c.querySelector('[data-element="kit-plate-caption"]') as HTMLElement
+    // square until a layout has been seen
+    const { container, rerender } = render(<KitPlatePreview layout={null} pending />)
+    expect(frame(container).style.aspectRatio).toBe('1 / 1')
+    expect(caption(container).textContent).toBe('')
+    rerender(<KitPlatePreview layout={wide} />)
+    const packedFrame = frame(container)
+    const packedCaption = caption(container)
+    expect(packedFrame.style.aspectRatio).toBe('300 / 200')
+    expect(packedCaption.style.whiteSpace).toBe('nowrap')
+    expect(packedCaption.style.textOverflow).toBe('ellipsis')
+    // then the last bed's shape, remembered — refused, re-packing, idle
+    for (const props of [{ refusal }, { pending: true }, {}]) {
+      rerender(<KitPlatePreview layout={null} {...props} />)
+      expect(frame(container)).toBe(packedFrame)
+      expect(caption(container)).toBe(packedCaption)
+      expect(packedFrame.style.aspectRatio).toBe('300 / 200')
+      expect(packedCaption.textContent).toBe('')
+    }
+  })
+
+  it('draws a refusal inside the frame, scrolling there rather than growing', () => {
+    const { container } = render(
+      <KitPlatePreview
+        layout={null}
+        refusal={{ headline: 'too many', remediation: 'Fewer columns.', modules: [] }}
+      />
+    )
+    const inside = container.querySelector(
+      '[data-element="kit-plate-frame"] [data-element="kit-plate-refusal"]'
+    ) as HTMLElement
+    expect(inside).not.toBeNull()
+    expect(inside.style.overflow).toBe('auto')
+    expect(inside.style.position).toBe('absolute')
+  })
+
   it('names each module in its title, since colour deliberately carries no identity', () => {
     const { container } = render(
       <KitPlatePreview

@@ -43,6 +43,12 @@ export const COMMITMENT_LABELS: Record<CommitmentKey, string> = {
 export interface CommitmentLine {
   value: string
   note?: string
+  /** Notes this row can come to show WITHOUT the user doing anything — the
+   *  printer's answer turns them on or off (a re-pack, a spool swap). The card
+   *  keeps room for the tallest of them whether one shows or not, so the rows
+   *  under it never move on their own. Notes that follow only the user's own
+   *  choices are not listed: a click may move what it changes. */
+  held?: readonly string[]
 }
 export type CommitmentSummary = Record<CommitmentKey, CommitmentLine>
 export interface FilamentPlanFacts {
@@ -93,7 +99,14 @@ export type CommitmentPrinter =
       feetGate: FeetSupportGate
       /** `feetOnly`: the experimental variant (Gitea #45) — Stage A prints only
        *  the feet, Stage B prints PLA supports around them. */
-      twoStage: { on: boolean; feetSpool: string | null; feetOnly?: boolean }
+      twoStage: {
+        on: boolean
+        feetSpool: string | null
+        feetOnly?: boolean
+        /** the user turned two-stage on — `on` also needs the printer's feet
+         *  tray, which can change under them */
+        wanted?: boolean
+      }
       kit: 'none' | 'pending' | 'fits' | 'spills'
     }
 export interface CommitmentInput {
@@ -111,6 +124,16 @@ export const TIME_BAND: Record<InfillLevel, string> = {
   solid: 'Long print — a solid frame roughly doubles the baseline.',
 }
 void INFILL_OPTIONS
+
+const SPILLS_NOTE = 'The plate preview below says which modules spill.'
+const MONOCHROME_NOTE = 'Your multi-color design collapses to one filament.'
+const FEET_ONLY_SUPPORTS_NOTE =
+  'Experimental: nothing but the feet is TPU on the plate — the supports pop off and the feet peel.'
+// the floor's plate contact is a sparse comb (two-stage-print.ts), which is why
+// it comes off the plate at all — worth one line here since the paragraph that
+// used to say so is gone
+const TWO_STAGE_SUPPORTS_NOTE =
+  'Its floor is a sparse comb against the plate, so it peels off instead of bonding.'
 
 export function commitmentSummary({
   params,
@@ -136,8 +159,10 @@ export function commitmentSummary({
       pieces = `${plural(modules, 'module')} · more than one plate`
   }
   const piecesLine: CommitmentLine = { value: pieces }
+  // the packer's answer: held whenever there is a kit plate to answer for
+  if (printer.kind === 'paired' && modular) piecesLine.held = [SPILLS_NOTE]
   if (printer.kind === 'paired' && modular && printer.kit === 'spills')
-    piecesLine.note = 'The plate preview below says which modules spill.'
+    piecesLine.note = SPILLS_NOTE
 
   let filaments: CommitmentLine
   if (printer.kind === 'unpaired')
@@ -148,12 +173,15 @@ export function commitmentSummary({
   else if (printer.monochromeExternal)
     filaments = {
       value: `No AMS · one color: ${catalog.spools[0]?.name ?? 'the loaded spool'}`,
-      note: 'Your multi-color design collapses to one filament.',
+      note: MONOCHROME_NOTE,
     }
   else
     filaments = {
       value: `${plural(facts.loaded, 'filament')} loaded · ${facts.shifted === 0 ? 'prints true' : `${plural(facts.shifted, 'color')} shift`}`,
     }
+
+  // the roster's answer (one external spool) — held whenever a printer answers
+  if (printer.kind === 'paired') filaments.held = [MONOCHROME_NOTE]
 
   let supports: CommitmentLine
   if (printer.kind === 'unpaired')
@@ -168,15 +196,12 @@ export function commitmentSummary({
   else if (printer.twoStage.on && printer.twoStage.feetOnly)
     supports = {
       value: `on · PLA from the frame spool, printed in the body stage around the standing feet${printer.supports.interface ? `, interface in ${printer.supports.interface}` : ''}`,
-      note: 'Experimental: nothing but the feet is TPU on the plate — the supports pop off and the feet peel.',
+      note: FEET_ONLY_SUPPORTS_NOTE,
     }
   else if (printer.twoStage.on)
     supports = {
       value: `on · interface in the feet filament${printer.twoStage.feetSpool ? ` (${printer.twoStage.feetSpool})` : ''}, printed in the feet stage`,
-      // the floor's plate contact is a sparse comb (two-stage-print.ts), which
-      // is why it comes off the plate at all — worth one line here since the
-      // paragraph that used to say so is gone
-      note: 'Its floor is a sparse comb against the plate, so it peels off instead of bonding.',
+      note: TWO_STAGE_SUPPORTS_NOTE,
     }
   else
     supports = {
@@ -187,6 +212,11 @@ export function commitmentSummary({
         ? { note: 'Allowed to touch the model — see below.' }
         : {}),
     }
+
+  // two-stage is the user's choice, but whether it is ON also takes the
+  // printer's feet tray — so once they ask for it, its notes keep their room
+  if (printer.kind === 'paired' && printer.twoStage.wanted)
+    supports.held = [TWO_STAGE_SUPPORTS_NOTE, FEET_ONLY_SUPPORTS_NOTE]
 
   let feet = 'none'
   if (params.show_frame && params.feet_mode === 'printed') feet = 'printed TPU feet · always solid'

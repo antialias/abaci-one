@@ -1,6 +1,42 @@
 import type { ReactNode } from 'react'
+import { HeldSlot } from '@/components/studio/HeldSlot'
 import { CARD, STUDIO } from '@/components/studio/theme'
-import { COMMITMENT_LABELS, COMMITMENT_ORDER, type CommitmentSummary } from './abacus-commitment'
+import {
+  COMMITMENT_LABELS,
+  COMMITMENT_ORDER,
+  type CommitmentLine,
+  type CommitmentSummary,
+} from './abacus-commitment'
+
+/**
+ * A row's note. One the printer can turn on or off by itself (`held`) sits in a
+ * `HeldSlot` that keeps room for the tallest of those notes whether one shows or
+ * not; a note that follows only the user's choices is drawn as it comes.
+ */
+function CommitmentNote({ line }: { line: CommitmentLine }) {
+  const held = line.held ?? []
+  if (held.length === 0) {
+    return line.note ? (
+      <div data-element="print-commitment-note" style={STUDIO.type.note}>
+        {line.note}
+      </div>
+    ) : null
+  }
+  const states: Record<string, ReactNode> = {
+    shown: line.note ? <div data-element="print-commitment-note">{line.note}</div> : null,
+  }
+  held.forEach((text, i) => {
+    states[`held-${i}`] = text
+  })
+  return (
+    <HeldSlot
+      active="shown"
+      states={states}
+      dataElement="print-commitment-note-slot"
+      style={STUDIO.type.note}
+    />
+  )
+}
 
 export function PrintCommitmentCard({
   summary,
@@ -33,11 +69,7 @@ export function PrintCommitmentCard({
             <dt style={STUDIO.type.note}>{COMMITMENT_LABELS[key]}</dt>
             <dd style={{ ...STUDIO.type.value, margin: 0, lineHeight: 1.4 }}>
               {summary[key].value}
-              {summary[key].note && (
-                <div data-element="print-commitment-note" style={STUDIO.type.note}>
-                  {summary[key].note}
-                </div>
-              )}
+              <CommitmentNote line={summary[key]} />
             </dd>
             {key === 'pieces' && plate && (
               <div data-element="print-commitment-plate" style={{ gridColumn: '1 / -1' }}>

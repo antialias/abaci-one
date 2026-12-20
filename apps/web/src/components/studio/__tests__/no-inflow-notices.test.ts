@@ -41,17 +41,9 @@ const KNOWN: Record<string, { count: number; why: string }> = {
     count: 1,
     why: 'ALLOWED: it replaces a crashed rail outright — there is no control left beside it to move',
   },
-  'create/abacus/PrintPanel.tsx': {
-    count: 1,
-    why: 'debt: the "no loaded filament" block in the print section (print-section slice)',
-  },
   'create/abacus/ParkedJobCard.tsx': {
     count: 2,
     why: 'debt: a parked job’s reason, in the jobs list (print-section slice: one-line rows + Details)',
-  },
-  'create/abacus/KitPlatePreview.tsx': {
-    count: 1,
-    why: 'debt: the kit plate’s failure note (print-section slice)',
   },
   'create/abacus/JobProgress.tsx': {
     count: 2,
@@ -60,10 +52,6 @@ const KNOWN: Record<string, { count: number; why: string }> = {
   'create/abacus/JobNotices.tsx': {
     count: 1,
     why: 'debt: a job’s notices, in the jobs list (print-section slice: one-line rows + Details)',
-  },
-  'create/abacus/ModularSeamPanel.tsx': {
-    count: 1,
-    why: 'debt: the joint-fit verdict under its slider (print-section slice: a slot beside the slider)',
   },
 }
 
