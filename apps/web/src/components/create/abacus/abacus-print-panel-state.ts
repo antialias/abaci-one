@@ -260,3 +260,32 @@ export function feetSupportGate(
   )
   return { missing, blocked: missing.includes('enable_support') }
 }
+
+export interface MappingGate {
+  /** The mapping on screen is not the printer's settled answer for the design as
+   *  it stands — submission waits. */
+  blocked: boolean
+  /** Say why. Only for the outage: the in-flight case resolves in the time it
+   *  takes to read a notice, and the mapping's own header already says "asking
+   *  your printer…". */
+  notice: 'not-answering' | null
+}
+
+/**
+ * The mapping gate (Gitea #37): nothing is submitted on a mapping the printer has
+ * not judged for the design as it stands.
+ *
+ * The plan is the printer's — which loaded spool each part prints in, and whether
+ * that is compatible — and the studio shows an EARLIER answer in two situations:
+ * while a changed design's plan is in flight (`planPending`), and while the
+ * printer is not answering and its last answer is held on screen
+ * (`planNotAnswering`). Either way the pins and colors on screen are ahead of
+ * what the printer has checked.
+ */
+export function mappingGate(input: {
+  planPending: boolean
+  planNotAnswering: boolean
+}): MappingGate {
+  if (input.planNotAnswering) return { blocked: true, notice: 'not-answering' }
+  return { blocked: input.planPending, notice: null }
+}

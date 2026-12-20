@@ -198,6 +198,7 @@ export function FabricationRail() {
     servicePlanUnavailableDetail,
     planPending,
     printerNotAnswering,
+    rosterNotAnswering,
     planNotAnswering,
     recheckPrinter,
     printerRechecking,
@@ -287,11 +288,21 @@ export function FabricationRail() {
             </button>
           }
         >
-          Still showing the filaments last read from your AMS
-          {thhFilaments.rosterReadAt != null && (
-            <> ({rosterReadLabel(thhFilaments.rosterReadAt)})</>
-          )}
-          . Changes you make now get checked when it answers.
+          {/* Say only what is actually being held. The filament list and the
+              mapping fail separately: a fresh list with a held mapping is not
+              "the filaments last read". */}
+          {rosterNotAnswering ? (
+            <>
+              Still showing the filaments last read from your AMS
+              {thhFilaments.rosterReadAt != null && (
+                <> ({rosterReadLabel(thhFilaments.rosterReadAt)})</>
+              )}
+              .
+            </>
+          ) : (
+            <>Still showing the filament mapping it last gave.</>
+          )}{' '}
+          Changes you make now get checked when it answers.
         </StudioNotice>
       )}
 
@@ -490,6 +501,7 @@ export function FabricationRail() {
         unavailable={thhFilaments.unavailable ?? servicePlanUnavailable}
         unavailableDetail={servicePlanUnavailableDetail}
         planNotAnswering={planNotAnswering}
+        planPending={planPending}
         exportBlocked={exportBlocked}
         unplacedRoles={unplacedRoles}
         requestExportParts={requestExportParts}

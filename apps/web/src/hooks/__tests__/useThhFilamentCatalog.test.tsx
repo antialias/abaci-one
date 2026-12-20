@@ -304,6 +304,38 @@ describe('useThhFilamentCatalog — the printer stops answering', () => {
     expect(result.current.notAnswering).toBe(false)
   })
 
+  it('an answer of no on the FILAMENTS read alone replaces the roster too', async () => {
+    // the printers read still answers, so the printer (and the roster's key) stay
+    // put — this is the filaments read's own 4xx replacing its own good answer
+    const { result } = await readRoster()
+    mockApi.mockImplementation((path: string) =>
+      Promise.resolve(
+        path.includes('/filaments')
+          ? status(401)
+          : ok({ printers: [{ id: 'p1', multiMaterial: true }] })
+      )
+    )
+    await askAgain()
+    await waitFor(() => expect(result.current.unavailable).toBe('unauthorized'))
+    expect(result.current.printerId).toBe('p1')
+    expect(result.current.catalog).toBeNull()
+    expect(result.current.notAnswering).toBe(false)
+  })
+
+  it('keeps the roster through the retry the app makes before giving up', async () => {
+    // Production retries a thrown read once; the tests above run with none.
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 1 } } })
+    const { result } = await readRoster()
+    down(502)
+    const asked = mockApi.mock.calls.length
+    await askAgain()
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+    // printers and filaments, each asked and retried once
+    expect(mockApi.mock.calls.length).toBe(asked + 4)
+    expect(result.current.catalog?.spools).toHaveLength(1)
+    expect(result.current.unavailable).toBeNull()
+  })
+
   it.each([
     [502, 'unreachable'],
     [500, 'error'],
@@ -333,5 +365,66 @@ describe('useThhFilamentCatalog — the printer stops answering', () => {
     await waitFor(() => expect(result.current.catalog?.spools).toHaveLength(1))
     expect(result.current.unavailable).toBeNull()
     expect(result.current.notAnswering).toBe(false)
+  })
+})
+
+/**
+ * `rosterSignature` is the plan's KEY: every byte the planner might weigh.
+ * `loadoutSignature` is narrower — which spool sits where — and is what a plan
+ * held through an outage must still be a description of.
+ */
+describe('useThhFilamentCatalog — what is loaded vs what was read', () => {
+  const row = (over: Partial<ThhFilamentRow> = {}): ThhFilamentRow => ({
+    slotId: '0.1',
+    family: 'PLA',
+    colorHex: 'A0A0A0FF',
+    brand: 'Bambu Lab',
+    remainingPct: 80,
+    nozzleTempC: { value: 220, min: 190, max: 240 },
+    ...over,
+  })
+  const read = async (filaments: ThhFilamentRow[]) => {
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    mockRoster({ multiMaterial: true, amsPresent: true, filaments })
+    const { result, unmount } = renderHook(() => useThhFilamentCatalog({ enabled: true }), {
+      wrapper,
+    })
+    await waitFor(() => expect(result.current.catalog).not.toBeNull())
+    const signatures = {
+      roster: result.current.rosterSignature,
+      loadout: result.current.loadoutSignature,
+    }
+    unmount()
+    return signatures
+  }
+
+  it.each([
+    ['less filament left', { remainingPct: 79 }],
+    // what the service reports whenever its slicer is slow to answer
+    ['the slice-temperature window going unknown', { nozzleTempC: null }],
+  ] as const)('%s moves the roster signature but not the loadout', async (_label, change) => {
+    const before = await read([row()])
+    const after = await read([row(change)])
+    expect(after.roster).not.toBe(before.roster)
+    expect(after.loadout).toBe(before.loadout)
+  })
+
+  it.each([
+    ['a different color in the slot', [row({ colorHex: 'FF0000FF' })]],
+    ['a different material in the slot', [row({ family: 'PETG' })]],
+    ['a different product in the slot', [row({ brand: 'Sunlu' })]],
+    ['the spool moved to another slot', [row({ slotId: '0.2' })]],
+    ['a spool added', [row(), row({ slotId: '0.2' })]],
+    ['the spool no longer loaded', [row({ livePresent: false })]],
+  ] as const)('%s changes the loadout', async (_label, rows) => {
+    const before = await read([row()])
+    const after = await read([...rows])
+    expect(after.loadout).not.toBe(before.loadout)
+  })
+
+  it('is empty until a roster has been read', () => {
+    mockApi.mockImplementation(() => new Promise(() => {}))
+    const { result } = renderHook(() => useThhFilamentCatalog({ enabled: true }), { wrapper })
+    expect(result.current.loadoutSignature).toBe('')
   })
 })

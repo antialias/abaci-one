@@ -42,10 +42,15 @@ vi.mock('../FilamentPlanPanel', () => ({
   ),
 }))
 vi.mock('../PrintPanel', () => ({
-  PrintPanel: (props: { planNotAnswering?: boolean; unavailable?: string | null }) => (
+  PrintPanel: (props: {
+    planNotAnswering?: boolean
+    planPending?: boolean
+    unavailable?: string | null
+  }) => (
     <div
       data-element="mock-print-panel"
       data-plan-not-answering={String(props.planNotAnswering)}
+      data-plan-pending={String(props.planPending)}
       data-unavailable={String(props.unavailable)}
     />
   ),
@@ -245,7 +250,9 @@ describe('FabricationRail — the printer stops answering', () => {
         connections: [{ id: 'c1', name: 'Home printer' }],
         servicePlanUnavailable: null,
         printerNotAnswering: false,
+        rosterNotAnswering: false,
         planNotAnswering: false,
+        planPending: false,
         printerRechecking: false,
         recheckPrinter: vi.fn(),
         ...overrides,
@@ -255,6 +262,7 @@ describe('FabricationRail — the printer stops answering', () => {
     container.querySelector('[data-element="printer-not-answering"]')
   const held = {
     printerNotAnswering: true,
+    rosterNotAnswering: true,
     thhFilaments: { notAnswering: true, rosterReadAt: readAt, unavailable: null },
   }
 
@@ -307,6 +315,36 @@ describe('FabricationRail — the printer stops answering', () => {
         .querySelector('[data-element="mock-print-panel"]')
         ?.getAttribute('data-plan-not-answering')
     ).toBe('true')
+  })
+
+  it('says only what is being held when the filament list is fresh', () => {
+    // the list and the mapping fail separately: a list that just answered, with a
+    // held mapping, is not "the filaments last read from your AMS"
+    paired({
+      printerNotAnswering: true,
+      rosterNotAnswering: false,
+      planNotAnswering: true,
+      thhFilaments: { notAnswering: false, rosterReadAt: readAt, unavailable: null },
+    })
+    const { container } = render(<FabricationRail />)
+    const text = note(container)?.textContent ?? ''
+    expect(text).toContain('Your printer isn’t answering right now')
+    expect(text).toContain('Still showing the filament mapping it last gave.')
+    expect(text).not.toContain('last read from your AMS')
+    expect(text).toContain('Changes you make now get checked when it answers.')
+  })
+
+  it('tells the print panel while a changed design is still being checked', () => {
+    // same rule as the outage, for the moment a plan is in flight: the submit
+    // waits on the printer's answer for the design as it stands
+    paired({ planPending: true })
+    const { container } = render(<FabricationRail />)
+    expect(
+      container
+        .querySelector('[data-element="mock-print-panel"]')
+        ?.getAttribute('data-plan-pending')
+    ).toBe('true')
+    expect(note(container)).toBeNull()
   })
 
   it('says nothing while the printer is answering', () => {

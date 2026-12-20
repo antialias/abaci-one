@@ -9,6 +9,7 @@ import {
   PrintNotAnswering,
   reasonOfError,
   recheckWhileNotAnswering,
+  recheckWhileUnanswered,
   statusIsNotAnswering,
 } from '@/lib/abacus/print/not-answering'
 import { rosterReadLabel } from '../printer-not-answering'
@@ -61,6 +62,22 @@ describe('recheckWhileNotAnswering', () => {
       recheckWhileNotAnswering(state('success', { ok: false, reason: 'not-configured' }))
     ).toBe(false)
     expect(recheckWhileNotAnswering(state('pending', undefined))).toBe(false)
+  })
+})
+
+describe('recheckWhileUnanswered — a read whose stored answer is final', () => {
+  const state = (status: string, data: unknown) => ({ state: { status, data } })
+
+  it('rechecks only a question with no answer at all', () => {
+    expect(recheckWhileUnanswered(state('error', undefined))).toBe(NOT_ANSWERING_RECHECK_MS)
+  })
+
+  it('leaves an answered question alone, even after a refetch of it failed', () => {
+    // "Try again" while the service is down: the query is in error WITH its answer
+    expect(recheckWhileUnanswered(state('error', { ok: true, value: {} }))).toBe(false)
+    expect(recheckWhileUnanswered(state('error', { ok: false, reason: 'refused' }))).toBe(false)
+    expect(recheckWhileUnanswered(state('success', { ok: true, value: {} }))).toBe(false)
+    expect(recheckWhileUnanswered(state('pending', undefined))).toBe(false)
   })
 })
 

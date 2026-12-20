@@ -204,6 +204,7 @@ function useStudioController(playerId: string | null, designId: string | null) {
     printerId: thhFilaments.printerId,
     request: planRequest,
     rosterSignature: thhFilaments.rosterSignature,
+    loadoutSignature: thhFilaments.loadoutSignature,
     connectionId: selectedConnectionId,
     enabled: fabrication.kind === 'fdm',
   })
@@ -223,6 +224,7 @@ function useStudioController(playerId: string | null, designId: string | null) {
     printerId: thhFilaments.printerId,
     request: unpinnedRequest,
     rosterSignature: thhFilaments.rosterSignature,
+    loadoutSignature: thhFilaments.loadoutSignature,
     connectionId: selectedConnectionId,
     enabled: fabrication.kind === 'fdm',
   })
@@ -519,6 +521,9 @@ function useStudioController(playerId: string | null, designId: string | null) {
     // screen: the filament list last read from the AMS, the mapping it last gave,
     // or both. Nothing is hidden for this — the rail says so and keeps working.
     printerNotAnswering: thhFilaments.notAnswering || filamentPlan.notAnswering,
+    // Which of the two it is, for the note's wording: the FILAMENT LIST is the
+    // one last read from the AMS (as opposed to a fresh list with a held mapping).
+    rosterNotAnswering: thhFilaments.notAnswering,
     // Narrower: the MAPPING on screen answers an earlier question, because the
     // printer has not answered this one. The submit waits on it — everything
     // else stays usable — so nothing prints on a mapping the printer never judged.

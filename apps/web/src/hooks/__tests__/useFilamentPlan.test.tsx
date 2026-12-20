@@ -346,7 +346,7 @@ describe('useFilamentPlan — a refusal is not a failure', () => {
  * wiped the mapping the printer had given a moment earlier.
  */
 describe('useFilamentPlan — the printer stops answering', () => {
-  type Props = { colorHex: string; sig?: string; printerId?: string }
+  type Props = { colorHex: string; sig?: string; loadout?: string; printerId?: string }
   const renderPlan = (initialProps: Props = { colorHex: '#123456' }) =>
     renderHook(
       (props: Props) =>
@@ -354,9 +354,30 @@ describe('useFilamentPlan — the printer stops answering', () => {
           printerId: props.printerId ?? 'p1',
           request: request(props.colorHex),
           rosterSignature: props.sig ?? 'roster-a',
+          loadoutSignature: props.loadout,
         }),
       { wrapper, initialProps }
     )
+  /** Start a re-ask that stays in flight until released. */
+  const reaskInFlight = async (result: { current: ReturnType<typeof useFilamentPlan> }) => {
+    let release: ((r: Response) => void) | undefined
+    mockApi.mockImplementation(
+      () =>
+        new Promise<Response>((r) => {
+          release = r
+        })
+    )
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: abacusPrintKeys.all })
+    })
+    await waitFor(() => expect(result.current.isFetching).toBe(true))
+    return async (response: Response) => {
+      await act(async () => {
+        release?.(response)
+      })
+      await waitFor(() => expect(result.current.isFetching).toBe(false))
+    }
+  }
   const slot = (result: { current: ReturnType<typeof useFilamentPlan> }) =>
     result.current.plan?.assignments[0].filament?.slotId
   /** What "Try again" and the doorbell do: ask every print-service read again. */
@@ -431,16 +452,45 @@ describe('useFilamentPlan — the printer stops answering', () => {
     expect(result.current.isPlaceholder).toBe(false)
   })
 
-  it('keeps it when the ROSTER refreshed and the planner then went unanswered', async () => {
-    // The common order during a stall: the filament list comes back (its bytes
-    // moved — a humidity reading is enough), the plan for the new list times out.
+  it('keeps it when the roster read moved but the SAME spools are loaded', async () => {
+    // The common order during a stall: the filament list comes back with a new
+    // reading (filament left, the slice-temperature window going unknown), which
+    // moves the plan's key — and the plan for it times out. Same spools in the
+    // same slots, so the printer's last answer still describes them.
+    const { result, rerender } = renderPlan({ colorHex: '#123456', loadout: 'spools-1' })
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(err(502))
+    rerender({ colorHex: '#123456', sig: 'roster-b', loadout: 'spools-1' })
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+    expect(slot(result)).toBe('0.1')
+    expect(result.current.unavailable).toBeNull()
+  })
+
+  it('does NOT hold a mapping once a different spool is loaded', async () => {
+    // A held slot would now be a different spool, or none — and `materialize`
+    // would say "no loaded filament can serve this" about a roster the planner
+    // never saw. Nothing can be said about the new loadout without the printer.
+    const { result, rerender } = renderPlan({ colorHex: '#123456', loadout: 'spools-1' })
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(err(502))
+    rerender({ colorHex: '#123456', sig: 'roster-b', loadout: 'spools-2' })
+    await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
+    expect(result.current.plan).toBeNull()
+    expect(result.current.notAnswering).toBe(false)
+
+    // …and it is held again if the loadout comes back (an AMS wake blip)
+    rerender({ colorHex: '#123456', sig: 'roster-a2', loadout: 'spools-1' })
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+    expect(slot(result)).toBe('0.1')
+  })
+
+  it('with no loadout given, any change to the roster drops the held mapping', async () => {
     const { result, rerender } = renderPlan()
     await waitFor(() => expect(result.current.plan).not.toBeNull())
     mockApi.mockResolvedValue(err(502))
     rerender({ colorHex: '#123456', sig: 'roster-b' })
-    await waitFor(() => expect(result.current.notAnswering).toBe(true))
-    expect(slot(result)).toBe('0.1')
-    expect(result.current.unavailable).toBeNull()
+    await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
+    expect(result.current.plan).toBeNull()
   })
 
   it('does NOT carry one printer\'s mapping over to another', async () => {
@@ -451,6 +501,16 @@ describe('useFilamentPlan — the printer stops answering', () => {
     await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
     expect(result.current.plan).toBeNull()
     expect(result.current.notAnswering).toBe(false)
+
+    // …including for the length of every re-ask, when the query is back in
+    // flight and `keepPreviousData` would hand the other printer's plan back
+    const settle = await reaskInFlight(result)
+    expect(result.current.plan).toBeNull()
+    expect(result.current.unavailable).toBe('unreachable')
+    expect(result.current.isPlaceholder).toBe(false)
+    await settle(err(502))
+    expect(result.current.plan).toBeNull()
+    expect(result.current.unavailable).toBe('unreachable')
   })
 
   it('a refusal replaces what is held — an older plan does not come back after it', async () => {
@@ -464,27 +524,82 @@ describe('useFilamentPlan — the printer stops answering', () => {
     await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
     expect(result.current.plan).toBeNull()
     expect(result.current.notAnswering).toBe(false)
+
+    // and the old refusal, with its sentence, does not come back during a re-ask
+    const settle = await reaskInFlight(result)
+    expect(result.current.unavailable).toBe('unreachable')
+    expect(result.current.unavailableDetail).toBeNull()
+    await settle(err(502))
+    expect(result.current.unavailable).toBe('unreachable')
   })
 
   it('stays flagged, with the mapping up, for the whole of each re-ask', async () => {
     // Each re-ask puts the query back in flight. The note must not blink off for
     // the length of every attempt, and the mapping must not blank under it.
     const { result } = await heldAfterChange()
-    let release: ((r: Response) => void) | undefined
-    mockApi.mockImplementation(() => new Promise<Response>((r) => { release = r }))
-    act(() => {
-      void queryClient.invalidateQueries({ queryKey: abacusPrintKeys.all })
-    })
-    await waitFor(() => expect(result.current.isFetching).toBe(true))
+    const settle = await reaskInFlight(result)
     expect(result.current.notAnswering).toBe(true)
     expect(slot(result)).toBe('0.1')
     expect(result.current.unavailable).toBeNull()
+    // one steady state: not "asking your printer…" every half minute
+    expect(result.current.isLoading).toBe(false)
+    expect(result.current.isPlaceholder).toBe(false)
 
     // unanswered again: still flagged, still up
-    await act(async () => { release?.(err(502)) })
-    await waitFor(() => expect(result.current.isFetching).toBe(false))
+    await settle(err(502))
     expect(result.current.notAnswering).toBe(true)
     expect(slot(result)).toBe('0.1')
+  })
+
+  it('with nothing to hold, a re-ask does not flip the panel back to "asking"', async () => {
+    mockApi.mockResolvedValue(err(502))
+    const { result } = renderPlan()
+    await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
+    const settle = await reaskInFlight(result)
+    expect(result.current.unavailable).toBe('unreachable')
+    expect(result.current.isLoading).toBe(false)
+    await settle(ok(planBody('0.1')))
+    expect(slot(result)).toBe('0.1')
+    expect(result.current.unavailable).toBeNull()
+  })
+
+  it('a failed refetch over an ANSWERED design leaves it answered', async () => {
+    // "Try again" (and the doorbell) refetch every print query, answered plans
+    // included. The key names every input, so the stored answer is still right:
+    // this is not "the printer has not checked this version of the design".
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { result } = renderPlan()
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(err(502))
+    await askAgain()
+    expect(slot(result)).toBe('0.1')
+    expect(result.current.notAnswering).toBe(false)
+    expect(result.current.unavailable).toBeNull()
+    expect(result.current.isPlaceholder).toBe(false)
+
+    // and an answered question is not put on the recheck — it is settled
+    const asked = mockApi.mock.calls.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOT_ANSWERING_RECHECK_MS * 2)
+    })
+    expect(mockApi.mock.calls.length).toBe(asked)
+    expect(result.current.notAnswering).toBe(false)
+  })
+
+  it('holds through the retry the app makes before giving up', async () => {
+    // Production retries a thrown read once. Until that retry has failed too the
+    // question is still in flight (the previous answer shows as a placeholder);
+    // only then is it "not answering".
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 1 } } })
+    const { result, rerender } = renderPlan()
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(err(502))
+    const asked = mockApi.mock.calls.length
+    rerender({ colorHex: '#abcdef' })
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+    expect(mockApi.mock.calls.length).toBe(asked + 2)
+    expect(slot(result)).toBe('0.1')
+    expect(result.current.unavailable).toBeNull()
   })
 
   it('picks back up with the printer\'s answer for the design as it now stands', async () => {

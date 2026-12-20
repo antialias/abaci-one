@@ -55,8 +55,8 @@ export function reasonOfError(error: unknown): NotAnsweringReason {
 }
 
 /**
- * `refetchInterval` for a print-service read: ask again while the last read
- * went unanswered, and not otherwise.
+ * `refetchInterval` for a read of something that CHANGES (the printer list, the
+ * AMS roster): ask again while the last read went unanswered, and not otherwise.
  *
  * Two shapes count as unanswered. A thrown read (an earlier answer is still in
  * `data`) leaves the query in `error`. A read with nothing earlier to keep
@@ -68,4 +68,21 @@ export function recheckWhileNotAnswering(query: {
   if (query.state.status === 'error') return NOT_ANSWERING_RECHECK_MS
   const data = query.state.data as { ok?: boolean; notAnswered?: boolean } | undefined
   return data?.ok === false && data.notAnswered === true ? NOT_ANSWERING_RECHECK_MS : false
+}
+
+/**
+ * `refetchInterval` for a read whose stored answer is FINAL (the filament plan:
+ * its key names every input, so an answer under it can never go out of date).
+ *
+ * Only a question with no answer at all is asked again. A refetch that fails
+ * over an answer already stored — a "Try again" pressed while the service is
+ * down reaches every print query — leaves the query in `error` WITH data, and
+ * that is not unanswered: the answer is right there, and still right.
+ */
+export function recheckWhileUnanswered(query: {
+  state: { status: string; data: unknown }
+}): number | false {
+  return query.state.status === 'error' && query.state.data === undefined
+    ? NOT_ANSWERING_RECHECK_MS
+    : false
 }

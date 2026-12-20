@@ -4,6 +4,7 @@ import { type QueryClient, type QueryKey, useQuery, useQueryClient } from '@tans
 import { useMemo } from 'react'
 import {
   type FilamentCatalog,
+  loadoutSignature as loadoutSignatureOf,
   thhFilamentsToCatalog,
 } from '@/components/create/abacus/abacus-catalog'
 import type {
@@ -184,6 +185,10 @@ export function useThhFilamentCatalog({
     [filaments.data]
   )
 
+  // Which spool sits where, without the readings that move on their own — what a
+  // held plan must still be a description of. See `loadoutSignature`.
+  const loadoutSignature = useMemo(() => loadoutSignatureOf(catalog), [catalog])
+
   // A query in `error` with no data is not a state the reads above produce (an
   // unanswered read with nothing to keep is stored as data) — it would mean a
   // queryFn threw something else. It still surfaces as a reason, never a loader.
@@ -237,6 +242,7 @@ export function useThhFilamentCatalog({
   return {
     catalog,
     rosterSignature,
+    loadoutSignature,
     printerId,
     printerMultiMaterial: chosenPrinter?.multiMaterial ?? false,
     printerBed: chosenPrinter?.bed,
