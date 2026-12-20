@@ -64,6 +64,7 @@ import {
 } from './abacus-plan'
 import { planReadings } from './abacus-print-panel-state'
 import { buildFilamentPlanRequest } from './abacus-plan-request'
+import { usePrinterExpected } from './usePrinterExpected'
 import { DEFAULT_PROFILE_ID, profileById, solve } from './abacus-solver'
 
 // Per-browser memory of which paired print service the studio prints to, so a
@@ -157,6 +158,9 @@ function useStudioController(playerId: string | null, designId: string | null) {
       /* private mode / storage disabled — fall through to the default pick */
     }
   }, [])
+  // Is a printer expected to answer? The connections read says; until it has,
+  // what it said last time in this browser.
+  const printerExpected = usePrinterExpected(connectionsQuery.data?.length)
   const selectConnection = useCallback((id: string) => {
     setPickedConnectionId(id)
     try {
@@ -502,6 +506,7 @@ function useStudioController(playerId: string | null, designId: string | null) {
     design,
     thhFilaments,
     connections,
+    printerExpected,
     selectedConnectionId,
     selectConnection,
     catalog,

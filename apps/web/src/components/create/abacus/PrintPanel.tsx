@@ -35,7 +35,8 @@ import '@eink/print-dialog/ui/style.css'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Disclosure } from '@/components/studio/Disclosure'
-import { StudioNotice } from '@/components/studio/StudioNotice'
+import { NoticeItem } from '@/components/studio/NoticeLayer'
+import { RailDock } from '@/components/studio/RailSlots'
 import { button, CARD, EYEBROW_RULED, notice, STUDIO, toggleRow } from '@/components/studio/theme'
 import { persistAbacusDesign } from '@/hooks/useAbacusDesignSnapshot'
 import {
@@ -92,11 +93,14 @@ import {
 } from './job-stages'
 import { KitPlatePreview } from './KitPlatePreview'
 import { PairPrinterPrompt } from './PrintConnectionsManager'
-import { PrintDecision } from './PrintDecision'
+import { PrintCommitmentCard } from './PrintCommitmentCard'
+import { PrintDock } from './PrintDock'
+import { printReadiness, UNAVAILABLE_COPY } from './printer-status'
 import { PrintSubmitErrorNotice } from './PrintSubmitErrorNotice'
 import {
   abacusModelFileName,
   abacusPrintSignature,
+  abacusPrintSubject,
   type IdempotencyToken,
   resolveIdempotencyKey,
 } from './print-idempotency'
@@ -133,6 +137,12 @@ import {
 export interface PrintPanelProps {
   /** Rendered but hidden when false — internal state (style edits) survives. */
   visible: boolean
+  /**
+   * A print service is paired — or was, the last time this browser knew. The
+   * Print dock is offered on this, so it is there from the first paint instead
+   * of arriving (or leaving) when the connections read lands. Default true.
+   */
+  paired?: boolean
   /**
    * Docked in a normal-flow rail (studio full-bleed CP1a) rather than floated
    * over the canvas. Switches the root from absolute/top-right to static/full-
@@ -265,18 +275,6 @@ const COMMON_KEYS = [
   'brim_type',
 ] as const
 
-const UNAVAILABLE_COPY: Record<PrintUnavailableReason, string> = {
-  'not-configured': 'No print service paired — download the 3MF instead.',
-  unreachable: 'Print service unreachable right now.',
-  unauthorized: 'The print service rejected our credentials — re-pair to reconnect.',
-  'no-printer': 'The print service has no printers.',
-  refused:
-    'The print service read this design and refused to plan it — its answer is below. This isn’t a hiccup: the same design gets the same answer, so change the design (fewer colors, fewer text groups) — or download the 3MF above and pick the filaments yourself.',
-  error:
-    'The print service hit an unexpected error reading your filaments — retry, or check the connection in Settings.',
-}
-
-/** The service's clamp echoes (`style.applied`) from a submit response, if any. */
 function extractApplied(body: unknown): Record<string, ParamScalarValue> | undefined {
   if (typeof body !== 'object' || body === null) return undefined
   const style = (body as { style?: unknown }).style
@@ -328,6 +326,7 @@ export function PrintPanel(props: PrintPanelProps) {
     isLoading = false,
     isFetching = false,
     connectionId,
+    paired = true,
     unavailable,
     unavailableDetail = null,
     planNotAnswering = false,
@@ -357,7 +356,8 @@ export function PrintPanel(props: PrintPanelProps) {
   const queryClient = useQueryClient()
   const userId = useUserId().data ?? undefined
   // Doorbell listener: rings invalidate the job/filament queries read below.
-  const ring = usePrintJobRing(userId)
+  // live job updates: the hook's subscription is the point, not its return
+  usePrintJobRing(userId)
 
   const serviceReady = unavailable === null && printerId !== null
 
@@ -580,8 +580,28 @@ export function PrintPanel(props: PrintPanelProps) {
   // becomes a new job instead of being silently deduped onto the stale one. A
   // success clears it, so the next print (even an identical one) is fresh.
   const idemRef = useRef<IdempotencyToken | null>(null)
+  // The print a submit's result is about — the user's own choices only (see
+  // abacusPrintSubject).
+  const submitSubject = useMemo(
+    () =>
+      abacusPrintSubject({
+        params,
+        overrides,
+        profileId,
+        style,
+        twoStage: twoStageOn ? stageAVariant : null,
+        kit: Boolean(kit),
+        printerId,
+      }),
+    [params, overrides, profileId, style, twoStageOn, stageAVariant, kit, printerId]
+  )
+  const submitSubjectRef = useRef(submitSubject)
+  submitSubjectRef.current = submitSubject
+  /** the subject the last submit was made for */
+  const [submittedFor, setSubmittedFor] = useState<string | null>(null)
 
   const submit = useMutation({
+    onMutate: () => setSubmittedFor(submitSubjectRef.current),
     mutationFn: async (stage: SubmitStage): Promise<unknown> => {
       if (!printerId) throw new Error('No printer available')
       if (!style) throw new Error('Print settings are still loading')
@@ -1095,108 +1115,196 @@ export function PrintPanel(props: PrintPanelProps) {
   // on — but still needs the mode available (feet tray still TPU, still loaded).
   const stageBBlocked = submitBlocked || !twoStage.ok || seamMisses
 
-  const gates: ReactNode[] = []
+  // What stands between this design and a print. Each one is an item on the
+  // dock's layer — the readiness line above the button counts them, and "Show"
+  // opens the list OVER the rail. They used to be boxes stacked above the button,
+  // so the button moved every time the printer changed its mind.
+  const gates: { key: string; blocking: boolean; prep?: true; node: ReactNode }[] = []
+  // The bed is being checked, or a job of this studio is still settling: the
+  // printer takes no new print for the moment. It comes and goes on a timer, so
+  // it is a line in the layer, never a box above the button.
   if (bedHeld) {
-    gates.push(
-      <StudioNotice key="bed-check-held" tone="info" dataElement="print-bed-check-gate">
-        <span style={{ display: 'flex', gap: 8 }}>
-          <span aria-hidden="true">⏳</span>
-          <span>{bedHeldCopy}</span>
-        </span>
-      </StudioNotice>
-    )
+    gates.push({
+      key: 'bed-check-held',
+      blocking: true,
+      node: (
+        <NoticeItem
+          key="bed-check-held"
+          tone="warn"
+          icon="hourglass"
+          dataElement="print-bed-check-gate"
+        >
+          {bedHeldCopy}
+        </NoticeItem>
+      ),
+    })
   }
   if (mapping.notice === 'not-answering') {
-    gates.push(
-      <StudioNotice
-        key="plan-not-answering"
-        tone="warn"
-        dataElement="print-plan-not-answering-gate"
-      >
-        <span style={{ display: 'flex', gap: 8 }}>
-          <span aria-hidden="true">⏳</span>
-          <span>
-            Your printer hasn’t checked this version of the design yet. Printing opens again when it
-            answers.
-          </span>
-        </span>
-      </StudioNotice>
-    )
+    gates.push({
+      key: 'plan-not-answering',
+      blocking: true,
+      node: (
+        <NoticeItem
+          key="plan-not-answering"
+          tone="warn"
+          icon="hourglass"
+          dataElement="print-plan-not-answering-gate"
+        >
+          Your printer hasn’t checked this version of the design yet. Printing opens again when it
+          answers.
+        </NoticeItem>
+      ),
+    })
   }
   if (unplacedRoles.length > 0) {
-    gates.push(
-      <StudioNotice key="unplaced-roles" tone="warn" dataElement="print-unplaced-roles-gate">
-        <span style={{ display: 'flex', gap: 8 }}>
-          <span aria-hidden="true">🎯</span>
-          <span>
-            No loaded filament can print {listRoles(unplacedRoles)} —{' '}
-            {unplacedRoles.length === 1 ? 'it shows' : 'they show'} here in the color you chose,
-            which nothing on the printer can lay down. Load a closer spool, or recolor{' '}
-            {unplacedRoles.length === 1 ? 'it' : 'them'} to something you have.
-          </span>
-        </span>
-      </StudioNotice>
-    )
+    gates.push({
+      key: 'unplaced-roles',
+      blocking: true,
+      node: (
+        <NoticeItem
+          key="unplaced-roles"
+          tone="danger"
+          icon="target"
+          dataElement="print-unplaced-roles-gate"
+        >
+          No loaded filament can print {listRoles(unplacedRoles)} —{' '}
+          {unplacedRoles.length === 1 ? 'it shows' : 'they show'} here in the color you chose, which
+          nothing on the printer can lay down. Load a closer spool, or recolor{' '}
+          {unplacedRoles.length === 1 ? 'it' : 'them'} to something you have.
+        </NoticeItem>
+      ),
+    })
   }
   if (feetGate.missing.length > 0) {
-    gates.push(
-      <div
-        key="feet-support"
-        data-element="print-feet-support-gate"
-        data-grade={feetGate.blocked ? 'blocking' : 'advisory'}
-        // status either way: the gate recomputes with the print style/params, so
-        // an assertive role would interrupt on every edit
-        role="status"
-        // the `notice()` fragment rather than <StudioNotice>: this gate carries
-        // `data-grade`, which the primitive has no passthrough for
-        style={{
-          ...notice(feetGate.blocked ? 'warn' : 'info'),
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 8,
-        }}
-      >
-        <span>
-          <span aria-hidden="true">🦶 </span>
+    gates.push({
+      key: 'feet-support',
+      blocking: feetGate.blocked,
+      node: (
+        <NoticeItem
+          key="feet-support"
+          tone={feetGate.blocked ? 'warn' : 'quiet'}
+          dataElement="print-feet-support-gate"
+          dataAttrs={{ 'data-grade': feetGate.blocked ? 'blocking' : 'advisory' }}
+          actions={
+            <button
+              type="button"
+              data-action="enable-feet-supports"
+              disabled={!style}
+              onClick={() =>
+                style &&
+                handleStyleChange({
+                  ...style,
+                  process: {
+                    ...style.process,
+                    ...Object.fromEntries(
+                      feetGate.missing.map((key) => [key, FEET_SUPPORT_PROCESS[key]])
+                    ),
+                  },
+                })
+              }
+              style={button('fix', { disabled: !style })}
+            >
+              {feetGate.blocked ? 'Enable supports' : 'Keep supports off the model'}
+            </button>
+          }
+        >
           {feetGate.blocked
             ? 'Printed TPU feet stand the abacus off the bed, so the bottom face needs supports — turn them on to print.'
             : 'Supports are on. Keep them off the model too, or they can grow inside the bead channels where you cannot reach them.'}
-        </span>
-        <button
-          type="button"
-          data-action="enable-feet-supports"
-          disabled={!style}
-          onClick={() =>
-            style &&
-            handleStyleChange({
-              ...style,
-              process: {
-                ...style.process,
-                ...Object.fromEntries(
-                  feetGate.missing.map((key) => [key, FEET_SUPPORT_PROCESS[key]])
-                ),
-              },
-            })
-          }
-          style={{ ...button('fix', { disabled: !style }), alignSelf: 'flex-start' }}
-        >
-          {feetGate.blocked ? 'Enable supports' : 'Keep supports off the model'}
-        </button>
-      </div>
-    )
+        </NoticeItem>
+      ),
+    })
   }
   if (twoStageOn && seamCheck?.misses) {
-    gates.push(
-      <StudioNotice key="two-stage-seam" tone="warn" dataElement="two-stage-seam-warning">
-        The feet seam at {seamCheck.atZMm} mm doesn’t land between layers at{' '}
-        {seamCheck.layerHeightMm} mm
-        {seamCheck.firstLayerMm !== seamCheck.layerHeightMm &&
-          ` (first layer ${seamCheck.firstLayerMm} mm)`}
-        , and the print service can only split on a layer boundary. Pick a layer height that divides
-        the feet stand-off, or change the stand-off in the editor.
-      </StudioNotice>
-    )
+    gates.push({
+      key: 'two-stage-seam',
+      blocking: true,
+      node: (
+        <NoticeItem key="two-stage-seam" tone="warn" dataElement="two-stage-seam-warning">
+          The feet seam at {seamCheck.atZMm} mm doesn’t land between layers at{' '}
+          {seamCheck.layerHeightMm} mm
+          {seamCheck.firstLayerMm !== seamCheck.layerHeightMm &&
+            ` (first layer ${seamCheck.firstLayerMm} mm)`}
+          , and the print service can only split on a layer boundary. Pick a layer height that
+          divides the feet stand-off, or change the stand-off in the editor.
+        </NoticeItem>
+      ),
+    })
   }
+  const printable = unavailable === null && !isLoading && catalog.source === 'thh-ams'
+  // The feed swap to do at the printer before Stage A. It holds nothing — the
+  // studio cannot see the feed — so the dock's line says it outright (`prep`):
+  // the steps used to sit above the button, and behind "Show" alone they could
+  // be missed by someone about to press it.
+  if (printable && twoStageOn && !twoStageRecord) {
+    gates.push({
+      key: 'two-stage-prep',
+      blocking: false,
+      prep: true,
+      node: <StageAPrepCard key="two-stage-prep" variant={stageAVariant} />,
+    })
+  }
+
+  // ---- the dock: the readiness line, the layer behind it, the button --------
+  const printBlocked = twoStageOn ? stageABlocked : submitBlocked
+  const blockingCount = printable ? gates.filter((g) => g.blocking).length : 0
+  const advisoryCount = printable ? gates.filter((g) => !g.blocking && !g.prep).length : 0
+  // A submit's result is about the print as it stood when it was sent. Once the
+  // design, its pins or its settings change, the dock goes back to saying what
+  // holds the print NOW — a line still reading "That print didn't go through"
+  // over a design that has since stopped being printable names the wrong reason.
+  const resultStands = printable && submittedFor === submitSubject
+  const submitFailed = resultStands && submit.isError
+  const submitted = resultStands && submit.isSuccess
+  const readiness = printReadiness({
+    unavailable,
+    rosterLoading: isLoading,
+    rosterUnprintable:
+      unavailable !== null || isLoading || catalog.source === 'thh-ams'
+        ? 'none'
+        : panelState.kind === 'external-unprintable'
+          ? 'unrecognized'
+          : 'empty',
+    submitting: submit.isPending,
+    submitFailed,
+    submitted,
+    blocking: blockingCount,
+    advisory: advisoryCount,
+    prep: printable && gates.some((g) => g.prep),
+    planPending,
+    blocked: printBlocked,
+    exportBlocked,
+  })
+  const layerItems: ReactNode[] = !printable
+    ? []
+    : [
+        submitFailed && (
+          <PrintSubmitErrorNotice
+            key="submit-error"
+            failure={submitFailure}
+            blockingJob={blockingJob}
+            fallbackMessage={
+              submit.error instanceof Error ? submit.error.message : 'Submit failed.'
+            }
+          />
+        ),
+        ...gates.map((g) => g.node),
+        submitted && (
+          <NoticeItem key="submit-success" tone="ok" dataElement="print-submit-success">
+            {/* this reads on a layer above the dock, so "below" would point at
+                nothing: the hand-off and the jobs are in the print section */}
+            {submit.variables === 'stage-a'
+              ? 'Stage A submitted — the feet print from the external spool first. When it completes, the hand-off in the print section walks you to Stage B.'
+              : submit.variables === 'stage-b'
+                ? 'Stage B submitted and held — start it from its job card in the print section once the spool swap is done.'
+                : 'Job submitted — it’ll start on its own once the printer’s ready, or show up in the print section to resolve if the bed needs a look.'}
+            {applied && ' Some settings were adjusted by the printer — see the editor.'}
+          </NoticeItem>
+        ),
+      ].filter(Boolean)
+  // The dock belongs to a paired studio. With nothing paired there is nothing to
+  // submit to, and the file download in the rail is the one primary action.
+  const dockOffered = visible && paired && unavailable !== 'not-configured'
 
   // The setup (options, decision, settings, jobs) shows only when the service
   // answered with a printable roster; otherwise one of the states above stands
@@ -1368,15 +1476,6 @@ export function PrintPanel(props: PrintPanelProps) {
     >
       <div style={{ ...EYEBROW_RULED, display: 'flex', alignItems: 'center', gap: 6 }}>
         <span aria-hidden="true">🖨</span> Print service
-        {ring.connected && (
-          <span
-            data-element="print-ring-live"
-            title="Live job updates connected"
-            style={{ color: STUDIO.color.tone.ok.bar }}
-          >
-            · live
-          </span>
-        )}
       </div>
 
       {unavailable !== null ? (
@@ -1638,7 +1737,7 @@ export function PrintPanel(props: PrintPanelProps) {
               </span>
             </label>
           )}
-          <PrintDecision
+          <PrintCommitmentCard
             summary={summary}
             plate={
               kit ? (
@@ -1655,55 +1754,8 @@ export function PrintPanel(props: PrintPanelProps) {
                 </div>
               ) : undefined
             }
-            gates={gates}
-            prep={
-              twoStageOn && !twoStageRecord ? <StageAPrepCard variant={stageAVariant} /> : undefined
-            }
-            submit={{
-              label: submit.isPending
-                ? 'Rendering & submitting…'
-                : kit
-                  ? '🖨 Print this kit'
-                  : twoStageOn
-                    ? '🖨 Print Stage A (feet)'
-                    : '🖨 Print this abacus',
-              disabled: twoStageOn ? stageABlocked : submitBlocked,
-              pending: submit.isPending,
-              onClick: () => submit.mutate(twoStageOn ? 'stage-a' : 'single'),
-              title: bedHeld
-                ? bedHeldCopy
-                : exportBlocked
-                  ? 'Fix the printability errors first'
-                  : feetGate.blocked
-                    ? 'Enable supports first — printed feet need them'
-                    : twoStageOn && seamMisses
-                      ? 'The feet seam has to land on a layer boundary'
-                      : twoStageOn
-                        ? 'Slice once; print the feet from the external spool first'
-                        : 'Slice and print on the paired printer',
-            }}
           />
 
-          {submit.isSuccess && (
-            <StudioNotice tone="ok" dataElement="print-submit-success">
-              {submit.variables === 'stage-a'
-                ? 'Stage A submitted — the feet print from the external spool first. When it completes, the hand-off below walks you to Stage B.'
-                : submit.variables === 'stage-b'
-                  ? 'Stage B submitted and held — start it from its job card below once the spool swap is done.'
-                  : 'Job submitted — it’ll start on its own once the printer’s ready, or show up below to resolve if the bed needs a look.'}
-              {applied && ' Some settings were adjusted by the printer — see the editor.'}
-            </StudioNotice>
-          )}
-
-          {submit.isError && (
-            <PrintSubmitErrorNotice
-              failure={submitFailure}
-              blockingJob={blockingJob}
-              fallbackMessage={
-                submit.error instanceof Error ? submit.error.message : 'Submit failed.'
-              }
-            />
-          )}
           {twoStageRecord && handoff && (
             <TwoStageHandoffCard
               name={twoStageRecord.name}
@@ -1816,6 +1868,55 @@ export function PrintPanel(props: PrintPanelProps) {
           ago that was. */}
       {(settingUp || hasLiveJob) && (
         <JobCancelStoreProvider store={cancelStore}>{jobsList}</JobCancelStoreProvider>
+      )}
+      {dockOffered && (
+        <RailDock>
+          <PrintDock
+            readiness={readiness}
+            layer={
+              layerItems.length > 0
+                ? {
+                    // "can" only while something holds the print; steps and
+                    // advice are before you print, not before you may
+                    heading:
+                      blockingCount > 0
+                        ? 'Before you can print'
+                        : gates.length > 0
+                          ? 'Before you print'
+                          : undefined,
+                    body: layerItems,
+                  }
+                : null
+            }
+            submit={{
+              label: submit.isPending
+                ? 'Rendering & submitting…'
+                : kit
+                  ? 'Print this kit'
+                  : twoStageOn
+                    ? 'Print Stage A (feet)'
+                    : 'Print this abacus',
+              // held whenever there is nothing to print with, whatever the
+              // printable section below would have said
+              disabled: !printable || printBlocked,
+              pending: submit.isPending,
+              onClick: () => submit.mutate(twoStageOn ? 'stage-a' : 'single'),
+              title: !printable
+                ? (readiness.title ?? readiness.text)
+                : bedHeld
+                  ? bedHeldCopy
+                  : exportBlocked
+                    ? 'Fix the printability errors first'
+                    : feetGate.blocked
+                      ? 'Enable supports first — printed feet need them'
+                      : twoStageOn && seamMisses
+                        ? 'The feet seam has to land on a layer boundary'
+                        : twoStageOn
+                          ? 'Slice once; print the feet from the external spool first'
+                          : 'Slice and print on the paired printer',
+            }}
+          />
+        </RailDock>
       )}
     </div>
   )

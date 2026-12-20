@@ -37,6 +37,12 @@ export const STUDIO = {
     surface: 'rgba(255,255,255,0.035)',
     surfaceRaised: 'rgba(255,255,255,0.07)',
     surfaceBorder: 'rgba(148,163,184,0.16)',
+    /** the print dock: the rail's pinned bottom band, one step up from the rail */
+    dock: '#141b23',
+    /** a notice layer floating above a rail — opaque, unlike `surfaceRaised`,
+     *  because it covers controls rather than sitting among them */
+    layer: '#19222c',
+    layerBorder: 'rgba(148,163,184,0.32)',
     /** inputs: select, text, color swatch well */
     control: 'rgba(255,255,255,0.06)',
     controlBorder: 'rgba(148,163,184,0.22)',
@@ -121,6 +127,10 @@ export const STUDIO = {
     primary: '0 4px 14px rgba(6,182,212,0.35)',
     fab: '0 6px 20px rgba(6,182,212,0.45)',
     thumb: 'inset 0 0 0 2px rgba(255,255,255,0.6)',
+    /** lifts the pinned dock off the rail body scrolling under it */
+    dock: '0 -10px 18px -12px rgba(0,0,0,0.55)',
+    /** a notice layer floating above the rail */
+    layer: '0 14px 36px rgba(0,0,0,0.55)',
     /** the glow under an engaged canvas pill (mock-up `.pill.on`) */
     canvasOn: '0 2px 14px rgba(6,182,212,0.22)',
   },
@@ -260,7 +270,10 @@ export function button(kind: StudioButtonKind, opts: { disabled?: boolean; on?: 
             padding: 12,
             borderRadius: STUDIO.radius.card,
             background: STUDIO.gradient.accent,
-            border: 'none',
+            // the same 1 px box as the disabled look, so a button that turns on
+            // or off does not change size; the gradient runs under it
+            border: '1px solid transparent',
+            backgroundOrigin: 'border-box',
             color: STUDIO.color.onAccent,
             boxShadow: STUDIO.shadow.primary,
             fontSize: 13,

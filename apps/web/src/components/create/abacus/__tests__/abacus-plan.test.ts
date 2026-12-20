@@ -15,6 +15,7 @@ import {
   PRINT_PLAN_SCHEMA_VERSION,
   planToFilamentMap,
   unplacedRoleLabels,
+  waitingAssignments,
 } from '../abacus-plan'
 import { designRoles } from '../abacus-plan-request'
 
@@ -174,7 +175,9 @@ describe('materialize — the projection is a join, not a re-derivation', () => 
   })
 
   it('reports NO_SPOOL — never slot 0 — for a role the service could not place', () => {
-    const result = planned(catalog, plaPicks, { extra: { unplaced: ['bead-1'], status: 'degraded' } })
+    const result = planned(catalog, plaPicks, {
+      extra: { unplaced: ['bead-1'], status: 'degraded' },
+    })
     const earth = result.assignments.find((a) => a.role.key === 'bead-1')
     expect(earth?.spoolIndex).toBe(NO_SPOOL)
     expect(earth?.spoolId).toBe('')
@@ -380,7 +383,10 @@ describe('materialize — the warnings the studio still owns', () => {
     // service explicitly grades as plain model material must not.
     const oddName = thh([
       ...plaRoster(),
-      { ...spool('s-odd', 'Breakaway Matte', '#fefefe', 'ACME'), supportKind: 'interface' as const },
+      {
+        ...spool('s-odd', 'Breakaway Matte', '#fefefe', 'ACME'),
+        supportKind: 'interface' as const,
+      },
       { ...spool('s-plas', 'Actually Fine', '#eeeeee', 'PLA-S'), supportKind: null },
     ])
     expect(
@@ -424,7 +430,9 @@ describe('materialize — the warnings the studio still owns', () => {
     const w = planned(withTpu, plaPicks, {
       extra: { relaxations: { feet: ['preferred_identity_unavailable'] } },
     }).warnings.find((x) => x.code === 'feet-material')
-    expect(w?.message).toContain('flexible (TPU) filament is loaded, but the plan could not put it on the feet')
+    expect(w?.message).toContain(
+      'flexible (TPU) filament is loaded, but the plan could not put it on the feet'
+    )
     expect(w?.message).not.toContain('No flexible (TPU) filament is loaded')
   })
 
@@ -621,7 +629,11 @@ describe('materialize — total on every degenerate input', () => {
   it('a live THH read reporting ZERO loaded filaments returns a degenerate plan', () => {
     // The original studio crash: a successful read with no spools reached the
     // quantizer, which emitted an out-of-range slot, and `spools[idx].id` threw.
-    const empty: FilamentCatalog = { source: 'thh-ams', fetchedAt: '2026-01-01T00:00:00Z', spools: [] }
+    const empty: FilamentCatalog = {
+      source: 'thh-ams',
+      fetchedAt: '2026-01-01T00:00:00Z',
+      spools: [],
+    }
     const plan = materialize(d, empty, { plan: stubFilamentPlan(d, empty) })
     expect(plan.planStatus).toBe('unresolved')
     expect(plan.assignments).toEqual([])
@@ -714,7 +726,9 @@ describe('designFilamentMap — the unplanned preview', () => {
   })
 
   it('omits feet and textRoles exactly when the design has no such role', () => {
-    const bare = designFilamentMap(toAbacusDesign({ ...p, feet_mode: 'none', text_mode: 'emboss' }, ''))
+    const bare = designFilamentMap(
+      toAbacusDesign({ ...p, feet_mode: 'none', text_mode: 'emboss' }, '')
+    )
     expect('feet' in bare).toBe(false)
     expect('textRoles' in bare).toBe(false)
   })
@@ -736,5 +750,37 @@ describe('exactMatchPlan — the fixture itself holds', () => {
     expect(result.assignments.length).toBeGreaterThan(0)
     expect(result.assignments.every((a) => a.spoolIndex !== NO_SPOOL)).toBe(true)
     expect(result.assignments.every((a) => a.distance === 0)).toBe(true)
+  })
+})
+
+describe('waitingAssignments — the mapping list’s rows before the printer has answered', () => {
+  // The list used to be empty until the first answer and then grow a row per
+  // part, which moved every control under it. These rows hold its shape.
+  const params: Params = { ...defaultParams, color_scheme: 'place-value', cols: 5 }
+  const design = toAbacusDesign(params, 'test-profile')
+
+  it('has exactly the rows the printer’s answer will have, in the same order', () => {
+    const { catalog, plan: staged } = exactMatchPlan(design)
+    const answered = materialize(design, catalog, { plan: staged }).assignments
+    const waiting = waitingAssignments(design)
+    expect(waiting.map((a) => a.role.key)).toEqual(answered.map((a) => a.role.key))
+    expect(waiting.map((a) => a.role.label)).toEqual(answered.map((a) => a.role.label))
+  })
+
+  it('claims no match for any of them', () => {
+    for (const a of waitingAssignments(design)) {
+      expect(a.waiting).toBe(true)
+      expect(a.spoolIndex).toBe(NO_SPOOL)
+      expect(a.spoolId).toBe('')
+      expect(a.distance).toBeNull()
+      expect(a.overridden).toBe(false)
+    }
+  })
+
+  it('is for the list only: materialize itself stays empty without a plan', () => {
+    // the 3D view and the export read materialize — they must never see a
+    // made-up assignment
+    const catalog = catalogFromParams(params)
+    expect(materialize(design, catalog, {}).assignments.every((a) => !a.waiting)).toBe(true)
   })
 })

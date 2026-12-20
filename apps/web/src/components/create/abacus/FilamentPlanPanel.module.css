@@ -1,5 +1,5 @@
 /* FilamentPlanPanel.module.css — the mapping list's stateful styling: row hover,
-   the focus ring, the chevron rotate, the "asking your printer…" pulse and the
+   the focus ring, the chevron rotate, the fixed-width filament block and the
    in-place row expansion (grid 0fr→1fr, so an opening picker pushes the rows
    below it down instead of floating over the WebGL canvas), plus the
    reduced-motion opt-out. None of that can be expressed by an inline style,
@@ -37,18 +37,19 @@
   transition: transform 200ms ease;
 }
 
-.planPending {
-  animation: planPulse 1.4s ease-in-out infinite;
-}
-
-@keyframes planPulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
+/* The filament's name and its material tag share ONE fixed-width block, so the
+   swatch to its left sits in the same column on every row whatever the name's
+   length or the tag's width ("PLA" vs "TPU-AMS"), and stays there when a row's
+   text changes to "waits for the printer". It may shrink (by the same amount on
+   every row) on a rail too narrow for the row: the name is cut, the part's own
+   label is kept. (clamp() is why this is a class: an inline style cannot be
+   read back in the unit tests' DOM.) */
+.filament {
+  flex: 0 1 clamp(112px, 38%, 150px);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
 
 .pickerWrap {
@@ -80,9 +81,6 @@
   .mapRow,
   .chevron {
     transition: none;
-  }
-  .planPending {
-    animation: none;
   }
   .pickerWrap,
   .pickerInner {

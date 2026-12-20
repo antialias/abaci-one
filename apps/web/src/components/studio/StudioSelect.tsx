@@ -18,6 +18,7 @@
 // are the light-popup pair from the theme — every platform paints the native
 // menu on white, whatever the rail behind it looks like.
 
+import { type ReactNode, useId } from 'react'
 import { CONTROL, STUDIO } from './theme'
 
 export interface StudioSelectProps {
@@ -25,6 +26,10 @@ export interface StudioSelectProps {
   value: string
   options: Array<string | { value: string; label: string; disabled?: boolean }>
   onChange: (v: string) => void
+  /** Something to say ABOUT this choice, at the right end of the label's own
+   *  line — a verdict, a trigger for a layer. The line is always there and one
+   *  line tall, so what sits on it can come and go without moving the control. */
+  aside?: ReactNode
   dataElement?: string
   dataAction?: string
 }
@@ -34,17 +39,47 @@ export function StudioSelect({
   value,
   options,
   onChange,
+  aside,
   dataElement = 'studio-select',
   dataAction,
 }: StudioSelectProps) {
   const opts = options.map((o) => (typeof o === 'string' ? { value: o, label: o } : o))
+  const id = useId()
   return (
-    <label
+    // A div with an explicit `htmlFor`, not a wrapping <label>: the aside can
+    // hold a button, and a button inside a label is a control inside a control.
+    <div
       data-element={dataElement}
       style={{ display: 'flex', flexDirection: 'column', gap: STUDIO.space.field }}
     >
-      <span style={STUDIO.type.label}>{label}</span>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          // one line, with or without an aside on it: the label gives way
+          // rather than the line wrapping under whatever arrives beside it
+          minHeight: 20,
+          flexWrap: 'nowrap',
+        }}
+      >
+        <label
+          htmlFor={id}
+          style={{
+            ...STUDIO.type.label,
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {label}
+        </label>
+        {aside}
+      </div>
       <select
+        id={id}
         value={value}
         data-action={dataAction}
         onChange={(e) => onChange(e.target.value)}
@@ -63,6 +98,6 @@ export function StudioSelect({
           </option>
         ))}
       </select>
-    </label>
+    </div>
   )
 }

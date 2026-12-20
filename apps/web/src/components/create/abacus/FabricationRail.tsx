@@ -8,14 +8,22 @@
 //   • "Print options" — infill, the modular joint's fit + coupon, and the two
 //     slicer knobs (bead clearance, curve smoothness) behind "Advanced",
 //   • the commitment: ONE primary action, and the files.
+//
+// NOTHING HERE MOVES ON ITS OWN. The rail is three regions (RailSlots.tsx): a
+// pinned head with the title and the printer's one status line, this scrolling
+// body of controls, and a pinned dock with the print button. Whatever the rail
+// has to SAY goes in the head, in the dock, on the control it is about, or on a
+// layer above — never in a box between two controls, where it would push
+// everything under it each time the printer changed its mind.
 // Mounted only on the 3D-print target, so the paper lane pays for none of it.
 // The 3D model always shows the user's designed colors — the design→filament
 // reconciliation is whispered by the strip, not a preview toggle.
 //
 // ONE PRIMARY ACTION. Paired with a print service, the cyan button is the
-// PrintPanel's submit and the files sit below it in the secondary style. Unpaired,
-// there is nothing to submit to, so the main file (the 3MF, or the module kit)
-// takes the cyan and sits ABOVE the panel's pairing prompt. Never two.
+// PrintPanel's submit, in the dock, and the files wear the secondary style. With
+// nothing to submit to, the main file (the 3MF, or the module kit) takes the
+// cyan. Never two. The files keep ONE place in the rail either way — above the
+// print-service section — so they do not jump when the printer comes or goes.
 //
 // The heavy renders stay bound to the three.js viewer; this rail calls the
 // store's registered `requestExportParts()` (whole abacus + the ArUco marker
@@ -23,9 +31,11 @@
 // the store's live filamentMap/catalog. `exporterReady` gates the buttons while
 // the viewer chunk is still loading.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Disclosure } from '@/components/studio/Disclosure'
-import { StudioNotice } from '@/components/studio/StudioNotice'
+import { NoticeItem, NoticeLayer } from '@/components/studio/NoticeLayer'
+import { RailHead } from '@/components/studio/RailSlots'
+import { STATUS_LINE_HEIGHT, StatusLine } from '@/components/studio/StatusLine'
 import { StudioSection } from '@/components/studio/StudioSection'
 import { StudioSelect } from '@/components/studio/StudioSelect'
 import { StudioSlider } from '@/components/studio/StudioSlider'
@@ -46,7 +56,7 @@ import {
 } from './ModularSeamPanel'
 import { PrintCommitmentCard } from './PrintCommitmentCard'
 import { PrintPanel } from './PrintPanel'
-import { rosterReadLabel } from './printer-not-answering'
+import { printerStatus } from './printer-status'
 
 /**
  * ExportFiles — the "Files" section: what you can carry to a slicer yourself.
@@ -168,10 +178,21 @@ function ExportFiles({ primary, ...busyProps }: { primary: boolean } & SeamBusyP
           </button>
         </>
       )}
-      {exportError != null && (
-        <StudioNotice tone="danger" dataElement="abacus-studio-export-error">
+      {/* The line under the buttons is always there, so a failed export can say
+          so without pushing the print section down. */}
+      {exportError != null ? (
+        <StatusLine
+          tone="danger"
+          dataElement="abacus-studio-export-error"
+          title={`Export failed: ${exportError}`}
+        >
           Export failed: {exportError}
-        </StudioNotice>
+        </StatusLine>
+      ) : (
+        <div
+          data-element="abacus-studio-export-error-slot"
+          style={{ height: STATUS_LINE_HEIGHT }}
+        />
       )}
     </StudioSection>
   )
@@ -189,6 +210,7 @@ export function FabricationRail() {
     design,
     thhFilaments,
     connections,
+    printerExpected,
     selectedConnectionId,
     selectConnection,
     catalog,
@@ -235,25 +257,59 @@ export function FabricationRail() {
   // mutation isn't handed a fresh object every render.
   const kitPrint = useMemo(() => ({ requestExportModuleParts }), [requestExportModuleParts])
 
+  // why the print service has no answer at all, if it has none (the roster read
+  // wins; the plan read never fires without a roster)
+  const unavailable = thhFilaments.unavailable ?? servicePlanUnavailable
+
   // The single primary action. When the panel can actually offer a submit, that
   // is the point of the rail and the files are a fallback; otherwise there is
   // nothing to submit to, so the file IS the commitment and takes the cyan —
   // and the commitment card with it. "Paired" is not enough: a paired printer
   // whose service is unreachable, or whose roster is empty, leaves the
   // download as the only real action, and it must not hide below a dead panel.
-  // Loading is not a degrade — the panel is about to offer the submit.
-  const submitOffered =
-    connections.length > 0 &&
-    (thhFilaments.unavailable ?? servicePlanUnavailable) == null &&
-    !thhFilaments.rosterEmpty
+  // Loading is not a degrade — the panel is about to offer the submit. Nor is
+  // not knowing yet: `printerExpected` answers from what this browser saw last
+  // time until the connections read lands, so the files do not change their look
+  // a moment after the page opens.
+  const submitOffered = printerExpected && unavailable == null && !thhFilaments.rosterEmpty
   const files = <ExportFiles primary={!submitOffered} busy={seamBusy} onBusy={setSeamBusy} />
 
   // The printer stopped answering, and the rail is still standing on what it said
   // last (the hooks keep it — see `not-answering.ts`). Shown only while there IS
   // something on screen to explain: when nothing earlier is in hand the print
   // panel's own "unreachable" state says it instead.
-  const showNotAnswering =
-    printerNotAnswering && (thhFilaments.unavailable ?? servicePlanUnavailable) == null
+  const showNotAnswering = printerNotAnswering && unavailable == null
+  // The printer's one status line, in the rail's head. It is always there and
+  // always one line: asking, answering, not answering — the words change, the
+  // rail under them does not.
+  const status = printerStatus({
+    unavailable,
+    rosterLoading: thhFilaments.isLoading,
+    planPending,
+    notAnswering: showNotAnswering,
+    rosterNotAnswering,
+    rosterReadAt: thhFilaments.rosterReadAt,
+    rosterEmpty: thhFilaments.rosterEmpty,
+    externalUnprintable: thhFilaments.externalUnprintable,
+  })
+  // The mapping has no rows of its own until the printer's first answer. While
+  // one may still come — the first read is in flight, or it went unanswered and
+  // is being asked again — the list draws every part as waiting, so it has its
+  // full height from the first paint. A settled "no" (nothing paired, a refusal)
+  // waits for nothing.
+  const awaitingFirstAnswer =
+    printerExpected &&
+    (thhFilaments.isLoading ||
+      planPending ||
+      unavailable === 'unreachable' ||
+      unavailable === 'error')
+
+  // The printability verdict's layer: closed for good once the design prints.
+  const [verdictOpen, setVerdictOpen] = useState(false)
+  const hasReasons = solveResult.reasons.length > 0
+  useEffect(() => {
+    if (!hasReasons) setVerdictOpen(false)
+  }, [hasReasons])
 
   return (
     <div
@@ -262,50 +318,64 @@ export function FabricationRail() {
         display: 'flex',
         flexDirection: 'column',
         gap: STUDIO.space.rail,
-        padding: '16px',
+        // the head above carries its own top spacing
+        padding: '4px 16px 16px',
         color: STUDIO.color.text,
         fontSize: 12,
       }}
     >
-      <div style={{ ...STUDIO.type.heading, letterSpacing: '0.02em' }}>3D print</div>
-
-      {showNotAnswering && (
-        <StudioNotice
-          tone="warn"
-          dataElement="printer-not-answering"
-          title="Your printer isn’t answering right now"
-          actions={
-            <button
-              type="button"
-              data-action="recheck-printer"
-              disabled={printerRechecking}
-              onClick={recheckPrinter}
-              style={{
-                ...button('fix', { disabled: printerRechecking }),
-                cursor: printerRechecking ? 'progress' : 'pointer',
-              }}
-            >
-              {printerRechecking ? 'Checking…' : 'Try again'}
-            </button>
-          }
+      <RailHead>
+        <div
+          data-element="fabrication-rail-head"
+          style={{
+            // the rule under the head is inset like every section rule in the
+            // rail, so the padding sits on a wrapper and the rule on this box
+            margin: '0 16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            padding: '14px 0 10px',
+            borderBottom: `1px solid ${STUDIO.color.border}`,
+            color: STUDIO.color.text,
+            fontSize: 12,
+          }}
         >
-          {/* Say only what is actually being held. The filament list and the
-              mapping fail separately: a fresh list with a held mapping is not
-              "the filaments last read". */}
-          {rosterNotAnswering ? (
-            <>
-              Still showing the filaments last read from your AMS
-              {thhFilaments.rosterReadAt != null && (
-                <> ({rosterReadLabel(thhFilaments.rosterReadAt)})</>
-              )}
-              .
-            </>
-          ) : (
-            <>Still showing the filament mapping it last gave.</>
-          )}{' '}
-          Changes you make now get checked when it answers.
-        </StudioNotice>
-      )}
+          <div style={{ ...STUDIO.type.heading, letterSpacing: '0.02em' }}>3D print</div>
+          <StatusLine
+            tone={status.tone}
+            // good news is told quietly: a green dot beside plain muted words
+            ink={status.tone === 'ok' ? STUDIO.color.muted : undefined}
+            title={status.title}
+            dataElement="printer-status"
+            action={
+              status.retry ? (
+                <button
+                  type="button"
+                  data-action="recheck-printer"
+                  disabled={printerRechecking}
+                  onClick={recheckPrinter}
+                  style={{
+                    ...button('chip', { disabled: printerRechecking }),
+                    // small enough to sit inside the line's own height
+                    padding: '1px 10px',
+                    lineHeight: '16px',
+                    fontWeight: 500,
+                    borderRadius: STUDIO.radius.notice,
+                    background: 'transparent',
+                    // the label swaps to "Checking…": hold one width for both
+                    minWidth: 78,
+                    cursor: printerRechecking ? 'progress' : 'pointer',
+                  }}
+                >
+                  {printerRechecking ? 'Checking…' : 'Try again'}
+                </button>
+              ) : undefined
+            }
+          >
+            {status.text}
+          </StatusLine>
+        </div>
+      </RailHead>
 
       {/* the single part-aware filament↔color list (Gitea #17): one row per abacus
           part, each with a thumbnail + a flecked tile of the filament it prints on.
@@ -319,16 +389,20 @@ export function FabricationRail() {
         overrides={overrides}
         servicePlan={servicePlan}
         unpinnedServicePlan={unpinnedServicePlan}
-        planPending={planPending}
         planIsEarlier={planIsEarlier}
         notAnswering={showNotAnswering}
+        awaitingFirstAnswer={awaitingFirstAnswer}
         onOverridesChange={setOverrides}
         onRevealIntrinsic={setRevealIntrinsic}
         onHighlightRole={setHighlightRole}
         modelPick={modelPick}
       />
 
-      {/* printer profile — a first-class print setting (drives the gate below) */}
+      {/* printer profile — a first-class print setting. Its printability verdict
+          (red errors block the export, amber warnings only inform) rides on the
+          select's own label line and opens on a layer: it recomputes on every
+          step of the bead-clearance drag further down, and as a box in the flow
+          it moved the very slider that was changing it. */}
       <StudioSelect
         label="printer profile"
         value={profileId}
@@ -336,82 +410,87 @@ export function FabricationRail() {
         onChange={setProfileId}
         dataElement="abacus-studio-profile"
         dataAction="select-profile"
+        aside={
+          hasReasons ? (
+            <NoticeLayer
+              open={verdictOpen}
+              onOpenChange={setVerdictOpen}
+              side="bottom"
+              align="end"
+              dataElement="abacus-studio-solver-reasons"
+              trigger={
+                <button
+                  type="button"
+                  data-action="toggle-solver-reasons"
+                  data-verdict={errors.length > 0 ? 'errors' : 'warnings'}
+                  aria-expanded={verdictOpen}
+                  style={{
+                    ...button('chip'),
+                    padding: '1px 9px',
+                    color: errors.length > 0 ? STUDIO.color.dangerInline : STUDIO.color.warnInline,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {errors.length > 0 ? 'Won’t print — why?' : 'Heads up'}
+                </button>
+              }
+            >
+              {errors.length > 0 && (
+                <NoticeItem
+                  tone="danger"
+                  dataElement="abacus-studio-solver-errors"
+                  title={<>Won&apos;t print on {profile.label}</>}
+                  actions={
+                    scaleFix != null || clearanceFix != null ? (
+                      <>
+                        {scaleFix != null && (
+                          <button
+                            type="button"
+                            data-action="apply-solver-fix"
+                            onClick={() => set('scale_factor', scaleFix)}
+                            style={button('fix')}
+                          >
+                            ⤢ Scale up to {scaleFix}×
+                          </button>
+                        )}
+                        {clearanceFix != null && (
+                          <button
+                            type="button"
+                            data-action="apply-solver-fix"
+                            onClick={() => set('clearance', clearanceFix)}
+                            style={button('fix')}
+                          >
+                            ↕ Raise bead clearance to {clearanceFix.toFixed(2)} mm
+                          </button>
+                        )}
+                      </>
+                    ) : undefined
+                  }
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {errors.map((r) => (
+                      <div key={r.dim}>{r.message}</div>
+                    ))}
+                  </div>
+                </NoticeItem>
+              )}
+              {warnings.length > 0 && (
+                <NoticeItem
+                  tone="warn"
+                  dataElement="abacus-studio-solver-warnings"
+                  title="Heads up"
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {warnings.map((r) => (
+                      <div key={r.dim}>{r.message}</div>
+                    ))}
+                  </div>
+                </NoticeItem>
+              )}
+            </NoticeLayer>
+          ) : undefined
+        }
       />
-
-      {/* printability verdict: red errors block Export (with one-click fixes),
-          amber warnings inform but don't block */}
-      {solveResult.reasons.length > 0 && (
-        <div
-          data-element="abacus-studio-solver-reasons"
-          style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
-        >
-          {errors.length > 0 && (
-            <StudioNotice
-              tone="danger"
-              // status, not alert: this box is present for as long as the design
-              // is unprintable and its text recomputes on every step of the bead
-              // clearance drag below — an alert would interrupt on each one.
-              role="status"
-              dataElement="abacus-studio-solver-errors"
-              title={
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span aria-hidden="true">⛔</span> Won&apos;t print on {profile.label}
-                </span>
-              }
-              actions={
-                scaleFix != null || clearanceFix != null ? (
-                  <>
-                    {scaleFix != null && (
-                      <button
-                        type="button"
-                        data-action="apply-solver-fix"
-                        onClick={() => set('scale_factor', scaleFix)}
-                        style={button('fix')}
-                      >
-                        ⤢ Scale up to {scaleFix}×
-                      </button>
-                    )}
-                    {clearanceFix != null && (
-                      <button
-                        type="button"
-                        data-action="apply-solver-fix"
-                        onClick={() => set('clearance', clearanceFix)}
-                        style={button('fix')}
-                      >
-                        ↕ Raise bead clearance to {clearanceFix.toFixed(2)} mm
-                      </button>
-                    )}
-                  </>
-                ) : undefined
-              }
-            >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {errors.map((r) => (
-                  <div key={r.dim}>{r.message}</div>
-                ))}
-              </div>
-            </StudioNotice>
-          )}
-          {warnings.length > 0 && (
-            <StudioNotice
-              tone="warn"
-              role="status"
-              dataElement="abacus-studio-solver-warnings"
-              title={
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span aria-hidden="true">⚠️</span> Heads up
-                </span>
-              }
-            >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {warnings.map((r) => (
-                  <div key={r.dim}>{r.message}</div>
-                ))}
-              </div>
-            </StudioNotice>
-          )}
-        </div>
-      )}
 
       {/* HOW it's made. Everything here is invisible in the finished design and
           meaningless on paper: density, the joint's tuning, and the two slicer
@@ -452,6 +531,10 @@ export function FabricationRail() {
         </Disclosure>
       </StudioSection>
 
+      {/* The files, in their one place: before the print-service section, whose
+          content arrives on its own and would otherwise push them. */}
+      {files}
+
       {/* which paired print service this design prints to. Only shown once the
           user has more than one — with a single connection there's nothing to
           choose and the proxy resolves it implicitly. Switching re-reads the
@@ -467,8 +550,6 @@ export function FabricationRail() {
         />
       )}
 
-      {!submitOffered && files}
-
       {/* print-service panel (Gitea #9) — embedded (normal flow) in the rail.
           One panel, two shapes of print: in modular mode `kit` switches the
           submit onto the packed module plate (Gitea #32) instead of the
@@ -478,6 +559,7 @@ export function FabricationRail() {
       <PrintPanel
         embedded
         visible={true}
+        paired={printerExpected}
         params={params}
         filamentMap={filamentMap}
         catalog={catalog}
@@ -501,7 +583,7 @@ export function FabricationRail() {
         // because only the PLAN hook can produce 'refused', and the panel shows
         // the detail only under that reason — so a catalog failure can never wear
         // the planner's words.
-        unavailable={thhFilaments.unavailable ?? servicePlanUnavailable}
+        unavailable={unavailable}
         unavailableDetail={servicePlanUnavailableDetail}
         planNotAnswering={planNotAnswering}
         planPending={planPending}
@@ -511,8 +593,6 @@ export function FabricationRail() {
         playerId={playerId}
         kit={modular ? kitPrint : undefined}
       />
-
-      {submitOffered && files}
     </div>
   )
 }

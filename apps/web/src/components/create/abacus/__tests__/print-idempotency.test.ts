@@ -5,6 +5,7 @@ import {
   type AbacusPrintSignatureInputs,
   abacusModelFileName,
   abacusPrintSignature,
+  abacusPrintSubject,
   resolveIdempotencyKey,
 } from '../print-idempotency'
 
@@ -134,6 +135,68 @@ describe('abacusPrintSignature', () => {
   it('array order is significant (bead-role assignment is not a set)', () => {
     const swapped = { ...base, filamentMap: { ...filamentMap, beadRoles: [1, 0, 0, 1] } }
     expect(abacusPrintSignature(swapped)).not.toBe(abacusPrintSignature(base))
+  })
+})
+
+describe('abacusPrintSubject — the print a submit’s result is about', () => {
+  const subject = (over: Partial<Parameters<typeof abacusPrintSubject>[0]> = {}) =>
+    abacusPrintSubject({
+      params: base.params,
+      overrides: {},
+      profileId: 'p1',
+      style: base.style,
+      twoStage: null,
+      kit: false,
+      printerId: 'printer-1',
+      ...over,
+    })
+
+  it('is the same for the same choices, whatever objects carry them', () => {
+    // a settings re-read hands back new objects with the same values: the result
+    // of the last submit must not vanish for that
+    expect(
+      subject({
+        params: { ...base.params },
+        style: JSON.parse(JSON.stringify(base.style)),
+        overrides: {},
+      })
+    ).toBe(subject())
+  })
+
+  it('changes with anything the user sets', () => {
+    const was = subject()
+    expect(subject({ params: { ...base.params, cols: base.params.cols + 1 } })).not.toBe(was)
+    expect(subject({ overrides: { frame: 'slot-2' } })).not.toBe(was)
+    expect(subject({ profileId: 'p2' })).not.toBe(was)
+    expect(
+      subject({ style: { ...base.style, process: { ...base.style.process, enable_support: '1' } } })
+    ).not.toBe(was)
+    expect(subject({ twoStage: 'tpu-floor' })).not.toBe(was)
+    expect(subject({ twoStage: 'feet-only' })).not.toBe(subject({ twoStage: 'tpu-floor' }))
+    expect(subject({ kit: true })).not.toBe(was)
+    expect(subject({ printerId: 'printer-2' })).not.toBe(was)
+  })
+
+  it('takes nothing from the printer’s side, which re-reads on a timer', () => {
+    // the mapping the printer gave, its roster and its bed are in the idempotency
+    // signature and deliberately not here
+    const inputs: Record<string, unknown> = {
+      params: base.params,
+      overrides: {},
+      profileId: 'p1',
+      style: base.style,
+      twoStage: null,
+      kit: false,
+      printerId: 'printer-1',
+    }
+    const withPrinterSide = {
+      ...inputs,
+      filamentMap: base.filamentMap,
+      slotLabels: base.slotLabels,
+      printerBed: { widthMm: 256 },
+      wipeTower: null,
+    }
+    expect(abacusPrintSubject(withPrinterSide as never)).toBe(abacusPrintSubject(inputs as never))
   })
 })
 

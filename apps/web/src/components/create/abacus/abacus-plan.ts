@@ -194,7 +194,10 @@ export type MaterializeOpts = {
 // provider — above every React error boundary — so a throw here blanks the whole
 // page instead of one pane. Returning a degenerate-but-valid plan keeps the
 // function total: an empty roster degrades, never crashes.
-function emptyPlan(source: FilamentCatalog['source'], planStatus: PrintPlan['planStatus']): PrintPlan {
+function emptyPlan(
+  source: FilamentCatalog['source'],
+  planStatus: PrintPlan['planStatus']
+): PrintPlan {
   return {
     schemaVersion: PRINT_PLAN_SCHEMA_VERSION,
     catalogSource: source,
@@ -246,6 +249,45 @@ export const NO_SPOOL = -1
 // inks every token, so it says so instead of naming two arbitrary ones.
 const textGroupLabel = (t: TextGroup, single: boolean): string =>
   single ? 'Inlay text' : t.tokens.slice(0, 2).join(' ')
+
+/**
+ * The design's roles as the mapping names them: `designRoles`, with each text
+ * group wearing its on-screen label ("1+9 1+4") instead of its key. ONE place,
+ * so the rows drawn before the printer answers and the rows drawn after it are
+ * the same rows in the same order.
+ */
+function labelledRoles(design: AbacusDesign): PrintRole[] {
+  const single = design.params.text_fill !== 'rainbow'
+  const textLabels = new Map<string, string>(
+    textGroups(design.params).map((t) => [`text-${t.g}`, textGroupLabel(t, single)] as const)
+  )
+  return designRoles(design).map((role) =>
+    textLabels.has(role.key) ? { ...role, label: textLabels.get(role.key) as string } : role
+  )
+}
+
+/**
+ * Every part of the design as a WAITING row: no spool, nothing measured, the
+ * printer has not said anything about it yet.
+ *
+ * For the mapping list ONLY, and only while the printer is still being asked for
+ * its first answer. `materialize` stays empty without a plan — it feeds the 3D
+ * view and the export, which must never see a made-up assignment — but a list
+ * with no rows that grows thirteen of them when the answer lands moves every
+ * control under it. These rows hold the list's shape from the first paint; each
+ * one reads "waits for the printer" in the color the user designed, and none of
+ * them is a match.
+ */
+export function waitingAssignments(design: AbacusDesign): RoleAssignment[] {
+  return labelledRoles(design).map((role) => ({
+    role,
+    spoolId: '',
+    spoolIndex: NO_SPOOL,
+    distance: null,
+    overridden: false,
+    waiting: true,
+  }))
+}
 
 /**
  * Project a design + the service's filament plan onto the studio's role model.
@@ -314,14 +356,7 @@ export function materialize(
 
   // Roles are minted from the SAME function that built the request, so the
   // palette ids and the role keys cannot drift apart.
-  const roles = designRoles(design)
-  const single = design.params.text_fill !== 'rainbow'
-  const textLabels = new Map<string, string>(
-    textGroups(design.params).map((t) => [`text-${t.g}`, textGroupLabel(t, single)] as const)
-  )
-  const assignments = roles.map((role) =>
-    assign(textLabels.has(role.key) ? { ...role, label: textLabels.get(role.key) as string } : role)
-  )
+  const assignments = labelledRoles(design).map(assign)
 
   const at = (kind: PrintRoleKind): RoleAssignment | undefined =>
     assignments.find((a) => a.role.kind === kind)

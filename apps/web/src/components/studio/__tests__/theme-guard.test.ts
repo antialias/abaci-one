@@ -49,7 +49,7 @@ const SWEPT_ABACUS_FILES = [
   'ParkedJobCard.tsx',
   'PrintCommitmentCard.tsx',
   'PrintConnectionsManager.tsx',
-  'PrintDecision.tsx',
+  'PrintDock.tsx',
   'PrintPanel.tsx',
   'PrintSubmitErrorNotice.tsx',
   'StageAPrepCard.tsx',
@@ -142,7 +142,9 @@ describe('studio theme guard', () => {
   it('requires a reason on every allow tag', () => {
     // a bare `// theme-guard: allow` must NOT exempt the line
     expect(ALLOW_TAG.test("  color: '#fff', // theme-guard: allow")).toBe(false)
-    expect(ALLOW_TAG.test("  color: '#fff', // theme-guard: allow — canvas-2D fillStyle")).toBe(true)
+    expect(ALLOW_TAG.test("  color: '#fff', // theme-guard: allow — canvas-2D fillStyle")).toBe(
+      true
+    )
     expect(ALLOW_TAG.test("  const c = '#fff' // three.js")).toBe(true)
     // the tag has to be trailing — text after it means it is not the tag
     expect(ALLOW_TAG.test("  const c = '#fff' // three.js is unrelated: '#000'")).toBe(false)

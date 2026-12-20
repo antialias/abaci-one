@@ -132,6 +132,42 @@ export function abacusPrintSignature(inputs: AbacusPrintSignatureInputs): string
  * human reading the job list, who otherwise can't tell a one-piece 13-column
  * abacus from the 13 modules that assemble into one.
  */
+/** What the USER has set for a print: the design, its pins, the profile and
+ *  settings, and which kind of print it is. */
+export interface AbacusPrintSubjectInputs {
+  readonly params: Params
+  readonly overrides: Readonly<Record<string, string>>
+  readonly profileId: string | null | undefined
+  readonly style: TicketStyle | null | undefined
+  /** the two-stage variant in force, or null for a single print */
+  readonly twoStage: TwoStageVariant | null
+  readonly kit: boolean
+  readonly printerId: string | null | undefined
+}
+
+/**
+ * One string for the print a submit's RESULT is about. The dock shows "That
+ * print didn't go through" / "Job submitted" only while this is unchanged since
+ * the submit: once the user edits the print, the dock says what holds it now.
+ *
+ * Deliberately narrower than `abacusPrintSignature`: it has none of the
+ * printer's side (the roster, the mapping it gave, its bed), which re-reads on
+ * a timer. A result that vanished because the printer re-answered would vanish
+ * under the reader, with nothing they did to explain it. And it is by content,
+ * so a settings re-read that returns the same values leaves the result alone.
+ */
+export function abacusPrintSubject(inputs: AbacusPrintSubjectInputs): string {
+  return stableStringify({
+    params: inputs.params,
+    overrides: inputs.overrides,
+    profileId: inputs.profileId ?? null,
+    style: inputs.style ?? null,
+    twoStage: inputs.twoStage,
+    kit: inputs.kit,
+    printerId: inputs.printerId ?? null,
+  })
+}
+
 export function abacusModelFileName(
   cols: number,
   sig: string,
