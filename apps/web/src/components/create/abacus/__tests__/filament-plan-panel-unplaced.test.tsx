@@ -63,6 +63,67 @@ describe('FilamentPlanPanel — a role the service could not place', () => {
   })
 })
 
+describe('FilamentPlanPanel — a part added since the mapping on screen was asked', () => {
+  // The mapping on screen is an earlier answer (in flight, or held while the
+  // printer is not answering) and has no row for a part added since. The panel
+  // must not say the roster can't serve it: nobody has asked.
+  const withCols = (cols: number) =>
+    toAbacusDesign({ ...defaultParams, color_scheme: 'place-value', cols }, 'test-profile')
+  const four = withCols(4)
+  const five = withCols(5)
+  const tileOf = (container: HTMLElement, role: string) =>
+    container.querySelector(`[data-element="abacus-studio-role-tile"][data-role="${role}"]`)
+
+  it('says it waits for the printer, not "no spool", while the printer is not answering', () => {
+    const { container, queryByText } = renderPanel({
+      design: five,
+      servicePlan: stubFilamentPlan(four, catalog),
+      notAnswering: true,
+    })
+    const tile = tileOf(container, 'bead-4')
+    expect(tile?.getAttribute('data-waiting')).toBe('true')
+    expect(tile?.getAttribute('data-unplaced')).toBe('false')
+    expect(queryByText('waits for the printer')).not.toBeNull()
+    expect(queryByText('no spool')).toBeNull()
+    // the parts the printer did match are untouched
+    expect(tileOf(container, 'bead-0')?.getAttribute('data-waiting')).toBe('false')
+    expect(tileOf(container, 'bead-0')?.getAttribute('data-unplaced')).toBe('false')
+  })
+
+  it('says the same for the seconds a changed design is being checked', () => {
+    const { container, queryByText } = renderPanel({
+      design: five,
+      servicePlan: stubFilamentPlan(four, catalog),
+      planPending: true,
+    })
+    expect(tileOf(container, 'bead-4')?.getAttribute('data-waiting')).toBe('true')
+    expect(queryByText('waits for the printer')).not.toBeNull()
+    expect(queryByText('no spool')).toBeNull()
+  })
+
+  it('still says "no spool" for a part the printer answered it cannot place', () => {
+    const { container, getAllByText } = renderPanel({
+      design: five,
+      servicePlan: stubFilamentPlan(four, catalog, {}, { unplaced: ['bead-1'], status: 'degraded' }),
+      notAnswering: true,
+    })
+    expect(tileOf(container, 'bead-1')?.getAttribute('data-unplaced')).toBe('true')
+    expect(tileOf(container, 'bead-1')?.getAttribute('data-waiting')).toBe('false')
+    expect(getAllByText('no spool')).toHaveLength(1)
+    expect(tileOf(container, 'bead-4')?.getAttribute('data-waiting')).toBe('true')
+  })
+
+  it('says "no spool" when nothing more is coming: the plan is the answer and omits the part', () => {
+    const { container, queryByText } = renderPanel({
+      design: five,
+      servicePlan: stubFilamentPlan(four, catalog),
+    })
+    expect(tileOf(container, 'bead-4')?.getAttribute('data-unplaced')).toBe('true')
+    expect(tileOf(container, 'bead-4')?.getAttribute('data-waiting')).toBe('false')
+    expect(queryByText('waits for the printer')).toBeNull()
+  })
+})
+
 describe('FilamentPlanPanel — the async plan announces itself', () => {
   it('shows the pending line while the service is answering, and only then', () => {
     const plan = stubFilamentPlan(design, catalog)

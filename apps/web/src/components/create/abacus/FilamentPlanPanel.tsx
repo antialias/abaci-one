@@ -239,9 +239,14 @@ export function FilamentPlanPanel({
 }: FilamentPlanPanelProps) {
   // the design projected onto the loaded filaments, honoring the user's pins —
   // the source of truth for every warning and row below
+  //
+  // While a newer answer is owed (`planPending`: this design's plan is in flight;
+  // `notAnswering`: the printer's last answer is held), `servicePlan` is an
+  // earlier answer, and a part it never mentions is waiting rather than unplaced.
+  const planIsEarlier = planPending || notAnswering
   const plan = useMemo(
-    () => materialize(design, catalog, { overrides, plan: servicePlan }),
-    [design, catalog, overrides, servicePlan]
+    () => materialize(design, catalog, { overrides, plan: servicePlan, planIsEarlier }),
+    [design, catalog, overrides, servicePlan, planIsEarlier]
   )
   // roleKey → the spool THE SERVICE prefers, ignoring the user's pins. The picker
   // badges this so someone who has pinned a worse-matching filament still sees the
@@ -490,6 +495,13 @@ export function FilamentPlanPanel({
     // DESIGNED color and says so; the picker still opens, because pinning a
     // spool by hand is exactly the remedy.
     const assigned: FilamentSpool | undefined = catalog.spools[a.spoolIndex]
+    // No spool YET: a part added since the mapping on screen was asked. Nobody
+    // has said the roster can't serve it, so the row must not — it waits, in the
+    // designed color, and reads as a status rather than an alarm. Amber only
+    // while the printer is not answering (the wait is then open-ended and the
+    // rail's note is amber too); in flight it resolves in seconds and stays quiet.
+    const waiting = assigned === undefined && a.waiting === true
+    const waitingInk = notAnswering ? STUDIO.color.warnInline : STUDIO.color.muted
     const preferred = preferredByRole.get(a.role.key)
     const isOpen = interactive && openRole === a.role.key
     const shifted = roleShifted(a)
@@ -520,15 +532,18 @@ export function FilamentPlanPanel({
         data-element="abacus-studio-role-tile"
         data-role={a.role.key}
         data-shifted={shifted}
-        data-unplaced={assigned === undefined}
+        data-unplaced={assigned === undefined && !waiting}
+        data-waiting={waiting}
         onMouseEnter={() => onRevealIntrinsic?.(true)}
         onMouseLeave={() => onRevealIntrinsic?.(false)}
         title={
-          assigned === undefined
-            ? `no loaded spool can serve this — your color ${a.role.intrinsicHex}. Load a matching filament, or pick one here to force it.`
-            : shifted
-              ? `prints ${assigned.name} — your color ${a.role.intrinsicHex} (hover to preview)`
-              : `prints true (${assigned.name})`
+          waiting
+            ? `your printer hasn’t matched this part yet — your color ${a.role.intrinsicHex}. It gets a filament when the printer answers, or pick one here.`
+            : assigned === undefined
+              ? `no loaded spool can serve this — your color ${a.role.intrinsicHex}. Load a matching filament, or pick one here to force it.`
+              : shifted
+                ? `prints ${assigned.name} — your color ${a.role.intrinsicHex} (hover to preview)`
+                : `prints true (${assigned.name})`
         }
         style={{
           position: 'relative',
@@ -539,10 +554,12 @@ export function FilamentPlanPanel({
           overflow: 'hidden',
           // an unplaced role's tile shows the color the user DESIGNED — the thing
           // nothing loaded can print — behind a dashed alarm border, not a blank.
+          // A waiting one shows the same color behind a dashed border with no
+          // alarm in it: not printable yet, and nothing wrong.
           background: assigned ? assigned.hex : a.role.intrinsicHex,
           border: assigned
             ? `1px solid ${STUDIO.color.buttonBorder}`
-            : `1px dashed ${STUDIO.color.tone.danger.bar}`,
+            : `1px dashed ${waiting ? waitingInk : STUDIO.color.tone.danger.bar}`,
           boxShadow: a.overridden
             ? `0 0 0 1px ${STUDIO.color.rail}, 0 0 0 2px ${STUDIO.color.accentText}`
             : 'none',
@@ -589,26 +606,30 @@ export function FilamentPlanPanel({
         {tile}
         <span
           title={
-            assigned === undefined
-              ? 'no loaded spool can serve this role'
-              : showMaterial
-                ? `${assigned.name} · ${assigned.material}`
-                : assigned.name
+            waiting
+              ? 'your printer hasn’t matched this part yet'
+              : assigned === undefined
+                ? 'no loaded spool can serve this role'
+                : showMaterial
+                  ? `${assigned.name} · ${assigned.material}`
+                  : assigned.name
           }
           style={{
             flex: '0 1 auto',
             minWidth: 0,
-            maxWidth: 96,
+            // a placed row spends ~130px here on a name and a material tag; the
+            // waiting line has no tag beside it and takes that room instead
+            maxWidth: waiting ? 130 : 96,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
             fontSize: STUDIO.type.note.fontSize,
             // an unplaced role says so in the one-word inline danger colour —
             // the row is not a notice, it is a status
-            color: assigned ? STUDIO.color.muted : STUDIO.color.dangerInline,
+            color: assigned ? STUDIO.color.muted : waiting ? waitingInk : STUDIO.color.dangerInline,
           }}
         >
-          {assigned ? shortName(assigned) : 'no spool'}
+          {assigned ? shortName(assigned) : waiting ? 'waits for the printer' : 'no spool'}
         </span>
         {assigned !== undefined && materialTag(assigned)}
         {interactive && (

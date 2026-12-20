@@ -228,9 +228,16 @@ function useStudioController(playerId: string | null, designId: string | null) {
     connectionId: selectedConnectionId,
     enabled: fabrication.kind === 'fdm',
   })
+  // The plan on screen answers an EARLIER question than the design in hand: the
+  // previous design's, while this one's is in flight, or the printer's last, held
+  // while it is not answering. Two things follow, and they must follow together: a
+  // part that answer never mentions WAITS rather than reading as unplaceable
+  // (`materialize`), and nothing is submitted (`mappingGate`, fed the same two
+  // readings as `planPending` / `planNotAnswering` below).
+  const planIsEarlier = filamentPlan.isPlaceholder || filamentPlan.notAnswering
   const plan = useMemo(
-    () => materialize(design, catalog, { overrides, plan: filamentPlan.plan }),
-    [design, catalog, overrides, filamentPlan.plan]
+    () => materialize(design, catalog, { overrides, plan: filamentPlan.plan, planIsEarlier }),
+    [design, catalog, overrides, filamentPlan.plan, planIsEarlier]
   )
   const unplacedRoles = useMemo(() => unplacedRoleLabels(plan), [plan])
 
