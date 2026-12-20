@@ -29,8 +29,8 @@
 // state (fits, refuses, still rendering) is reproducible in Storybook without a
 // paired printer or a WASM export.
 
-import { useId } from 'react'
-import { notice, STUDIO } from '@/components/studio/theme'
+import { useEffect, useId, useState } from 'react'
+import { STUDIO } from '@/components/studio/theme'
 import type { KitPlateLayout, KitPlatePlacement } from './abacus-kit-plate'
 
 export interface KitPlatePreviewProps {
@@ -40,6 +40,9 @@ export interface KitPlatePreviewProps {
    *  the bed: a refusal is not an empty bed, and drawing one as the other is how
    *  a user ends up waiting for a print that was never going to happen. */
   refusal?: { headline: string; remediation: string; modules: readonly string[] } | null
+  /** The printer's bed, which is known before any plate is packed: the frame
+   *  takes its shape from the start, so the first answer does not resize it. */
+  bedMm?: { wMm: number; dMm: number } | null
   /** The layout is being (re)computed — the export it needs takes a moment. */
   pending?: boolean
   /** Printer name for the caption. Falls back to the bed's size. */
@@ -122,161 +125,219 @@ export function KitPlatePreview({
   layout,
   refusal = null,
   pending = false,
+  bedMm = null,
   printerName,
   filaments,
 }: KitPlatePreviewProps) {
   const hatchId = useId()
 
-  if (refusal) {
-    return (
+  // ONE FRAME THAT NEVER CHANGES SIZE. The packer answers on its own — a plate,
+  // a refusal, or nothing yet — and each answer used to be a different height,
+  // so the card under it jumped every time the design changed. The frame is the
+  // bed's shape: the printer's own bed from the start (it is known before any
+  // plate is packed), then the last layout's bed, remembered, so a refusal or a
+  // re-pack is drawn in the same box. Square only when nobody has said.
+  const [seenBed, setSeenBed] = useState<{ wMm: number; dMm: number } | null>(null)
+  const bedW = layout?.bed.wMm
+  const bedD = layout?.bed.dMm
+  useEffect(() => {
+    if (bedW !== undefined && bedD !== undefined) setSeenBed({ wMm: bedW, dMm: bedD })
+  }, [bedW, bedD])
+  const aspect = layout?.bed ?? seenBed ?? bedMm
+  const state = refusal ? 'refused' : layout ? 'packed' : pending ? 'pending' : 'idle'
+
+  const caption =
+    !refusal && layout
+      ? [
+          printerName ?? `${Math.round(layout.bed.wMm)} × ${Math.round(layout.bed.dMm)} mm bed`,
+          `${layout.placements.length} module${layout.placements.length === 1 ? '' : 's'}`,
+          filaments ? `${filaments} filament${filaments === 1 ? '' : 's'}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : ''
+
+  return (
+    <div data-component="kit-plate-preview" data-state={state}>
       <div
-        data-component="kit-plate-preview"
-        data-state="refused"
-        // status, not alert: the refusal recomputes with the design's params
-        role="status"
-        style={notice('danger')}
+        data-element="kit-plate-frame"
+        style={{
+          position: 'relative',
+          width: '100%',
+          aspectRatio: aspect ? `${aspect.wMm} / ${aspect.dMm}` : '1 / 1',
+          boxSizing: 'border-box',
+          overflow: 'hidden',
+          border: `1px ${state === 'packed' ? 'solid' : 'dashed'} ${STUDIO.color.border}`,
+          borderRadius: STUDIO.radius.button,
+        }}
       >
-        <div style={{ ...STUDIO.type.strong, color: 'inherit' }}>{refusal.headline}</div>
-        <div style={{ ...STUDIO.type.note, color: 'inherit', opacity: 0.85, marginTop: 3 }}>
-          {refusal.remediation}
-        </div>
-        {refusal.modules.length > 0 && (
-          <div style={{ ...STUDIO.type.note, color: 'inherit', opacity: 0.7, marginTop: 4 }}>
-            {refusal.modules.join(', ')}
+        {refusal ? (
+          <div
+            data-element="kit-plate-refusal"
+            // status, not alert: the refusal recomputes with the design's params
+            role="status"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              overflow: 'auto',
+              padding: '10px 12px',
+              color: STUDIO.color.dangerInline,
+              fontSize: 12,
+              lineHeight: 1.5,
+            }}
+          >
+            <div style={{ ...STUDIO.type.strong, color: 'inherit' }}>{refusal.headline}</div>
+            <div style={{ ...STUDIO.type.note, color: 'inherit', opacity: 0.85, marginTop: 3 }}>
+              {refusal.remediation}
+            </div>
+            {refusal.modules.length > 0 && (
+              <div style={{ ...STUDIO.type.note, color: 'inherit', opacity: 0.7, marginTop: 4 }}>
+                {refusal.modules.join(', ')}
+              </div>
+            )}
+          </div>
+        ) : layout ? (
+          <PackedBed layout={layout} hatchId={hatchId} caption={caption} />
+        ) : (
+          <div
+            data-element="kit-plate-waiting"
+            style={{
+              ...STUDIO.type.note,
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              textAlign: 'center',
+              padding: '10px 12px',
+            }}
+          >
+            {pending ? 'Laying the kit out on the bed…' : 'No plate to show yet.'}
           </div>
         )}
       </div>
-    )
-  }
-
-  if (!layout) {
-    return (
       <div
-        data-component="kit-plate-preview"
-        data-state={pending ? 'pending' : 'idle'}
+        data-element="kit-plate-caption"
+        title={caption || undefined}
         style={{
           ...STUDIO.type.note,
-          padding: '10px 12px',
-          borderRadius: STUDIO.radius.button,
-          border: `1px dashed ${STUDIO.color.border}`,
+          marginTop: 6,
+          // always one line, said or not, so nothing under the plate moves
+          height: '1.5em',
+          lineHeight: '1.5em',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
         }}
       >
-        {pending ? 'Laying the kit out on the bed…' : 'No plate to show yet.'}
-      </div>
-    )
-  }
-
-  const { bed, tower, placements } = layout
-  const towerY = bed.dMm - tower.yMm - tower.dMm
-  const caption = [
-    printerName ?? `${Math.round(bed.wMm)} × ${Math.round(bed.dMm)} mm bed`,
-    `${placements.length} module${placements.length === 1 ? '' : 's'}`,
-    filaments ? `${filaments} filament${filaments === 1 ? '' : 's'}` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-
-  return (
-    <div data-component="kit-plate-preview" data-state="packed">
-      <svg
-        viewBox={`0 0 ${bed.wMm} ${bed.dMm}`}
-        role="img"
-        aria-label={`Build plate layout: ${caption}`}
-        style={{
-          width: '100%',
-          height: 'auto',
-          display: 'block',
-          border: `1px solid ${STUDIO.color.border}`,
-          borderRadius: STUDIO.radius.button,
-        }}
-      >
-        <defs>
-          {/* Diagonal hatch for the printer's keep-out. Pattern units are the
-              same millimetres as everything else, so the hatch reads at the same
-              density whatever size the SVG is displayed at. */}
-          <pattern
-            id={hatchId}
-            width={4}
-            height={4}
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            <line x1={0} y1={0} x2={0} y2={4} stroke={KEEPOUT_STROKE} strokeWidth={1} />
-          </pattern>
-        </defs>
-
-        <rect
-          x={0}
-          y={0}
-          width={bed.wMm}
-          height={bed.dMm}
-          rx={3}
-          fill={BED_FILL}
-          stroke={BED_STROKE}
-          strokeWidth={0.8}
-        />
-
-        {(bed.exclude ?? []).map((zone) => (
-          <g
-            key={`keepout-${zone.xMm}-${zone.yMm}-${zone.wMm}-${zone.dMm}`}
-            data-element="kit-plate-keepout"
-          >
-            <title>
-              {`Printer keep-out — ${Math.round(zone.wMm)} × ${Math.round(
-                zone.dMm
-              )} mm. Nothing may overlap it, and the slicer refuses the whole plate if anything does.`}
-            </title>
-            <rect
-              x={zone.xMm}
-              y={bed.dMm - zone.yMm - zone.dMm}
-              width={zone.wMm}
-              height={zone.dMm}
-              fill={`url(#${hatchId})`}
-              stroke={KEEPOUT_STROKE}
-              strokeWidth={0.6}
-            />
-          </g>
-        ))}
-
-        <g data-element="kit-plate-tower">
-          <title>
-            {`Purge tower — ${Math.round(tower.wMm)} × ${Math.round(
-              tower.dMm
-            )} mm reserved before packing, so the modules lay out around it instead of under it.`}
-          </title>
-          <rect
-            x={tower.xMm}
-            y={towerY}
-            width={tower.wMm}
-            height={tower.dMm}
-            rx={1.5}
-            fill="none"
-            stroke={TOWER_STROKE}
-            strokeWidth={0.7}
-            strokeDasharray="3 2.5"
-          />
-          {labelFit(tower.wMm, tower.dMm, 'purge') > 0 && (
-            <text
-              x={tower.xMm + tower.wMm / 2}
-              y={towerY + tower.dMm / 2}
-              fontSize={labelFit(tower.wMm, tower.dMm, 'purge')}
-              fill={TOWER_STROKE}
-              textAnchor="middle"
-              dominantBaseline="central"
-              style={{ pointerEvents: 'none', userSelect: 'none' }}
-            >
-              purge
-            </text>
-          )}
-        </g>
-
-        {placements.map((at) => (
-          <ModuleRect key={at.id} at={at} dMm={bed.dMm} />
-        ))}
-      </svg>
-      <div data-element="kit-plate-caption" style={{ ...STUDIO.type.note, marginTop: 6 }}>
         {caption}
       </div>
     </div>
+  )
+}
+
+/** The bed at 1:1 in millimetres, filling the frame. */
+function PackedBed({
+  layout,
+  hatchId,
+  caption,
+}: {
+  layout: KitPlateLayout
+  hatchId: string
+  caption: string
+}) {
+  const { bed, tower, placements } = layout
+  const towerY = bed.dMm - tower.yMm - tower.dMm
+  return (
+    <svg
+      viewBox={`0 0 ${bed.wMm} ${bed.dMm}`}
+      role="img"
+      aria-label={`Build plate layout: ${caption}`}
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}
+    >
+      <defs>
+        {/* Diagonal hatch for the printer's keep-out. Pattern units are the
+              same millimetres as everything else, so the hatch reads at the same
+              density whatever size the SVG is displayed at. */}
+        <pattern
+          id={hatchId}
+          width={4}
+          height={4}
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(45)"
+        >
+          <line x1={0} y1={0} x2={0} y2={4} stroke={KEEPOUT_STROKE} strokeWidth={1} />
+        </pattern>
+      </defs>
+
+      <rect
+        x={0}
+        y={0}
+        width={bed.wMm}
+        height={bed.dMm}
+        rx={3}
+        fill={BED_FILL}
+        stroke={BED_STROKE}
+        strokeWidth={0.8}
+      />
+
+      {(bed.exclude ?? []).map((zone) => (
+        <g
+          key={`keepout-${zone.xMm}-${zone.yMm}-${zone.wMm}-${zone.dMm}`}
+          data-element="kit-plate-keepout"
+        >
+          <title>
+            {`Printer keep-out — ${Math.round(zone.wMm)} × ${Math.round(
+              zone.dMm
+            )} mm. Nothing may overlap it, and the slicer refuses the whole plate if anything does.`}
+          </title>
+          <rect
+            x={zone.xMm}
+            y={bed.dMm - zone.yMm - zone.dMm}
+            width={zone.wMm}
+            height={zone.dMm}
+            fill={`url(#${hatchId})`}
+            stroke={KEEPOUT_STROKE}
+            strokeWidth={0.6}
+          />
+        </g>
+      ))}
+
+      <g data-element="kit-plate-tower">
+        <title>
+          {`Purge tower — ${Math.round(tower.wMm)} × ${Math.round(
+            tower.dMm
+          )} mm reserved before packing, so the modules lay out around it instead of under it.`}
+        </title>
+        <rect
+          x={tower.xMm}
+          y={towerY}
+          width={tower.wMm}
+          height={tower.dMm}
+          rx={1.5}
+          fill="none"
+          stroke={TOWER_STROKE}
+          strokeWidth={0.7}
+          strokeDasharray="3 2.5"
+        />
+        {labelFit(tower.wMm, tower.dMm, 'purge') > 0 && (
+          <text
+            x={tower.xMm + tower.wMm / 2}
+            y={towerY + tower.dMm / 2}
+            fontSize={labelFit(tower.wMm, tower.dMm, 'purge')}
+            fill={TOWER_STROKE}
+            textAnchor="middle"
+            dominantBaseline="central"
+            style={{ pointerEvents: 'none', userSelect: 'none' }}
+          >
+            purge
+          </text>
+        )}
+      </g>
+
+      {placements.map((at) => (
+        <ModuleRect key={at.id} at={at} dMm={bed.dMm} />
+      ))}
+    </svg>
   )
 }

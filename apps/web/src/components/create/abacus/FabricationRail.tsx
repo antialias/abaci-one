@@ -35,7 +35,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Disclosure } from '@/components/studio/Disclosure'
 import { NoticeItem, NoticeLayer } from '@/components/studio/NoticeLayer'
 import { RailHead } from '@/components/studio/RailSlots'
-import { STATUS_LINE_HEIGHT, StatusLine } from '@/components/studio/StatusLine'
+import { StatusLine } from '@/components/studio/StatusLine'
 import { StudioSection } from '@/components/studio/StudioSection'
 import { StudioSelect } from '@/components/studio/StudioSelect'
 import { StudioSlider } from '@/components/studio/StudioSlider'
@@ -46,6 +46,7 @@ import { commitmentSummary } from './abacus-commitment'
 import { isModular } from './abacus-model'
 import { PRINTER_PROFILES } from './abacus-solver'
 import { downloadBlob } from './download-blob'
+import { ExportErrorSlot } from './ExportErrorSlot'
 import { FilamentPlanPanel } from './FilamentPlanPanel'
 import { InfillControls } from './InfillControls'
 import {
@@ -57,6 +58,9 @@ import {
 import { PrintCommitmentCard } from './PrintCommitmentCard'
 import { PrintPanel } from './PrintPanel'
 import { printerStatus } from './printer-status'
+
+/** a button in the FILES row: an equal share of it, however long its label */
+const EXPORT_ROW_BUTTON = { flex: '1 1 0', minWidth: 0 } as const
 
 /**
  * ExportFiles — the "Files" section: what you can carry to a slicer yourself.
@@ -146,7 +150,8 @@ function ExportFiles({ primary, ...busyProps }: { primary: boolean } & SeamBusyP
           </div>
         </>
       ) : (
-        <>
+        // the FILES row: the two files side by side, equal widths
+        <div data-element="abacus-studio-export-row" style={{ display: 'flex', gap: 8 }}>
           <button
             type="button"
             data-action="export-3mf"
@@ -159,11 +164,12 @@ function ExportFiles({ primary, ...busyProps }: { primary: boolean } & SeamBusyP
                   ? 'Download a print-ready multi-material 3MF'
                   : 'Preparing the 3D exporter…'
             }
-            style={
-              primary
+            style={{
+              ...(primary
                 ? button('primary', { disabled: !canExport })
-                : button('secondary', { disabled: !canExport })
-            }
+                : button('secondary', { disabled: !canExport })),
+              ...EXPORT_ROW_BUTTON,
+            }}
           >
             ⬇ 3MF
           </button>
@@ -172,28 +178,15 @@ function ExportFiles({ primary, ...busyProps }: { primary: boolean } & SeamBusyP
             data-action="export-stl"
             onClick={onExportPlainStl}
             disabled={!canExport}
-            style={button('secondary', { disabled: !canExport })}
+            style={{ ...button('secondary', { disabled: !canExport }), ...EXPORT_ROW_BUTTON }}
           >
             ⬇ plain STL
           </button>
-        </>
+        </div>
       )}
       {/* The line under the buttons is always there, so a failed export can say
           so without pushing the print section down. */}
-      {exportError != null ? (
-        <StatusLine
-          tone="danger"
-          dataElement="abacus-studio-export-error"
-          title={`Export failed: ${exportError}`}
-        >
-          Export failed: {exportError}
-        </StatusLine>
-      ) : (
-        <div
-          data-element="abacus-studio-export-error-slot"
-          style={{ height: STATUS_LINE_HEIGHT }}
-        />
-      )}
+      <ExportErrorSlot error={exportError} dataElement="abacus-studio-export-error" />
     </StudioSection>
   )
 }

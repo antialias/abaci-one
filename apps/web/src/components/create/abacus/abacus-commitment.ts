@@ -40,9 +40,20 @@ export const COMMITMENT_LABELS: Record<CommitmentKey, string> = {
   jobs: 'jobs',
   time: 'time',
 }
-export interface CommitmentLine {
+/** One thing a row can say: its value, and the note under it. */
+export interface CommitmentFace {
   value: string
   note?: string
+}
+export interface CommitmentLine extends CommitmentFace {
+  /** Every OTHER face this row can come to show WITHOUT the user doing anything
+   *  — the printer's answer swaps them (a re-pack, a spool swap, a plan). The
+   *  card stacks them, unseen, with the face that shows, so the row is always as
+   *  tall as its tallest face and the rows and controls under it never move on
+   *  their own. Value and note are held together: "one job" and the two-job
+   *  sentence are different heights. Faces that follow only the user's own
+   *  choices are not listed: a click may move what it changes. */
+  heldAs?: readonly CommitmentFace[]
 }
 export type CommitmentSummary = Record<CommitmentKey, CommitmentLine>
 export interface FilamentPlanFacts {
@@ -93,7 +104,14 @@ export type CommitmentPrinter =
       feetGate: FeetSupportGate
       /** `feetOnly`: the experimental variant (Gitea #45) — Stage A prints only
        *  the feet, Stage B prints PLA supports around them. */
-      twoStage: { on: boolean; feetSpool: string | null; feetOnly?: boolean }
+      twoStage: {
+        on: boolean
+        feetSpool: string | null
+        feetOnly?: boolean
+        /** the user turned two-stage on — `on` also needs the printer's feet
+         *  tray, which can change under them */
+        wanted?: boolean
+      }
       kit: 'none' | 'pending' | 'fits' | 'spills'
     }
 export interface CommitmentInput {
@@ -112,6 +130,82 @@ export const TIME_BAND: Record<InfillLevel, string> = {
 }
 void INFILL_OPTIONS
 
+const SPILLS_NOTE = 'The plate preview below says which modules spill.'
+const MONOCHROME_NOTE = 'Your multi-color design collapses to one filament.'
+const FEET_ONLY_SUPPORTS_NOTE =
+  'Experimental: nothing but the feet is TPU on the plate — the supports pop off and the feet peel.'
+// the floor's plate contact is a sparse comb (two-stage-print.ts), which is why
+// it comes off the plate at all — worth one line here since the paragraph that
+// used to say so is gone
+const TWO_STAGE_SUPPORTS_NOTE =
+  'Its floor is a sparse comb against the plate, so it peels off instead of bonding.'
+
+type PairedPrinter = Extract<CommitmentPrinter, { kind: 'paired' }>
+
+/** `shown`, keeping room for whichever of `others` differ from it. */
+function holding(shown: CommitmentFace, others: readonly CommitmentFace[]): CommitmentLine {
+  const key = (face: CommitmentFace) => `${face.value}\n${face.note ?? ''}`
+  const seen = new Set([key(shown)])
+  const heldAs = others.filter((face) => {
+    if (seen.has(key(face))) return false
+    seen.add(key(face))
+    return true
+  })
+  return heldAs.length > 0 ? { ...shown, heldAs } : { ...shown }
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+function kitPiecesFace(modules: number, kit: PairedPrinter['kit'], files: number): CommitmentFace {
+  if (kit === 'fits') return { value: `${plural(modules, 'module')} on one plate` }
+  if (kit === 'pending') return { value: `${plural(modules, 'module')} · fitting the plate…` }
+  if (kit === 'spills')
+    return { value: `${plural(modules, 'module')} · more than one plate`, note: SPILLS_NOTE }
+  return { value: `${plural(modules, 'module')} · ${plural(files, 'file')}` }
+}
+
+const amsFilamentsFace = (loaded: number, shifted: number): CommitmentFace => ({
+  value: `${plural(loaded, 'filament')} loaded · ${shifted === 0 ? 'prints true' : `${plural(shifted, 'color')} shift`}`,
+})
+
+/** The supports row for a paired printer, with two-stage `on` or not. */
+function supportsFace(
+  printer: PairedPrinter,
+  on: boolean,
+  feetOnly: boolean,
+  feetSpool: string | null = printer.twoStage.feetSpool
+): CommitmentFace {
+  if (printer.feetGate.blocked) return { value: 'off — needed for printed feet' }
+  if (!printer.supports.enabled) return { value: 'off' }
+  if (on && feetOnly)
+    return {
+      value: `on · PLA from the frame spool, printed in the body stage around the standing feet${printer.supports.interface ? `, interface in ${printer.supports.interface}` : ''}`,
+      note: FEET_ONLY_SUPPORTS_NOTE,
+    }
+  if (on)
+    return {
+      value: `on · interface in the feet filament${feetSpool ? ` (${feetSpool})` : ''}, printed in the feet stage`,
+      note: TWO_STAGE_SUPPORTS_NOTE,
+    }
+  return {
+    value: printer.supports.interface
+      ? `on · interface in ${printer.supports.interface}`
+      : 'on · same filament as the model',
+    ...(printer.feetGate.missing.includes('support_on_build_plate_only')
+      ? { note: 'Allowed to touch the model — see below.' }
+      : {}),
+  }
+}
+
+const jobsFace = (on: boolean, feetOnly: boolean): CommitmentFace => ({
+  value:
+    on && feetOnly
+      ? 'two jobs · only the feet from the external spool, then supports and the body after a spool swap'
+      : on
+        ? 'two jobs · feet first from the external spool, then the body after a spool swap'
+        : 'one job',
+})
+
 export function commitmentSummary({
   params,
   filamentMap,
@@ -123,21 +217,25 @@ export function commitmentSummary({
   const kitPlan = modular ? moduleKitPlan(params, filamentMap) : []
   const modules = kitPlan.reduce((total, entry) => total + entry.count, 0)
   const facts = filamentPlanFacts(catalog, plan)
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
-  let pieces = modular
-    ? `${plural(modules, 'module')} · ${plural(kitPlan.length, 'file')}`
-    : `One piece · ${frameW(params).toFixed(1)} × ${outerD(params).toFixed(1)} mm`
-  if (printer.kind === 'paired') {
-    if (!modular && printer.bedMm) pieces += ` on a ${printer.bedMm.x} × ${printer.bedMm.y} mm bed`
-    if (modular && printer.kit === 'fits') pieces = `${plural(modules, 'module')} on one plate`
-    if (modular && printer.kit === 'pending')
-      pieces = `${plural(modules, 'module')} · fitting the plate…`
-    if (modular && printer.kit === 'spills')
-      pieces = `${plural(modules, 'module')} · more than one plate`
+
+  let piecesLine: CommitmentLine
+  if (!modular) {
+    let pieces = `One piece · ${frameW(params).toFixed(1)} × ${outerD(params).toFixed(1)} mm`
+    if (printer.kind === 'paired' && printer.bedMm)
+      pieces += ` on a ${printer.bedMm.x} × ${printer.bedMm.y} mm bed`
+    piecesLine = { value: pieces }
+  } else if (printer.kind === 'unpaired') {
+    piecesLine = kitPiecesFace(modules, 'none', kitPlan.length)
+  } else {
+    // the packer answers on its own (and again on every re-pack): the row keeps
+    // room for each thing it can come to say
+    piecesLine = holding(
+      kitPiecesFace(modules, printer.kit, kitPlan.length),
+      (['pending', 'fits', 'spills'] as const).map((kit) =>
+        kitPiecesFace(modules, kit, kitPlan.length)
+      )
+    )
   }
-  const piecesLine: CommitmentLine = { value: pieces }
-  if (printer.kind === 'paired' && modular && printer.kit === 'spills')
-    piecesLine.note = 'The plate preview below says which modules spill.'
 
   let filaments: CommitmentLine
   if (printer.kind === 'unpaired')
@@ -146,47 +244,58 @@ export function commitmentSummary({
       note: 'Load them in your slicer.',
     }
   else if (printer.monochromeExternal)
+    // NOT held: the one-external-spool note follows the printer's hardware (an
+    // AMS or none), which is known before this card is drawn and changes only
+    // when somebody changes the printer.
     filaments = {
       value: `No AMS · one color: ${catalog.spools[0]?.name ?? 'the loaded spool'}`,
-      note: 'Your multi-color design collapses to one filament.',
+      note: MONOCHROME_NOTE,
     }
+  // the printer's plan flips "prints true" and "N colors shift" by itself
   else
-    filaments = {
-      value: `${plural(facts.loaded, 'filament')} loaded · ${facts.shifted === 0 ? 'prints true' : `${plural(facts.shifted, 'color')} shift`}`,
-    }
+    filaments = holding(amsFilamentsFace(facts.loaded, facts.shifted), [
+      amsFilamentsFace(facts.loaded, 0),
+      amsFilamentsFace(facts.loaded, Math.max(facts.shifted, 2)),
+    ])
 
-  let supports: CommitmentLine
-  if (printer.kind === 'unpaired')
-    supports = {
-      value: 'set in your slicer',
-      ...(params.feet_mode === 'printed' && params.show_frame
-        ? { note: 'Printed feet stand the abacus off the bed, so the bottom face needs supports.' }
-        : {}),
-    }
-  else if (printer.feetGate.blocked) supports = { value: 'off — needed for printed feet' }
-  else if (!printer.supports.enabled) supports = { value: 'off' }
-  else if (printer.twoStage.on && printer.twoStage.feetOnly)
-    supports = {
-      value: `on · PLA from the frame spool, printed in the body stage around the standing feet${printer.supports.interface ? `, interface in ${printer.supports.interface}` : ''}`,
-      note: 'Experimental: nothing but the feet is TPU on the plate — the supports pop off and the feet peel.',
-    }
-  else if (printer.twoStage.on)
-    supports = {
-      value: `on · interface in the feet filament${printer.twoStage.feetSpool ? ` (${printer.twoStage.feetSpool})` : ''}, printed in the feet stage`,
-      // the floor's plate contact is a sparse comb (two-stage-print.ts), which
-      // is why it comes off the plate at all — worth one line here since the
-      // paragraph that used to say so is gone
-      note: 'Its floor is a sparse comb against the plate, so it peels off instead of bonding.',
-    }
-  else
-    supports = {
-      value: printer.supports.interface
-        ? `on · interface in ${printer.supports.interface}`
-        : 'on · same filament as the model',
-      ...(printer.feetGate.missing.includes('support_on_build_plate_only')
-        ? { note: 'Allowed to touch the model — see below.' }
-        : {}),
-    }
+  // Two-stage is the user's choice, but whether it is ON also takes the
+  // printer's feet tray — a spool swap or a recheck flips it under them, and
+  // with it the supports, jobs and time rows. Once they ask for it, each of
+  // those rows keeps room for what it says with two-stage on (either variant)
+  // and off.
+  const twoStage =
+    printer.kind === 'paired'
+      ? { on: printer.twoStage.on, feetOnly: !!printer.twoStage.feetOnly }
+      : { on: false, feetOnly: false }
+  const flips: readonly (readonly [boolean, boolean])[] =
+    printer.kind === 'paired' && printer.twoStage.wanted
+      ? [
+          [true, false],
+          [true, true],
+          [false, false],
+        ]
+      : []
+
+  const heldFeetSpool =
+    filamentMap.feet !== undefined ? (catalog.spools[filamentMap.feet]?.name ?? null) : null
+  const supports: CommitmentLine =
+    printer.kind === 'unpaired'
+      ? {
+          value: 'set in your slicer',
+          ...(params.feet_mode === 'printed' && params.show_frame
+            ? {
+                note: 'Printed feet stand the abacus off the bed, so the bottom face needs supports.',
+              }
+            : {}),
+        }
+      : holding(
+          supportsFace(printer, twoStage.on, twoStage.feetOnly),
+          // while two-stage is off nobody names its feet spool; the room is held
+          // for the spool the feet are on, which is the one it would name
+          flips.map(([on, feetOnly]) =>
+            supportsFace(printer, on, feetOnly, printer.twoStage.feetSpool ?? heldFeetSpool)
+          )
+        )
 
   let feet = 'none'
   if (params.show_frame && params.feet_mode === 'printed') feet = 'printed TPU feet · always solid'
@@ -207,25 +316,30 @@ export function commitmentSummary({
       value: `frame ${infillOption(infill.frame).label} · beads ${infillOption(infill.beads).label}`,
     }
 
-  const jobs =
+  const jobs: CommitmentLine =
     printer.kind === 'unpaired'
-      ? 'set in your slicer'
-      : printer.twoStage.on && printer.twoStage.feetOnly
-        ? 'two jobs · only the feet from the external spool, then supports and the body after a spool swap'
-        : printer.twoStage.on
-          ? 'two jobs · feet first from the external spool, then the body after a spool swap'
-          : 'one job'
-  let time = TIME_BAND[infill.frame]
-  if (modular) time += ' Many small pieces add travel.'
-  if (printer.kind === 'paired' && printer.twoStage.on)
-    time += ' Two jobs, with a spool swap between.'
+      ? { value: 'set in your slicer' }
+      : holding(
+          jobsFace(twoStage.on, twoStage.feetOnly),
+          flips.map(([on, feetOnly]) => jobsFace(on, feetOnly))
+        )
+  const timeFace = (on: boolean): CommitmentFace => ({
+    value:
+      TIME_BAND[infill.frame] +
+      (modular ? ' Many small pieces add travel.' : '') +
+      (on ? ' Two jobs, with a spool swap between.' : ''),
+  })
+  const time = holding(
+    timeFace(twoStage.on),
+    flips.map(([on]) => timeFace(on))
+  )
   return {
     pieces: piecesLine,
     filaments,
     supports,
     feet: { value: feet },
     infill: infillLine,
-    jobs: { value: jobs },
-    time: { value: time },
+    jobs,
+    time,
   }
 }

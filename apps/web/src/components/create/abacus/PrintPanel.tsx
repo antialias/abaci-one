@@ -37,7 +37,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Disclosure } from '@/components/studio/Disclosure'
 import { NoticeItem } from '@/components/studio/NoticeLayer'
 import { RailDock } from '@/components/studio/RailSlots'
-import { button, CARD, EYEBROW_RULED, notice, STUDIO, toggleRow } from '@/components/studio/theme'
+import { button, CARD, EYEBROW_RULED, STUDIO } from '@/components/studio/theme'
 import { persistAbacusDesign } from '@/hooks/useAbacusDesignSnapshot'
 import {
   jobsToFollow,
@@ -70,7 +70,6 @@ import {
   FEET_SUPPORT_PROCESS,
   feetSupportGate,
   mappingGate,
-  SLOW_FIRST_LAYER_PROCESS,
   slowFirstLayerEnabled,
   supportsEnabled,
   supportsSlowFirstLayer,
@@ -95,6 +94,14 @@ import { KitPlatePreview } from './KitPlatePreview'
 import { PairPrinterPrompt } from './PrintConnectionsManager'
 import { PrintCommitmentCard } from './PrintCommitmentCard'
 import { PrintDock } from './PrintDock'
+import { PrintServiceLine } from './PrintServiceLine'
+import {
+  FeetOnlyRow,
+  SlowFirstLayerCard,
+  slowFirstLayerState,
+  TwoStageCard,
+  twoStageCardState,
+} from './PrintSetupChoices'
 import { printReadiness, UNAVAILABLE_COPY } from './printer-status'
 import { PrintSubmitErrorNotice } from './PrintSubmitErrorNotice'
 import {
@@ -112,7 +119,6 @@ import { TwoStageHandoffCard } from './TwoStageHandoffCard'
 import {
   checkSeam,
   clearTwoStageRecord,
-  FEET_ONLY_UNAVAILABLE_COPY,
   feetOnlyAvailability,
   handoffView,
   jobIdFromSubmitBody,
@@ -123,10 +129,8 @@ import {
   saveTwoStageRecord,
   saveUnattendedStart,
   sha256Hex,
-  TWO_STAGE_FEED_FAMILY,
   TWO_STAGE_REAR_BAND_MM,
   TWO_STAGE_SEAM_TOOL_OVERRIDES,
-  TWO_STAGE_VARIANT_COPY,
   TwoStageDriftError,
   type TwoStageRecord,
   type TwoStageVariant,
@@ -1045,6 +1049,7 @@ export function PrintPanel(props: PrintPanelProps) {
             on: twoStageOn,
             feetSpool: twoStage.ok ? twoStage.feetSlot.name : null,
             feetOnly: feetOnlyOn,
+            wanted: twoStageWanted,
           },
           // 'spills' only on a real refusal; an idle or failed plate query has no
           // fit result, so the line falls back to the plain piece count
@@ -1070,6 +1075,7 @@ export function PrintPanel(props: PrintPanelProps) {
       supportPick,
       feetGate,
       twoStageOn,
+      twoStageWanted,
       feetOnlyOn,
       twoStage,
       kit,
@@ -1478,264 +1484,80 @@ export function PrintPanel(props: PrintPanelProps) {
         <span aria-hidden="true">🖨</span> Print service
       </div>
 
-      {unavailable !== null ? (
+      {unavailable === 'not-configured' ? (
+        // Zero connections: an inline quick-pair (0 → 1, keeps the
+        // sole-connection fallback). A form the user fills in, not a notice.
         <div data-element="print-service-unavailable" style={{ color: STUDIO.color.muted }}>
           {UNAVAILABLE_COPY[unavailable]}
-          {unavailable === 'refused' && unavailableDetail && (
-            // The service's own words, marked as a quotation so it reads as the
-            // printer talking rather than as our copy.
-            <div
-              data-element="print-plan-refusal-detail"
-              style={{ marginTop: 6, fontStyle: 'italic', color: STUDIO.color.text2 }}
-            >
-              “{unavailableDetail}”
-            </div>
-          )}
-          {/* Remediation is per-reason: not-configured (zero connections) gets an
-              inline quick-pair (0 → 1, keeps the sole-connection fallback);
-              unreachable/error get a retry that re-runs the reads; unauthorized/
-              error also link to Settings › Printing (a dead or ambiguous
-              connection must be fixed there, not re-paired inline). no-printer is
-              service-side with no client action, so it stays copy-only — and so
-              does refused: retrying re-asks a question the planner already
-              answered (staleTime Infinity plus a request-bytes key means the
-              answer only changes when the design does), so a control here would
-              be a lie. */}
-          {unavailable === 'not-configured' ? (
-            <PairPrinterPrompt />
-          ) : (
-            <div style={{ display: 'flex', gap: 12, marginTop: 8, alignItems: 'center' }}>
-              {/* Transient reads (unreachable) and unexpected faults (error) are
-                  worth retrying in place — re-run the printer/filament reads. */}
-              {(unavailable === 'unreachable' || unavailable === 'error') && (
-                <button
-                  type="button"
-                  data-action="retry-print-service"
-                  onClick={() => queryClient.invalidateQueries({ queryKey: abacusPrintKeys.all })}
-                  style={button('chip')}
-                >
-                  Try again
-                </button>
-              )}
-              {/* unauthorized means a broken connection already exists; re-pairing
-                  inline would make a SECOND one and break the sole-connection
-                  fallback, so send those to Settings › Printing to remove the dead
-                  one first. 'error' is ambiguous enough (a 400 from a connection
-                  the studio can't disambiguate, a 5xx) that Settings is the right
-                  escape hatch too. */}
-              {(unavailable === 'unauthorized' || unavailable === 'error') && (
-                <a
-                  data-action="manage-print-connections"
-                  href="/settings?tab=printing"
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: STUDIO.color.accentText,
-                    textDecoration: 'underline',
-                  }}
-                >
-                  Manage printers in Settings →
-                </a>
-              )}
-            </div>
-          )}
+          <PairPrinterPrompt />
         </div>
-      ) : isLoading ? (
-        // First roster read in flight. Deliberately its OWN neutral state, never
-        // the amber empty-roster notice below: "still asking the printer" and
-        // "asked, nothing loaded" are different states, and only the latter is
-        // actionable. No retry control — nothing to retry while a read is running.
-        <div
-          data-element="print-service-loading"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            color: STUDIO.color.muted,
-            lineHeight: 1.5,
-          }}
-        >
-          <span aria-hidden="true">⏳</span> Reading your printer’s loaded filaments…
-        </div>
-      ) : catalog.source !== 'thh-ams' ? (
-        // Service reachable + a printer found + the read RESOLVED, but there's no
-        // printable live roster to map onto. Not a failure and NOT loading (those
-        // are the branches above). This is a PRIORITY CHAIN, most-specific first:
-        //   E. externalUnprintable — a spool IS loaded on the external holder but
-        //      its material is unresolved (family:null → catalog dropped it). Must
-        //      be checked BEFORE rosterEmpty: a row exists (rosterEmpty is false),
-        //      yet something is physically loaded, so "nothing loaded" would lie.
-        //   defensive — roster read didn't resolve to an empty count either (should
-        //      not normally reach source!=='thh-ams'); preview the designed colors.
-        //   C(AMS)  — hasAms: an AMS that reports no loaded spools.
-        //   C(noAMS)— else: no AMS and the external holder is empty.
-        // hasAms = live amsPresent ?? static printerMultiMaterial (see above).
-        <div
-          data-element="print-roster-empty"
-          data-degrade={panelState.kind}
-          // status, not alert: the retry button inside flips Try again/Checking…
-          // on every fetch, which would re-announce this whole box
-          role="status"
-          // the `notice()` fragment rather than <StudioNotice>: this box carries
-          // `data-degrade`, which the primitive has no passthrough for
-          style={{
-            ...notice('warn'),
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-          }}
-        >
-          <div
-            style={{
-              ...STUDIO.type.strong,
-              color: 'inherit',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
-          >
-            <span aria-hidden="true">
-              {panelState.kind === 'external-unprintable' ? '🎨' : '🎞️'}
-            </span>{' '}
-            {panelState.kind === 'external-unprintable'
-              ? 'Loaded filament not recognized'
-              : 'No loaded filament to print with'}
-          </div>
-          <div>
-            {panelState.kind === 'external-unprintable'
-              ? 'A spool is loaded on the external holder, but the printer couldn’t identify its material, so one-click print can’t choose settings for it.'
-              : panelState.kind === 'roster-unavailable'
-                ? 'The live filament roster isn’t available right now, so the studio is previewing your designed colors instead of the real spools.'
-                : panelState.kind === 'ams-empty'
-                  ? 'The printer is connected, but its AMS reports no loaded spools. One-click print maps your designed colors onto the filaments that are actually loaded, so it needs at least one.'
-                  : 'The printer is connected, but nothing is loaded — no AMS, and the external spool holder is empty. Load a spool and press Try again.'}
-          </div>
-          <div style={{ ...STUDIO.type.note, color: 'inherit', opacity: 0.85 }}>
-            {panelState.kind === 'external-unprintable' ? (
-              <>
-                Reload a recognized filament, or use <strong>Download 3MF to print</strong> above
-                and pick the material yourself.
-              </>
-            ) : (
-              <>
-                Use <strong>Download 3MF to print</strong> above to slice it yourself, or load
-                filament and press Try again.
-              </>
-            )}
-          </div>
-          <button
-            type="button"
-            data-action="retry-print-service"
-            onClick={() => queryClient.invalidateQueries({ queryKey: abacusPrintKeys.all })}
-            disabled={isFetching}
-            style={{
-              ...button('fix', { disabled: isFetching }),
-              alignSelf: 'flex-start',
-              cursor: isFetching ? 'progress' : 'pointer',
-            }}
-          >
-            {isFetching ? 'Checking…' : 'Try again'}
-          </button>
-        </div>
+      ) : unavailable !== null || isLoading || catalog.source !== 'thh-ams' ? (
+        // Every other way the setup can't be drawn yet is ONE line in one place
+        // (PrintServiceLine): the printer swaps these on its own, so they must
+        // never change height. The long words open from its Details.
+        <PrintServiceLine
+          state={
+            unavailable !== null
+              ? { kind: 'unavailable', reason: unavailable, detail: unavailableDetail }
+              : isLoading
+                ? { kind: 'loading' }
+                : {
+                    kind: 'roster-empty',
+                    // the priority chain (external-unprintable → defensive →
+                    // AMS empty → nothing loaded) lives in abacusPrintPanelState
+                    degrade:
+                      panelState.kind === 'external-unprintable' ||
+                      panelState.kind === 'ams-empty' ||
+                      panelState.kind === 'no-ams-empty'
+                        ? panelState.kind
+                        : 'roster-unavailable',
+                  }
+          }
+          fetching={isFetching}
+          kit={!!kit}
+          onRetry={() => queryClient.invalidateQueries({ queryKey: abacusPrintKeys.all })}
+        />
       ) : (
         <>
-          {slowFirstLayerSupported && (
-            <div
-              data-element="slow-first-layer-choice"
-              data-active={slowFirstLayerActive || undefined}
-              style={toggleRow(slowFirstLayerActive)}
-            >
-              <span style={{ display: 'flex', flexDirection: 'column', gap: 2, lineHeight: 1.35 }}>
-                <strong style={STUDIO.type.strong}>Slow first layer</strong>
-                <span style={STUDIO.type.note}>
-                  {SLOW_FIRST_LAYER_PROCESS.initial_layer_speed} mm/s ·{' '}
-                  {SLOW_FIRST_LAYER_PROCESS.initial_layer_acceleration} mm/s². Try this before
-                  adding a brim.
-                </span>
-              </span>
-              <button
-                type="button"
-                data-action="toggle-slow-first-layer"
-                aria-pressed={slowFirstLayerActive}
-                disabled={!style}
-                onClick={() =>
-                  style && handleStyleChange(withSlowFirstLayer(style, !slowFirstLayerActive))
-                }
-                style={{
-                  ...button('pill', { on: slowFirstLayerActive, disabled: !style }),
-                  flex: '0 0 auto',
-                }}
-              >
-                {slowFirstLayerActive ? 'Use preset speed' : 'Slow it down'}
-              </button>
-            </div>
+          <SlowFirstLayerCard
+            state={slowFirstLayerState({
+              supported: slowFirstLayerSupported,
+              read: caps.data !== undefined,
+              failed: caps.isError,
+            })}
+            active={slowFirstLayerActive}
+            styleReady={!!style}
+            onToggle={() =>
+              style && handleStyleChange(withSlowFirstLayer(style, !slowFirstLayerActive))
+            }
+          />
+          {params.feet_mode === 'printed' && (
+            // drawn on the user's choice of printed feet, not on the printer's
+            // answer: the card is there before the plan lands, and waits
+            <TwoStageCard
+              state={twoStageCardState(
+                twoStage,
+                // still on its way: no plan yet, one in flight, or the printer
+                // has not answered for the design as it stands
+                planPending || planNotAnswering || !servicePlan
+              )}
+              atZMm={twoStage.ok ? twoStage.atZMm : params.feet_proud}
+              on={twoStageOn}
+              onToggle={() => setTwoStageWanted((v) => !v)}
+            />
           )}
-          {twoStage.ok && (
-            <div
-              data-element="two-stage-choice"
-              data-active={twoStageOn || undefined}
-              style={toggleRow(twoStageOn)}
-            >
-              <span style={{ display: 'flex', flexDirection: 'column', gap: 2, lineHeight: 1.35 }}>
-                <strong style={STUDIO.type.strong}>Two-stage feet</strong>
-                <span style={STUDIO.type.note}>
-                  Below {twoStage.atZMm} mm from the external spool (soft {TWO_STAGE_FEED_FAMILY}),
-                  the rest chained from the AMS — one slice, two jobs, a spool swap between.
-                </span>
-              </span>
-              <button
-                type="button"
-                data-action="toggle-two-stage"
-                aria-pressed={twoStageOn}
-                onClick={() => setTwoStageWanted((v) => !v)}
-                style={{ ...button('pill', { on: twoStageOn }), flex: '0 0 auto' }}
-              >
-                {twoStageOn ? 'Print in one job' : 'Split at the feet'}
-              </button>
-            </div>
-          )}
-          {twoStageOn && (
-            <label
-              data-element="two-stage-feet-only"
-              data-active={feetOnlyOn || undefined}
-              data-unavailable={feetOnly.ok ? undefined : feetOnly.reason}
-              style={{
-                ...toggleRow(feetOnlyOn),
-                alignItems: 'flex-start',
-                justifyContent: 'flex-start',
-                gap: 8,
-                padding: '8px 10px',
-                // experimental → amber rather than the accent while it is on
-                ...(feetOnlyOn && {
-                  background: STUDIO.color.tone.warn.bg,
-                  border: `1px solid ${STUDIO.color.tone.warn.bar}`,
-                }),
-                color: feetOnly.ok ? STUDIO.color.text : STUDIO.color.muted,
-                cursor: feetOnly.ok ? 'pointer' : 'default',
-                fontSize: 11,
-                lineHeight: 1.35,
-              }}
-            >
-              <input
-                type="checkbox"
-                data-action="toggle-feet-only"
-                checked={feetOnlyOn}
-                disabled={!feetOnly.ok}
-                onChange={(e) => setFeetOnlyWanted(e.target.checked)}
-                style={{ marginTop: 2 }}
-              />
-              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <span>
-                  <strong>Experimental</strong> — feet-only Stage A: Stage B prints PLA supports
-                  around the feet
-                </span>
-                <span style={STUDIO.type.note}>
-                  {feetOnly.ok
-                    ? `Stage A ${TWO_STAGE_VARIANT_COPY['feet-only'].stageA}; Stage B ${TWO_STAGE_VARIANT_COPY['feet-only'].stageB}. Nothing but the feet is TPU on the plate.`
-                    : FEET_ONLY_UNAVAILABLE_COPY[feetOnly.reason]}
-                </span>
-              </span>
-            </label>
+          {twoStageWanted && params.feet_mode === 'printed' && (
+            // drawn on the user's own two choices (printed feet, split at the
+            // feet), not on `twoStageOn`: that also needs the printer's feet
+            // tray, and a spool swapped at the printer would take the row away
+            // on its own and pull everything under it up
+            <FeetOnlyRow
+              on={feetOnlyOn}
+              twoStageReady={twoStage.ok}
+              availability={feetOnly}
+              kit={!!kit}
+              onChange={setFeetOnlyWanted}
+            />
           )}
           <PrintCommitmentCard
             summary={summary}
@@ -1749,6 +1571,9 @@ export function PrintPanel(props: PrintPanelProps) {
                     layout={kitPlate.layout}
                     refusal={kitPlate.refusal}
                     pending={kitPlate.pending}
+                    bedMm={
+                      printerBed ? { wMm: printerBed.sizeMm.x, dMm: printerBed.sizeMm.y } : null
+                    }
                     filaments={kitPlate.filaments ?? undefined}
                   />
                 </div>

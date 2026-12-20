@@ -32,13 +32,15 @@
 // that flag is gone (migration 0144 drops the row and its overrides).
 
 import { useState } from 'react'
-import { StudioNotice } from '@/components/studio/StudioNotice'
+import { NoticeItem, NoticeLayer } from '@/components/studio/NoticeLayer'
+import { STATUS_LINE_CHIP, StatusLine } from '@/components/studio/StatusLine'
 import { StudioSlider } from '@/components/studio/StudioSlider'
 import { button, STUDIO } from '@/components/studio/theme'
 import { useAbacusStudio } from './AbacusStudioContext'
 import { derived, isModular, type Params, SLIDING_FIT_VALUES, seamFit } from './abacus-model'
 import { buildModuleKit, moduleKitPlan } from './abacus-module-kit'
 import { downloadBlob } from './download-blob'
+import { ExportErrorSlot } from './ExportErrorSlot'
 
 // The rail's buttons come from theme.ts: `button('secondary')` is every
 // download that is NOT the single primary action of the moment, and
@@ -70,6 +72,7 @@ export function ModularFitPanel(props: SeamBusyProps = {}) {
   const { params, set, requestExportPass, exporterReady } = useAbacusStudio()
   const [busy, setBusy] = useBusy(props)
   const [error, setError] = useState<string | null>(null)
+  const [whyOpen, setWhyOpen] = useState(false)
 
   const sliding = params.joint_type === 'sliding_dovetail'
   const jointSlug = sliding ? 'sliding-dovetail' : 'vertical-snap'
@@ -109,6 +112,12 @@ export function ModularFitPanel(props: SeamBusyProps = {}) {
     }
   }
 
+  // the whole verdict, for the layer behind Details (and the hover title): the
+  // line itself has room only for the strain
+  const okSentence = sliding
+    ? `Sliding joint fit OK — detent strain ${fit.strainPct.toFixed(2)}% (wood-PLA gate 1.0%); the ~1.9° seat taper is self-holding.`
+    : `Vertical snap joint fit OK — snap-clip strain ${fit.strainPct.toFixed(2)}% (wood-PLA gate 1.0%).`
+
   return (
     <div
       data-element="modular-fit-panel"
@@ -116,31 +125,65 @@ export function ModularFitPanel(props: SeamBusyProps = {}) {
     >
       <span style={STUDIO.type.label}>Module joint fit</span>
 
-      {/* The seam's verdict. Each failing row names the knob that fixes it —
-          the same contract feetFit has with the feet notes — because these
-          mirror scad asserts: a failure here is an abort there. */}
-      {fit.ok ? (
-        <div
-          data-element="modular-seam-verdict-ok"
-          style={{ ...STUDIO.type.note, color: STUDIO.color.tone.ok.text }}
-        >
-          {sliding
-            ? `Sliding joint fit OK — detent strain ${fit.strainPct.toFixed(2)}% (wood-PLA gate 1.0%); the ~1.9° seat taper is self-holding.`
-            : `Vertical snap joint fit OK — snap-clip strain ${fit.strainPct.toFixed(2)}% (wood-PLA gate 1.0%).`}
-        </div>
-      ) : (
-        // status, not alert: the strain readout recomputes on every step of
-        // the joint-fit slider directly below it.
-        <StudioNotice tone="danger" role="status" dataElement="modular-seam-verdict-bad">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            {failing.map((v) => (
-              <div key={v.code}>
-                {v.message} <em style={{ opacity: 0.8 }}>({v.knob})</em>
-              </div>
-            ))}
-          </div>
-        </StudioNotice>
-      )}
+      {/* The seam's verdict, ONE line above the slider that drives it: it
+          recomputes on every step of the drag, so a box here would grow and
+          shrink under the pointer. The whole of it opens on a layer behind the
+          button at the line's end: the full sentence when it fits, the failing
+          rows — each naming the knob that fixes it, because these mirror scad
+          asserts — when it does not. */}
+      <StatusLine
+        tone={fit.ok ? 'ok' : 'danger'}
+        icon={fit.ok ? 'check' : undefined}
+        dataElement={fit.ok ? 'modular-seam-verdict-ok' : 'modular-seam-verdict-bad'}
+        title={fit.ok ? okSentence : undefined}
+        // the OK words carry the strain, which changes on every step of the
+        // drag: announcing each would talk over the slider's own value
+        live={!fit.ok}
+        action={
+          <NoticeLayer
+            open={whyOpen}
+            onOpenChange={setWhyOpen}
+            side="bottom"
+            align="end"
+            dataElement="modular-seam-verdict-reasons"
+            trigger={
+              <button
+                type="button"
+                data-action="toggle-seam-verdict"
+                aria-expanded={whyOpen}
+                style={{
+                  ...button('chip'),
+                  ...STATUS_LINE_CHIP,
+                  // one width for both labels: the verdict flips under the
+                  // pointer, and the button must not move when it does
+                  minWidth: 62,
+                  ...(fit.ok ? {} : { color: STUDIO.color.dangerInline }),
+                }}
+              >
+                {fit.ok ? 'Details' : 'Why?'}
+              </button>
+            }
+          >
+            {fit.ok ? (
+              <NoticeItem tone="ok" dataElement="modular-seam-verdict-detail">
+                {okSentence}
+              </NoticeItem>
+            ) : (
+              <NoticeItem tone="danger" dataElement="modular-seam-verdict-failures">
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  {failing.map((v) => (
+                    <div key={v.code}>
+                      {v.message} <em style={{ opacity: 0.8 }}>({v.knob})</em>
+                    </div>
+                  ))}
+                </div>
+              </NoticeItem>
+            )}
+          </NoticeLayer>
+        }
+      >
+        {fit.ok ? `Fit OK · strain ${fit.strainPct.toFixed(2)}% of 1.0%` : 'Joint won’t fit'}
+      </StatusLine>
 
       <div data-element="modular-joint-fit-control">
         <StudioSlider
@@ -178,14 +221,7 @@ export function ModularFitPanel(props: SeamBusyProps = {}) {
         </div>
       </div>
 
-      {error ? (
-        <div
-          data-element="modular-seam-coupon-error"
-          style={{ ...STUDIO.type.note, color: STUDIO.color.dangerInline }}
-        >
-          Export failed: {error}
-        </div>
-      ) : null}
+      <ExportErrorSlot error={error} dataElement="modular-seam-coupon-error" />
     </div>
   )
 }
@@ -266,14 +302,7 @@ export function ModuleKitExport({
           : 'One 3MF per module variant, with print counts and assembly notes in a README.'}
       </div>
 
-      {error ? (
-        <div
-          data-element="modular-seam-export-error"
-          style={{ ...STUDIO.type.note, color: STUDIO.color.dangerInline }}
-        >
-          Export failed: {error}
-        </div>
-      ) : null}
+      <ExportErrorSlot error={error} dataElement="modular-seam-export-error" />
     </div>
   )
 }
