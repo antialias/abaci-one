@@ -358,6 +358,30 @@ const printing = (clock: Clock) =>
     }),
   })
 
+/** Paused after the bed check, waiting for the person to start it. */
+const paused = (clock: Clock) =>
+  jobView(clock, {
+    phase: 'needs_attention',
+    control: { cancel: 'deferred', undoS: 8 },
+    attention: { reasons: [{ code: 'bed_not_clear', detail: 'Something is on the plate.' }] },
+    stages: stages({
+      bed_check: {
+        state: 'done',
+        startedAgo: 340,
+        endedAgo: 5,
+        detail: 'something is on the plate',
+      },
+    }),
+  })
+
+/** Cancel tapped on a paused job, and someone starts it at the printer before
+ *  the hold runs out (the first answer after mount reads printing): the held
+ *  cancel is dropped, never sent, and the row says so; Stop print is there. */
+export const StartedBeforeCancel: Story = live(
+  (clock) => (clock.answerS > clock.anchorS ? printing(clock) : paused(clock)),
+  { press: 'cancel-job' }
+)
+
 /** Printing, with Stop print. */
 export const Printing: Story = live(printing)
 
