@@ -30,7 +30,8 @@ import {
   useRef,
   useState,
 } from 'react'
-import { button, EYEBROW_RULED, notice, STUDIO } from '@/components/studio/theme'
+import { NoticeLayer } from '@/components/studio/NoticeLayer'
+import { button, EYEBROW_RULED, STUDIO } from '@/components/studio/theme'
 import {
   coPrintGroup,
   type FilamentCatalog,
@@ -42,6 +43,7 @@ import type { AbacusDesign } from './abacus-design'
 import { pickerInk } from './abacus-model'
 import {
   materialize,
+  waitingAssignments,
   NO_SPOOL,
   type PrintRoleKind,
   type RoleAssignment,
@@ -200,24 +202,27 @@ export interface FilamentPlanPanelProps {
   /** the same plan asked WITHOUT the pins — "what would the service pick?", which
    *  the picker badges as the recommendation and the Fix button restores. */
   unpinnedServicePlan?: FilamentPlanResponseV1 | null
-  /** True while the service is (re)answering — first fetch, or a stale answer held
-   *  by keepPreviousData while inputs changed. The mapping went async (Gitea #37):
-   *  without this the seconds between a design change and the plan landing look
-   *  like the studio ignoring the user. */
-  planPending?: boolean
   /** `servicePlan` is an EARLIER answer than the design in hand, and a newer one
    *  is being asked for (the studio's `planReadings`). A part it never mentions
    *  then waits for the printer instead of reading "no spool". Its own prop, not
-   *  inferred from `planPending` / `notAnswering`: those are the header's, and
-   *  `notAnswering` is also true when only the filament LIST went unanswered —
+   *  inferred from `notAnswering`: that is also true when only the filament
+   *  LIST went unanswered —
    *  the print section would then call the part unplaced while this row said it
    *  was waiting. */
   planIsEarlier?: boolean
   /** The printer stopped answering and this mapping is standing on what it said
-   *  last. The header says so INSTEAD of "asking your printer…": the re-asks keep
-   *  running underneath, and a marker that flipped between the two every half
-   *  minute would read as the panel being unsure. The rail carries the full note. */
+   *  last. The rail's status line says so; here it only turns a waiting row's
+   *  ink amber, so "waits for the printer" reads as held up rather than as on
+   *  its way. */
   notAnswering?: boolean
+  /** The printer is being asked for its FIRST answer about this design — there is
+   *  no plan at all yet, and one may still come. The list then draws every part
+   *  as a waiting row (`waitingAssignments`) so it has its full shape from the
+   *  first paint, instead of growing thirteen rows when the answer lands and
+   *  pushing every control below it. False for a settled "no plan" (nothing
+   *  paired, the printer refused): no answer is coming, and no row should wait
+   *  for one. */
+  awaitingFirstAnswer?: boolean
   onOverridesChange: Dispatch<SetStateAction<Record<string, string>>>
   /** deep link: open a specific role's picker on mount (stories, warning chips) */
   defaultOpenRole?: string | null
@@ -237,9 +242,9 @@ export function FilamentPlanPanel({
   overrides,
   servicePlan = null,
   unpinnedServicePlan = null,
-  planPending = false,
   planIsEarlier = false,
   notAnswering = false,
+  awaitingFirstAnswer = false,
   onOverridesChange: setOverrides,
   defaultOpenRole = null,
   onRevealIntrinsic,
@@ -287,10 +292,15 @@ export function FilamentPlanPanel({
   )
   // override rows, grouped frame → ArUco pair → beads. `activeOverrides` counts
   // pins that actually took (an ignored, unloaded-spool pin has overridden=false).
+  // No plan yet, and the printer is still being asked: the list stands on waiting
+  // rows so its shape does not change when the answer lands. They are the LIST's
+  // only — `plan` (the warnings, the footer's counts, the picker) stays empty.
+  const firstAsk = awaitingFirstAnswer && plan.assignments.length === 0
   const orderedAssignments = useMemo(() => {
     const order = { frame: 0, markerBlack: 1, markerWhite: 2, bead: 3, text: 4, feet: 5 } as const
-    return [...plan.assignments].sort((a, b) => order[a.role.kind] - order[b.role.kind])
-  }, [plan])
+    const rows = firstAsk ? waitingAssignments(design) : plan.assignments
+    return [...rows].sort((a, b) => order[a.role.kind] - order[b.role.kind])
+  }, [plan, firstAsk, design])
   const activeOverrides = plan.assignments.filter((a) => a.overridden).length
   // grouped for the panel: beads first (what users actually tweak), then the
   // welded structure (frame + ArUco markers), which is rarely retargeted.
@@ -489,8 +499,17 @@ export function FilamentPlanPanel({
   // corner-flecked with the designed color when it shifts) that expands in place to
   // a filament picker. Shared by both groups so the two never drift. A pinned row
   // earns the panel's only accent (cyan rail + ring).
+  const [warningsOpen, setWarningsOpen] = useState(false)
+  // A layer never opens on its own: if the warnings clear while it is open, it
+  // is closed for good, not waiting to spring open when the next one arrives.
+  const hasWarnings = reductionWarnings.length > 0
+  useEffect(() => {
+    if (!hasWarnings) setWarningsOpen(false)
+  }, [hasWarnings])
   const renderMappingRow = (a: RoleAssignment) => {
-    const interactive = catalog.spools.length > 1
+    // a waiting first-ask row has no roster to pick from yet (the catalog under
+    // it is the designed colors, not the AMS), so it opens nothing
+    const interactive = !firstAsk && catalog.spools.length > 1
     // TOTAL over materialize's contract: `spoolIndex` is NO_SPOOL for a role the
     // service could not place, and for a plan that names a spool this catalog no
     // longer holds (a roster move under a keepPreviousData placeholder). The
@@ -608,48 +627,52 @@ export function FilamentPlanPanel({
           {a.role.label}
         </span>
         {tile}
-        <span
-          title={
-            waiting
-              ? 'your printer hasn’t matched this part yet'
-              : assigned === undefined
-                ? 'no loaded spool can serve this role'
-                : showMaterial
-                  ? `${assigned.name} · ${assigned.material}`
-                  : assigned.name
-          }
-          style={{
-            flex: '0 1 auto',
-            minWidth: 0,
-            // a placed row spends ~130px here on a name and a material tag; the
-            // waiting line has no tag beside it and takes that room instead
-            maxWidth: waiting ? 130 : 96,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            fontSize: STUDIO.type.note.fontSize,
-            // an unplaced role says so in the one-word inline danger colour —
-            // the row is not a notice, it is a status
-            color: assigned ? STUDIO.color.muted : waiting ? waitingInk : STUDIO.color.dangerInline,
-          }}
-        >
-          {assigned ? shortName(assigned) : waiting ? 'waits for the printer' : 'no spool'}
-        </span>
-        {assigned !== undefined && materialTag(assigned)}
-        {interactive && (
+        {/* one fixed-width block per row: see .filament in the stylesheet */}
+        <span data-element="abacus-studio-role-filament" className={styles.filament}>
           <span
-            aria-hidden="true"
-            className={styles.chevron}
+            title={
+              waiting
+                ? 'your printer hasn’t matched this part yet'
+                : assigned === undefined
+                  ? 'no loaded spool can serve this role'
+                  : showMaterial
+                    ? `${assigned.name} · ${assigned.material}`
+                    : assigned.name
+            }
             style={{
-              flex: '0 0 auto',
-              fontSize: 10,
-              color: STUDIO.color.muted2,
-              transform: isOpen ? 'rotate(90deg)' : 'none',
+              flex: '1 1 0',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              fontSize: STUDIO.type.note.fontSize,
+              // an unplaced role says so in the one-word inline danger colour —
+              // the row is not a notice, it is a status
+              color: assigned
+                ? STUDIO.color.muted
+                : waiting
+                  ? waitingInk
+                  : STUDIO.color.dangerInline,
             }}
           >
-            ▸
+            {assigned ? shortName(assigned) : waiting ? 'waits for the printer' : 'no spool'}
           </span>
-        )}
+          {assigned !== undefined && materialTag(assigned)}
+        </span>
+        {/* the chevron's slot is always there; only its mark comes and goes */}
+        <span
+          aria-hidden="true"
+          className={styles.chevron}
+          style={{
+            flex: '0 0 auto',
+            fontSize: 10,
+            color: STUDIO.color.muted2,
+            transform: isOpen ? 'rotate(90deg)' : 'none',
+            visibility: interactive ? 'visible' : 'hidden',
+          }}
+        >
+          ▸
+        </span>
       </>
     )
     return (
@@ -860,134 +883,137 @@ export function FilamentPlanPanel({
     )
   }
 
+  // The plan's warnings (a pin that leaves the co-print group, lands on support
+  // media, or splits the frame/marker weld). They used to be a box above the
+  // list, which pushed every row down when a pin lit one. Now they open on a
+  // layer from a trigger that has a fixed place in the list's header.
+  const warningsBody = (
+    <>
+      {reductionWarnings.map((w) => {
+        // the roles this warning names, resolved to live assignments;
+        // each becomes a chip that deep-links into the mapping panel
+        const offenders = CHIP_WARNING_CODES.has(w.code)
+          ? (w.roleKeys ?? [])
+              .map((key) => plan.assignments.find((x) => x.role.key === key))
+              .filter((x): x is RoleAssignment => x !== undefined)
+          : []
+        // fixable ⇔ pinned away from auto-snap's pick (the solver is
+        // pin-blind, so an un-pinned role already sits on the
+        // preferred spool). "Fix" simply drops those pins — the
+        // anchor-restricted auto-snap does the rest.
+        const fixable = offenders.filter((x) => {
+          const pref = preferredByRole.get(x.role.key)
+          return pref !== undefined && pref !== x.spoolIndex
+        })
+        return (
+          <div
+            key={w.code}
+            data-element="abacus-studio-plan-warning"
+            data-code={w.code}
+            style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+          >
+            <div>{w.message}</div>
+            {offenders.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 5,
+                  alignItems: 'center',
+                }}
+              >
+                {offenders.map((x) => {
+                  const spool = catalog.spools[x.spoolIndex]
+                  return (
+                    <button
+                      key={x.role.key}
+                      type="button"
+                      data-action="reveal-role-mapping"
+                      data-role={x.role.key}
+                      onClick={() => {
+                        setWarningsOpen(false)
+                        revealRole(x.role.key)
+                      }}
+                      aria-label={`${x.role.label} prints on ${spool.name}${showMaterial ? ` (${spool.material})` : ''} — show it in the filament mapping`}
+                      title="Show in filament mapping"
+                      style={{
+                        ...button('chip'),
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        color: 'inherit',
+                      }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 3,
+                          flex: '0 0 auto',
+                          background: x.role.intrinsicHex,
+                          border: `1px solid ${STUDIO.color.buttonBorder}`,
+                        }}
+                      />
+                      <span>{x.role.label}</span>
+                      <span aria-hidden="true" style={{ opacity: 0.7 }}>
+                        →
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 3,
+                          flex: '0 0 auto',
+                          background: spool.hex,
+                          border: `1px solid ${STUDIO.color.buttonBorder}`,
+                        }}
+                      />
+                      <span
+                        style={{
+                          maxWidth: 84,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {shortName(spool)}
+                      </span>
+                      {materialTag(spool)}
+                    </button>
+                  )
+                })}
+                {fixable.length > 0 && (
+                  <button
+                    type="button"
+                    data-action="fix-plan-warning"
+                    data-code={w.code}
+                    onClick={() =>
+                      setOverrides((prev) => {
+                        const next = { ...prev }
+                        for (const x of fixable) delete next[x.role.key]
+                        return next
+                      })
+                    }
+                    style={button('fix')}
+                  >
+                    ↺ Fix — back to auto
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </>
+  )
+
   return (
     <div
       data-element="abacus-studio-print-preview"
       style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
     >
-      {reductionWarnings.length > 0 && (
-        <div
-          data-element="abacus-studio-plan-warnings"
-          style={{ ...notice('warn'), display: 'flex', flexDirection: 'column', gap: 9 }}
-        >
-          {reductionWarnings.map((w) => {
-            // the roles this warning names, resolved to live assignments;
-            // each becomes a chip that deep-links into the mapping panel
-            const offenders = CHIP_WARNING_CODES.has(w.code)
-              ? (w.roleKeys ?? [])
-                  .map((key) => plan.assignments.find((x) => x.role.key === key))
-                  .filter((x): x is RoleAssignment => x !== undefined)
-              : []
-            // fixable ⇔ pinned away from auto-snap's pick (the solver is
-            // pin-blind, so an un-pinned role already sits on the
-            // preferred spool). "Fix" simply drops those pins — the
-            // anchor-restricted auto-snap does the rest.
-            const fixable = offenders.filter((x) => {
-              const pref = preferredByRole.get(x.role.key)
-              return pref !== undefined && pref !== x.spoolIndex
-            })
-            return (
-              <div
-                key={w.code}
-                data-element="abacus-studio-plan-warning"
-                data-code={w.code}
-                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
-              >
-                <div>{w.message}</div>
-                {offenders.length > 0 && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: 5,
-                      alignItems: 'center',
-                    }}
-                  >
-                    {offenders.map((x) => {
-                      const spool = catalog.spools[x.spoolIndex]
-                      return (
-                        <button
-                          key={x.role.key}
-                          type="button"
-                          data-action="reveal-role-mapping"
-                          data-role={x.role.key}
-                          onClick={() => revealRole(x.role.key)}
-                          aria-label={`${x.role.label} prints on ${spool.name}${showMaterial ? ` (${spool.material})` : ''} — show it in the filament mapping`}
-                          title="Show in filament mapping"
-                          style={{
-                            ...button('chip'),
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 5,
-                            // on the warn wash: inherit the notice's tone text
-                            color: 'inherit',
-                          }}
-                        >
-                          <span
-                            aria-hidden="true"
-                            style={{
-                              width: 10,
-                              height: 10,
-                              borderRadius: 3,
-                              flex: '0 0 auto',
-                              background: x.role.intrinsicHex,
-                              border: `1px solid ${STUDIO.color.buttonBorder}`,
-                            }}
-                          />
-                          <span>{x.role.label}</span>
-                          <span aria-hidden="true" style={{ opacity: 0.7 }}>
-                            →
-                          </span>
-                          <span
-                            aria-hidden="true"
-                            style={{
-                              width: 10,
-                              height: 10,
-                              borderRadius: 3,
-                              flex: '0 0 auto',
-                              background: spool.hex,
-                              border: `1px solid ${STUDIO.color.buttonBorder}`,
-                            }}
-                          />
-                          <span
-                            style={{
-                              maxWidth: 84,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {shortName(spool)}
-                          </span>
-                          {materialTag(spool)}
-                        </button>
-                      )
-                    })}
-                    {fixable.length > 0 && (
-                      <button
-                        type="button"
-                        data-action="fix-plan-warning"
-                        data-code={w.code}
-                        onClick={() =>
-                          setOverrides((prev) => {
-                            const next = { ...prev }
-                            for (const x of fixable) delete next[x.role.key]
-                            return next
-                          })
-                        }
-                        style={button('fix')}
-                      >
-                        ↺ Fix — back to auto
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      )}
-
       {/* the single part-aware mapping list — one surface for design↔filament (#17). */}
       {/* Auto-snap picks by nearest color within the plate's co-print anchor group */}
       {/* (gh#163); each row's picker is the escape hatch. A pin that leaves the */}
@@ -1007,6 +1033,10 @@ export function FilamentPlanPanel({
           data-element="abacus-studio-mapping-header"
           style={{
             ...EYEBROW_RULED,
+            // one height with or without the chips on the right
+            minHeight: 26,
+            boxSizing: 'content-box',
+            padding: '2px 0',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -1015,61 +1045,52 @@ export function FilamentPlanPanel({
         >
           <span>
             Filament mapping
-            {notAnswering && (
-              <span
-                data-element="abacus-studio-plan-not-answering"
-                style={{
-                  marginLeft: 6,
-                  fontWeight: 400,
-                  textTransform: 'none',
-                  letterSpacing: 'normal',
-                  color: STUDIO.color.tone.warn.bar,
-                }}
-              >
-                · printer not answering
-              </span>
-            )}
-            {planPending && !notAnswering && (
-              // the one visible cost of the matching authority moving to the
-              // printer (Gitea #37): the answer arrives over the wire. Say so —
-              // a silent multi-second hold on stale colors reads as a hang.
-              <span
-                data-element="abacus-studio-plan-pending"
-                className={styles.planPending}
-                style={{
-                  marginLeft: 6,
-                  fontWeight: 400,
-                  textTransform: 'none',
-                  letterSpacing: 'normal',
-                  color: STUDIO.color.muted,
-                }}
-              >
-                · asking your printer…
-              </span>
-            )}
             {activeOverrides > 0 && (
               <span style={{ marginLeft: 6, color: STUDIO.color.accentText }}>
                 · {activeOverrides} pinned
               </span>
             )}
           </span>
-          {activeOverrides > 0 && (
-            <button
-              type="button"
-              data-action="clear-all-overrides"
-              onClick={() => setOverrides({})}
-              style={{ ...button('chip'), textTransform: 'none', letterSpacing: 'normal' }}
-            >
-              ↺ Reset all to auto
-            </button>
-          )}
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {reductionWarnings.length > 0 && (
+              <NoticeLayer
+                open={warningsOpen}
+                onOpenChange={setWarningsOpen}
+                side="bottom"
+                align="end"
+                heading="About this mapping"
+                dataElement="abacus-studio-plan-warnings"
+                trigger={
+                  <button
+                    type="button"
+                    data-action="toggle-plan-warnings"
+                    aria-label={`${reductionWarnings.length} ${reductionWarnings.length === 1 ? 'warning' : 'warnings'} about this mapping`}
+                    style={{
+                      ...button('chip'),
+                      textTransform: 'none',
+                      letterSpacing: 'normal',
+                      color: STUDIO.color.warnInline,
+                    }}
+                  >
+                    ⚠ {reductionWarnings.length}
+                  </button>
+                }
+              >
+                {warningsBody}
+              </NoticeLayer>
+            )}
+            {activeOverrides > 0 && (
+              <button
+                type="button"
+                data-action="clear-all-overrides"
+                onClick={() => setOverrides({})}
+                style={{ ...button('chip'), textTransform: 'none', letterSpacing: 'normal' }}
+              >
+                ↺ Reset all to auto
+              </button>
+            )}
+          </span>
         </div>
-
-        {catalog.spools.length === 1 && (
-          <div style={{ ...STUDIO.type.note, padding: '4px 6px' }}>
-            One filament loaded — load more to remap roles.
-          </div>
-        )}
 
         {beadRows.length > 0 && (
           <>
@@ -1107,18 +1128,37 @@ export function FilamentPlanPanel({
             borderTop: `1px solid ${STUDIO.color.border}`,
           }}
         >
-          <span>
-            {facts.loaded} filament{facts.loaded === 1 ? '' : 's'} loaded
+          {/* Both ends are always there. While the printer's first answer is
+              awaited neither count is known — the catalog underneath is the
+              designed colors — so the line holds its height and says nothing. */}
+          <span
+            data-element="abacus-studio-mapping-loaded"
+            style={{
+              flex: '1 1 auto',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {firstAsk
+              ? '\u00a0'
+              : catalog.spools.length === 1
+                ? 'One filament loaded — load more to remap roles'
+                : `${facts.loaded} filaments loaded`}
           </span>
           <span
             data-element="abacus-studio-mapping-shift"
             style={{
+              flex: '0 0 auto',
               color: facts.shifted > 0 ? STUDIO.color.warnInline : STUDIO.color.muted2,
             }}
           >
-            {facts.shifted > 0
-              ? `${facts.shifted} color${facts.shifted === 1 ? '' : 's'} shift`
-              : 'prints true'}
+            {firstAsk
+              ? ''
+              : facts.shifted > 0
+                ? `${facts.shifted} color${facts.shifted === 1 ? '' : 's'} shift`
+                : 'prints true'}
           </span>
         </div>
       </div>

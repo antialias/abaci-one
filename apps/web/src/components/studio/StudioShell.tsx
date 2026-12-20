@@ -22,6 +22,7 @@ import { type CSSProperties, type ReactNode, useState } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { MobileDrawer } from '@/components/shared/MobileDrawer'
 import { useIsMobile } from '@/hooks/useMediaQuery'
+import { RailSlotsProvider, useRailSlotTargets } from './RailSlots'
 import { STUDIO } from './theme'
 
 export interface StudioShellProps {
@@ -57,6 +58,8 @@ const SHELL_VARS = {
   '--studio-on-accent': STUDIO.color.onAccent,
   '--studio-accent-gradient': STUDIO.gradient.accent,
   '--studio-fab-shadow': STUDIO.shadow.fab,
+  '--studio-dock': STUDIO.color.dock,
+  '--studio-dock-shadow': STUDIO.shadow.dock,
   // the FAB names the rails it opens, so it wears the rail heading's size
   '--studio-fab-size': `${STUDIO.type.heading.fontSize}px`,
 } as CSSProperties
@@ -172,15 +175,62 @@ export function StudioShell({
   const isMobile = useIsMobile()
   const [railsOpen, setRailsOpen] = useState(false)
   const railScroll = css({ h: 'full', overflow: 'auto', bg: 'var(--studio-rail)' })
-  // The global MyAbacus dock is fixed bottom-RIGHT at z-102 and floats over this
-  // rail — 100 px of button plus its 24 px inset on md+ — so without a floor of
-  // padding it eats the last control in the column (the print submit, or a file
-  // download). Only the right rail is under it; the left one is clear.
-  const rightRailScroll = css({
+  // The right rail is three regions (see RailSlots.tsx): a head and a dock that
+  // never scroll, filled by the rail's content through portals, and the body
+  // between them. Both pinned regions collapse to nothing while empty.
+  const railSlots = useRailSlotTargets()
+  const rightRail = css({
     h: 'full',
-    overflow: 'auto',
+    minHeight: 0,
+    display: 'flex',
+    flexDirection: 'column',
     bg: 'var(--studio-rail)',
-    pb: '124px',
+    // The global MyAbacus dock is fixed bottom-RIGHT at z-102 and floats over
+    // this rail — 100 px of button plus its 24 px inset on md+. An occupied dock
+    // keeps that corner clear itself (it is that tall, and pads its right). With
+    // nothing docked the body keeps the old floor of padding, so the button
+    // never eats the last control in the column.
+    '& [data-element=studio-rail-body]': { pb: '124px' },
+    '&:has([data-element=studio-rail-dock]:not(:empty)) [data-element=studio-rail-body]': {
+      pb: '16px',
+    },
+  })
+  const railHead = css({ flexShrink: 0, _empty: { display: 'none' } })
+  const rightRailBody = css({ flex: 1, minHeight: 0, overflow: 'auto' })
+  const railDock = css({
+    flexShrink: 0,
+    position: 'relative',
+    bg: 'var(--studio-dock)',
+    borderTop: HAIRLINE,
+    boxShadow: 'var(--studio-dock-shadow)',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
+    // tall enough to hold the MyAbacus button (124 px from the bottom), and
+    // padded on the right so the docked action never slides under it
+    minHeight: '136px',
+    pt: '12px',
+    pb: '20px',
+    pl: '16px',
+    pr: '136px',
+    _empty: { display: 'none' },
+  })
+  // In the mobile drawer both rails share one scroll, so the head stays in the
+  // flow and the dock sticks to the drawer's bottom edge instead.
+  const railDockMobile = css({
+    position: 'sticky',
+    bottom: 0,
+    bg: 'var(--studio-dock)',
+    borderTop: HAIRLINE,
+    boxShadow: 'var(--studio-dock-shadow)',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
+    pt: '12px',
+    pb: '16px',
+    pl: '16px',
+    pr: '92px',
+    _empty: { display: 'none' },
   })
 
   if (isMobile) {
@@ -226,14 +276,28 @@ export function StudioShell({
               flexDirection: 'column',
               bg: 'var(--studio-rail)',
               borderRadius: 'md',
-              overflow: 'hidden',
+              // clip, not hidden: `hidden` would make this box the scroller the
+              // Print dock sticks to, and it never scrolls — the drawer does
+              overflow: 'clip',
             })}
           >
             <div data-element="studio-rail-left">{left}</div>
             {right != null && (
-              <div data-element="studio-rail-right" className={css({ borderTop: HAIRLINE })}>
-                {right}
-              </div>
+              <RailSlotsProvider targets={railSlots.targets}>
+                <div
+                  data-element="studio-rail-right"
+                  ref={railSlots.setRail}
+                  className={css({ borderTop: HAIRLINE })}
+                >
+                  <div data-element="studio-rail-head" ref={railSlots.setHead} />
+                  <div data-element="studio-rail-body">{right}</div>
+                  <div
+                    data-element="studio-rail-dock"
+                    ref={railSlots.setDock}
+                    className={railDockMobile}
+                  />
+                </div>
+              </RailSlotsProvider>
             )}
           </div>
         </MobileDrawer>
@@ -282,9 +346,15 @@ export function StudioShell({
         {right != null && <StudioResizeHandle />}
         {right != null && (
           <Panel id="right" order={3} defaultSize={28} minSize={20} maxSize={42} collapsible>
-            <div data-element="studio-rail-right" className={rightRailScroll}>
-              {right}
-            </div>
+            <RailSlotsProvider targets={railSlots.targets}>
+              <div data-element="studio-rail-right" ref={railSlots.setRail} className={rightRail}>
+                <div data-element="studio-rail-head" ref={railSlots.setHead} className={railHead} />
+                <div data-element="studio-rail-body" className={rightRailBody}>
+                  {right}
+                </div>
+                <div data-element="studio-rail-dock" ref={railSlots.setDock} className={railDock} />
+              </div>
+            </RailSlotsProvider>
           </Panel>
         )}
       </PanelGroup>

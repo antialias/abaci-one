@@ -1,12 +1,17 @@
-// Abacus Studio — the submit-error panel (gh#163).
+// Abacus Studio — the submit-error item (gh#163).
 //
 // Presentational and hook-free: an honest headline, the job currently holding
 // the printer (when the service named one), and the situational next step. All
 // wording arrives as data (a parsed `SubmitFailure` from `describeSubmitFailure`
 // plus the roster row it points at), so every failure state is reproducible in
 // Storybook without staging a live print service.
+//
+// It is an item on the print dock's layer, not a box in the rail: the dock's
+// readiness line says the print did not go through, and this is what opens
+// behind it.
 
-import { notice, STUDIO } from '@/components/studio/theme'
+import { NoticeItem } from '@/components/studio/NoticeLayer'
+import { STUDIO } from '@/components/studio/theme'
 import type { JobRow } from './print-jobs'
 import type { SubmitFailure } from './print-submit-failure'
 
@@ -28,23 +33,16 @@ export function PrintSubmitErrorNotice({
   fallbackMessage,
 }: PrintSubmitErrorNoticeProps) {
   return (
-    <div
-      data-element="print-submit-error"
-      data-error-code={failure?.code}
-      role="alert"
-      style={{
-        ...notice('danger'),
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 4,
-      }}
+    <NoticeItem
+      tone="danger"
+      dataElement="print-submit-error"
+      dataAttrs={{ 'data-error-code': failure?.code }}
+      title={
+        <span data-element="print-submit-error-headline">
+          {failure ? failure.headline : fallbackMessage}
+        </span>
+      }
     >
-      <div
-        data-element="print-submit-error-headline"
-        style={{ ...STUDIO.type.strong, color: 'inherit' }}
-      >
-        {failure ? failure.headline : fallbackMessage}
-      </div>
       {blockingJob && (
         <div
           data-element="print-submit-error-blocking"
@@ -62,6 +60,6 @@ export function PrintSubmitErrorNotice({
           {failure.remediation}
         </div>
       )}
-    </div>
+    </NoticeItem>
   )
 }

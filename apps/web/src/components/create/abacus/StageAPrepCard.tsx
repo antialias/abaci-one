@@ -3,8 +3,9 @@
 // Shown while two-stage feet is on and no Stage A has been submitted yet: the
 // feed swap the operator does at the printer BEFORE the feet stage. The steps
 // live in `two-stage-print.ts` next to the Stage B hand-off steps so the two
-// lists stay in one place; this is the presentation.
-import { StudioNotice } from '@/components/studio/StudioNotice'
+// lists stay in one place; this is the presentation — an item on the print
+// dock's layer, beside the other things to know before printing.
+import { NoticeItem } from '@/components/studio/NoticeLayer'
 import { STUDIO } from '@/components/studio/theme'
 import { STAGE_A_PREP_STEPS, TWO_STAGE_VARIANT_COPY, type TwoStageVariant } from './two-stage-print'
 
@@ -16,8 +17,9 @@ export interface StageAPrepCardProps {
 
 export function StageAPrepCard({ variant = 'tpu-floor' }: StageAPrepCardProps = {}) {
   return (
-    <StudioNotice
-      tone="info"
+    <NoticeItem
+      tone="quiet"
+      icon="ring"
       dataElement="two-stage-prep"
       dataAttrs={{ 'data-variant': variant }}
       title="Before Stage A — at the printer:"
@@ -46,6 +48,6 @@ export function StageAPrepCard({ variant = 'tpu-floor' }: StageAPrepCardProps = 
         you swap the feed. It can’t see what is on the external spool, so check the material
         yourself.
       </div>
-    </StudioNotice>
+    </NoticeItem>
   )
 }

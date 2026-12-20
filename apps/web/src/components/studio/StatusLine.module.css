@@ -1,0 +1,17 @@
+/* the "asking" ring on a StatusLine — the one moving thing in a rail's head */
+.spin {
+  animation: statusSpin 0.9s linear infinite;
+  transform-origin: 50% 50%;
+}
+
+@keyframes statusSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
