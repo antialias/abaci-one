@@ -92,6 +92,13 @@ export type RoleAssignment = {
   // which is the one thing an unknown distance must not claim.
   distance: number | null
   overridden: boolean
+  // No spool YET, as opposed to no spool: the plan on screen is an earlier answer
+  // (see `MaterializeOpts.planIsEarlier`) and was never asked about this role —
+  // the part was added since. Nothing has been judged, so nothing may be said
+  // about what the roster can serve; the role waits in its designed color until
+  // the printer answers, or the user pins a spool by hand (which clears it).
+  // Absent means false.
+  waiting?: boolean
 }
 
 export type PlanWarningCode =
@@ -167,6 +174,17 @@ export type MaterializeOpts = {
   // The service's answer for this design. Null ⇒ 'unplanned' (see planStatus):
   // no spool is assigned to anything, and the caller renders designed colors.
   plan?: FilamentPlanResponseV1 | null
+  // True when `plan` answers an EARLIER question than the design in hand and a
+  // newer answer is being asked for: a changed design's plan is in flight, or the
+  // printer is not answering and its last answer is held on screen and re-asked
+  // (`planReadings`, from `useFilamentPlan`'s `awaitingAnswer`). A role such a
+  // plan does not mention is then WAITING to be judged (`RoleAssignment.waiting`)
+  // rather than unplaced.
+  //
+  // Left false, an unmentioned role stays plainly unplaced. That is the right
+  // reading of a plan that IS the answer to this design and still omits a role:
+  // nothing more is coming, so "waiting" would never end.
+  planIsEarlier?: boolean
 }
 
 // A valid plan for an EMPTY catalog: no spools ⇒ nothing to assign. materialize's
@@ -287,6 +305,10 @@ export function materialize(
       spoolIndex: idx,
       distance,
       overridden,
+      // Only a role this earlier answer never MENTIONS waits. One it answered with
+      // "nothing loaded can serve this" keeps that verdict until a newer answer
+      // replaces it — the printer did say so, about that part.
+      waiting: idx === NO_SPOOL && answer === undefined && opts.planIsEarlier === true,
     }
   }
 
@@ -775,6 +797,15 @@ export const roleShifted = (a: RoleAssignment, threshold = SHIFT_DISTANCE_THRESH
 // unplaced roles: nothing has been judged yet, and the panel's own loading and
 // roster states already describe that. Only a plan that answered and came up short
 // blocks the submit.
+//
+// A WAITING role is left out for the same reason: it has no spool because the
+// printer has not been heard from about it, not because the roster fell short,
+// and "no loaded filament can print this" would be a claim nobody made. It cannot
+// reach a plate meanwhile — a role only waits while the plan on screen is an
+// earlier answer, and `mappingGate` holds the submit for at least that long
+// (`planReadings` derives both and clamps the one to the other).
 export function unplacedRoleLabels(plan: PrintPlan): string[] {
-  return plan.assignments.filter((a) => a.spoolIndex === NO_SPOOL).map((a) => a.role.label)
+  return plan.assignments
+    .filter((a) => a.spoolIndex === NO_SPOOL && a.waiting !== true)
+    .map((a) => a.role.label)
 }

@@ -62,6 +62,7 @@ import {
   planToFilamentMap,
   unplacedRoleLabels,
 } from './abacus-plan'
+import { planReadings } from './abacus-print-panel-state'
 import { buildFilamentPlanRequest } from './abacus-plan-request'
 import { DEFAULT_PROFILE_ID, profileById, solve } from './abacus-solver'
 
@@ -228,9 +229,16 @@ function useStudioController(playerId: string | null, designId: string | null) {
     connectionId: selectedConnectionId,
     enabled: fabrication.kind === 'fdm',
   })
+  // The plan on screen answers an EARLIER question than the design in hand, and a
+  // newer answer is being asked for: the previous design's, while this one's is in
+  // flight, or the printer's last, held while it is not answering. Two things
+  // follow, and `planReadings` keeps them together: a part that answer never
+  // mentions WAITS rather than reading as unplaceable (`materialize`), and nothing
+  // is submitted (`mappingGate`, fed `planPending` / `planNotAnswering`).
+  const { planPending, planNotAnswering, planIsEarlier } = planReadings(filamentPlan)
   const plan = useMemo(
-    () => materialize(design, catalog, { overrides, plan: filamentPlan.plan }),
-    [design, catalog, overrides, filamentPlan.plan]
+    () => materialize(design, catalog, { overrides, plan: filamentPlan.plan, planIsEarlier }),
+    [design, catalog, overrides, filamentPlan.plan, planIsEarlier]
   )
   const unplacedRoles = useMemo(() => unplacedRoleLabels(plan), [plan])
 
@@ -516,7 +524,12 @@ function useStudioController(playerId: string | null, designId: string | null) {
     // load and the window where `keepPreviousData` is holding the previous key's
     // answer on screen. A consumer that only watched `isLoading` would read a
     // held-over plan as final.
-    planPending: filamentPlan.isLoading || filamentPlan.isPlaceholder,
+    planPending,
+    // The plan on screen is an earlier answer and a newer one is being asked for.
+    // The mapping panel projects the same plan the provider does, and must read
+    // an unmentioned part the same way — so it is handed this, not left to infer
+    // it from the header's flags (which also cover the filament LIST).
+    planIsEarlier,
     // The printer stopped answering while something it said earlier is still on
     // screen: the filament list last read from the AMS, the mapping it last gave,
     // or both. Nothing is hidden for this — the rail says so and keeps working.
@@ -527,7 +540,7 @@ function useStudioController(playerId: string | null, designId: string | null) {
     // Narrower: the MAPPING on screen answers an earlier question, because the
     // printer has not answered this one. The submit waits on it — everything
     // else stays usable — so nothing prints on a mapping the printer never judged.
-    planNotAnswering: filamentPlan.notAnswering,
+    planNotAnswering,
     // "Try again" for that note: every print-service read is asked again now,
     // instead of at the next recheck. The same bust the print panel's own retry
     // makes.

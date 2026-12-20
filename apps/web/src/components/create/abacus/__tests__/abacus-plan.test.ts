@@ -14,7 +14,9 @@ import {
   NO_SPOOL,
   PRINT_PLAN_SCHEMA_VERSION,
   planToFilamentMap,
+  unplacedRoleLabels,
 } from '../abacus-plan'
+import { designRoles } from '../abacus-plan-request'
 
 // `materialize` after the authority swap (Gitea #37).
 //
@@ -200,6 +202,84 @@ describe('materialize — the projection is a join, not a re-derivation', () => 
     const frame = result.assignments.find((a) => a.role.kind === 'frame')
     expect(frame?.spoolIndex).toBe(NO_SPOOL)
     expect(result.assignments.find((a) => a.role.key === 'marker-black')?.spoolId).toBe('s-black')
+  })
+})
+
+describe('materialize — a part the plan on screen was never asked about', () => {
+  // The studio shows an EARLIER answer in two situations: a changed design's plan
+  // is still in flight, and the printer is not answering and its last answer is
+  // held. Either way a part added since has no row in that answer — and no row is
+  // not a verdict. Saying "no loaded filament can print it" would be a claim the
+  // printer never made (seen live: a fifth column added during an outage read "no
+  // spool", then got an ordinary match the moment the printer answered).
+  const withCols = (cols: number) =>
+    toAbacusDesign({ ...defaultParams, color_scheme: 'place-value', cols }, 'test-profile')
+  const four = withCols(4)
+  const five = withCols(5)
+  const roster = thh(plaRoster())
+  const keysOf = (d: typeof four) => designRoles(d).map((r) => r.key)
+  const added = keysOf(five).filter((k) => !keysOf(four).includes(k))
+  const labelOf = (key: string) => designRoles(five).find((r) => r.key === key)?.label as string
+  const at = (result: ReturnType<typeof materialize>, key: string) =>
+    result.assignments.find((a) => a.role.key === key)
+
+  it('the fixture adds exactly one part: the fifth column’s beads', () => {
+    expect(added).toEqual(['bead-4'])
+  })
+
+  it('waits, and is not called unplaced, while a newer answer is owed', () => {
+    const result = materialize(five, roster, {
+      plan: stubFilamentPlan(four, roster),
+      planIsEarlier: true,
+    })
+    const part = at(result, 'bead-4')
+    expect(part?.spoolIndex).toBe(NO_SPOOL)
+    expect(part?.waiting).toBe(true)
+    // not in the list the print section reads out as "No loaded filament can print…"
+    expect(unplacedRoleLabels(result)).toEqual([])
+    expect(result.warnings.find((w) => w.code === 'plan-unresolved')).toBeUndefined()
+  })
+
+  it('leaves every part that answer did place on its spool, not waiting', () => {
+    const result = materialize(five, roster, {
+      plan: stubFilamentPlan(four, roster),
+      planIsEarlier: true,
+    })
+    for (const key of keysOf(four)) {
+      expect(at(result, key)?.spoolIndex, key).not.toBe(NO_SPOOL)
+      expect(at(result, key)?.waiting, key).toBe(false)
+    }
+  })
+
+  it('keeps the verdict on a part that answer could NOT place', () => {
+    // The printer did say so, about that part. It stays unplaced until a newer
+    // answer replaces it — only the part it never heard of waits.
+    const result = materialize(five, roster, {
+      plan: stubFilamentPlan(four, roster, {}, { unplaced: ['bead-1'], status: 'degraded' }),
+      planIsEarlier: true,
+    })
+    expect(at(result, 'bead-1')?.waiting).toBe(false)
+    expect(at(result, 'bead-4')?.waiting).toBe(true)
+    expect(unplacedRoleLabels(result)).toEqual([labelOf('bead-1')])
+  })
+
+  it('a spool picked by hand ends the wait', () => {
+    const result = materialize(five, roster, {
+      plan: stubFilamentPlan(four, roster),
+      planIsEarlier: true,
+      overrides: { 'bead-4': 's-earth' },
+    })
+    expect(at(result, 'bead-4')?.spoolId).toBe('s-earth')
+    expect(at(result, 'bead-4')?.waiting).toBe(false)
+  })
+
+  it('a plan that IS the answer and still omits a part leaves it unplaced, and blocking', () => {
+    // Nothing more is coming, so "waiting" would never end — and the part has no
+    // filament to print in, so it must stay in the list that holds the submit.
+    const result = materialize(five, roster, { plan: stubFilamentPlan(four, roster) })
+    expect(at(result, 'bead-4')?.spoolIndex).toBe(NO_SPOOL)
+    expect(at(result, 'bead-4')?.waiting).toBe(false)
+    expect(unplacedRoleLabels(result)).toEqual([labelOf('bead-4')])
   })
 })
 

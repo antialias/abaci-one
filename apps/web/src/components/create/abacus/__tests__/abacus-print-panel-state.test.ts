@@ -16,6 +16,7 @@ import {
   designSlotIds,
   feetSupportGate,
   mappingGate,
+  planReadings,
   SLOW_FIRST_LAYER_PROCESS,
   slowFirstLayerEnabled,
   supportsEnabled,
@@ -378,5 +379,66 @@ describe('mappingGate (Gitea #37)', () => {
     for (const [planPending, planNotAnswering, blocked, notice] of cases) {
       expect(mappingGate({ planPending, planNotAnswering })).toEqual({ blocked, notice })
     }
+  })
+})
+
+describe('planReadings — what the panels are told about the plan on screen', () => {
+  const read = (over: Partial<Parameters<typeof planReadings>[0]> = {}) => ({
+    isLoading: false,
+    isPlaceholder: false,
+    notAnswering: false,
+    awaitingAnswer: false,
+    ...over,
+  })
+  const bools = [false, true]
+
+  it('a part can only WAIT while the submit is held — for every read the hook could report', () => {
+    // `planIsEarlier` takes a part the plan never mentions OFF the list of
+    // unplaced parts that blocks the submit. It has no filament to print in, so
+    // the mapping gate must be shut whenever that happens. All sixteen reads,
+    // including ones the hook never produces: the rule must not lean on the hook.
+    for (const isLoading of bools)
+      for (const isPlaceholder of bools)
+        for (const notAnswering of bools)
+          for (const awaitingAnswer of bools) {
+            const r = planReadings({ isLoading, isPlaceholder, notAnswering, awaitingAnswer })
+            if (r.planIsEarlier) {
+              expect(
+                mappingGate({ planPending: r.planPending, planNotAnswering: r.planNotAnswering })
+                  .blocked,
+                JSON.stringify({ isLoading, isPlaceholder, notAnswering, awaitingAnswer })
+              ).toBe(true)
+            }
+          }
+  })
+
+  it('the plan is an earlier answer while a changed design is being checked', () => {
+    expect(planReadings(read({ isPlaceholder: true, awaitingAnswer: true }))).toEqual({
+      planPending: true,
+      planNotAnswering: false,
+      planIsEarlier: true,
+    })
+  })
+
+  it('…and while the printer is not answering and its last answer is held', () => {
+    expect(planReadings(read({ notAnswering: true, awaitingAnswer: true }))).toEqual({
+      planPending: false,
+      planNotAnswering: true,
+      planIsEarlier: true,
+    })
+  })
+
+  it('a held-over plan nobody is re-asking is NOT an earlier answer to wait on', () => {
+    // The plan read is switched off (no filament list in hand) and still shows
+    // the previous plan. Nothing is coming, so nothing may be said to wait.
+    expect(planReadings(read({ isPlaceholder: true })).planIsEarlier).toBe(false)
+  })
+
+  it('an answered plan is neither pending nor earlier', () => {
+    expect(planReadings(read())).toEqual({
+      planPending: false,
+      planNotAnswering: false,
+      planIsEarlier: false,
+    })
   })
 })

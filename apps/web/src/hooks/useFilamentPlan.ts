@@ -289,6 +289,8 @@ export function useFilamentPlan({
       isFetching: query.isFetching,
       isPlaceholder: false,
       notAnswering: held !== null,
+      // the held plan is re-asked every half minute until the printer answers
+      awaitingAnswer: held !== null,
     }
   }
 
@@ -311,5 +313,15 @@ export function useFilamentPlan({
      *  including while it is being re-asked. The plan on screen has not been
      *  judged for the design as it stands, so the submit waits on this. */
     notAnswering: false,
+    /** True while `plan` is an earlier answer AND a newer one is being asked for:
+     *  this question's first attempt is in flight over the previous key's answer
+     *  (here), or the printer's last answer is held and re-asked (above). Never
+     *  true without `isPlaceholder` or `notAnswering`.
+     *
+     *  Narrower than `isPlaceholder` on purpose. A read that is switched OFF (no
+     *  roster in hand, so no request to send) still reports the previous key's
+     *  answer as a placeholder, and nothing is coming to replace it. A part that
+     *  answer does not mention may be said to WAIT only while this is true. */
+    awaitingAnswer: ready && query.isPlaceholderData,
   }
 }

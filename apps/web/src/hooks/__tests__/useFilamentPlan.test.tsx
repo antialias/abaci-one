@@ -229,6 +229,102 @@ describe('useFilamentPlan — holding the previous answer', () => {
   })
 })
 
+describe('useFilamentPlan — awaitingAnswer: an earlier plan, with a newer one on its way', () => {
+  // The studio lets a part the plan never mentions read "waits for the printer"
+  // only while this is true — so it must be true exactly when something IS being
+  // asked, and never merely because an old plan is still on screen.
+  type Props = { colorHex: string | null }
+  const renderPlan = () =>
+    renderHook(
+      (props: Props) =>
+        useFilamentPlan({ ...base, request: props.colorHex ? request(props.colorHex) : null }),
+      { wrapper, initialProps: { colorHex: '#123456' } as Props }
+    )
+
+  it('false once the printer has answered the design in hand', async () => {
+    const { result } = renderPlan()
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    expect(result.current.awaitingAnswer).toBe(false)
+  })
+
+  it('true while a changed design is being checked, false again when it is answered', async () => {
+    const { result, rerender } = renderPlan()
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    let release: (() => void) | undefined
+    mockApi.mockImplementation(
+      () =>
+        new Promise<Response>((r) => {
+          release = () => r(ok(planBody('0.2')))
+        })
+    )
+    rerender({ colorHex: '#abcdef' })
+    await waitFor(() => expect(result.current.awaitingAnswer).toBe(true))
+    expect(result.current.isPlaceholder).toBe(true)
+    release?.()
+    await waitFor(() => expect(result.current.plan?.assignments[0].filament?.slotId).toBe('0.2'))
+    expect(result.current.awaitingAnswer).toBe(false)
+  })
+
+  it('true while the printer is not answering and its last plan is held', async () => {
+    const { result, rerender } = renderPlan()
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(err(502))
+    rerender({ colorHex: '#abcdef' })
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+    expect(result.current.awaitingAnswer).toBe(true)
+  })
+
+  it('false when the printer is not answering and there is nothing to hold', async () => {
+    mockApi.mockResolvedValue(err(502))
+    const { result } = renderPlan()
+    await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
+    expect(result.current.plan).toBeNull()
+    expect(result.current.awaitingAnswer).toBe(false)
+  })
+
+  it('false when the read is switched off, though the previous plan is still shown', async () => {
+    // No request to send (the filament list is gone): the previous plan stays on
+    // screen as a placeholder, and nothing is being asked that could replace it.
+    const { result, rerender } = renderPlan()
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    const asked = mockApi.mock.calls.length
+    rerender({ colorHex: null })
+    await waitFor(() => expect(result.current.isPlaceholder).toBe(true))
+    expect(result.current.plan).not.toBeNull()
+    expect(result.current.awaitingAnswer).toBe(false)
+    expect(mockApi.mock.calls.length).toBe(asked)
+  })
+
+  it('never true without the plan being a placeholder or held — in any of those states', async () => {
+    // What `planReadings` relies on to keep the submit held while a part waits.
+    const seen: Array<ReturnType<typeof useFilamentPlan>> = []
+    const { result, rerender } = renderHook(
+      (props: Props) => {
+        const r = useFilamentPlan({
+          ...base,
+          request: props.colorHex ? request(props.colorHex) : null,
+        })
+        seen.push(r)
+        return r
+      },
+      { wrapper, initialProps: { colorHex: '#123456' } as Props }
+    )
+    await waitFor(() => expect(result.current.plan).not.toBeNull())
+    mockApi.mockResolvedValue(err(502))
+    rerender({ colorHex: '#abcdef' })
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+    mockApi.mockResolvedValue(ok(planBody('0.3')))
+    rerender({ colorHex: '#fedcba' })
+    await waitFor(() => expect(result.current.plan?.assignments[0].filament?.slotId).toBe('0.3'))
+    rerender({ colorHex: null })
+    await waitFor(() => expect(result.current.isPlaceholder).toBe(true))
+    expect(seen.length).toBeGreaterThan(4)
+    for (const r of seen) {
+      if (r.awaitingAnswer) expect(r.isPlaceholder || r.notAnswering).toBe(true)
+    }
+  })
+})
+
 describe('useFilamentPlan — degrading', () => {
   it.each([
     [404, 'not-configured'],
