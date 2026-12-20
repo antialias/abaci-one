@@ -40,6 +40,7 @@ import { button, CARD, EYEBROW_RULED, notice, STUDIO, toggleRow } from '@/compon
 import { persistAbacusDesign } from '@/hooks/useAbacusDesignSnapshot'
 import {
   jobsToFollow,
+  shownJobs,
   useAbacusPrintJobs,
   useFollowLiveJobs,
   useStartPrintJob,
@@ -76,8 +77,18 @@ import {
 } from './abacus-print-panel-state'
 import { buildAbacusAuthoring, buildAbacusTicket } from './abacus-ticket'
 import { JobNotices } from './JobNotices'
+import {
+  createJobCancelStore,
+  JobCancelStoreProvider,
+  useJobsWithCancelInHand,
+} from '@/hooks/useJobCancel'
 import { JobLive } from './JobProgress'
-import { isOverPhase, jobHeadlineWord } from './job-stages'
+import {
+  bedHeldCopy as describeBedHold,
+  isOverPhase,
+  jobHeadlineWord,
+  settlingNow,
+} from './job-stages'
 import { KitPlatePreview } from './KitPlatePreview'
 import { PairPrinterPrompt } from './PrintConnectionsManager'
 import { PrintDecision } from './PrintDecision'
@@ -912,8 +923,18 @@ export function PrintPanel(props: PrintPanelProps) {
   // that is not over is followed on its own while the panel is shown — even
   // through an outage, so its row keeps its last stages and says how old they are.
   const { jobRows } = useAbacusPrintJobs({ enabled: visible && serviceReady, connectionId })
-  const { unanswered } = useFollowLiveJobs({ jobRows, enabled: visible, connectionId })
-  const hasLiveJob = jobsToFollow(jobRows).length > 0
+  // Each row's cancel lives here, above the rows, so a row remounted by the
+  // list moving in the page keeps its hold or its wait; a job with a cancel in
+  // hand stays listed (and followed) even past the newest five.
+  const [cancelStore] = useState(createJobCancelStore)
+  const cancelsInHand = useJobsWithCancelInHand(cancelStore)
+  const { unanswered } = useFollowLiveJobs({
+    jobRows,
+    enabled: visible,
+    connectionId,
+    pinned: cancelsInHand,
+  })
+  const hasLiveJob = jobsToFollow(jobRows, cancelsInHand).length > 0 || cancelsInHand.size > 0
   const startJob = useStartPrintJob()
 
   // One mutation instance backs every row; scope its pending/error to the row
@@ -1017,17 +1038,22 @@ export function PrintPanel(props: PrintPanelProps) {
   // A bed check holds the printer's bed — one of this user's jobs was cancelled
   // during its check and the bed is still coming down, or the printers read says
   // so. A submit now is refused `printer_busy`, so the button says why instead.
-  const settlingJob = jobRows.some((job) => job.settling === true)
+  // A row's `settling` is trusted only while its last answer is recent: a
+  // service that stopped answering must not hold the button for ever. Past
+  // that, only the printers read (re-read every few seconds) holds it.
+  const nowMs = Date.now()
   const ownBedCheckRunning = jobRows.some(
     (job) =>
       !isOverPhase(job.phase) &&
       (job.stages ?? []).some((stage) => stage.key === 'bed_check' && stage.state === 'active')
   )
-  const bedHeld = settlingJob || printerBedCheckActive
-  const bedHeldCopy =
-    !settlingJob && ownBedCheckRunning
-      ? 'The printer is checking the bed for the job below.'
-      : 'The printer is finishing a bed check; ready in about a minute.'
+  const bedHeldCopy = describeBedHold({
+    ownSettlingRecent: jobRows.some((job) => settlingNow(job, nowMs)),
+    ownSettling: jobRows.some((job) => job.settling === true),
+    ownBedCheck: ownBedCheckRunning,
+    printerBedCheckActive,
+  })
+  const bedHeld = bedHeldCopy !== null
 
   const submitBlocked =
     bedHeld ||
@@ -1163,7 +1189,7 @@ export function PrintPanel(props: PrintPanelProps) {
         style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
       >
         <div style={{ ...STUDIO.type.eyebrow, marginBottom: 2 }}>Jobs</div>
-        {jobRows.slice(0, 5).map((job) => {
+        {shownJobs(jobRows, cancelsInHand).map((job) => {
           const failure = job.error ? describeJobError(job.error) : null
           const supportCollision = job.error?.context?.supportsEnabled === true
           const headline = jobHeadlineWord(job)
@@ -1757,15 +1783,18 @@ export function PrintPanel(props: PrintPanelProps) {
               )}
             </div>
           )}
-
-          {settingUp && jobsList}
         </>
       )}
 
-      {/* A job still in progress stays in view when the setup above cannot
-          show (the service not answering, the roster still loading): its row
-          keeps the last stages it heard and says how long ago that was. */}
-      {!settingUp && hasLiveJob && jobsList}
+      {/* The jobs, at one place whatever the setup above shows, so a row is
+          never remounted by the setup appearing or going (its cancel lives
+          above it anyway). A job still in progress stays in view when the
+          setup cannot show (the service not answering, the roster still
+          loading): its row keeps the last stages it heard and says how long
+          ago that was. */}
+      {(settingUp || hasLiveJob) && (
+        <JobCancelStoreProvider store={cancelStore}>{jobsList}</JobCancelStoreProvider>
+      )}
     </div>
   )
 }

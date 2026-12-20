@@ -15,7 +15,10 @@ import { api } from '@/lib/queryClient'
 import { abacusPrintKeys } from '@/lib/queryKeys'
 import { normalizeJobs } from '@/components/create/abacus/print-jobs'
 import {
+  JobReadError,
   jobsToFollow,
+  meansNotAnswering,
+  shownJobs,
   useAbacusPrintJobs,
   useCancelPrintJob,
   useFollowLiveJobs,
@@ -96,7 +99,9 @@ describe('useAbacusPrintJobs', () => {
     const { result } = renderHook(() => useAbacusPrintJobs({ enabled: true }), { wrapper })
 
     await waitFor(() => expect(result.current.jobRows).toHaveLength(1))
-    expect(mockApi).toHaveBeenCalledWith('abacus/print/jobs')
+    expect(mockApi).toHaveBeenCalledWith('abacus/print/jobs', {
+      signal: expect.any(AbortSignal),
+    })
     expect(result.current.jobRows[0]).toMatchObject({
       id: 'j1',
       phase: 'ready',
@@ -167,5 +172,76 @@ describe('useFollowLiveJobs', () => {
     renderHook(() => useFollowLiveJobs({ jobRows, enabled: false }), { wrapper })
     await new Promise((r) => setTimeout(r, 20))
     expect(mockApi).not.toHaveBeenCalled()
+  })
+})
+
+describe('following: what counts as the service not answering', () => {
+  it('network, timeout, 5xx and the proxy 502 count; 404 and 401/403 do not', () => {
+    expect(meansNotAnswering(new JobReadError(0))).toBe(true)
+    expect(meansNotAnswering(new JobReadError(502))).toBe(true)
+    expect(meansNotAnswering(new JobReadError(503))).toBe(true)
+    expect(meansNotAnswering(new JobReadError(404))).toBe(false)
+    expect(meansNotAnswering(new JobReadError(401))).toBe(false)
+    expect(meansNotAnswering(new JobReadError(403))).toBe(false)
+  })
+
+  it('a 401 from our own sign-in is not reported as the printer service', async () => {
+    const rows = normalizeJobs({ jobs: [{ jobId: 'live', phase: 'preflight' }] })
+    mockApi.mockResolvedValue(fail(401, { error: 'Unauthorized' }))
+    const { result } = renderHook(() => useFollowLiveJobs({ jobRows: rows, enabled: true }), {
+      wrapper,
+    })
+    await waitFor(() => expect(mockApi).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 20))
+    expect(result.current.unanswered.has('live')).toBe(false)
+  })
+
+  it('a 404 job is gone: not followed again, and the roster is read again', async () => {
+    const rows = normalizeJobs({ jobs: [{ jobId: 'live', phase: 'preflight' }] })
+    mockApi.mockResolvedValue(fail(404, { detail: { code: 'not_found' } }))
+    const { result } = renderHook(() => useFollowLiveJobs({ jobRows: rows, enabled: true }), {
+      wrapper,
+    })
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: abacusPrintKeys.jobs(undefined) })
+    )
+    expect(result.current.unanswered.has('live')).toBe(false)
+    const calls = mockApi.mock.calls.length
+    await new Promise((r) => setTimeout(r, 50))
+    expect(mockApi.mock.calls.length).toBe(calls)
+  })
+
+  it('passes the query abort signal to the follow read', async () => {
+    const rows = normalizeJobs({ jobs: [{ jobId: 'live', phase: 'preflight' }] })
+    mockApi.mockResolvedValue(ok({ jobId: 'live', phase: 'preflight' }))
+    renderHook(() => useFollowLiveJobs({ jobRows: rows, enabled: true }), { wrapper })
+    await waitFor(() => expect(mockApi).toHaveBeenCalled())
+    expect((mockApi.mock.calls[0][1] as RequestInit).signal).toBeInstanceOf(AbortSignal)
+  })
+})
+
+describe('a roster read landing over a newer follow answer', () => {
+  it('keeps the newer row', async () => {
+    queryClient.setQueryData(
+      abacusPrintKeys.jobs(),
+      { jobs: [{ jobId: 'a', phase: 'slicing', asOf: 20 }] },
+      { updatedAt: 0 }
+    )
+    mockApi.mockResolvedValue(ok({ jobs: [{ jobId: 'a', phase: 'preflight', asOf: 10 }] }))
+    const { result } = renderHook(() => useAbacusPrintJobs({ enabled: true }), { wrapper })
+    await waitFor(() => expect(mockApi).toHaveBeenCalled())
+    await waitFor(() => expect(result.current.isFetching).toBe(false))
+    expect(result.current.jobRows[0].phase).toBe('slicing')
+  })
+})
+
+describe('a job with a cancel in hand stays listed', () => {
+  it('past the newest five, and is followed', () => {
+    const rows = normalizeJobs({
+      jobs: ['1', '2', '3', '4', '5', '6'].map((id) => ({ jobId: id, phase: 'preflight' })),
+    })
+    expect(shownJobs(rows).map((j) => j.id)).toEqual(['1', '2', '3', '4', '5'])
+    expect(shownJobs(rows, new Set(['6'])).map((j) => j.id)).toEqual(['1', '2', '3', '4', '5', '6'])
+    expect(jobsToFollow(rows, new Set(['6'])).map((j) => j.id)).toContain('6')
   })
 })

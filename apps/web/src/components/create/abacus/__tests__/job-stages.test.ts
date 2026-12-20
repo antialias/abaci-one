@@ -9,9 +9,11 @@ import { describe, expect, it } from 'vitest'
 import {
   activeElapsedS,
   activeStages,
+  bedHeldCopy,
   cancelModeOf,
   formatAbout,
   formatElapsed,
+  isOlderAnswer,
   jobHeadlineWord,
   mergeJobIntoRoster,
   needsFollowing,
@@ -19,6 +21,9 @@ import {
   normalizeStages,
   notAnsweringLine,
   RECEIVED_AT_KEY,
+  reconcileRoster,
+  SETTLING_TRUST_MS,
+  settlingNow,
   stageLine,
   stampRosterReceived,
 } from '../job-stages'
@@ -239,5 +244,88 @@ describe('roster cache', () => {
   it('does not add a job the roster does not list', () => {
     const roster = [{ jobId: 'a' }]
     expect(mergeJobIntoRoster(roster, { jobId: 'z' }, 9)).toEqual([{ jobId: 'a' }])
+  })
+})
+
+describe('an older answer never overwrites a newer one', () => {
+  it('compares only when both rows carry asOf', () => {
+    expect(isOlderAnswer({ asOf: 5 }, { asOf: 6 })).toBe(true)
+    expect(isOlderAnswer({ asOf: 6 }, { asOf: 6 })).toBe(false)
+    expect(isOlderAnswer({}, { asOf: 6 })).toBe(false)
+    expect(isOlderAnswer({ asOf: 5 }, {})).toBe(false)
+  })
+
+  it('a single-job answer older than the cached row is not merged', () => {
+    const roster = { jobs: [{ jobId: 'a', phase: 'slicing', asOf: 20 }] }
+    expect(mergeJobIntoRoster(roster, { jobId: 'a', phase: 'preflight', asOf: 10 }, 9)).toEqual(
+      roster
+    )
+  })
+
+  it('rows without asOf (an older service) are taken as they come', () => {
+    const roster = { jobs: [{ jobId: 'a', phase: 'slicing' }] }
+    expect(mergeJobIntoRoster(roster, { jobId: 'a', phase: 'preflight' }, 9)).toEqual({
+      jobs: [{ jobId: 'a', phase: 'preflight', [RECEIVED_AT_KEY]: 9 }],
+    })
+  })
+
+  it('a roster read keeps a newer row a follow read already put in the cache', () => {
+    const cached = {
+      jobs: [
+        { jobId: 'a', phase: 'slicing', asOf: 20, [RECEIVED_AT_KEY]: 7 },
+        { jobId: 'b', phase: 'preflight', asOf: 5 },
+      ],
+    }
+    const fresh = {
+      jobs: [
+        { jobId: 'new', phase: 'queued', asOf: 21 },
+        { jobId: 'a', phase: 'preflight', asOf: 10 },
+        { jobId: 'b', phase: 'slicing', asOf: 15 },
+      ],
+    }
+    expect(reconcileRoster(cached, fresh)).toEqual({
+      jobs: [
+        { jobId: 'new', phase: 'queued', asOf: 21 },
+        { jobId: 'a', phase: 'slicing', asOf: 20, [RECEIVED_AT_KEY]: 7 },
+        { jobId: 'b', phase: 'slicing', asOf: 15 },
+      ],
+    })
+    expect(reconcileRoster(undefined, fresh)).toBe(fresh)
+  })
+})
+
+describe('the bed-check hold on the Print button', () => {
+  it('trusts settling only while its answer is recent', () => {
+    expect(settlingNow({ settling: true, receivedAtMs: 1000 }, 1000 + SETTLING_TRUST_MS)).toBe(true)
+    expect(settlingNow({ settling: true, receivedAtMs: 1000 }, 1001 + SETTLING_TRUST_MS)).toBe(
+      false
+    )
+    expect(settlingNow({ settling: false, receivedAtMs: 1000 }, 1000)).toBe(false)
+  })
+
+  const none = {
+    ownSettlingRecent: false,
+    ownSettling: false,
+    ownBedCheck: false,
+    printerBedCheckActive: false,
+  }
+
+  it('does not hold on a stale settling row alone', () => {
+    expect(bedHeldCopy({ ...none, ownSettling: true })).toBeNull()
+  })
+
+  it("promises about a minute only for this person's own settling job", () => {
+    expect(bedHeldCopy({ ...none, ownSettlingRecent: true, ownSettling: true })).toBe(
+      'The printer is finishing a bed check; ready in about a minute.'
+    )
+    expect(bedHeldCopy({ ...none, printerBedCheckActive: true, ownBedCheck: true })).toBe(
+      'The printer is checking the bed for the job below.'
+    )
+  })
+
+  it("someone else's bed check: no time promised", () => {
+    expect(bedHeldCopy({ ...none, printerBedCheckActive: true })).toBe(
+      'The printer is checking the bed for another print. Print opens when it finishes.'
+    )
   })
 })

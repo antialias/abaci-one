@@ -10,6 +10,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/lib/queryClient'
 import { JobLive, JobStageList } from '../JobProgress'
+import { createJobCancelStore, JobCancelStoreProvider } from '@/hooks/useJobCancel'
 import { normalizeJobs, type JobRow } from '../print-jobs'
 
 vi.mock('@/lib/queryClient', () => ({ api: vi.fn() }))
@@ -79,6 +80,7 @@ function renderLive(job: JobRow, unanswered = false) {
   const utils = render(wrap(<JobLive job={job} {...props} />))
   return {
     ...utils,
+    props,
     update: (next: JobRow, nextUnanswered = unanswered) =>
       utils.rerender(wrap(<JobLive job={next} {...props} unanswered={nextUnanswered} />)),
   }
@@ -265,5 +267,156 @@ describe('JobLive', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.getByText('Cancelling in 8 s.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+  })
+})
+
+function bodies() {
+  return mockApi.mock.calls.map((c) => JSON.parse(String((c[1] as RequestInit).body)))
+}
+const PARKED = {
+  phase: 'needs_attention',
+  attention: { reasons: [{ code: 'bed_not_clear', detail: 'Something is on the plate.' }] },
+  control: { cancel: 'deferred', undoS: 8 },
+  stages: [],
+}
+const STARTING = { phase: 'starting', control: { cancel: 'wait', undoS: 8 }, stages: [] }
+const PRINTING = { phase: 'printing', control: { cancel: 'stop', undoS: 8 }, stages: [] }
+
+describe('a cancel never stops a print someone started on purpose', () => {
+  it('Cancel on a paused job, then started at the printer: nothing is sent, the row says so', async () => {
+    mockApi.mockResolvedValue(ok())
+    const { update } = renderLive(liveJob(PARKED))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    update(liveJob(STARTING))
+    await flush()
+    update(liveJob(PRINTING))
+    await flush()
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    await flush()
+    expect(mockApi).not.toHaveBeenCalled()
+    expect(screen.getByText('This job was started before the cancel went out.')).toBeInTheDocument()
+    // The ordinary Stop print is still there to press.
+    expect(screen.getAllByRole('button', { name: 'Stop print' }).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(screen.queryByText('This job was started before the cancel went out.')).toBeNull()
+  })
+
+  it('pressing Start on a card whose cancel is held withdraws the cancel first', async () => {
+    mockApi.mockResolvedValue(ok())
+    const { props } = renderLive(liveJob(PARKED))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByText('Cancelling in 8 s.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /start/i }))
+    expect(props.onStart).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/Cancelling in/)).toBeNull()
+    act(() => {
+      vi.advanceTimersByTime(20_000)
+    })
+    await flush()
+    expect(mockApi).not.toHaveBeenCalled()
+  })
+
+  it('a paused job whose plain cancel is answered job_printing is not stopped', async () => {
+    mockApi.mockResolvedValueOnce(fail(409, 'job_printing'))
+    const { update } = renderLive(liveJob(PARKED))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    act(() => {
+      vi.advanceTimersByTime(8_000)
+    })
+    await flush()
+    update(liveJob(PRINTING))
+    await flush()
+    expect(bodies()).toEqual([{ stopPrint: false }])
+    expect(screen.getByText('This job was started before the cancel went out.')).toBeInTheDocument()
+  })
+
+  it('start_sent answered after the row already reads printing: the stop goes, without waiting on another read', async () => {
+    let resolve!: (r: Response) => void
+    mockApi.mockImplementationOnce(
+      () =>
+        new Promise<Response>((r) => {
+          resolve = r
+        })
+    )
+    mockApi.mockResolvedValue(ok())
+    const { update } = renderLive(
+      liveJob({ phase: 'starting', control: { cancel: 'immediate', undoS: 8 } })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await flush()
+    // A poll lands while the POST is out: printing. Later polls read the same.
+    update(liveJob({ phase: 'printing', control: { cancel: 'stop', undoS: 8 } }))
+    await flush()
+    resolve(fail(409, 'start_sent'))
+    await flush()
+    await flush()
+    expect(bodies()).toEqual([{ stopPrint: false }, { stopPrint: true }])
+  })
+
+  it('a wait on the start that outlives the stop window lapses; a late print is not stopped', async () => {
+    const { update } = renderLive(
+      liveJob({ phase: 'starting', control: { cancel: 'wait', undoS: 8 } })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(
+      screen.getByText('Cancelling: waiting for the printer to answer the start.')
+    ).toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(121_000)
+    })
+    update(liveJob(PRINTING))
+    await flush()
+    expect(mockApi).not.toHaveBeenCalled()
+    expect(
+      screen.getByText('The print started before the cancel could be made. Stop print ends it.')
+    ).toBeInTheDocument()
+  })
+
+  it('stop_unconfirmed says the stop was sent and is unconfirmed, with the service words', async () => {
+    mockApi.mockResolvedValueOnce(fail(502, 'stop_unconfirmed', 'no answer from the printer'))
+    renderLive(liveJob(PRINTING))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop print' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop the print?' }))
+    await flush()
+    expect(
+      screen.getByText(
+        'The stop was sent, but the printer has not confirmed it. Check the printer.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByText('no answer from the printer')).toBeInTheDocument()
+  })
+})
+
+describe('a cancel in hand survives the row moving in the page', () => {
+  it('a held cancel keeps its countdown and Undo across a remount, and goes out once', async () => {
+    mockApi.mockResolvedValue(ok())
+    const store = createJobCancelStore()
+    const props = { unanswered: false, onStart: vi.fn(), startPending: false, startFailure: null }
+    // The panel used to draw the list in one of two slots by `settingUp`; a
+    // flip remounted every row.
+    const panel = (settingUp: boolean, job: JobRow) =>
+      wrap(
+        <JobCancelStoreProvider store={store}>
+          <div>{settingUp && <JobLive key="a" job={job} {...props} />}</div>
+          {!settingUp && <JobLive key="b" job={job} {...props} />}
+        </JobCancelStoreProvider>
+      )
+    const { rerender } = render(panel(true, liveJob()))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    act(() => {
+      vi.advanceTimersByTime(3_000)
+    })
+    rerender(panel(false, liveJob()))
+    expect(screen.getByText('Cancelling in 5 s.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(5_000)
+    })
+    await flush()
+    rerender(panel(true, liveJob()))
+    await flush()
+    expect(bodies()).toEqual([{ stopPrint: false }])
   })
 })

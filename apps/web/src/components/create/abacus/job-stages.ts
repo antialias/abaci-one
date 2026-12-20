@@ -288,13 +288,106 @@ export function mergeJobIntoRoster(roster: unknown, job: unknown, nowMs: number)
   const id = rawJobId(job)
   if (id === null || typeof job !== 'object' || job === null) return roster
   const fresh = { ...job, [RECEIVED_AT_KEY]: nowMs }
-  const replace = (rows: unknown[]) => rows.map((row) => (rawJobId(row) === id ? fresh : row))
+  const replace = (rows: unknown[]) =>
+    rows.map((row) => (rawJobId(row) === id && !isOlderAnswer(fresh, row) ? fresh : row))
   if (Array.isArray(roster)) return replace(roster)
   if (typeof roster === 'object' && roster !== null) {
     const rec = roster as Record<string, unknown>
     if (Array.isArray(rec.jobs)) return { ...rec, jobs: replace(rec.jobs) }
   }
   return roster
+}
+
+/** The service's clock on a raw row, when it carries one. */
+function rawAsOf(row: unknown): number | null {
+  if (typeof row !== 'object' || row === null) return null
+  const v = (row as Record<string, unknown>).asOf
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+
+/**
+ * Whether `next` is an older answer than `prev` about the same job: both carry
+ * the service's `asOf` and `next`'s is earlier. Rows without it (an older
+ * service) are never called older; they are taken as they come.
+ */
+export function isOlderAnswer(next: unknown, prev: unknown): boolean {
+  const a = rawAsOf(next)
+  const b = rawAsOf(prev)
+  return a !== null && b !== null && a < b
+}
+
+/**
+ * A whole roster read landing over the cached one: each row the cache already
+ * holds a newer answer for (a single-job read that came back while the list
+ * was in flight) keeps that newer answer. The new read decides which jobs are
+ * listed and in what order.
+ */
+export function reconcileRoster(prev: unknown, next: unknown): unknown {
+  const prevRows = rosterRows(prev)
+  if (prevRows === null) return next
+  const byId = new Map<string, unknown>()
+  for (const row of prevRows) {
+    const id = rawJobId(row)
+    if (id !== null) byId.set(id, row)
+  }
+  const keepNewer = (rows: unknown[]) =>
+    rows.map((row) => {
+      const id = rawJobId(row)
+      const held = id === null ? undefined : byId.get(id)
+      return held !== undefined && isOlderAnswer(row, held) ? held : row
+    })
+  if (Array.isArray(next)) return keepNewer(next)
+  if (typeof next === 'object' && next !== null) {
+    const rec = next as Record<string, unknown>
+    if (Array.isArray(rec.jobs)) return { ...rec, jobs: keepNewer(rec.jobs) }
+  }
+  return next
+}
+
+function rosterRows(roster: unknown): unknown[] | null {
+  if (Array.isArray(roster)) return roster
+  if (typeof roster === 'object' && roster !== null) {
+    const jobs = (roster as Record<string, unknown>).jobs
+    if (Array.isArray(jobs)) return jobs
+  }
+  return null
+}
+
+/** How long a row's `settling: true` is trusted after its answer arrived. Past
+ *  it, only the printers read's `bedCheckActive` holds the Print button. */
+export const SETTLING_TRUST_MS = 15_000
+
+/** The job says the bed is still settling, and said so recently. */
+export function settlingNow(
+  job: { settling?: boolean; receivedAtMs?: number | null },
+  nowMs: number
+): boolean {
+  if (job.settling !== true) return false
+  if (typeof job.receivedAtMs !== 'number') return false
+  return nowMs - job.receivedAtMs <= SETTLING_TRUST_MS
+}
+
+/**
+ * Whether the Print button waits on a bed check, and why, in plain words; null
+ * when it does not. It waits while one of this person's cancelled jobs said
+ * recently that its bed is settling, or while the printers read says a bed
+ * check is running. Only this person's own settling job earns "about a
+ * minute"; a bed check for someone else's print can take over five.
+ */
+export function bedHeldCopy(facts: {
+  /** One of this person's jobs said `settling` within {@link SETTLING_TRUST_MS}. */
+  ownSettlingRecent: boolean
+  /** One of this person's jobs says `settling`, however long ago. */
+  ownSettling: boolean
+  /** One of this person's live jobs is in its bed check. */
+  ownBedCheck: boolean
+  /** The printers read says a bed check is running on the chosen printer. */
+  printerBedCheckActive: boolean
+}): string | null {
+  if (!facts.ownSettlingRecent && !facts.printerBedCheckActive) return null
+  if (facts.ownSettling) return 'The printer is finishing a bed check; ready in about a minute.'
+  if (facts.ownBedCheck) return 'The printer is checking the bed for the job below.'
+  return 'The printer is checking the bed for another print. Print opens when it finishes.'
 }
 
 const OUTCOME_WORDS: Record<string, string> = {

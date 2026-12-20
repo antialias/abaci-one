@@ -163,7 +163,12 @@ export function JobLive({ job, unanswered, onStart, startPending, startFailure }
       {showParked && (
         <ParkedJobCard
           job={job}
-          onStart={onStart}
+          onStart={(acknowledge) => {
+            // Pressing Start is the newer choice: it withdraws a held cancel
+            // first, as Undo would, so the cancel can never follow the start.
+            if (cancel.intent.kind === 'holding') cancel.undo()
+            onStart(acknowledge)
+          }}
           onCancel={cancel.cancel}
           startPending={startPending}
           cancelPending={cancelInHand(cancel.intent)}
@@ -239,6 +244,10 @@ function JobCancelControls({
   }
 
   const undoable = intent.kind === 'holding' || intent.kind === 'awaiting-start'
+  // A shown notice the person puts away with OK: the stop that did not land,
+  // or a cancel the start overtook.
+  const noticeTone =
+    intent.kind === 'stop-unreached' ? 'danger' : intent.kind === 'overtaken' ? 'warn' : null
   if (!status && !action && intent.kind !== 'refused') return null
 
   return (
@@ -252,8 +261,8 @@ function JobCancelControls({
           data-element="print-job-cancel-status"
           role={intent.kind === 'stop-unreached' ? 'alert' : 'status'}
           style={
-            intent.kind === 'stop-unreached'
-              ? { ...notice('danger'), display: 'flex', flexDirection: 'column', gap: 4 }
+            noticeTone
+              ? { ...notice(noticeTone), display: 'flex', flexDirection: 'column', gap: 4 }
               : { display: 'flex', alignItems: 'center', gap: 8, color: STUDIO.color.text2 }
           }
         >
@@ -273,7 +282,7 @@ function JobCancelControls({
               {intent.kind === 'holding' ? 'Undo' : 'Don’t cancel'}
             </button>
           )}
-          {intent.kind === 'stop-unreached' && (
+          {noticeTone && (
             <button
               type="button"
               data-action="dismiss-cancel"
