@@ -61,3 +61,38 @@ export function HeldSlot<K extends string>({
     </div>
   )
 }
+
+/**
+ * HeldLabel — a button's label that keeps the width of its longest wording.
+ *
+ * A button whose words the printer can swap by itself ("Print in one job" ↔
+ * "Split at the feet" when two-stage stops being offered) would change width
+ * with them, and slide its own edge a few pixels under the pointer. Every
+ * wording sits in one inline grid cell, so the button is as wide as the longest
+ * whichever one shows. Spans only: it goes inside a `<button>`.
+ */
+export function HeldLabel<K extends string>({
+  active,
+  labels,
+}: {
+  active: K
+  labels: Record<K, string>
+}) {
+  return (
+    <span data-component="studio-held-label" style={{ display: 'inline-grid' }}>
+      {(Object.keys(labels) as K[]).map((key) => {
+        const shown = key === active
+        return (
+          <span
+            key={key}
+            data-active={shown || undefined}
+            aria-hidden={shown ? undefined : true}
+            style={{ gridArea: '1 / 1', visibility: shown ? 'visible' : 'hidden' }}
+          >
+            {labels[key]}
+          </span>
+        )
+      })}
+    </span>
+  )
+}

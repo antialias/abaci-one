@@ -16,7 +16,7 @@
 // state can be mounted in a test without a paired printer.
 
 import { type ReactNode, useId } from 'react'
-import { HeldSlot } from '@/components/studio/HeldSlot'
+import { HeldLabel, HeldSlot } from '@/components/studio/HeldSlot'
 import { button, STUDIO, toggleRow } from '@/components/studio/theme'
 import { SLOW_FIRST_LAYER_PROCESS } from './abacus-print-panel-state'
 import {
@@ -170,7 +170,12 @@ export function TwoStageCard({
         onClick={onToggle}
         style={{ ...button('pill', { on, disabled }), flex: '0 0 auto' }}
       >
-        {on ? 'Print in one job' : 'Split at the feet'}
+        {/* `on` also takes the printer's feet tray, so the words can swap with
+            nobody clicking: the button keeps the width of the longer one */}
+        <HeldLabel
+          active={on ? 'on' : 'off'}
+          labels={{ off: 'Split at the feet', on: 'Print in one job' }}
+        />
       </button>
     </div>
   )

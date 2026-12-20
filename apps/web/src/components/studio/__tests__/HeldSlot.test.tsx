@@ -6,7 +6,7 @@
  */
 import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { HeldSlot } from '../HeldSlot'
+import { HeldLabel, HeldSlot } from '../HeldSlot'
 
 const STATES = {
   asking: 'Asking your printer…',
@@ -50,5 +50,34 @@ describe('HeldSlot', () => {
     expect(
       container.querySelector('[data-component="studio-held-slot"]')?.getAttribute('data-state')
     ).toBe('unsupported')
+  })
+})
+
+describe('HeldLabel', () => {
+  it('keeps every wording in one cell inside the button, showing one', () => {
+    const labels = { off: 'Split at the feet', on: 'Print in one job' }
+    const { container, rerender } = render(
+      <button type="button">
+        <HeldLabel active="off" labels={labels} />
+      </button>
+    )
+    const cells = () =>
+      [
+        ...(container.querySelector('[data-component="studio-held-label"]') as HTMLElement)
+          .children,
+      ].map((el) => el as HTMLElement)
+    expect(cells().map((c) => c.tagName)).toEqual(['SPAN', 'SPAN'])
+    expect(cells().map((c) => c.style.gridArea)).toEqual(['1 / 1', '1 / 1'])
+    expect(cells().map((c) => c.style.visibility)).toEqual(['visible', 'hidden'])
+    expect(cells().map((c) => c.getAttribute('aria-hidden'))).toEqual([null, 'true'])
+    const before = cells()
+    rerender(
+      <button type="button">
+        <HeldLabel active="on" labels={labels} />
+      </button>
+    )
+    // the same two spans: nothing mounted, only which one shows
+    expect(cells()).toEqual(before)
+    expect(cells().map((c) => c.style.visibility)).toEqual(['hidden', 'visible'])
   })
 })
