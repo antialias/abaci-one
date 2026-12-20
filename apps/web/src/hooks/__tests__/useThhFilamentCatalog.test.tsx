@@ -8,11 +8,13 @@
  * (printers → filaments), so the mock dispatches on the request path.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ThhFilamentRow, ThhPrinterRow } from '@/lib/abacus/print/filament-wire'
+import { NOT_ANSWERING_RECHECK_MS } from '@/lib/abacus/print/not-answering'
 import { api } from '@/lib/queryClient'
+import { abacusPrintKeys } from '@/lib/queryKeys'
 import { useThhFilamentCatalog } from '../useThhFilamentCatalog'
 
 vi.mock('@/lib/queryClient', () => ({ api: vi.fn() }))
@@ -156,5 +158,180 @@ describe('useThhFilamentCatalog — AMS + back-compat', () => {
     await waitFor(() => expect(result.current.rosterEmpty).toBe(true))
     expect(result.current.externalUnprintable).toBe(false)
     expect(result.current.amsPresent).toBe(false)
+  })
+})
+
+/**
+ * The print service runs on a machine that stalls for minutes at a time, and the
+ * proxy gives up on it after 5 s. One refresh that timed out used to REPLACE a
+ * working roster with a failure, so the studio fell back to the designed colors
+ * mid-session. A read that goes unanswered now keeps the roster last read from
+ * the AMS and says so; an ANSWER of "no" (bad token, unpaired) still replaces it.
+ */
+describe('useThhFilamentCatalog — the printer stops answering', () => {
+  const loaded: ThhFilamentRow[] = [
+    { slotId: '0.1', family: 'PLA', colorHex: 'A0A0A0FF', brand: 'Bambu Lab' },
+  ]
+  const status = (code: number) =>
+    ({ ok: false, status: code, json: async () => ({}) }) as unknown as Response
+  /** Every print-service read fails the given way from here on. */
+  const down = (how: number | 'offline') =>
+    mockApi.mockImplementation(() =>
+      how === 'offline' ? Promise.reject(new Error('offline')) : Promise.resolve(status(how))
+    )
+  /** What "Try again" and the doorbell do: ask every print-service read again. */
+  const askAgain = () =>
+    act(async () => {
+      await queryClient.invalidateQueries({ queryKey: abacusPrintKeys.all })
+    })
+  const readRoster = async () => {
+    mockRoster({ multiMaterial: true, amsPresent: true, filaments: loaded })
+    const hook = renderHook(() => useThhFilamentCatalog({ enabled: true }), { wrapper })
+    await waitFor(() => expect(hook.result.current.catalog?.spools).toHaveLength(1))
+    return hook
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it.each([
+    ['the proxy could not reach it (502)', 502],
+    ['the service faulted (500)', 500],
+    ['the request never left the browser', 'offline'],
+  ] as const)('keeps the roster last read from the AMS when %s', async (_label, how) => {
+    const { result } = await readRoster()
+    expect(result.current.notAnswering).toBe(false)
+    const before = {
+      readAt: result.current.rosterReadAt,
+      signature: result.current.rosterSignature,
+      spools: result.current.catalog?.spools,
+    }
+    expect(before.readAt).not.toBeNull()
+
+    down(how)
+    await askAgain()
+
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+    // not a failure: nothing downstream is told the service is unavailable…
+    expect(result.current.unavailable).toBeNull()
+    // …and everything it reads is exactly what the AMS last reported
+    expect(result.current.catalog?.source).toBe('thh-ams')
+    expect(result.current.catalog?.spools).toEqual(before.spools)
+    expect(result.current.printerId).toBe('p1')
+    expect(result.current.printerMultiMaterial).toBe(true)
+    expect(result.current.amsPresent).toBe(true)
+    // the plan's key does not move, so the mapping is not re-asked for nothing
+    expect(result.current.rosterSignature).toBe(before.signature)
+    // "last read at" is still the time of the read that answered
+    expect(result.current.rosterReadAt).toBe(before.readAt)
+  })
+
+  it('keeps the roster when only the FILAMENTS read goes unanswered', async () => {
+    const { result } = await readRoster()
+    mockApi.mockImplementation((path: string) =>
+      Promise.resolve(
+        path.includes('/filaments')
+          ? status(502)
+          : ok({ printers: [{ id: 'p1', multiMaterial: true }] })
+      )
+    )
+    await askAgain()
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+    expect(result.current.unavailable).toBeNull()
+    expect(result.current.catalog?.spools).toHaveLength(1)
+  })
+
+  it('picks back up, with the new roster, on the next read that answers', async () => {
+    const { result } = await readRoster()
+    down(502)
+    await askAgain()
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+
+    mockRoster({
+      multiMaterial: true,
+      amsPresent: true,
+      filaments: [...loaded, { slotId: '0.2', family: 'PETG', colorHex: 'FF0000FF' }],
+    })
+    await askAgain()
+    await waitFor(() => expect(result.current.notAnswering).toBe(false))
+    expect(result.current.catalog?.spools.map((s) => s.id)).toEqual(['0.1', '0.2'])
+    expect(result.current.unavailable).toBeNull()
+  })
+
+  it('asks again on its own while the printer is not answering', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { result } = await readRoster()
+    down(502)
+    await askAgain()
+    await waitFor(() => expect(result.current.notAnswering).toBe(true))
+
+    mockRoster({ multiMaterial: true, amsPresent: true, filaments: loaded })
+    const asked = mockApi.mock.calls.length
+    // nothing is asked before the recheck is due…
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOT_ANSWERING_RECHECK_MS - 1_000)
+    })
+    expect(mockApi.mock.calls.length).toBe(asked)
+    // …and nobody has to press anything when it is
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+    await waitFor(() => expect(result.current.notAnswering).toBe(false))
+    expect(mockApi.mock.calls.length).toBeGreaterThan(asked)
+  })
+
+  it('does not keep asking once the printer answers', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { result } = await readRoster()
+    expect(result.current.notAnswering).toBe(false)
+    const asked = mockApi.mock.calls.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOT_ANSWERING_RECHECK_MS + 5_000)
+    })
+    expect(mockApi.mock.calls.length).toBe(asked)
+  })
+
+  it.each([
+    [401, 'unauthorized'],
+    [404, 'not-configured'],
+  ] as const)('an ANSWER of no (HTTP %i) still replaces the roster', async (code, reason) => {
+    const { result } = await readRoster()
+    down(code)
+    await askAgain()
+    await waitFor(() => expect(result.current.unavailable).toBe(reason))
+    expect(result.current.catalog).toBeNull()
+    expect(result.current.notAnswering).toBe(false)
+  })
+
+  it.each([
+    [502, 'unreachable'],
+    [500, 'error'],
+    ['offline', 'error'],
+  ] as const)('with no roster in hand, %s is still the %s failure', async (how, reason) => {
+    down(how)
+    const { result } = renderHook(() => useThhFilamentCatalog({ enabled: true }), { wrapper })
+    await waitFor(() => expect(result.current.unavailable).toBe(reason))
+    expect(result.current.catalog).toBeNull()
+    expect(result.current.rosterReadAt).toBeNull()
+    // there is nothing on screen to call "last read", so this is not that state
+    expect(result.current.notAnswering).toBe(false)
+    // and it settles — never a loader with no way out
+    expect(result.current.isLoading).toBe(false)
+  })
+
+  it('with no roster in hand, it still asks again on its own and recovers', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    down(502)
+    const { result } = renderHook(() => useThhFilamentCatalog({ enabled: true }), { wrapper })
+    await waitFor(() => expect(result.current.unavailable).toBe('unreachable'))
+
+    mockRoster({ multiMaterial: true, amsPresent: true, filaments: loaded })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NOT_ANSWERING_RECHECK_MS + 1_000)
+    })
+    await waitFor(() => expect(result.current.catalog?.spools).toHaveLength(1))
+    expect(result.current.unavailable).toBeNull()
+    expect(result.current.notAnswering).toBe(false)
   })
 })

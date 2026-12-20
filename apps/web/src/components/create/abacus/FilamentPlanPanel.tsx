@@ -205,6 +205,11 @@ export interface FilamentPlanPanelProps {
    *  without this the seconds between a design change and the plan landing look
    *  like the studio ignoring the user. */
   planPending?: boolean
+  /** The printer stopped answering and this mapping is standing on what it said
+   *  last. The header says so INSTEAD of "asking your printer…": the re-asks keep
+   *  running underneath, and a marker that flipped between the two every half
+   *  minute would read as the panel being unsure. The rail carries the full note. */
+  notAnswering?: boolean
   onOverridesChange: Dispatch<SetStateAction<Record<string, string>>>
   /** deep link: open a specific role's picker on mount (stories, warning chips) */
   defaultOpenRole?: string | null
@@ -225,6 +230,7 @@ export function FilamentPlanPanel({
   servicePlan = null,
   unpinnedServicePlan = null,
   planPending = false,
+  notAnswering = false,
   onOverridesChange: setOverrides,
   defaultOpenRole = null,
   onRevealIntrinsic,
@@ -984,7 +990,21 @@ export function FilamentPlanPanel({
         >
           <span>
             Filament mapping
-            {planPending && (
+            {notAnswering && (
+              <span
+                data-element="abacus-studio-plan-not-answering"
+                style={{
+                  marginLeft: 6,
+                  fontWeight: 400,
+                  textTransform: 'none',
+                  letterSpacing: 'normal',
+                  color: STUDIO.color.tone.warn.bar,
+                }}
+              >
+                · printer not answering
+              </span>
+            )}
+            {planPending && !notAnswering && (
               // the one visible cost of the matching authority moving to the
               // printer (Gitea #37): the answer arrives over the wire. Say so —
               // a silent multi-second hold on stale colors reads as a hang.

@@ -165,6 +165,10 @@ export interface PrintPanelProps {
    *  it names WHICH constraint it refused ("palette supports at most 8 entries")
    *  and nothing client-side can reconstruct that. Only rendered for 'refused'. */
   unavailableDetail?: string | null
+  /** The mapping on screen is the printer's answer to an EARLIER question: it has
+   *  not answered for the design as it stands (see `useFilamentPlan`). Blocks the
+   *  submit and says why; everything else in the panel stays usable. */
+  planNotAnswering?: boolean
   /** Solver gate — a design that won't print can't be submitted either. */
   exportBlocked: boolean
   /** Role labels the filament planner could not serve from the loaded roster
@@ -298,6 +302,7 @@ export function PrintPanel(props: PrintPanelProps) {
     connectionId,
     unavailable,
     unavailableDetail = null,
+    planNotAnswering = false,
     exportBlocked,
     unplacedRoles = EMPTY_ROLES,
     requestExportParts,
@@ -997,6 +1002,10 @@ export function PrintPanel(props: PrintPanelProps) {
     !style ||
     catalog.source !== 'thh-ams' ||
     unplacedRoles.length > 0 ||
+    // The printer has not judged THIS mapping (pins included) — it is an earlier
+    // answer held on screen. Before the mapping could be held at all, this state
+    // closed the whole panel; holding it must not quietly open the submit.
+    planNotAnswering ||
     submit.isPending ||
     feetGate.blocked
   // Stage A shares the ordinary gate plus the seam: THH can only split between
@@ -1007,6 +1016,23 @@ export function PrintPanel(props: PrintPanelProps) {
   const stageBBlocked = submitBlocked || !twoStage.ok || seamMisses
 
   const gates: ReactNode[] = []
+  if (planNotAnswering) {
+    gates.push(
+      <StudioNotice
+        key="plan-not-answering"
+        tone="warn"
+        dataElement="print-plan-not-answering-gate"
+      >
+        <span style={{ display: 'flex', gap: 8 }}>
+          <span aria-hidden="true">⏳</span>
+          <span>
+            Your printer hasn’t checked this version of the design yet. Printing opens again when it
+            answers.
+          </span>
+        </span>
+      </StudioNotice>
+    )
+  }
   if (unplacedRoles.length > 0) {
     gates.push(
       <StudioNotice key="unplaced-roles" tone="warn" dataElement="print-unplaced-roles-gate">

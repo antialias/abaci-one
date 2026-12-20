@@ -39,7 +39,7 @@ import { useThhFilamentCatalog } from '@/hooks/useThhFilamentCatalog'
 import { useUserPlayers } from '@/hooks/useUserPlayers'
 import { type AbacusDesignSnapshot, canonicalDesignSnapshot } from '@/lib/abacus/design-snapshot'
 import { type AbacusIdentity, parseAbacusIdentity } from '@/lib/abacus/identity'
-import { abacusDesignKeys } from '@/lib/queryKeys'
+import { abacusDesignKeys, abacusPrintKeys } from '@/lib/queryKeys'
 import type { AbacusExportParts } from './abacus-3mf'
 import { catalogFromParams } from './abacus-catalog'
 import { toAbacusDesign } from './abacus-design'
@@ -295,6 +295,9 @@ function useStudioController(playerId: string | null, designId: string | null) {
   // click gesture); edited content mints a fresh id — a stored id's content is
   // immutable, old links keep meaning what they meant.
   const queryClient = useQueryClient()
+  const recheckPrinter = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: abacusPrintKeys.all })
+  }, [queryClient])
   const [designLinkPending, setDesignLinkPending] = useState(false)
   const liveCanonical = useMemo(
     () => canonicalDesignSnapshot({ v: 1, params, overrides, profileId }),
@@ -512,6 +515,19 @@ function useStudioController(playerId: string | null, designId: string | null) {
     // answer on screen. A consumer that only watched `isLoading` would read a
     // held-over plan as final.
     planPending: filamentPlan.isLoading || filamentPlan.isPlaceholder,
+    // The printer stopped answering while something it said earlier is still on
+    // screen: the filament list last read from the AMS, the mapping it last gave,
+    // or both. Nothing is hidden for this — the rail says so and keeps working.
+    printerNotAnswering: thhFilaments.notAnswering || filamentPlan.notAnswering,
+    // Narrower: the MAPPING on screen answers an earlier question, because the
+    // printer has not answered this one. The submit waits on it — everything
+    // else stays usable — so nothing prints on a mapping the printer never judged.
+    planNotAnswering: filamentPlan.notAnswering,
+    // "Try again" for that note: every print-service read is asked again now,
+    // instead of at the next recheck. The same bust the print panel's own retry
+    // makes.
+    recheckPrinter,
+    printerRechecking: thhFilaments.isFetching || filamentPlan.isFetching,
     // The print gate (#37). Roles the planner answered and could not place render
     // in their DESIGNED color, which is right for the viewer and unprintable — so
     // the same `plan` that feeds the pixels also names what blocks the submit.

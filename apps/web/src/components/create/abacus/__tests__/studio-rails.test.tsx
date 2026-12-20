@@ -14,7 +14,7 @@
  *     in the print rail and nowhere else — the design rail carried it for a
  *     while, which put a slicer question in front of people printing stickers.
  */
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAbacusStudio } from '../AbacusStudioContext'
 import { defaultParams, type FilamentMap, type Params } from '../abacus-model'
@@ -34,10 +34,22 @@ vi.mock('../DesignLinkChip', () => ({
   DesignLinkChip: () => <div data-element="mock-link-chip" />,
 }))
 vi.mock('../MyDesignsList', () => ({ MyDesignsList: () => <div data-element="mock-my-designs" /> }))
+// …except for the two flags the rail hands them about a printer that stopped
+// answering, which ARE the rail's to get right — echoed as data attributes.
 vi.mock('../FilamentPlanPanel', () => ({
-  FilamentPlanPanel: () => <div data-element="mock-filament-plan" />,
+  FilamentPlanPanel: (props: { notAnswering?: boolean }) => (
+    <div data-element="mock-filament-plan" data-not-answering={String(props.notAnswering)} />
+  ),
 }))
-vi.mock('../PrintPanel', () => ({ PrintPanel: () => <div data-element="mock-print-panel" /> }))
+vi.mock('../PrintPanel', () => ({
+  PrintPanel: (props: { planNotAnswering?: boolean; unavailable?: string | null }) => (
+    <div
+      data-element="mock-print-panel"
+      data-plan-not-answering={String(props.planNotAnswering)}
+      data-unavailable={String(props.unavailable)}
+    />
+  ),
+}))
 vi.mock('../abacus-3mf', () => ({ buildAbacusThreeMf: vi.fn() }))
 
 const fm: FilamentMap = {
@@ -217,6 +229,109 @@ describe('FabricationRail — one primary action', () => {
         .querySelector('[data-element="abacus-section-files"]')
         ?.querySelector('[data-element="modular-fit-panel"]')
     ).toBeNull()
+  })
+})
+
+describe('FabricationRail — the printer stops answering', () => {
+  // The hooks keep the roster last read from the AMS and the mapping the printer
+  // last gave. The rail's part: say so, once, where the mapping is — and keep the
+  // print setup on screen instead of the "unreachable" dead end.
+  const readAt = new Date(2026, 11, 19, 19, 52).getTime()
+  // the fields the real studio always supplies for this, at their resting values
+  const paired = (overrides: Record<string, unknown>) =>
+    studio(
+      {},
+      {
+        connections: [{ id: 'c1', name: 'Home printer' }],
+        servicePlanUnavailable: null,
+        printerNotAnswering: false,
+        planNotAnswering: false,
+        printerRechecking: false,
+        recheckPrinter: vi.fn(),
+        ...overrides,
+      }
+    )
+  const note = (container: HTMLElement) =>
+    container.querySelector('[data-element="printer-not-answering"]')
+  const held = {
+    printerNotAnswering: true,
+    thhFilaments: { notAnswering: true, rosterReadAt: readAt, unavailable: null },
+  }
+
+  it('says so above the mapping, with when the AMS was last read, and keeps the setup up', () => {
+    paired(held)
+    const { container } = render(<FabricationRail />)
+    const n = note(container)
+    expect(n?.textContent).toContain('Your printer isn’t answering right now')
+    expect(n?.textContent).toContain('filaments last read from your AMS')
+    // a time of day, in the reader's own locale — not a ticking "N min ago"
+    expect(n?.textContent).toContain(
+      new Date(readAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    )
+    // above the mapping it is about
+    const mapping = container.querySelector('[data-element="mock-filament-plan"]')!
+    expect(Boolean(n!.compareDocumentPosition(mapping) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(
+      true
+    )
+    expect(mapping.getAttribute('data-not-answering')).toBe('true')
+    // the print panel is NOT told the service is unavailable: the setup stays
+    expect(
+      container.querySelector('[data-element="mock-print-panel"]')?.getAttribute('data-unavailable')
+    ).toBe('null')
+  })
+
+  it('"Try again" asks the printer now; it reads "Checking…" while it does', () => {
+    const recheckPrinter = vi.fn()
+    paired({ ...held, recheckPrinter })
+    const first = render(<FabricationRail />)
+    const btn = first.container.querySelector('[data-action="recheck-printer"]') as HTMLElement
+    expect(btn.textContent).toBe('Try again')
+    fireEvent.click(btn)
+    expect(recheckPrinter).toHaveBeenCalledTimes(1)
+    first.unmount()
+
+    paired({ ...held, recheckPrinter, printerRechecking: true })
+    const { container } = render(<FabricationRail />)
+    const busy = container.querySelector('[data-action="recheck-printer"]') as HTMLButtonElement
+    expect(busy.textContent).toBe('Checking…')
+    expect(busy.disabled).toBe(true)
+  })
+
+  it('tells the print panel when the mapping on screen has not been checked', () => {
+    // the print panel holds the submit on this — nothing prints on a mapping the
+    // printer never judged for the design as it stands
+    paired({ ...held, planNotAnswering: true })
+    const { container } = render(<FabricationRail />)
+    expect(
+      container
+        .querySelector('[data-element="mock-print-panel"]')
+        ?.getAttribute('data-plan-not-answering')
+    ).toBe('true')
+  })
+
+  it('says nothing while the printer is answering', () => {
+    paired({ thhFilaments: { notAnswering: false, rosterReadAt: readAt, unavailable: null } })
+    const { container } = render(<FabricationRail />)
+    expect(note(container)).toBeNull()
+    expect(
+      container
+        .querySelector('[data-element="mock-filament-plan"]')
+        ?.getAttribute('data-not-answering')
+    ).toBe('false')
+  })
+
+  it.each([
+    ['no roster was ever read', { thhFilaments: { unavailable: 'unreachable' } }],
+    ['the mapping has nothing to hold', { servicePlanUnavailable: 'unreachable' }],
+  ] as const)("leaves it to the print panel's own failure when %s", (_label, overrides) => {
+    // nothing earlier is on screen to explain, so a "still showing…" note would
+    // be describing something that is not there
+    paired({ printerNotAnswering: true, ...overrides })
+    const { container } = render(<FabricationRail />)
+    expect(note(container)).toBeNull()
+    expect(
+      container.querySelector('[data-element="mock-print-panel"]')?.getAttribute('data-unavailable')
+    ).toBe('unreachable')
   })
 })
 

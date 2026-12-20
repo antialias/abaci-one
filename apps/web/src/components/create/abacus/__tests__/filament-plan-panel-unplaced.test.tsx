@@ -72,4 +72,21 @@ describe('FilamentPlanPanel — the async plan announces itself', () => {
     const settled = renderPanel({ servicePlan: plan, planPending: false })
     expect(settled.queryByText(/asking your printer/)).toBeNull()
   })
+
+  it('says the printer is not answering INSTEAD of "asking" while a held mapping is re-asked', () => {
+    // The re-asks run every half minute under a held mapping. A header that
+    // flipped to "asking your printer…" for each one would read as the panel
+    // changing its mind; it says one thing until the printer answers.
+    const plan = stubFilamentPlan(design, catalog)
+    const held = renderPanel({ servicePlan: plan, notAnswering: true, planPending: true })
+    expect(held.queryByText(/printer not answering/)).not.toBeNull()
+    expect(held.queryByText(/asking your printer/)).toBeNull()
+    // the mapping itself is still there, on the printer's last answer
+    expect(
+      held.container.querySelector('[data-element="abacus-studio-role-tile"][data-role="frame"]')
+    ).not.toBeNull()
+    held.unmount()
+    const answering = renderPanel({ servicePlan: plan })
+    expect(answering.queryByText(/printer not answering/)).toBeNull()
+  })
 })
