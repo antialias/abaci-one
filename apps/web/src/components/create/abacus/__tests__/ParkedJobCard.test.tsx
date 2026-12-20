@@ -207,6 +207,25 @@ describe('ParkedJobCard', () => {
     expect(container.querySelector('[data-element="parked-job-frame"]')).toBeNull()
   })
 
+  it('shows the bed check circled picture first when the job has one, then falls back', () => {
+    const withFindings = job({
+      ...needsAttention,
+      bedFindings: { pictureRef: '/api/print/v1/jobs/job-1/bed-check/findings.jpg' },
+    })
+    const { container } = render(
+      <ParkedJobCard job={withFindings} onStart={vi.fn()} onCancel={vi.fn()} />
+    )
+    const first = container.querySelector('[data-element="parked-job-frame"]') as HTMLImageElement
+    expect(first.dataset.picture).toBe('findings')
+    expect(first.src).toContain('/api/abacus/print/jobs/job-1/bed-check-findings?t=1784700000')
+    fireEvent.error(first)
+    const second = container.querySelector('[data-element="parked-job-frame"]') as HTMLImageElement
+    expect(second.dataset.picture).toBe('frame')
+    expect(second.src).toContain('/api/abacus/print/jobs/job-1/attention-frame?t=1784700000')
+    fireEvent.error(second)
+    expect(container.querySelector('[data-element="parked-job-frame"]')).toBeNull()
+  })
+
   it('renders a start refusal with the service’s honest copy', () => {
     const failure = describeSubmitFailure(409, {
       detail: {

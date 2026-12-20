@@ -1,0 +1,243 @@
+/**
+ * job-stages — the print-stages wire projection, the elapsed arithmetic and
+ * the wording the job row shows. The one rule worth pinning hardest: a running
+ * stage's time is the service's own clock (`asOf - startedAt`) carried forward
+ * by the time since the answer arrived, never the browser's clock minus
+ * `startedAt`.
+ */
+import { describe, expect, it } from 'vitest'
+import {
+  activeElapsedS,
+  activeStages,
+  cancelModeOf,
+  formatAbout,
+  formatElapsed,
+  jobHeadlineWord,
+  mergeJobIntoRoster,
+  needsFollowing,
+  normalizeControl,
+  normalizeStages,
+  notAnsweringLine,
+  RECEIVED_AT_KEY,
+  stageLine,
+  stampRosterReceived,
+} from '../job-stages'
+
+const BED_CHECK = {
+  key: 'bed_check',
+  label: 'Checking the bed',
+  state: 'active',
+  startedAt: 1000,
+  endedAt: null,
+  waitingOn: 'the camera and the vision model',
+  detail: 'photo 3 of 6',
+  typicalS: 331.5,
+}
+
+describe('normalizeStages', () => {
+  it('keeps the service order and every field', () => {
+    const stages = normalizeStages([
+      BED_CHECK,
+      { key: 'slicing', label: 'Slicing', state: 'pending', typicalS: null },
+    ])
+    expect(stages.map((s) => s.label)).toEqual(['Checking the bed', 'Slicing'])
+    expect(stages[0]).toEqual(BED_CHECK)
+    expect(stages[1]).toMatchObject({ startedAt: null, waitingOn: null, typicalS: null })
+  })
+
+  it('keeps a key and a state it has never seen', () => {
+    const [stage] = normalizeStages([{ key: 'cooling', label: 'Cooling down', state: 'resting' }])
+    expect(stage).toMatchObject({ key: 'cooling', label: 'Cooling down', state: 'resting' })
+  })
+
+  it('drops an entry with no label and tolerates absence', () => {
+    expect(normalizeStages([{ key: 'x', state: 'active' }, null, 3])).toEqual([])
+    expect(normalizeStages(undefined)).toEqual([])
+  })
+})
+
+describe('normalizeControl', () => {
+  it('reads cancel and undoS', () => {
+    expect(normalizeControl({ cancel: 'deferred', undoS: 8 })).toEqual({
+      cancel: 'deferred',
+      undoS: 8,
+    })
+  })
+  it('null cancel means the job is over; absent control is null', () => {
+    expect(normalizeControl({ cancel: null, undoS: 8 })?.cancel).toBeNull()
+    expect(normalizeControl(undefined)).toBeNull()
+  })
+})
+
+describe('cancelModeOf', () => {
+  it("follows the service's control when it sends one", () => {
+    expect(cancelModeOf({ phase: 'starting', control: { cancel: 'wait', undoS: 8 } })).toBe('wait')
+  })
+  it('derives it from the phase for a job from before the contract', () => {
+    expect(cancelModeOf({ phase: 'printing' })).toBe('stop')
+    expect(cancelModeOf({ phase: 'needs_attention' })).toBe('deferred')
+    expect(cancelModeOf({ phase: 'slicing' })).toBe('immediate')
+    expect(cancelModeOf({ phase: 'completed' })).toBeNull()
+  })
+})
+
+describe('needsFollowing', () => {
+  it('follows a live job and a settling cancelled one, not a finished one', () => {
+    expect(needsFollowing({ phase: 'preflight' })).toBe(true)
+    expect(needsFollowing({ phase: 'canceled', settling: true })).toBe(true)
+    expect(needsFollowing({ phase: 'canceled', settling: false })).toBe(false)
+    expect(needsFollowing({ phase: 'completed' })).toBe(false)
+  })
+})
+
+describe('activeElapsedS', () => {
+  it("counts on the service's clock, plus the time since the answer arrived", () => {
+    // Service: started at 1000, answered at 1100. The answer arrived 5 s ago.
+    const receivedAtMs = 50_000
+    expect(activeElapsedS({ startedAt: 1000 }, 1100, receivedAtMs, receivedAtMs + 5_000)).toBe(105)
+  })
+
+  it("ignores the browser's own clock reading entirely", () => {
+    // A browser clock hours away from the service's changes nothing.
+    const skewed = 9_999_999_999_000
+    expect(activeElapsedS({ startedAt: 1000 }, 1100, skewed, skewed)).toBe(100)
+  })
+
+  it('is unknown without a start or a service clock', () => {
+    expect(activeElapsedS({ startedAt: null }, 1100, 0, 0)).toBeNull()
+    expect(activeElapsedS({ startedAt: 1000 }, null, 0, 0)).toBeNull()
+  })
+})
+
+describe('formatting', () => {
+  it('elapsed', () => {
+    expect(formatElapsed(8.9)).toBe('8 s')
+    expect(formatElapsed(125)).toBe('2 min 5 s')
+    expect(formatElapsed(120)).toBe('2 min')
+    expect(formatElapsed(3840)).toBe('1 h 4 min')
+  })
+  it('about', () => {
+    expect(formatAbout(18.2)).toBe('about 20 s')
+    expect(formatAbout(331.5)).toBe('about 6 min')
+    expect(formatAbout(2)).toBe('about 5 s')
+  })
+})
+
+describe('stageLine', () => {
+  const clock = { asOf: 1100, receivedAtMs: 0, nowMs: 2_000 }
+
+  it('an active stage: ticking time, its live line, what it waits on, its usual time', () => {
+    const line = stageLine(normalizeStages([BED_CHECK])[0], clock)
+    expect(line).toMatchObject({
+      label: 'Checking the bed',
+      timing: '1 min 42 s',
+      detail: 'photo 3 of 6',
+      note: 'waiting on the camera and the vision model · usually about 6 min',
+    })
+  })
+
+  it('says "usually" only when the service knows a typical time', () => {
+    const [stage] = normalizeStages([{ ...BED_CHECK, typicalS: null }])
+    expect(stageLine(stage, clock).note).toBe('waiting on the camera and the vision model')
+  })
+
+  it('a done stage: how long it took and how it came out', () => {
+    const [stage] = normalizeStages([
+      { ...BED_CHECK, state: 'done', endedAt: 1331, detail: 'the plate is clear' },
+    ])
+    expect(stageLine(stage, clock)).toMatchObject({
+      timing: 'took 5 min 31 s',
+      detail: 'the plate is clear',
+      note: null,
+    })
+  })
+
+  it('a cancelled stage: where it stopped and why', () => {
+    const [stage] = normalizeStages([
+      {
+        ...BED_CHECK,
+        state: 'canceled',
+        endedAt: 1060,
+        detail: 'cancelled: the bed is coming back down, then the printer is free',
+      },
+    ])
+    expect(stageLine(stage, clock)).toMatchObject({
+      marker: '✕',
+      timing: 'after 1 min',
+      detail: 'cancelled: the bed is coming back down, then the printer is free',
+    })
+  })
+
+  it('a skipped stage says so; a pending one says nothing more than its label', () => {
+    const [skipped, pending] = normalizeStages([
+      { key: 'bed_check', label: 'Checking the bed', state: 'skipped', detail: 'not run' },
+      { key: 'slicing', label: 'Slicing', state: 'pending', waitingOn: 'the slicer' },
+    ])
+    expect(stageLine(skipped, clock)).toMatchObject({ timing: 'skipped', detail: 'not run' })
+    expect(stageLine(pending, clock)).toMatchObject({ timing: null, detail: null, note: null })
+  })
+
+  it('does not assume one active stage', () => {
+    const stages = normalizeStages([BED_CHECK, { ...BED_CHECK, key: 'slicing', label: 'Slicing' }])
+    expect(activeStages(stages)).toHaveLength(2)
+  })
+})
+
+describe('notAnsweringLine', () => {
+  it('is quiet while answers arrive', () => {
+    expect(notAnsweringLine(10_000, 13_000, false)).toBeNull()
+  })
+  it('says how long ago it last heard once an ask fails', () => {
+    expect(notAnsweringLine(10_000, 50_000, true)).toBe(
+      'Printer service not answering. Last heard 40 s ago.'
+    )
+  })
+  it('says so too when the asks are hanging with no answer', () => {
+    expect(notAnsweringLine(10_000, 30_000, false)).toMatch(/Last heard 20 s ago/)
+  })
+  it('has nothing to say with no answer ever', () => {
+    expect(notAnsweringLine(null, 30_000, true)).toBeNull()
+  })
+})
+
+describe('jobHeadlineWord', () => {
+  it('keeps the phase for a job without stages', () => {
+    expect(jobHeadlineWord({ phase: 'preflight', stages: [] })).toBe('preflight')
+  })
+  it('says only the outcome for a job with stages', () => {
+    const stages = normalizeStages([BED_CHECK])
+    expect(jobHeadlineWord({ phase: 'preflight', stages })).toBeNull()
+    expect(jobHeadlineWord({ phase: 'canceled', stages })).toBe('Cancelled')
+    expect(jobHeadlineWord({ phase: 'printing', stages })).toBe('Printing')
+  })
+})
+
+describe('roster cache', () => {
+  it('stamps each row with when it arrived, keeping the envelope', () => {
+    expect(stampRosterReceived({ jobs: [{ jobId: 'a' }] }, 5)).toEqual({
+      jobs: [{ jobId: 'a', [RECEIVED_AT_KEY]: 5 }],
+    })
+    expect(stampRosterReceived([{ id: 'a' }], 5)).toEqual([{ id: 'a', [RECEIVED_AT_KEY]: 5 }])
+  })
+
+  it('replaces only the matching row with the fresh answer', () => {
+    const roster = {
+      jobs: [
+        { jobId: 'a', phase: 'preflight' },
+        { jobId: 'b', phase: 'completed' },
+      ],
+    }
+    const merged = mergeJobIntoRoster(roster, { jobId: 'a', phase: 'slicing' }, 9)
+    expect(merged).toEqual({
+      jobs: [
+        { jobId: 'a', phase: 'slicing', [RECEIVED_AT_KEY]: 9 },
+        { jobId: 'b', phase: 'completed' },
+      ],
+    })
+  })
+
+  it('does not add a job the roster does not list', () => {
+    const roster = [{ jobId: 'a' }]
+    expect(mergeJobIntoRoster(roster, { jobId: 'z' }, 9)).toEqual([{ jobId: 'a' }])
+  })
+})

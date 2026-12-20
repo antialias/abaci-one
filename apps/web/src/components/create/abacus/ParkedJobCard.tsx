@@ -37,6 +37,30 @@ export interface ParkedJobCardProps {
 
 const amber = STUDIO.color.warnInline
 
+/** The pictures the card can show for a parked job, best first: the bed
+ *  check's circled findings when the job says it has them, then the camera
+ *  photo. Both are read through abaci's ownership-gated proxy. */
+export function parkedPictures(
+  job: Pick<JobRow, 'id' | 'updatedAt' | 'bedFindings'>
+): { kind: 'findings' | 'frame'; src: string; alt: string }[] {
+  const id = encodeURIComponent(job.id)
+  const t = job.updatedAt ?? ''
+  const out: { kind: 'findings' | 'frame'; src: string; alt: string }[] = []
+  if (job.bedFindings?.pictureRef) {
+    out.push({
+      kind: 'findings',
+      src: `/api/abacus/print/jobs/${id}/bed-check-findings?t=${t}`,
+      alt: 'The printer bed, with each thing the bed check saw circled and numbered',
+    })
+  }
+  out.push({
+    kind: 'frame',
+    src: `/api/abacus/print/jobs/${id}/attention-frame?t=${t}`,
+    alt: 'Latest camera view of the printer bed',
+  })
+  return out
+}
+
 function reasonText(job: JobRow): string {
   return job.attention.map((r) => r.detail ?? r.code).join('; ')
 }
@@ -72,12 +96,16 @@ export function ParkedJobCard({
   // Stop is two-tap: the first tap arms, the second commits, onBlur disarms.
   // Start is not — see the header.
   const [stopArmed, setStopArmed] = useState(false)
-  // A verdict-only park has no bed photo (404); hide the <img> when it fails.
-  // Key the broken flag to updatedAt so a re-park's fresh frame gets a new try:
-  // a different token makes frameBroken derive back to false with no effect.
+  // The picture: the bed check's circled close-up of what it saw when there is
+  // one, else the plain camera photo it judged. A verdict-only park has neither
+  // (404), so each picture that fails falls to the next, and the last hides.
+  // Broken flags are keyed to updatedAt so a re-park's fresh frame gets a new
+  // try: a different token makes them derive back to false with no effect.
   const frameToken = String(job.updatedAt ?? '')
-  const [brokenToken, setBrokenToken] = useState<string | null>(null)
-  const frameBroken = brokenToken === frameToken
+  const [broken, setBroken] = useState<{ token: string; srcs: string[] } | null>(null)
+  const brokenSrcs = broken?.token === frameToken ? broken.srcs : []
+  const pictures = parkedPictures(job).filter((p) => !brokenSrcs.includes(p.src))
+  const picture = pictures[0] ?? null
 
   const parked = isParked(job.phase)
   const printing = job.phase === 'printing'
@@ -148,16 +176,17 @@ export function ParkedJobCard({
         {title}
       </div>
 
-      {job.attention.length > 0 && !frameBroken && (
-        // The service's latest camera view of the bed, so the override is an
-        // informed one. Job-level endpoint (not the per-reason frameRef); 404s
-        // to hidden for parks that carry no photo.
+      {job.attention.length > 0 && picture && (
+        // The service's view of the bed, so the override is an informed one.
+        // Job-level endpoints (not the per-reason frameRef).
         // biome-ignore lint/performance/noImgElement: live camera JPEG streamed from the print proxy; next/image can't optimize a per-park dynamic frame
         <img
+          key={picture.src}
           data-element="parked-job-frame"
-          src={`/api/abacus/print/jobs/${encodeURIComponent(job.id)}/attention-frame?t=${job.updatedAt ?? ''}`}
-          alt="Latest camera view of the printer bed"
-          onError={() => setBrokenToken(frameToken)}
+          data-picture={picture.kind}
+          src={picture.src}
+          alt={picture.alt}
+          onError={() => setBroken({ token: frameToken, srcs: [...brokenSrcs, picture.src] })}
           style={{ width: '100%', borderRadius: STUDIO.radius.notice, display: 'block' }}
         />
       )}
