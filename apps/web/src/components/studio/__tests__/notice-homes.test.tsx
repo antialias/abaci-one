@@ -12,7 +12,7 @@
  */
 import { fireEvent, render } from '@testing-library/react'
 import { useState } from 'react'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { NoticeItem, NoticeLayer } from '../NoticeLayer'
 import { RailDock, RailHead, RailSlotsProvider, useRailSlotTargets } from '../RailSlots'
 import { STATUS_LINE_HEIGHT, StatusLine, type StatusTone } from '../StatusLine'
@@ -70,6 +70,12 @@ describe('StatusLine — one line that is always there', () => {
     expect(text.style.textOverflow).toBe('ellipsis')
     // what the ellipsis took is one hover away
     expect(text.getAttribute('title')).toBe('the whole sentence')
+    // with no fuller sentence given, the words themselves: cut short by a narrow
+    // rail they are still one hover away
+    const plain = render(<StatusLine tone="wait">Waiting for your printer</StatusLine>)
+    expect(
+      plain.container.querySelector('[data-element="status-line-text"]')?.getAttribute('title')
+    ).toBe('Waiting for your printer')
   })
 
   it('has a mark in every tone, so the words start in the same place', () => {
@@ -99,7 +105,9 @@ describe('StatusLine — one line that is always there', () => {
 })
 
 describe('StudioSelect — a fixed slot on the control', () => {
-  it('holds the label line’s height whether or not something rides on it', () => {
+  it('reserves the label’s line and keeps it one line, whatever rides on it', () => {
+    // jsdom lays nothing out, so this checks the reservation, not a measured
+    // height; the measured one is the studio's browser look
     const bare = render(
       <StudioSelect label="printer profile" value="a" options={['a', 'b']} onChange={() => {}} />
     )
@@ -123,6 +131,8 @@ describe('StudioSelect — a fixed slot on the control', () => {
     )
     const row = withAside.getByText('printer profile').parentElement as HTMLElement
     expect(row.style.minHeight).toBe(height)
+    expect(row.style.flexWrap).toBe('nowrap')
+    expect(withAside.getByText('printer profile').style.whiteSpace).toBe('nowrap')
     // on the label's own line, not a line of its own under the menu
     expect(row.querySelector('[data-action="why"]')).not.toBeNull()
     // and the label still names the menu
@@ -193,12 +203,23 @@ describe('NoticeLayer — above the rail, taking no room in it', () => {
     expect(tones).toEqual(['warn', 'danger'])
   })
 
-  it('closes on Escape', () => {
-    const { container } = render(<Harness />)
-    fireEvent.click(container.querySelector('[data-action="show"]') as HTMLElement)
-    expect(layer()).not.toBeNull()
-    fireEvent.keyDown(layer() as Element, { key: 'Escape' })
-    expect(layer()).toBeNull()
+  it('closes on Escape — and only itself, not a drawer listening behind it', () => {
+    // on a phone the rail is in a drawer that closes on Escape from the window
+    const behind = vi.fn()
+    window.addEventListener('keydown', behind)
+    try {
+      const { container } = render(<Harness />)
+      fireEvent.click(container.querySelector('[data-action="show"]') as HTMLElement)
+      expect(layer()).not.toBeNull()
+      fireEvent.keyDown(layer() as Element, { key: 'Escape' })
+      expect(layer()).toBeNull()
+      expect(behind).not.toHaveBeenCalled()
+      // with no layer open, Escape reaches whatever is behind as it always did
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(behind).toHaveBeenCalledTimes(1)
+    } finally {
+      window.removeEventListener('keydown', behind)
+    }
   })
 })
 

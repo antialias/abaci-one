@@ -100,6 +100,7 @@ import { PrintSubmitErrorNotice } from './PrintSubmitErrorNotice'
 import {
   abacusModelFileName,
   abacusPrintSignature,
+  abacusPrintSubject,
   type IdempotencyToken,
   resolveIdempotencyKey,
 } from './print-idempotency'
@@ -579,8 +580,28 @@ export function PrintPanel(props: PrintPanelProps) {
   // becomes a new job instead of being silently deduped onto the stale one. A
   // success clears it, so the next print (even an identical one) is fresh.
   const idemRef = useRef<IdempotencyToken | null>(null)
+  // The print a submit's result is about — the user's own choices only (see
+  // abacusPrintSubject).
+  const submitSubject = useMemo(
+    () =>
+      abacusPrintSubject({
+        params,
+        overrides,
+        profileId,
+        style,
+        twoStage: twoStageOn ? stageAVariant : null,
+        kit: Boolean(kit),
+        printerId,
+      }),
+    [params, overrides, profileId, style, twoStageOn, stageAVariant, kit, printerId]
+  )
+  const submitSubjectRef = useRef(submitSubject)
+  submitSubjectRef.current = submitSubject
+  /** the subject the last submit was made for */
+  const [submittedFor, setSubmittedFor] = useState<string | null>(null)
 
   const submit = useMutation({
+    onMutate: () => setSubmittedFor(submitSubjectRef.current),
     mutationFn: async (stage: SubmitStage): Promise<unknown> => {
       if (!printerId) throw new Error('No printer available')
       if (!style) throw new Error('Print settings are still loading')
@@ -1098,7 +1119,7 @@ export function PrintPanel(props: PrintPanelProps) {
   // dock's layer — the readiness line above the button counts them, and "Show"
   // opens the list OVER the rail. They used to be boxes stacked above the button,
   // so the button moved every time the printer changed its mind.
-  const gates: { key: string; blocking: boolean; node: ReactNode }[] = []
+  const gates: { key: string; blocking: boolean; prep?: true; node: ReactNode }[] = []
   // The bed is being checked, or a job of this studio is still settling: the
   // printer takes no new print for the moment. It comes and goes on a timer, so
   // it is a line in the layer, never a box above the button.
@@ -1211,22 +1232,30 @@ export function PrintPanel(props: PrintPanelProps) {
     })
   }
   const printable = unavailable === null && !isLoading && catalog.source === 'thh-ams'
-  // the feed swap to do at the printer before Stage A: something to know, not
-  // something that holds the print
+  // The feed swap to do at the printer before Stage A. It holds nothing — the
+  // studio cannot see the feed — so the dock's line says it outright (`prep`):
+  // the steps used to sit above the button, and behind "Show" alone they could
+  // be missed by someone about to press it.
   if (printable && twoStageOn && !twoStageRecord) {
     gates.push({
       key: 'two-stage-prep',
       blocking: false,
+      prep: true,
       node: <StageAPrepCard key="two-stage-prep" variant={stageAVariant} />,
     })
   }
 
   // ---- the dock: the readiness line, the layer behind it, the button --------
   const printBlocked = twoStageOn ? stageABlocked : submitBlocked
-  // a result is about the submit just made; a two-stage Stage B is submitted
-  // from its own card and reports there
   const blockingCount = printable ? gates.filter((g) => g.blocking).length : 0
-  const advisoryCount = printable ? gates.filter((g) => !g.blocking).length : 0
+  const advisoryCount = printable ? gates.filter((g) => !g.blocking && !g.prep).length : 0
+  // A submit's result is about the print as it stood when it was sent. Once the
+  // design, its pins or its settings change, the dock goes back to saying what
+  // holds the print NOW — a line still reading "That print didn't go through"
+  // over a design that has since stopped being printable names the wrong reason.
+  const resultStands = printable && submittedFor === submitSubject
+  const submitFailed = resultStands && submit.isError
+  const submitted = resultStands && submit.isSuccess
   const readiness = printReadiness({
     unavailable,
     rosterLoading: isLoading,
@@ -1237,10 +1266,11 @@ export function PrintPanel(props: PrintPanelProps) {
           ? 'unrecognized'
           : 'empty',
     submitting: submit.isPending,
-    submitFailed: printable && submit.isError,
-    submitted: printable && submit.isSuccess,
+    submitFailed,
+    submitted,
     blocking: blockingCount,
     advisory: advisoryCount,
+    prep: printable && gates.some((g) => g.prep),
     planPending,
     blocked: printBlocked,
     exportBlocked,
@@ -1248,7 +1278,7 @@ export function PrintPanel(props: PrintPanelProps) {
   const layerItems: ReactNode[] = !printable
     ? []
     : [
-        submit.isError && (
+        submitFailed && (
           <PrintSubmitErrorNotice
             key="submit-error"
             failure={submitFailure}
@@ -1259,13 +1289,15 @@ export function PrintPanel(props: PrintPanelProps) {
           />
         ),
         ...gates.map((g) => g.node),
-        submit.isSuccess && (
+        submitted && (
           <NoticeItem key="submit-success" tone="ok" dataElement="print-submit-success">
+            {/* this reads on a layer above the dock, so "below" would point at
+                nothing: the hand-off and the jobs are in the print section */}
             {submit.variables === 'stage-a'
-              ? 'Stage A submitted — the feet print from the external spool first. When it completes, the hand-off below walks you to Stage B.'
+              ? 'Stage A submitted — the feet print from the external spool first. When it completes, the hand-off in the print section walks you to Stage B.'
               : submit.variables === 'stage-b'
-                ? 'Stage B submitted and held — start it from its job card below once the spool swap is done.'
-                : 'Job submitted — it’ll start on its own once the printer’s ready, or show up below to resolve if the bed needs a look.'}
+                ? 'Stage B submitted and held — start it from its job card in the print section once the spool swap is done.'
+                : 'Job submitted — it’ll start on its own once the printer’s ready, or show up in the print section to resolve if the bed needs a look.'}
             {applied && ' Some settings were adjusted by the printer — see the editor.'}
           </NoticeItem>
         ),
@@ -1844,7 +1876,14 @@ export function PrintPanel(props: PrintPanelProps) {
             layer={
               layerItems.length > 0
                 ? {
-                    heading: gates.length > 0 ? 'Before you can print' : undefined,
+                    // "can" only while something holds the print; steps and
+                    // advice are before you print, not before you may
+                    heading:
+                      blockingCount > 0
+                        ? 'Before you can print'
+                        : gates.length > 0
+                          ? 'Before you print'
+                          : undefined,
                     body: layerItems,
                   }
                 : null

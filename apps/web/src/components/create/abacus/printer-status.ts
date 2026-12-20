@@ -132,14 +132,18 @@ export interface PrintReadinessInput {
   rosterUnprintable: 'none' | 'empty' | 'unrecognized'
   /** a submit is in flight */
   submitting: boolean
-  /** the last submit failed, and nothing has been submitted since */
+  /** the last submit failed, and the print it was for has not been changed since */
   submitFailed: boolean
-  /** the last submit went through, and nothing has changed since */
+  /** the last submit went through, and the print it was for has not been changed since */
   submitted: boolean
   /** reasons listed in the "Before you can print" layer that hold the print */
   blocking: number
   /** things listed there that only advise */
   advisory: number
+  /** there are steps to do at the printer before pressing Print (the feed swap
+   *  before a two-stage Stage A). They hold nothing, so the line has to say them:
+   *  a step nobody is told about is a step nobody does. */
+  prep: boolean
   /** the mapping for the design as it stands is still being asked for */
   planPending: boolean
   /** the print button is held for any reason at all */
@@ -148,26 +152,23 @@ export interface PrintReadinessInput {
   exportBlocked: boolean
 }
 
-export interface PrintReadiness extends StatusWords {
-  /** there is more behind the line: offer "Show" */
-  more: boolean
-}
+/** The dock's readiness line. Whether there is more behind it (the "Show"
+ *  layer) is the caller's to know: it holds the layer's items. */
+export type PrintReadiness = StatusWords
 
 /** The dock's readiness line: can you print, and if not, how much stands in the way. */
 export function printReadiness(input: PrintReadinessInput): PrintReadiness {
-  const more = input.blocking + input.advisory > 0 || input.submitFailed || input.submitted
   if (input.unavailable !== null) {
     const waiting = input.unavailable === 'unreachable' || input.unavailable === 'error'
     return waiting
-      ? { tone: 'wait', text: 'Waiting for your printer', more: false }
+      ? { tone: 'wait', text: 'Waiting for your printer' }
       : {
           tone: input.unavailable === 'refused' ? 'danger' : 'warn',
           text: UNAVAILABLE_LINE[input.unavailable],
           title: UNAVAILABLE_COPY[input.unavailable],
-          more: false,
         }
   }
-  if (input.rosterLoading) return { tone: 'wait', text: 'Waiting for your printer', more: false }
+  if (input.rosterLoading) return { tone: 'wait', text: 'Waiting for your printer' }
   if (input.rosterUnprintable !== 'none') {
     return {
       tone: 'warn',
@@ -175,27 +176,25 @@ export function printReadiness(input: PrintReadinessInput): PrintReadiness {
         input.rosterUnprintable === 'unrecognized'
           ? 'Loaded filament not recognized'
           : 'No loaded filament to print with',
-      more: false,
     }
   }
-  if (input.submitting) return { tone: 'busy', text: 'Rendering & submitting…', more }
-  if (input.submitFailed) return { tone: 'danger', text: 'That print didn’t go through', more }
+  if (input.submitting) return { tone: 'busy', text: 'Rendering & submitting…' }
+  // A failed submit is the freshest news there is, and the caller drops it the
+  // moment the print it was for changes — so it may outrank what holds the
+  // print now without ever naming a stale reason.
+  if (input.submitFailed) return { tone: 'danger', text: 'That print didn’t go through' }
   // the design itself not printing outranks the list: nothing on the list can
   // be settled until it does (the list is still one "Show" away)
-  if (input.exportBlocked) {
-    return { tone: 'danger', text: 'Fix the printability errors first', more }
-  }
+  if (input.exportBlocked) return { tone: 'danger', text: 'Fix the printability errors first' }
   if (input.blocking > 0) {
-    return { tone: 'warn', text: `${things(input.blocking)} before you can print`, more }
+    return { tone: 'warn', text: `${things(input.blocking)} before you can print` }
   }
-  if (input.planPending || input.blocked) {
-    return { tone: 'wait', text: 'Waiting for your printer', more }
-  }
-  if (input.submitted) return { tone: 'ok', text: 'Job submitted', more }
+  if (input.planPending || input.blocked) return { tone: 'wait', text: 'Waiting for your printer' }
+  if (input.submitted) return { tone: 'ok', text: 'Job submitted' }
+  if (input.prep) return { tone: 'warn', text: 'Swap the feed at the printer first' }
   return {
     tone: 'ok',
     text:
       input.advisory > 0 ? `Ready to print · ${things(input.advisory)} to know` : 'Ready to print',
-    more,
   }
 }

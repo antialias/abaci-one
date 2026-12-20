@@ -15,7 +15,7 @@
 // some other action: a button that swapped between "print" and "download" under
 // the pointer could start a real print by accident.
 
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { NoticeLayer } from '@/components/studio/NoticeLayer'
 import { StatusLine, statusInk } from '@/components/studio/StatusLine'
 import { button, STUDIO } from '@/components/studio/theme'
@@ -56,16 +56,29 @@ function PrinterIcon() {
 
 export function PrintDock({ readiness, layer, submit }: PrintDockProps) {
   const [open, setOpen] = useState(false)
+  const openRef = useRef(open)
+  openRef.current = open
+  const rootRef = useRef<HTMLDivElement>(null)
   const hasLayer = layer !== null
   // A layer never opens on its own: once there is nothing behind the line the
   // layer is closed for good, not armed to spring open when a reason returns.
   useEffect(() => {
-    if (!hasLayer) setOpen(false)
+    if (hasLayer) return
+    const wasOpen = openRef.current
+    setOpen(false)
+    // Its last reason was settled from a button inside it ("Enable supports"):
+    // the layer went with the focus in it, and "Show" went too. Keep the keyboard
+    // in the dock rather than dropping it to the top of the page.
+    if (wasOpen && (!document.activeElement || document.activeElement === document.body)) {
+      rootRef.current?.focus()
+    }
   }, [hasLayer])
 
   const loud = readiness.tone === 'warn' || readiness.tone === 'danger'
   return (
     <div
+      ref={rootRef}
+      tabIndex={-1}
       data-component="print-dock"
       style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}
     >
@@ -74,7 +87,6 @@ export function PrintDock({ readiness, layer, submit }: PrintDockProps) {
         icon={readiness.tone === 'ok' ? 'check' : undefined}
         strong={loud}
         title={readiness.title}
-        actionPlacement="inline"
         dataElement="print-readiness"
         action={
           layer !== null ? (
@@ -92,7 +104,11 @@ export function PrintDock({ readiness, layer, submit }: PrintDockProps) {
                   data-action="toggle-print-notes"
                   aria-expanded={open}
                   style={{
-                    marginLeft: 4,
+                    // at the line's end and one width for both labels: the
+                    // words beside it change on their own (a count, a wait), and
+                    // the thing to press must not move when they do
+                    minWidth: 50,
+                    justifyContent: 'flex-end',
                     padding: 0,
                     border: 'none',
                     background: 'none',

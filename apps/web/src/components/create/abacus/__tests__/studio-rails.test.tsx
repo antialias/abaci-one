@@ -476,7 +476,7 @@ describe('FabricationRail — the mapping has its rows before the printer answer
       { connections: [{ id: 'c1', name: 'Home printer' }], planPending: false, ...overrides }
     )
 
-  it('paired last time, connections not read yet: the rows wait from the first paint', () => {
+  it('paired last time, connections not read yet: the rows wait without waiting for that read', () => {
     // the provider answers from this browser's memory until the read lands
     studio(
       {},

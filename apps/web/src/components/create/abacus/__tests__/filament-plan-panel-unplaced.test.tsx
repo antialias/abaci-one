@@ -254,6 +254,28 @@ describe('FilamentPlanPanel — nothing in it comes and goes', () => {
     expect(container.contains(layer)).toBe(false)
   })
 
+  it('keeps the header one line of one height when the warning count arrives', () => {
+    // the count arrives with the printer's answer: a header that wrapped for it
+    // would move every row under it
+    const calm = exactMatchPlan(design)
+    const without = renderPanel({ catalog: calm.catalog, servicePlan: calm.plan })
+    const bare = header(without.container).style
+    const shape = { height: bare.height, wrap: bare.flexWrap, padding: bare.padding }
+    expect(shape).toEqual({ height: '26px', wrap: 'nowrap', padding: '2px 0px' })
+    without.unmount()
+
+    const { container } = renderPanel({ servicePlan: stubFilamentPlan(design, catalog) })
+    expect(container.querySelector('[data-action="toggle-plan-warnings"]')).not.toBeNull()
+    const h = header(container).style
+    expect({ height: h.height, wrap: h.flexWrap, padding: h.padding }).toEqual(shape)
+    // the title is what gives way, never the chips
+    const title = container.querySelector(
+      '[data-element="abacus-studio-mapping-title"]'
+    ) as HTMLElement
+    expect(title.style.textOverflow).toBe('ellipsis')
+    expect(title.style.minWidth).toMatch(/^0(px)?$/)
+  })
+
   it('shows no warning count when the plan has nothing to say', () => {
     // every part served at its own designed colour
     const exact = exactMatchPlan(design)

@@ -22,11 +22,10 @@ beforeAll(() => {
   }
 })
 
-const ready: PrintDockProps['readiness'] = { tone: 'ok', text: 'Ready to print', more: false }
+const ready: PrintDockProps['readiness'] = { tone: 'ok', text: 'Ready to print' }
 const held: PrintDockProps['readiness'] = {
   tone: 'warn',
   text: '2 things before you can print',
-  more: true,
 }
 const submit = (over: Partial<PrintDockProps['submit']> = {}): PrintDockProps['submit'] => ({
   label: 'Print this abacus',
@@ -104,6 +103,70 @@ describe('PrintDock', () => {
 
     fireEvent.click(toggle(container)!)
     expect(layer()).toBeNull()
+  })
+
+  it('keeps "Show" in one place: at the line’s end, one width for both labels', () => {
+    // the words beside it change on their own (a count, a wait). A control that
+    // followed the words would slide sideways under the pointer.
+    const view = render(
+      <PrintDock readiness={held} layer={reasons} submit={submit({ disabled: true })} />
+    )
+    const placed = () => {
+      const show = toggle(view.container)!
+      const slot = show.parentElement as HTMLElement
+      const words = line(view.container).querySelector(
+        '[data-element="status-line-text"]'
+      ) as HTMLElement
+      return {
+        last: line(view.container).lastElementChild === slot,
+        // the words take every spare pixel, which is what pins the slot to the end
+        wordsGrow: words.style.flex,
+        width: show.style.minWidth,
+      }
+    }
+    const short = placed()
+    expect(short).toEqual({ last: true, wordsGrow: '1 1 auto', width: '50px' })
+    fireEvent.click(toggle(view.container)!)
+    expect(placed()).toEqual(short)
+    view.rerender(
+      <PrintDock
+        readiness={{ tone: 'wait', text: 'Waiting for your printer' }}
+        layer={reasons}
+        submit={submit({ disabled: true })}
+      />
+    )
+    expect(placed()).toEqual(short)
+  })
+
+  it('keeps the keyboard in the dock when the last reason is settled from inside the layer', () => {
+    const fixable = {
+      heading: 'Before you can print',
+      body: (
+        <NoticeItem
+          tone="warn"
+          actions={
+            <button type="button" data-action="fix-it">
+              Enable supports
+            </button>
+          }
+        >
+          Printed feet need supports.
+        </NoticeItem>
+      ),
+    }
+    const view = render(
+      <PrintDock readiness={held} layer={fixable} submit={submit({ disabled: true })} />
+    )
+    fireEvent.click(toggle(view.container)!)
+    const fix = document.querySelector('[data-action="fix-it"]') as HTMLButtonElement
+    fix.focus()
+    expect(document.activeElement).toBe(fix)
+    // pressing it settles the reason: the layer and its "Show" both go
+    view.rerender(<PrintDock readiness={ready} layer={null} submit={submit()} />)
+    expect(layer()).toBeNull()
+    expect(document.activeElement).toBe(
+      view.container.querySelector('[data-component="print-dock"]')
+    )
   })
 
   it('offers no "Show" when the line says it all', () => {

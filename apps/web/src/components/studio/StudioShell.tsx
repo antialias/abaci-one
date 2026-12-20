@@ -23,6 +23,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { MobileDrawer } from '@/components/shared/MobileDrawer'
 import { useIsMobile } from '@/hooks/useMediaQuery'
 import { RailSlotsProvider, useRailSlotTargets } from './RailSlots'
+import shell from './StudioShell.module.css'
 import { STUDIO } from './theme'
 
 export interface StudioShellProps {
@@ -207,7 +208,8 @@ export function StudioShell({
     flexDirection: 'column',
     justifyContent: 'center',
     // tall enough to hold the MyAbacus button (124 px from the bottom), and
-    // padded on the right so the docked action never slides under it
+    // padded on the right so the docked action never slides under it. A rail
+    // too narrow for that stacks instead — see StudioShell.module.css
     minHeight: '136px',
     pt: '12px',
     pb: '20px',
@@ -347,12 +349,20 @@ export function StudioShell({
         {right != null && (
           <Panel id="right" order={3} defaultSize={28} minSize={20} maxSize={42} collapsible>
             <RailSlotsProvider targets={railSlots.targets}>
-              <div data-element="studio-rail-right" ref={railSlots.setRail} className={rightRail}>
+              <div
+                data-element="studio-rail-right"
+                ref={railSlots.setRail}
+                className={`${rightRail} ${shell.rail}`}
+              >
                 <div data-element="studio-rail-head" ref={railSlots.setHead} className={railHead} />
                 <div data-element="studio-rail-body" className={rightRailBody}>
                   {right}
                 </div>
-                <div data-element="studio-rail-dock" ref={railSlots.setDock} className={railDock} />
+                <div
+                  data-element="studio-rail-dock"
+                  ref={railSlots.setDock}
+                  className={`${railDock} ${shell.dock}`}
+                />
               </div>
             </RailSlotsProvider>
           </Panel>

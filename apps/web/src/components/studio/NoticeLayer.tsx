@@ -61,6 +61,10 @@ export function NoticeLayer({
           sideOffset={10}
           collisionBoundary={rail ?? undefined}
           collisionPadding={8}
+          // Escape closes the layer and stops there. On a phone the rail is in a
+          // drawer that listens for Escape on the window: without this one press
+          // would close the layer and the drawer under it.
+          onEscapeKeyDown={(event) => event.stopPropagation()}
           style={{
             zIndex: Z_INDEX.POPOVER,
             boxSizing: 'border-box',

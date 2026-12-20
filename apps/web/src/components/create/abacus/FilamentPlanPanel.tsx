@@ -616,9 +616,14 @@ export function FilamentPlanPanel({
           <PartGlyph kind={a.role.kind} />
         </span>
         <span
+          data-element="abacus-studio-role-label"
           style={{
-            flex: '1 1 auto',
-            minWidth: 0,
+            // Takes what the row has left, from a base of nothing — so it is the
+            // same width on every row and the swatches stay in one column. And
+            // never less than a short name's worth: on a rail too narrow for the
+            // whole row it is the filament's name that gives way, not the part's.
+            flex: '1 1 0',
+            minWidth: 30,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -1033,17 +1038,29 @@ export function FilamentPlanPanel({
           data-element="abacus-studio-mapping-header"
           style={{
             ...EYEBROW_RULED,
-            // one height with or without the chips on the right
-            minHeight: 26,
+            // One height with or without the chips on the right, and one LINE:
+            // the warning chip arrives with the printer's answer, and a header
+            // that wrapped for it would move every row. The title gives way.
+            height: 26,
             boxSizing: 'content-box',
             padding: '2px 0',
             display: 'flex',
+            flexWrap: 'nowrap',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 8,
           }}
         >
-          <span>
+          <span
+            data-element="abacus-studio-mapping-title"
+            style={{
+              flex: '1 1 auto',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
             Filament mapping
             {activeOverrides > 0 && (
               <span style={{ marginLeft: 6, color: STUDIO.color.accentText }}>
@@ -1051,7 +1068,15 @@ export function FilamentPlanPanel({
               </span>
             )}
           </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span
+            style={{
+              flex: '0 0 auto',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              whiteSpace: 'nowrap',
+            }}
+          >
             {reductionWarnings.length > 0 && (
               <NoticeLayer
                 open={warningsOpen}

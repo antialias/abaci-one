@@ -1,0 +1,21 @@
+/* The right rail's dock when the rail is too narrow to seat the docked action
+   BESIDE the global MyAbacus button (100 px wide, fixed in the window's corner).
+   Beside it, a narrow rail left the action a sliver — "Print th…" on a button
+   63 px wide. So at 348 px and under the action takes the rail's whole width and the
+   dock grows downward instead, keeping the corner under it clear.
+
+   A container query, not a media query: the rail's width is the user's to drag,
+   so the window's width says nothing about it. Unlayered on purpose — these
+   must win over the Panda utility classes on the same elements. */
+.rail {
+  container-type: inline-size;
+  container-name: studio-rail;
+}
+
+@container studio-rail (max-width: 348px) {
+  .dock:not(:empty) {
+    padding-right: 16px;
+    padding-bottom: 124px;
+    justify-content: flex-start;
+  }
+}

@@ -135,14 +135,14 @@ export interface StatusLineProps {
   children: ReactNode
   /** the full sentence, for the hover title — defaults to nothing */
   title?: string
-  /** a control at the line's right end (Try again, Show). Give it a fixed width
-   *  if its label changes, so the text beside it does not jump */
+  /** a control at the line's right end (Try again, Show) — the END, never right
+   *  after the words: the words change on their own, and a control that followed
+   *  them would slide sideways under the pointer. Give it a fixed width if its
+   *  own label changes. */
   action?: ReactNode
   /** the mark, when the tone's own is not the right picture — a check for a
    *  verdict where a dot would read as a state */
   icon?: StatusIconKind
-  /** where the action sits: at the line's far end, or right after the words */
-  actionPlacement?: 'end' | 'inline'
   /** the text's own ink when it should differ from the icon's — a calm sentence
    *  beside a green dot */
   ink?: string
@@ -158,7 +158,6 @@ export function StatusLine({
   title,
   action,
   icon,
-  actionPlacement = 'end',
   ink,
   strong = false,
   dataElement = 'studio-status-line',
@@ -187,9 +186,10 @@ export function StatusLine({
       <StatusIcon kind={icon ?? TONE_ICON[tone]} />
       <span
         data-element="status-line-text"
-        title={title}
+        // cut short by a narrow rail, the words are still one hover away
+        title={title ?? (typeof children === 'string' ? children : undefined)}
         style={{
-          flex: actionPlacement === 'inline' ? '0 1 auto' : '1 1 auto',
+          flex: '1 1 auto',
           minWidth: 0,
           overflow: 'hidden',
           textOverflow: 'ellipsis',

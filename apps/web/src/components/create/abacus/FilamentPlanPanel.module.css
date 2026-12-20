@@ -40,10 +40,12 @@
 /* The filament's name and its material tag share ONE fixed-width block, so the
    swatch to its left sits in the same column on every row whatever the name's
    length or the tag's width ("PLA" vs "TPU-AMS"), and stays there when a row's
-   text changes to "waits for the printer". (clamp() is why this is a class:
-   an inline style cannot be read back in the unit tests' DOM.) */
+   text changes to "waits for the printer". It may shrink (by the same amount on
+   every row) on a rail too narrow for the row: the name is cut, the part's own
+   label is kept. (clamp() is why this is a class: an inline style cannot be
+   read back in the unit tests' DOM.) */
 .filament {
-  flex: 0 0 clamp(112px, 38%, 150px);
+  flex: 0 1 clamp(112px, 38%, 150px);
   min-width: 0;
   display: flex;
   align-items: center;

@@ -58,11 +58,22 @@ export function StudioSelect({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 8,
-          // one line, with or without an aside on it
+          // one line, with or without an aside on it: the label gives way
+          // rather than the line wrapping under whatever arrives beside it
           minHeight: 20,
+          flexWrap: 'nowrap',
         }}
       >
-        <label htmlFor={id} style={STUDIO.type.label}>
+        <label
+          htmlFor={id}
+          style={{
+            ...STUDIO.type.label,
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
           {label}
         </label>
         {aside}

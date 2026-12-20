@@ -42,6 +42,7 @@ const readiness = (over: Partial<PrintReadinessInput> = {}) =>
     submitted: false,
     blocking: 0,
     advisory: 0,
+    prep: false,
     planPending: false,
     blocked: false,
     exportBlocked: false,
@@ -141,14 +142,13 @@ describe('printerStatus — the head’s line', () => {
 
 describe('printReadiness — the dock’s line', () => {
   it('says ready when nothing stands in the way', () => {
-    expect(readiness()).toEqual({ tone: 'ok', text: 'Ready to print', more: false })
+    expect(readiness()).toEqual({ tone: 'ok', text: 'Ready to print' })
   })
 
-  it('counts what must be settled first, and offers the list', () => {
+  it('counts what must be settled first', () => {
     expect(readiness({ blocking: 2, blocked: true })).toEqual({
       tone: 'warn',
       text: '2 things before you can print',
-      more: true,
     })
     expect(readiness({ blocking: 1, blocked: true }).text).toBe('1 thing before you can print')
   })
@@ -156,15 +156,28 @@ describe('printReadiness — the dock’s line', () => {
   it('counts only what holds the print — advice rides along without raising the number', () => {
     const r = readiness({ blocking: 1, advisory: 2, blocked: true })
     expect(r.text).toBe('1 thing before you can print')
-    expect(r.more).toBe(true)
   })
 
   it('stays ready with advice alone, and says there is something to read', () => {
     expect(readiness({ advisory: 1 })).toEqual({
       tone: 'ok',
       text: 'Ready to print · 1 thing to know',
-      more: true,
     })
+  })
+
+  it('says a step at the printer on the line itself, never only behind "Show"', () => {
+    // the feed swap before a two-stage Stage A holds nothing, so the button is
+    // live: the line is the one place that is sure to be read before it is pressed
+    expect(readiness({ prep: true })).toEqual({
+      tone: 'warn',
+      text: 'Swap the feed at the printer first',
+    })
+    expect(readiness({ prep: true, advisory: 1 }).text).toBe('Swap the feed at the printer first')
+    // what holds the print still comes first: the step is for when you can press
+    expect(readiness({ prep: true, blocking: 1, blocked: true }).text).toBe(
+      '1 thing before you can print'
+    )
+    expect(readiness({ prep: true, planPending: true, blocked: true }).tone).toBe('wait')
   })
 
   it('waits for the printer without counting it as something for you to do', () => {
@@ -180,9 +193,7 @@ describe('printReadiness — the dock’s line', () => {
 
   it('puts a design that cannot print ahead of the list', () => {
     const r = readiness({ exportBlocked: true, blocking: 2, blocked: true })
-    expect(r).toMatchObject({ tone: 'danger', text: 'Fix the printability errors first' })
-    // the list is still one "Show" away
-    expect(r.more).toBe(true)
+    expect(r).toEqual({ tone: 'danger', text: 'Fix the printability errors first' })
   })
 
   it('follows a submit: in flight, failed, gone through', () => {
@@ -193,20 +204,22 @@ describe('printReadiness — the dock’s line', () => {
     expect(readiness({ submitFailed: true })).toEqual({
       tone: 'danger',
       text: 'That print didn’t go through',
-      more: true,
     })
-    expect(readiness({ submitted: true })).toEqual({
-      tone: 'ok',
-      text: 'Job submitted',
-      more: true,
-    })
+    expect(readiness({ submitted: true })).toEqual({ tone: 'ok', text: 'Job submitted' })
+  })
+
+  it('a submit that went through gives way to whatever holds the next print', () => {
+    // the printer checking the bed after the job it just took, say
+    expect(readiness({ submitted: true, blocking: 1, blocked: true }).text).toBe(
+      '1 thing before you can print'
+    )
+    expect(readiness({ submitted: true, prep: true }).text).toBe('Job submitted')
   })
 
   it('names the reason when no answer is coming', () => {
     expect(readiness({ unavailable: 'unauthorized' })).toMatchObject({
       tone: 'warn',
       text: 'Print service rejected our credentials',
-      more: false,
     })
     expect(readiness({ unavailable: 'refused' }).tone).toBe('danger')
     expect(readiness({ rosterUnprintable: 'empty' }).text).toBe('No loaded filament to print with')
