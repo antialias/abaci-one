@@ -205,6 +205,14 @@ export interface FilamentPlanPanelProps {
    *  without this the seconds between a design change and the plan landing look
    *  like the studio ignoring the user. */
   planPending?: boolean
+  /** `servicePlan` is an EARLIER answer than the design in hand, and a newer one
+   *  is being asked for (the studio's `planReadings`). A part it never mentions
+   *  then waits for the printer instead of reading "no spool". Its own prop, not
+   *  inferred from `planPending` / `notAnswering`: those are the header's, and
+   *  `notAnswering` is also true when only the filament LIST went unanswered —
+   *  the print section would then call the part unplaced while this row said it
+   *  was waiting. */
+  planIsEarlier?: boolean
   /** The printer stopped answering and this mapping is standing on what it said
    *  last. The header says so INSTEAD of "asking your printer…": the re-asks keep
    *  running underneath, and a marker that flipped between the two every half
@@ -230,6 +238,7 @@ export function FilamentPlanPanel({
   servicePlan = null,
   unpinnedServicePlan = null,
   planPending = false,
+  planIsEarlier = false,
   notAnswering = false,
   onOverridesChange: setOverrides,
   defaultOpenRole = null,
@@ -239,11 +248,6 @@ export function FilamentPlanPanel({
 }: FilamentPlanPanelProps) {
   // the design projected onto the loaded filaments, honoring the user's pins —
   // the source of truth for every warning and row below
-  //
-  // While a newer answer is owed (`planPending`: this design's plan is in flight;
-  // `notAnswering`: the printer's last answer is held), `servicePlan` is an
-  // earlier answer, and a part it never mentions is waiting rather than unplaced.
-  const planIsEarlier = planPending || notAnswering
   const plan = useMemo(
     () => materialize(design, catalog, { overrides, plan: servicePlan, planIsEarlier }),
     [design, catalog, overrides, servicePlan, planIsEarlier]

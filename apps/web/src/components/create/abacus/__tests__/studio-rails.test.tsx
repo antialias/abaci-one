@@ -37,8 +37,12 @@ vi.mock('../MyDesignsList', () => ({ MyDesignsList: () => <div data-element="moc
 // …except for the two flags the rail hands them about a printer that stopped
 // answering, which ARE the rail's to get right — echoed as data attributes.
 vi.mock('../FilamentPlanPanel', () => ({
-  FilamentPlanPanel: (props: { notAnswering?: boolean }) => (
-    <div data-element="mock-filament-plan" data-not-answering={String(props.notAnswering)} />
+  FilamentPlanPanel: (props: { notAnswering?: boolean; planIsEarlier?: boolean }) => (
+    <div
+      data-element="mock-filament-plan"
+      data-not-answering={String(props.notAnswering)}
+      data-plan-is-earlier={String(props.planIsEarlier)}
+    />
   ),
 }))
 vi.mock('../PrintPanel', () => ({
@@ -315,6 +319,26 @@ describe('FabricationRail — the printer stops answering', () => {
         .querySelector('[data-element="mock-print-panel"]')
         ?.getAttribute('data-plan-not-answering')
     ).toBe('true')
+  })
+
+  it('tells the mapping whether its plan is an earlier answer — the studio’s reading, not the note’s', () => {
+    // The print section's "No loaded filament can print…" list comes from the
+    // studio's reading. The mapping rows must use the same one, or a part reads
+    // "waits for the printer" in one place and unplaceable in the other.
+    const mapping = (container: HTMLElement) =>
+      container.querySelector('[data-element="mock-filament-plan"]')
+
+    // only the filament LIST went unanswered: the note is up, the plan is current
+    paired({ ...held, planNotAnswering: false, planIsEarlier: false })
+    const listOnly = render(<FabricationRail />)
+    expect(mapping(listOnly.container)?.getAttribute('data-not-answering')).toBe('true')
+    expect(mapping(listOnly.container)?.getAttribute('data-plan-is-earlier')).toBe('false')
+    listOnly.unmount()
+
+    // the mapping itself is held
+    paired({ ...held, planNotAnswering: true, planIsEarlier: true })
+    const heldPlan = render(<FabricationRail />)
+    expect(mapping(heldPlan.container)?.getAttribute('data-plan-is-earlier')).toBe('true')
   })
 
   it('says only what is being held when the filament list is fresh', () => {

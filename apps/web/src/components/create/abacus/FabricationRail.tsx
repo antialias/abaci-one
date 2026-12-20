@@ -197,6 +197,7 @@ export function FabricationRail() {
     servicePlanUnavailable,
     servicePlanUnavailableDetail,
     planPending,
+    planIsEarlier,
     printerNotAnswering,
     rosterNotAnswering,
     planNotAnswering,
@@ -319,6 +320,7 @@ export function FabricationRail() {
         servicePlan={servicePlan}
         unpinnedServicePlan={unpinnedServicePlan}
         planPending={planPending}
+        planIsEarlier={planIsEarlier}
         notAnswering={showNotAnswering}
         onOverridesChange={setOverrides}
         onRevealIntrinsic={setRevealIntrinsic}

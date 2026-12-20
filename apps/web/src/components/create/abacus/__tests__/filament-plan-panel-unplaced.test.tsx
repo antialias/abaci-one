@@ -78,6 +78,7 @@ describe('FilamentPlanPanel — a part added since the mapping on screen was ask
     const { container, queryByText } = renderPanel({
       design: five,
       servicePlan: stubFilamentPlan(four, catalog),
+      planIsEarlier: true,
       notAnswering: true,
     })
     const tile = tileOf(container, 'bead-4')
@@ -94,6 +95,7 @@ describe('FilamentPlanPanel — a part added since the mapping on screen was ask
     const { container, queryByText } = renderPanel({
       design: five,
       servicePlan: stubFilamentPlan(four, catalog),
+      planIsEarlier: true,
       planPending: true,
     })
     expect(tileOf(container, 'bead-4')?.getAttribute('data-waiting')).toBe('true')
@@ -104,7 +106,13 @@ describe('FilamentPlanPanel — a part added since the mapping on screen was ask
   it('still says "no spool" for a part the printer answered it cannot place', () => {
     const { container, getAllByText } = renderPanel({
       design: five,
-      servicePlan: stubFilamentPlan(four, catalog, {}, { unplaced: ['bead-1'], status: 'degraded' }),
+      servicePlan: stubFilamentPlan(
+        four,
+        catalog,
+        {},
+        { unplaced: ['bead-1'], status: 'degraded' }
+      ),
+      planIsEarlier: true,
       notAnswering: true,
     })
     expect(tileOf(container, 'bead-1')?.getAttribute('data-unplaced')).toBe('true')
@@ -118,6 +126,22 @@ describe('FilamentPlanPanel — a part added since the mapping on screen was ask
       design: five,
       servicePlan: stubFilamentPlan(four, catalog),
     })
+    expect(tileOf(container, 'bead-4')?.getAttribute('data-unplaced')).toBe('true')
+    expect(tileOf(container, 'bead-4')?.getAttribute('data-waiting')).toBe('false')
+    expect(queryByText('waits for the printer')).toBeNull()
+  })
+
+  it('goes by that alone: the header saying "not answering" does not make a part wait', () => {
+    // Only the filament LIST went unanswered; the plan is the printer's answer to
+    // this design. The header still says "printer not answering" (the rail's note
+    // covers both), and the print section calls the part unplaced — so must this.
+    const { container, queryByText } = renderPanel({
+      design: five,
+      servicePlan: stubFilamentPlan(four, catalog),
+      notAnswering: true,
+      planPending: true,
+    })
+    expect(queryByText(/printer not answering/)).not.toBeNull()
     expect(tileOf(container, 'bead-4')?.getAttribute('data-unplaced')).toBe('true')
     expect(tileOf(container, 'bead-4')?.getAttribute('data-waiting')).toBe('false')
     expect(queryByText('waits for the printer')).toBeNull()

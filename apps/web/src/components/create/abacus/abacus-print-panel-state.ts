@@ -289,3 +289,36 @@ export function mappingGate(input: {
   if (input.planNotAnswering) return { blocked: true, notice: 'not-answering' }
   return { blocked: input.planPending, notice: null }
 }
+
+/** The plan read's own flags (`useFilamentPlan`), as plain data. */
+export interface PlanRead {
+  isLoading: boolean
+  isPlaceholder: boolean
+  notAnswering: boolean
+  awaitingAnswer: boolean
+}
+
+/**
+ * What the studio tells its panels about the plan on screen — derived in ONE
+ * place, because two of the three must never drift apart.
+ *
+ * `planPending` / `planNotAnswering` feed `mappingGate`, which holds the submit.
+ * `planIsEarlier` lets a part the plan never mentions read as WAITING instead of
+ * unplaced (`materialize`), which also takes it off the list of unplaced parts
+ * that holds the submit. So a part may wait only while the gate is shut: the
+ * last line clamps `planIsEarlier` to exactly that, whatever the read reports.
+ */
+export function planReadings(read: PlanRead): {
+  planPending: boolean
+  planNotAnswering: boolean
+  planIsEarlier: boolean
+} {
+  // "no settled answer for the CURRENT question" — the first load, and the window
+  // where `keepPreviousData` holds the previous key's answer on screen.
+  const planPending = read.isLoading || read.isPlaceholder
+  // The mapping on screen is the printer's last answer, held because it has not
+  // answered this question.
+  const planNotAnswering = read.notAnswering
+  const planIsEarlier = read.awaitingAnswer && (planPending || planNotAnswering)
+  return { planPending, planNotAnswering, planIsEarlier }
+}
