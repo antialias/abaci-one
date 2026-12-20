@@ -13,7 +13,9 @@
 // body between them scrolls and holds controls only. A notice lives in the head,
 // in the dock, in a fixed slot on the control it is about, or on a layer above
 // the rail (`NoticeLayer`) — never between two controls. See
-// `no-inflow-notices.test.ts`.
+// `no-inflow-notices.test.ts`. The pictures this was built to are in
+// docs/mockups/studio-notices/ (the rail's states, the layer open, the print
+// section).
 //
 // The shell owns the two regions' DOM; the rail's content fills them from
 // wherever its state lives, through a portal (`<RailHead>`, `<RailDock>`). That
