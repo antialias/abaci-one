@@ -55,12 +55,18 @@ export function describeSubmitFailure(status: number, body: unknown): SubmitFail
 
     case 'printer_busy': {
       const activeJob = asRecord(detail?.activeJob)
+      const blockingJobId = str(activeJob?.jobId) ?? str(activeJob?.id)
       return {
         code,
-        headline: 'The printer is busy with another job, and it can only run one at a time.',
+        // The service's own sentence first: "busy" has more than one cause (a
+        // job in flight, a bed check still bringing the bed down) and only the
+        // service knows which.
+        headline:
+          serviceMessage ??
+          'The printer is busy with another job, and it can only run one at a time.',
         remediation:
           'Wait for the current job to finish, or cancel it from the print service — then print this abacus again.',
-        blockingJobId: str(activeJob?.jobId) ?? str(activeJob?.id),
+        blockingJobId,
         invalidTicket: null,
         missing: [],
       }

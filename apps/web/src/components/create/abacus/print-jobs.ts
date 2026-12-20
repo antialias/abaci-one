@@ -21,6 +21,14 @@
  * it here makes that silent.
  */
 
+import {
+  type JobControl,
+  type JobStage,
+  normalizeControl,
+  normalizeStages,
+  RECEIVED_AT_KEY,
+} from './job-stages'
+
 export type JobRecovery = {
   retrySameInput: boolean
   recommended: string
@@ -160,6 +168,19 @@ export type JobRow = {
   /** Source/editor linkage belongs to the failed job, not the page's current design. */
   source?: Record<string, unknown> | null
   authoring?: { editUrl: string; editTool: string | null; editLabel: string | null } | null
+  /** The stages from submit to the printer running, in order (see ./job-stages).
+   *  Empty for a job from before the service published them. */
+  stages?: JobStage[]
+  /** What a cancel does right now, or null from a service that does not say. */
+  control?: JobControl | null
+  /** Cancelled during its bed check, and the bed is still coming back down. */
+  settling?: boolean
+  /** The service's clock (epoch seconds) when it answered, or null. */
+  asOf?: number | null
+  /** When, on the browser's clock, this row's answer arrived (epoch ms), or null. */
+  receivedAtMs?: number | null
+  /** The bed check's circled picture of what it saw, when there is one. */
+  bedFindings?: { pictureRef: string | null } | null
 }
 
 /** The two non-terminal phases a job rests in while it waits for a human: a
@@ -328,6 +349,15 @@ function normalizeChain(value: unknown): { continuesJobId: string } | null {
     : null
 }
 
+function normalizeBedFindings(value: unknown): { pictureRef: string | null } | null {
+  const rec = asRecord(value)
+  if (!rec) return null
+  return {
+    pictureRef:
+      typeof rec.pictureRef === 'string' && rec.pictureRef.length > 0 ? rec.pictureRef : null,
+  }
+}
+
 export function normalizeJobs(data: unknown): JobRow[] {
   const list = Array.isArray(data)
     ? data
@@ -367,6 +397,14 @@ export function normalizeJobs(data: unknown): JobRow[] {
       updatedAt: typeof rec.updatedAt === 'number' ? rec.updatedAt : null,
       source: asRecord(rec.source),
       authoring: normalizeAuthoring(rec.authoring),
+      // The stages contract. Every field is optional on the wire: a service
+      // from before it sends none of them, and the row then reads as it always did.
+      stages: normalizeStages(rec.stages),
+      control: normalizeControl(rec.control),
+      settling: rec.settling === true,
+      asOf: typeof rec.asOf === 'number' ? rec.asOf : null,
+      receivedAtMs: typeof rec[RECEIVED_AT_KEY] === 'number' ? rec[RECEIVED_AT_KEY] : null,
+      bedFindings: normalizeBedFindings(rec.bedFindings),
     })
   }
   return rows
