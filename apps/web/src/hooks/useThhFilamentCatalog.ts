@@ -117,6 +117,13 @@ export interface UseThhFilamentCatalogOptions {
   connectionId?: string
 }
 
+/** How often the printers read is asked again while a bed check holds the bed. */
+const BED_CHECK_RECHECK_MS = 5_000
+
+function bedCheckHoldsAPrinter(data: Degradable<ThhPrintersResponse> | undefined): boolean {
+  return data?.ok === true && (data.value.printers ?? []).some((p) => p.bedCheckActive === true)
+}
+
 export function useThhFilamentCatalog({
   enabled = true,
   connectionId,
@@ -133,8 +140,11 @@ export function useThhFilamentCatalog({
     enabled,
     staleTime: 60_000,
     // Ask again while the printer is not answering, so the studio picks back up
-    // on its own when it does. Idle otherwise.
-    refetchInterval: recheckWhileNotAnswering,
+    // on its own when it does — and while a bed check holds the bed, so the
+    // print button opens again within seconds of it letting go. Idle otherwise.
+    refetchInterval: (query) =>
+      recheckWhileNotAnswering(query) ||
+      (bedCheckHoldsAPrinter(query.state.data) ? BED_CHECK_RECHECK_MS : false),
   })
 
   // The printer the roster + submit target: the AMS-equipped one if any, else the
@@ -247,6 +257,8 @@ export function useThhFilamentCatalog({
     printerMultiMaterial: chosenPrinter?.multiMaterial ?? false,
     printerBed: chosenPrinter?.bed,
     wipeTower: chosenPrinter?.wipeTower ?? null,
+    /** A bed check holds the chosen printer's bed; a submit now is refused. */
+    printerBedCheckActive: chosenPrinter?.bedCheckActive === true,
     rosterEmpty,
     amsPresent,
     externalUnprintable,

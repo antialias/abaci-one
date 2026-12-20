@@ -570,6 +570,7 @@ export function FabricationRail() {
         printerMultiMaterial={thhFilaments.printerMultiMaterial}
         printerBed={thhFilaments.printerBed}
         wipeTower={thhFilaments.wipeTower}
+        printerBedCheckActive={thhFilaments.printerBedCheckActive}
         amsPresent={thhFilaments.amsPresent}
         externalUnprintable={thhFilaments.externalUnprintable}
         rosterEmpty={thhFilaments.rosterEmpty}

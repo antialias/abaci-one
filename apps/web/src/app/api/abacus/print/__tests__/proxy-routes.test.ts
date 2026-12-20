@@ -34,6 +34,8 @@ vi.mock('@/lib/viewer', () => ({
 }))
 
 import { GET as getCapabilities } from '../capabilities/route'
+import { GET as getAttentionFrame } from '../jobs/[id]/attention-frame/route'
+import { GET as getBedCheckFindings } from '../jobs/[id]/bed-check-findings/route'
 import { GET as getJob } from '../jobs/[id]/route'
 import { GET as getJobs } from '../jobs/route'
 import { POST as submitJob } from '../printers/[id]/jobs/route'
@@ -285,6 +287,61 @@ describe('print proxy routes', () => {
       expect(res.status).toBe(200)
       expect(await res.json()).toEqual({ id: 'job-42', phase: 'printing' })
       expect(fetchMock.mock.calls[0][0]).toBe('https://things.haunt.house/api/print/v1/jobs/job-42')
+    })
+  })
+
+  describe('GET jobs/[id] pictures (the paused card)', () => {
+    async function ownJob42() {
+      const connection = await insertConnection()
+      await db.insert(schema.printJobs).values({
+        jobId: 'job-42',
+        connectionId: connection.id,
+        userId: USER,
+        printerId: 'printer-1',
+      })
+    }
+    function jpeg(): Response {
+      return new Response(new Uint8Array([0xff, 0xd8, 0xff]), {
+        status: 200,
+        headers: { 'content-type': 'image/jpeg' },
+      })
+    }
+
+    it('asks the service for the bed photo at its own address, attention/frame.jpg', async () => {
+      await ownJob42()
+      fetchMock.mockResolvedValue(jpeg())
+      const request = new NextRequest(
+        'http://localhost:3000/api/abacus/print/jobs/job-42/attention-frame'
+      )
+      const res = await getAttentionFrame(request, ctx({ id: 'job-42' }))
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toBe('image/jpeg')
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        'https://things.haunt.house/api/print/v1/jobs/job-42/attention/frame.jpg'
+      )
+    })
+
+    it('relays the bed check findings picture from bed-check/findings.jpg', async () => {
+      await ownJob42()
+      fetchMock.mockResolvedValue(jpeg())
+      const request = new NextRequest(
+        'http://localhost:3000/api/abacus/print/jobs/job-42/bed-check-findings'
+      )
+      const res = await getBedCheckFindings(request, ctx({ id: 'job-42' }))
+      expect(res.status).toBe(200)
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        'https://things.haunt.house/api/print/v1/jobs/job-42/bed-check/findings.jpg'
+      )
+    })
+
+    it("404s the findings picture of a job the user didn't submit", async () => {
+      await insertConnection()
+      const request = new NextRequest(
+        'http://localhost:3000/api/abacus/print/jobs/job-999/bed-check-findings'
+      )
+      const res = await getBedCheckFindings(request, ctx({ id: 'job-999' }))
+      expect(res.status).toBe(404)
+      expect(fetchMock).not.toHaveBeenCalled()
     })
   })
 

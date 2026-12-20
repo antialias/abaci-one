@@ -19,6 +19,10 @@ export interface ThhPrinterRow {
   bed?: ThhBedGeometry
   /** Versioned, pin-relative reservation THH promises to enforce for this printer. */
   wipeTower?: ThhWipeTowerCapability | null
+  /** A bed check owns the bed (including the minute after a cancelled one while
+   *  the bed comes back down); a submit now is refused `printer_busy`. Absent
+   *  from a service older than the print-stages contract. */
+  bedCheckActive?: boolean
 }
 
 export interface ThhBedGeometry {

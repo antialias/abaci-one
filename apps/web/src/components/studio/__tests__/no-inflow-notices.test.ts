@@ -53,6 +53,10 @@ const KNOWN: Record<string, { count: number; why: string }> = {
     count: 1,
     why: 'debt: the kit plate’s failure note (print-section slice)',
   },
+  'create/abacus/JobProgress.tsx': {
+    count: 2,
+    why: 'debt: a job’s stage note and failure, in its row (print-section slice: one-line rows + Details)',
+  },
   'create/abacus/JobNotices.tsx': {
     count: 1,
     why: 'debt: a job’s notices, in the jobs list (print-section slice: one-line rows + Details)',

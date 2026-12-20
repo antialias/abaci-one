@@ -8,11 +8,19 @@ describe('describeSubmitFailure', () => {
     })
     expect(f.code).toBe('printer_busy')
     expect(f.blockingJobId).toBe('j0')
-    expect(f.headline).toMatch(/busy with another job/i)
+    // The service's own sentence: only it knows why the printer is busy.
+    expect(f.headline).toBe('busy')
     expect(f.remediation).toBeTruthy()
     // A conflict is a state to resolve, not a retry.
     expect(f.remediation).not.toMatch(/try again\.?$/i)
     expect(f.remediation).toMatch(/cancel it/i)
+  })
+
+  it('printer_busy after a cancelled bed check shows the service message', () => {
+    const message =
+      'a staged bed climb is in progress on this printer — the bed is moving under camera control; retry once it has parked'
+    const f = describeSubmitFailure(409, { detail: { code: 'printer_busy', message } })
+    expect(f.headline).toBe(message)
   })
 
   it('tolerates printer_busy with the active job under `id` instead of `jobId`', () => {

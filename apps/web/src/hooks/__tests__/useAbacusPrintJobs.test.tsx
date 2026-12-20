@@ -13,7 +13,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PrintServiceError } from '@/components/create/abacus/print-submit-failure'
 import { api } from '@/lib/queryClient'
 import { abacusPrintKeys } from '@/lib/queryKeys'
-import { useAbacusPrintJobs, useCancelPrintJob, useStartPrintJob } from '../useAbacusPrintJobs'
+import { normalizeJobs } from '@/components/create/abacus/print-jobs'
+import {
+  JobReadError,
+  jobsToFollow,
+  meansNotAnswering,
+  shownJobs,
+  useAbacusPrintJobs,
+  useCancelPrintJob,
+  useFollowLiveJobs,
+  useStartPrintJob,
+} from '../useAbacusPrintJobs'
 
 vi.mock('@/lib/queryClient', () => ({ api: vi.fn() }))
 const mockApi = vi.mocked(api)
@@ -89,7 +99,9 @@ describe('useAbacusPrintJobs', () => {
     const { result } = renderHook(() => useAbacusPrintJobs({ enabled: true }), { wrapper })
 
     await waitFor(() => expect(result.current.jobRows).toHaveLength(1))
-    expect(mockApi).toHaveBeenCalledWith('abacus/print/jobs')
+    expect(mockApi).toHaveBeenCalledWith('abacus/print/jobs', {
+      signal: expect.any(AbortSignal),
+    })
     expect(result.current.jobRows[0]).toMatchObject({
       id: 'j1',
       phase: 'ready',
@@ -101,5 +113,138 @@ describe('useAbacusPrintJobs', () => {
   it('does not fetch when disabled', () => {
     renderHook(() => useAbacusPrintJobs({ enabled: false }), { wrapper })
     expect(mockApi).not.toHaveBeenCalled()
+  })
+})
+
+describe('useFollowLiveJobs', () => {
+  const roster = {
+    jobs: [
+      { jobId: 'live', phase: 'preflight' },
+      { jobId: 'done', phase: 'completed' },
+      { jobId: 'settling', phase: 'canceled', settling: true },
+    ],
+  }
+
+  it('follows the jobs that are not over, and the settling one', () => {
+    expect(jobsToFollow(normalizeJobs(roster)).map((j) => j.id)).toEqual(['live', 'settling'])
+  })
+
+  it('reads each live job on its own and puts the answer into the roster cache', async () => {
+    queryClient.setQueryData(abacusPrintKeys.jobs(), roster)
+    mockApi.mockImplementation(async (path: string) =>
+      path === 'abacus/print/jobs/live'
+        ? ok({ jobId: 'live', phase: 'slicing' })
+        : ok({ jobId: 'settling', phase: 'canceled', settling: false })
+    )
+    const jobRows = normalizeJobs(roster)
+    renderHook(() => useFollowLiveJobs({ jobRows, enabled: true }), { wrapper })
+
+    await waitFor(() => {
+      const rows = normalizeJobs(queryClient.getQueryData(abacusPrintKeys.jobs()))
+      expect(rows.map((r) => r.phase)).toEqual(['slicing', 'completed', 'canceled'])
+      expect(rows[2].settling).toBe(false)
+    })
+    const paths = mockApi.mock.calls.map((c) => c[0])
+    expect(paths).toContain('abacus/print/jobs/live')
+    expect(paths).not.toContain('abacus/print/jobs/done')
+    expect(paths).not.toContain('abacus/print/jobs')
+    const row = normalizeJobs(queryClient.getQueryData(abacusPrintKeys.jobs()))[0]
+    expect(typeof row.receivedAtMs).toBe('number')
+  })
+
+  it('reports a job whose latest ask went unanswered, keeping its last row', async () => {
+    queryClient.setQueryData(abacusPrintKeys.jobs(), {
+      jobs: [{ jobId: 'live', phase: 'preflight' }],
+    })
+    mockApi.mockResolvedValue(fail(502, { error: 'Print service unreachable' }))
+    const jobRows = normalizeJobs({ jobs: [{ jobId: 'live', phase: 'preflight' }] })
+    const { result } = renderHook(() => useFollowLiveJobs({ jobRows, enabled: true }), {
+      wrapper,
+    })
+    await waitFor(() => expect(result.current.unanswered.has('live')).toBe(true))
+    expect(normalizeJobs(queryClient.getQueryData(abacusPrintKeys.jobs()))[0].phase).toBe(
+      'preflight'
+    )
+  })
+
+  it('asks nothing while the panel is hidden', async () => {
+    const jobRows = normalizeJobs(roster)
+    renderHook(() => useFollowLiveJobs({ jobRows, enabled: false }), { wrapper })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(mockApi).not.toHaveBeenCalled()
+  })
+})
+
+describe('following: what counts as the service not answering', () => {
+  it('network, timeout, 5xx and the proxy 502 count; 404 and 401/403 do not', () => {
+    expect(meansNotAnswering(new JobReadError(0))).toBe(true)
+    expect(meansNotAnswering(new JobReadError(502))).toBe(true)
+    expect(meansNotAnswering(new JobReadError(503))).toBe(true)
+    expect(meansNotAnswering(new JobReadError(404))).toBe(false)
+    expect(meansNotAnswering(new JobReadError(401))).toBe(false)
+    expect(meansNotAnswering(new JobReadError(403))).toBe(false)
+  })
+
+  it('a 401 from our own sign-in is not reported as the printer service', async () => {
+    const rows = normalizeJobs({ jobs: [{ jobId: 'live', phase: 'preflight' }] })
+    mockApi.mockResolvedValue(fail(401, { error: 'Unauthorized' }))
+    const { result } = renderHook(() => useFollowLiveJobs({ jobRows: rows, enabled: true }), {
+      wrapper,
+    })
+    await waitFor(() => expect(mockApi).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 20))
+    expect(result.current.unanswered.has('live')).toBe(false)
+    // and its row says nothing about the printer service, however old
+    expect(result.current.quiet.has('live')).toBe(true)
+  })
+
+  it('a 404 job is gone: not followed again, and the roster is read again', async () => {
+    const rows = normalizeJobs({ jobs: [{ jobId: 'live', phase: 'preflight' }] })
+    mockApi.mockResolvedValue(fail(404, { detail: { code: 'not_found' } }))
+    const { result } = renderHook(() => useFollowLiveJobs({ jobRows: rows, enabled: true }), {
+      wrapper,
+    })
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: abacusPrintKeys.jobs(undefined) })
+    )
+    expect(result.current.unanswered.has('live')).toBe(false)
+    await waitFor(() => expect(result.current.quiet.has('live')).toBe(true))
+    const calls = mockApi.mock.calls.length
+    await new Promise((r) => setTimeout(r, 50))
+    expect(mockApi.mock.calls.length).toBe(calls)
+  })
+
+  it('passes the query abort signal to the follow read', async () => {
+    const rows = normalizeJobs({ jobs: [{ jobId: 'live', phase: 'preflight' }] })
+    mockApi.mockResolvedValue(ok({ jobId: 'live', phase: 'preflight' }))
+    renderHook(() => useFollowLiveJobs({ jobRows: rows, enabled: true }), { wrapper })
+    await waitFor(() => expect(mockApi).toHaveBeenCalled())
+    expect((mockApi.mock.calls[0][1] as RequestInit).signal).toBeInstanceOf(AbortSignal)
+  })
+})
+
+describe('a roster read landing over a newer follow answer', () => {
+  it('keeps the newer row', async () => {
+    queryClient.setQueryData(
+      abacusPrintKeys.jobs(),
+      { jobs: [{ jobId: 'a', phase: 'slicing', asOf: 20 }] },
+      { updatedAt: 0 }
+    )
+    mockApi.mockResolvedValue(ok({ jobs: [{ jobId: 'a', phase: 'preflight', asOf: 10 }] }))
+    const { result } = renderHook(() => useAbacusPrintJobs({ enabled: true }), { wrapper })
+    await waitFor(() => expect(mockApi).toHaveBeenCalled())
+    await waitFor(() => expect(result.current.isFetching).toBe(false))
+    expect(result.current.jobRows[0].phase).toBe('slicing')
+  })
+})
+
+describe('a job with a cancel in hand stays listed', () => {
+  it('past the newest five, and is followed', () => {
+    const rows = normalizeJobs({
+      jobs: ['1', '2', '3', '4', '5', '6'].map((id) => ({ jobId: id, phase: 'preflight' })),
+    })
+    expect(shownJobs(rows).map((j) => j.id)).toEqual(['1', '2', '3', '4', '5'])
+    expect(shownJobs(rows, new Set(['6'])).map((j) => j.id)).toEqual(['1', '2', '3', '4', '5', '6'])
+    expect(jobsToFollow(rows, new Set(['6'])).map((j) => j.id)).toContain('6')
   })
 })

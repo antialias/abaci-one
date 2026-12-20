@@ -54,6 +54,12 @@ describe('normalizeJobs', () => {
         updatedAt: null,
         source: null,
         authoring: null,
+        stages: [],
+        control: null,
+        settling: false,
+        asOf: null,
+        receivedAtMs: null,
+        bedFindings: null,
       },
       {
         id: 'j2',
@@ -69,6 +75,12 @@ describe('normalizeJobs', () => {
         updatedAt: null,
         source: null,
         authoring: null,
+        stages: [],
+        control: null,
+        settling: false,
+        asOf: null,
+        receivedAtMs: null,
+        bedFindings: null,
       },
     ])
   })
@@ -294,6 +306,35 @@ describe('normalizeJobs — resolve fields', () => {
  *  with `startPolicy: 'auto'`, so a job carrying one of these started with
  *  nothing having looked at the build plate — and this projection is the only
  *  thing standing between that fact and silence. */
+describe('normalizeJobs — stages contract', () => {
+  it('carries stages, control, settling, asOf and the findings picture', () => {
+    const [row] = normalizeJobs({
+      jobs: [
+        {
+          jobId: 'j1',
+          phase: 'preflight',
+          asOf: 1797774290.4,
+          settling: false,
+          control: { cancel: 'deferred', undoS: 8 },
+          stages: [{ key: 'bed_check', label: 'Checking the bed', state: 'active', startedAt: 1 }],
+          bedFindings: { pictureRef: '/api/print/v1/jobs/j1/bed-check/findings.jpg' },
+          __receivedAtMs: 42,
+        },
+      ],
+    })
+    expect(row.asOf).toBe(1797774290.4)
+    expect(row.control).toEqual({ cancel: 'deferred', undoS: 8 })
+    expect(row.stages?.map((s) => s.label)).toEqual(['Checking the bed'])
+    expect(row.bedFindings?.pictureRef).toBe('/api/print/v1/jobs/j1/bed-check/findings.jpg')
+    expect(row.receivedAtMs).toBe(42)
+  })
+
+  it('a settling cancelled job reads settling', () => {
+    const [row] = normalizeJobs([{ jobId: 'j1', phase: 'canceled', settling: true }])
+    expect(row.settling).toBe(true)
+  })
+})
+
 describe('normalizeJobs — notices', () => {
   /** The shape THH documents for an exhausted vision quota. */
   const quotaNotice = {

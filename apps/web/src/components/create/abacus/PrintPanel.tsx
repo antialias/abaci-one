@@ -16,10 +16,11 @@
 //   • Submission is v2-discipline: the ticket carries the editor's style
 //     verbatim; per-key rejects render through `parseInvalidTicket` and the
 //     service's `applied` clamp echoes feed straight back into the editor.
-//   • Job state moves on events, not a timer: doorbell rings invalidate the
-//     job queries, and `usePrintJobRing`'s reconnect reconcile repairs
-//     anything missed during a disconnect. Progress % between phase rings is
-//     deliberately coarse until THH ships throttled progress rings.
+//   • Phase changes move on events: doorbell rings invalidate the job
+//     queries, and `usePrintJobRing`'s reconnect reconcile repairs anything
+//     missed during a disconnect. The service never rings inside a stage, so a
+//     job that is not over is also followed through its own read every few
+//     seconds while the panel is shown (`useFollowLiveJobs`).
 
 import type {
   FilamentPlanResponseV1,
@@ -38,7 +39,13 @@ import { NoticeItem } from '@/components/studio/NoticeLayer'
 import { RailDock } from '@/components/studio/RailSlots'
 import { button, CARD, EYEBROW_RULED, notice, STUDIO, toggleRow } from '@/components/studio/theme'
 import { persistAbacusDesign } from '@/hooks/useAbacusDesignSnapshot'
-import { useAbacusPrintJobs, useCancelPrintJob, useStartPrintJob } from '@/hooks/useAbacusPrintJobs'
+import {
+  jobsToFollow,
+  shownJobs,
+  useAbacusPrintJobs,
+  useFollowLiveJobs,
+  useStartPrintJob,
+} from '@/hooks/useAbacusPrintJobs'
 import { useAbacusPrintSettings, useSaveAbacusPrintSettings } from '@/hooks/useAbacusPrintSettings'
 import { useKitPlateLayout } from '@/hooks/useKitPlateLayout'
 import { usePrintJobRing } from '@/hooks/usePrintJobRing'
@@ -71,8 +78,20 @@ import {
 } from './abacus-print-panel-state'
 import { buildAbacusAuthoring, buildAbacusTicket } from './abacus-ticket'
 import { JobNotices } from './JobNotices'
+import {
+  cancelViewOf,
+  createJobCancelStore,
+  JobCancelStoreProvider,
+  useJobsWithCancelInHand,
+} from '@/hooks/useJobCancel'
+import { JobLive } from './JobProgress'
+import {
+  bedHeldCopy as describeBedHold,
+  isOverPhase,
+  jobHeadlineWord,
+  settlingNow,
+} from './job-stages'
 import { KitPlatePreview } from './KitPlatePreview'
-import { ParkedJobCard } from './ParkedJobCard'
 import { PairPrinterPrompt } from './PrintConnectionsManager'
 import { PrintCommitmentCard } from './PrintCommitmentCard'
 import { PrintDock } from './PrintDock'
@@ -84,7 +103,7 @@ import {
   type IdempotencyToken,
   resolveIdempotencyKey,
 } from './print-idempotency'
-import { describeJobError, isParked } from './print-jobs'
+import { describeJobError } from './print-jobs'
 import { PrintServiceError, type SubmitFailure } from './print-submit-failure'
 import { StageAPrepCard } from './StageAPrepCard'
 import { studioHref } from './studio-url'
@@ -148,6 +167,9 @@ export interface PrintPanelProps {
   printerBed?: ThhBedGeometry
   /** Bounded wipe-tower profile advertised by the selected THH printer. */
   wipeTower?: ThhWipeTowerCapability | null
+  /** The printers read says a bed check holds the chosen printer's bed (or is
+   *  still bringing it down after a cancel): a submit now would be refused. */
+  printerBedCheckActive?: boolean
   /** Live AMS presence from the roster read (#382): `true`/`false` when reported,
    *  `undefined` against a pre-#382 service. Preferred over `printerMultiMaterial`
    *  for empty-roster wording (`amsPresent ?? printerMultiMaterial`) — a live
@@ -296,6 +318,7 @@ export function PrintPanel(props: PrintPanelProps) {
     printerMultiMaterial = false,
     printerBed,
     wipeTower,
+    printerBedCheckActive = false,
     amsPresent,
     externalUnprintable = false,
     rosterEmpty = false,
@@ -895,10 +918,45 @@ export function PrintPanel(props: PrintPanelProps) {
   const invalidDetail = submitFailure?.invalidTicket ?? undefined
   const applied = useMemo(() => extractApplied(submit.data), [submit.data])
 
-  // ---- jobs roster + resolve actions (ring-invalidated; no poll) ------------
-  const { jobRows } = useAbacusPrintJobs({ enabled: visible && serviceReady, connectionId })
+  // ---- jobs roster + resolve actions ----------------------------------------
+  // The roster is read when the service is ready and re-read on rings; each job
+  // that is not over is followed on its own while the panel is shown — even
+  // through an outage, so its row keeps its last stages and says how old they are.
+  const { jobRows, data: rosterData } = useAbacusPrintJobs({
+    enabled: visible && serviceReady,
+    connectionId,
+  })
+  // Each row's cancel lives here, above the rows, so a row remounted by the
+  // list moving in the page keeps its hold or its wait; a job with a cancel in
+  // hand stays listed (and followed) even past the newest five.
+  const [cancelStore] = useState(createJobCancelStore)
+  const cancelsInHand = useJobsWithCancelInHand(cancelStore)
+  // Every read of the roster goes to the store as well as the rows, so a cancel
+  // is judged on the freshest read even while its row is away; and a job the
+  // roster no longer lists takes its cancel with it.
+  const rosterRead = rosterData !== undefined
+  const rosterViewsKey = jobRows
+    .map((job) => {
+      const v = cancelViewOf(job)
+      return `${job.id}|${v.mode}|${v.printing}|${v.over}|${v.waiting}`
+    })
+    .join('\n')
+  useEffect(() => {
+    if (!rosterRead) return
+    const nowMs = Date.now()
+    for (const job of jobRows) {
+      cancelStore.dispatch(job.id, { type: 'job', job: cancelViewOf(job), nowMs })
+    }
+    cancelStore.keepOnly(new Set(jobRows.map((job) => job.id)))
+  }, [rosterViewsKey, rosterRead, cancelStore])
+  const { unanswered, quiet } = useFollowLiveJobs({
+    jobRows,
+    enabled: visible,
+    connectionId,
+    pinned: cancelsInHand,
+  })
+  const hasLiveJob = jobsToFollow(jobRows, cancelsInHand).length > 0 || cancelsInHand.size > 0
   const startJob = useStartPrintJob()
-  const cancelJob = useCancelPrintJob()
 
   // One mutation instance backs every row; scope its pending/error to the row
   // it's acting on by matching the in-flight variables' jobId, so acting on one
@@ -906,10 +964,6 @@ export function PrintPanel(props: PrintPanelProps) {
   const startFailureFor = (jobId: string): SubmitFailure | null =>
     startJob.error instanceof PrintServiceError && startJob.variables?.jobId === jobId
       ? startJob.error.failure
-      : null
-  const cancelFailureFor = (jobId: string): SubmitFailure | null =>
-    cancelJob.error instanceof PrintServiceError && cancelJob.variables?.jobId === jobId
-      ? cancelJob.error.failure
       : null
 
   // When the service refused because the printer is busy, name the job that's
@@ -1002,7 +1056,27 @@ export function PrintPanel(props: PrintPanelProps) {
     ]
   )
 
+  // A bed check holds the printer's bed — one of this user's jobs was cancelled
+  // during its check and the bed is still coming down, or the printers read says
+  // so. A submit now is refused `printer_busy`, so the button says why instead.
+  // A row's `settling` is trusted only while its last answer is recent: a
+  // service that stopped answering must not hold the button for ever. Past
+  // that, only the printers read (re-read every few seconds) holds it.
+  const nowMs = Date.now()
+  const ownBedCheckRunning = jobRows.some(
+    (job) =>
+      !isOverPhase(job.phase) &&
+      (job.stages ?? []).some((stage) => stage.key === 'bed_check' && stage.state === 'active')
+  )
+  const bedHeldCopy = describeBedHold({
+    ownSettlingRecent: jobRows.some((job) => settlingNow(job, nowMs)),
+    ownBedCheck: ownBedCheckRunning,
+    printerBedCheckActive,
+  })
+  const bedHeld = bedHeldCopy !== null
+
   const submitBlocked =
+    bedHeld ||
     exportBlocked ||
     !serviceReady ||
     !style ||
@@ -1025,6 +1099,25 @@ export function PrintPanel(props: PrintPanelProps) {
   // opens the list OVER the rail. They used to be boxes stacked above the button,
   // so the button moved every time the printer changed its mind.
   const gates: { key: string; blocking: boolean; node: ReactNode }[] = []
+  // The bed is being checked, or a job of this studio is still settling: the
+  // printer takes no new print for the moment. It comes and goes on a timer, so
+  // it is a line in the layer, never a box above the button.
+  if (bedHeld) {
+    gates.push({
+      key: 'bed-check-held',
+      blocking: true,
+      node: (
+        <NoticeItem
+          key="bed-check-held"
+          tone="warn"
+          icon="hourglass"
+          dataElement="print-bed-check-gate"
+        >
+          {bedHeldCopy}
+        </NoticeItem>
+      ),
+    })
+  }
   if (mapping.notice === 'not-answering') {
     gates.push({
       key: 'plan-not-answering',
@@ -1180,6 +1273,144 @@ export function PrintPanel(props: PrintPanelProps) {
   // The dock belongs to a paired studio. With nothing paired there is nothing to
   // submit to, and the file download in the rail is the one primary action.
   const dockOffered = visible && paired && unavailable !== 'not-configured'
+
+  // The setup (options, decision, settings, jobs) shows only when the service
+  // answered with a printable roster; otherwise one of the states above stands
+  // in for it.
+  const settingUp = unavailable === null && !isLoading && catalog.source === 'thh-ams'
+
+  const jobsList =
+    jobRows.length > 0 ? (
+      <div
+        data-element="print-jobs-list"
+        style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
+      >
+        <div style={{ ...STUDIO.type.eyebrow, marginBottom: 2 }}>Jobs</div>
+        {shownJobs(jobRows, cancelsInHand).map((job) => {
+          const failure = job.error ? describeJobError(job.error) : null
+          const supportCollision = job.error?.context?.supportsEnabled === true
+          const headline = jobHeadlineWord(job)
+          return (
+            <div
+              key={job.id}
+              data-element="print-job-row"
+              style={{
+                ...CARD,
+                padding: '8px 10px',
+                borderRadius: STUDIO.radius.button,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 3,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <span
+                  style={{
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {job.name}
+                  {twoStageRecord?.stageAJobId === job.id && (
+                    <span data-element="job-stage-tag" style={stageTagStyle}>
+                      Stage A
+                    </span>
+                  )}
+                  {job.chain && (
+                    <span data-element="job-stage-tag" style={stageTagStyle}>
+                      Stage B · chained
+                    </span>
+                  )}
+                </span>
+                {headline !== null && (
+                  <span style={{ color: STUDIO.color.muted, whiteSpace: 'nowrap' }}>
+                    {headline}
+                    {job.progress !== null && ` · ${Math.round(job.progress)}%`}
+                  </span>
+                )}
+              </div>
+              {job.error && failure && (
+                <div
+                  data-element="print-job-error"
+                  role="alert"
+                  style={{
+                    color: STUDIO.color.warnInline,
+                    whiteSpace: 'normal',
+                    overflowWrap: 'anywhere',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 5,
+                  }}
+                >
+                  <div>
+                    <span aria-hidden="true">✕ </span>
+                    <strong>{failure.summary}</strong>
+                  </div>
+                  <div>{failure.action}</div>
+                  {supportCollision && (
+                    <div>
+                      Printed feet add supports beneath the abacus. Those supports occupy plate
+                      space too, so replacing TPU with another filament does not remove the
+                      collision.
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {failure.recommended === 'relayout_plate' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          submit.mutate(submit.variables ?? (twoStageOn ? 'stage-a' : 'single'))
+                        }
+                        disabled={submit.isPending}
+                        style={{
+                          ...button('fix', { disabled: submit.isPending }),
+                          cursor: submit.isPending ? 'wait' : 'pointer',
+                        }}
+                      >
+                        {submit.isPending ? 'Rebuilding…' : 'Rebuild plate & resubmit'}
+                      </button>
+                    )}
+                    {job.authoring && (
+                      <a
+                        href={job.authoring.editUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ color: STUDIO.color.accentText, padding: '4px 0' }}
+                      >
+                        Edit in {job.authoring.editTool ?? 'Abacus Studio'} ↗
+                      </a>
+                    )}
+                  </div>
+                  <details>
+                    <summary style={{ cursor: 'pointer' }}>Technical details</summary>
+                    <div style={{ marginTop: 3 }}>{failure.technical ?? job.error.code}</div>
+                  </details>
+                </div>
+              )}
+              {/* What the service couldn't CHECK before running it (#29).
+              Reads after the failure and before the resolver: facts
+              first, then the thing you can press. Renders on every
+              phase — a notice-only job never parks, so ParkedJobCard
+              below would never mount to carry it. */}
+              <JobNotices notices={job.notices} />
+              {/* What the job is doing now, stage by stage, and its Cancel / Stop.
+              When auto-start couldn't just go (or it paused mid-print), the paused
+              card inside resolves it here — bed photo, the service's reasons,
+              start-anyway or cancel — instead of leaving it a dead-end. */}
+              <JobLive
+                job={job}
+                unanswered={unanswered.has(job.id)}
+                quiet={quiet.has(job.id)}
+                onStart={(acknowledge) => startJob.mutate({ jobId: job.id, acknowledge })}
+                startPending={startJob.isPending && startJob.variables?.jobId === job.id}
+                startFailure={startFailureFor(job.id)}
+              />
+            </div>
+          )
+        })}
+      </div>
+    ) : null
 
   return (
     <div
@@ -1594,141 +1825,17 @@ export function PrintPanel(props: PrintPanelProps) {
               )}
             </div>
           )}
-
-          {/* recent jobs — identifiers from the ring, truth from the proxy read */}
-          {jobRows.length > 0 && (
-            <div
-              data-element="print-jobs-list"
-              style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
-            >
-              <div style={{ ...STUDIO.type.eyebrow, marginBottom: 2 }}>Jobs</div>
-              {jobRows.slice(0, 5).map((job) => {
-                const failure = job.error ? describeJobError(job.error) : null
-                const supportCollision = job.error?.context?.supportsEnabled === true
-                return (
-                  <div
-                    key={job.id}
-                    data-element="print-job-row"
-                    style={{
-                      ...CARD,
-                      padding: '8px 10px',
-                      borderRadius: STUDIO.radius.button,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 3,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <span
-                        style={{
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {job.name}
-                        {twoStageRecord?.stageAJobId === job.id && (
-                          <span data-element="job-stage-tag" style={stageTagStyle}>
-                            Stage A
-                          </span>
-                        )}
-                        {job.chain && (
-                          <span data-element="job-stage-tag" style={stageTagStyle}>
-                            Stage B · chained
-                          </span>
-                        )}
-                      </span>
-                      <span style={{ color: STUDIO.color.muted, whiteSpace: 'nowrap' }}>
-                        {job.phase}
-                        {job.progress !== null && ` · ${Math.round(job.progress)}%`}
-                      </span>
-                    </div>
-                    {job.error && failure && (
-                      <div
-                        data-element="print-job-error"
-                        role="alert"
-                        style={{
-                          color: STUDIO.color.warnInline,
-                          whiteSpace: 'normal',
-                          overflowWrap: 'anywhere',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 5,
-                        }}
-                      >
-                        <div>
-                          <span aria-hidden="true">✕ </span>
-                          <strong>{failure.summary}</strong>
-                        </div>
-                        <div>{failure.action}</div>
-                        {supportCollision && (
-                          <div>
-                            Printed feet add supports beneath the abacus. Those supports occupy
-                            plate space too, so replacing TPU with another filament does not remove
-                            the collision.
-                          </div>
-                        )}
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                          {failure.recommended === 'relayout_plate' && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                submit.mutate(
-                                  submit.variables ?? (twoStageOn ? 'stage-a' : 'single')
-                                )
-                              }
-                              disabled={submit.isPending}
-                              style={{
-                                ...button('fix', { disabled: submit.isPending }),
-                                cursor: submit.isPending ? 'wait' : 'pointer',
-                              }}
-                            >
-                              {submit.isPending ? 'Rebuilding…' : 'Rebuild plate & resubmit'}
-                            </button>
-                          )}
-                          {job.authoring && (
-                            <a
-                              href={job.authoring.editUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              style={{ color: STUDIO.color.accentText, padding: '4px 0' }}
-                            >
-                              Edit in {job.authoring.editTool ?? 'Abacus Studio'} ↗
-                            </a>
-                          )}
-                        </div>
-                        <details>
-                          <summary style={{ cursor: 'pointer' }}>Technical details</summary>
-                          <div style={{ marginTop: 3 }}>{failure.technical ?? job.error.code}</div>
-                        </details>
-                      </div>
-                    )}
-                    {/* What the service couldn't CHECK before running it (#29).
-                      Reads after the failure and before the resolver: facts
-                      first, then the thing you can press. Renders on every
-                      phase — a notice-only job never parks, so ParkedJobCard
-                      below would never mount to carry it. */}
-                    <JobNotices notices={job.notices} />
-                    {/* Auto-start couldn't just go (or paused mid-print): resolve
-                      it here — bed photo, the service's reasons, start-anyway or
-                      cancel — instead of leaving it a dead-end. */}
-                    {(isParked(job.phase) || job.attention.length > 0) && (
-                      <ParkedJobCard
-                        job={job}
-                        onStart={(acknowledge) => startJob.mutate({ jobId: job.id, acknowledge })}
-                        onCancel={(stopPrint) => cancelJob.mutate({ jobId: job.id, stopPrint })}
-                        startPending={startJob.isPending && startJob.variables?.jobId === job.id}
-                        cancelPending={cancelJob.isPending && cancelJob.variables?.jobId === job.id}
-                        startFailure={startFailureFor(job.id)}
-                        cancelFailure={cancelFailureFor(job.id)}
-                      />
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          )}
         </>
+      )}
+
+      {/* The jobs, at one place whatever the setup above shows, so a row is
+          never remounted by the setup appearing or going (its cancel lives
+          above it anyway). A job still in progress stays in view when the
+          setup cannot show (the service not answering, the roster still
+          loading): its row keeps the last stages it heard and says how long
+          ago that was. */}
+      {(settingUp || hasLiveJob) && (
+        <JobCancelStoreProvider store={cancelStore}>{jobsList}</JobCancelStoreProvider>
       )}
       {dockOffered && (
         <RailDock>
@@ -1757,15 +1864,17 @@ export function PrintPanel(props: PrintPanelProps) {
               onClick: () => submit.mutate(twoStageOn ? 'stage-a' : 'single'),
               title: !printable
                 ? (readiness.title ?? readiness.text)
-                : exportBlocked
-                  ? 'Fix the printability errors first'
-                  : feetGate.blocked
-                    ? 'Enable supports first — printed feet need them'
-                    : twoStageOn && seamMisses
-                      ? 'The feet seam has to land on a layer boundary'
-                      : twoStageOn
-                        ? 'Slice once; print the feet from the external spool first'
-                        : 'Slice and print on the paired printer',
+                : bedHeld
+                  ? bedHeldCopy
+                  : exportBlocked
+                    ? 'Fix the printability errors first'
+                    : feetGate.blocked
+                      ? 'Enable supports first — printed feet need them'
+                      : twoStageOn && seamMisses
+                        ? 'The feet seam has to land on a layer boundary'
+                        : twoStageOn
+                          ? 'Slice once; print the feet from the external spool first'
+                          : 'Slice and print on the paired printer',
             }}
           />
         </RailDock>
