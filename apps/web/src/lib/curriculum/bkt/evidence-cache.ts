@@ -12,32 +12,41 @@ import { getRedisClient, isRedisAvailable } from '@/lib/redis'
  *
  * Only SQL run by hand can change a row and leave its version alone. Such a
  * repair should add 1 to `row_version`; if it doesn't, the copy lasts until
- * it expires.
+ * it expires. Restoring the database from a backup winds versions back, so
+ * delete `bkt-evidence:*` after one.
  */
 const ENTRY_LIFETIME_SECONDS = 7 * 24 * 60 * 60
 
 /** Past this, reading the rows is the better bet: Redis answers in a few ms. */
 const READ_DEADLINE_MS = 500
 
-/** The entries found, by key. Empty without Redis, or when it fails or stalls. */
+/**
+ * Entries asked for at once. A session's is tens of KB, so one reply for a
+ * whole class could run past the deadline and lose every entry in it; in
+ * batches, the ones that came in time still count.
+ */
+const READ_BATCH_SIZE = 100
+
+/** The entries found in time, by key. None without Redis, or when it fails or stalls. */
 export async function readEvidenceCache(keys: readonly string[]): Promise<Map<string, string>> {
   const found = new Map<string, string>()
   const redis = getRedisClient()
   if (keys.length === 0 || !redis || !isRedisAvailable()) return found
 
   let deadline: ReturnType<typeof setTimeout> | undefined
+  const timedOut = new Promise<never>((_, reject) => {
+    deadline = setTimeout(() => reject(new Error('Redis read timed out')), READ_DEADLINE_MS)
+  })
   try {
-    const values = await Promise.race([
-      redis.mget([...keys]),
-      new Promise<never>((_, reject) => {
-        deadline = setTimeout(() => reject(new Error('Redis read timed out')), READ_DEADLINE_MS)
-      }),
-    ])
-    values.forEach((value, index) => {
-      if (value !== null) found.set(keys[index], value)
-    })
+    for (let offset = 0; offset < keys.length; offset += READ_BATCH_SIZE) {
+      const batch = keys.slice(offset, offset + READ_BATCH_SIZE)
+      const values = await Promise.race([redis.mget(batch), timedOut])
+      values.forEach((value, index) => {
+        if (value !== null) found.set(batch[index], value)
+      })
+    }
   } catch (error) {
-    console.error('[bkt-evidence] cache read failed; reading the sessions instead', error)
+    console.error('[bkt-evidence] cache read failed; reading the other sessions instead', error)
   } finally {
     clearTimeout(deadline)
   }

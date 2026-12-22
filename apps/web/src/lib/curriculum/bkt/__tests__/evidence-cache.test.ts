@@ -18,6 +18,7 @@ import {
   setCurrentEphemeralDb,
 } from '@/test/journey-simulator/EphemeralDatabase'
 import { setPlanFields } from '../../row-cas'
+import { readEvidenceCache } from '../evidence-cache'
 import { batchGetRecentBktEvidence } from '../evidence-query'
 
 const fake = vi.hoisted(() => ({
@@ -145,5 +146,18 @@ describe('batchGetRecentBktEvidence through the cache', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     breakRedis()
     expect(await skills()).toEqual(['a', 'b'])
+  })
+
+  it('keeps what came in time when a large read runs past its deadline', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const keys = Array.from({ length: 250 }, (_, index) => `key-${index}`)
+    let asked = 0
+    fake.mget = (batch) => {
+      asked += 1
+      return asked === 3 ? new Promise(() => {}) : Promise.resolve(batch.map((key) => `of ${key}`))
+    }
+    const found = await readEvidenceCache(keys)
+    expect(found.size).toBe(200)
+    expect(found.get('key-150')).toBe('of key-150')
   })
 })
