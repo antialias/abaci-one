@@ -812,6 +812,34 @@ class JSONProgressCallback:
         }, self.use_json)
 
 
+def picture_batches(X, heaven, earth, batch_size, shuffle_seed=None):
+    """Batches of (0-1 pictures, {"heaven", "earth"}) from arrays that stay where they are.
+
+    Only positions are shuffled; a batch's pictures are taken from X when it is drawn. X can be
+    0-1 floats or 0-255 bytes: bytes are a quarter of the size, and a large training set in
+    floats, copied into the dataset and again into its shuffle, does not fit in memory. The
+    batches are the same either way, in the same order.
+    """
+    import tensorflow as tf
+
+    def take(at):
+        x = X[at]
+        x = x.astype(np.float32) / 255.0 if x.dtype == np.uint8 else x.astype(np.float32)
+        return x, heaven[at], earth[at]
+
+    def tensors(at):
+        x, h, e = tf.numpy_function(take, [at], (tf.float32, heaven.dtype, earth.dtype))
+        x.set_shape((None, *X.shape[1:]))
+        h.set_shape((None,))
+        e.set_shape((None,))
+        return x, {"heaven": h, "earth": e}
+
+    at = tf.data.Dataset.range(len(X))
+    if shuffle_seed is not None:
+        at = at.shuffle(len(X), seed=shuffle_seed)
+    return at.batch(batch_size).map(tensors, num_parallel_calls=tf.data.AUTOTUNE)
+
+
 def train_model(
     X_train,
     y_train,
@@ -828,6 +856,7 @@ def train_model(
 ):
     """Train the two-head model for bead position detection.
 
+    Pictures (N, H, W, 1): 0-1 floats or 0-255 bytes (see picture_batches).
     quiet=True prints nothing (used by evaluate.py's cross-validation).
     """
     import tensorflow as tf
@@ -869,43 +898,19 @@ def train_model(
             "earth_distribution": {int(k): int(v) for k, v in zip(*np.unique(y_train_earth, return_counts=True))}
         }, use_json)
 
-    # Create datasets with multi-output labels
-    def make_label_dict(heaven, earth):
-        return {"heaven": heaven, "earth": earth}
-
+    train_ds = picture_batches(
+        X_train, y_train_heaven, y_train_earth, batch_size, shuffle_seed=seed
+    )
     if use_augmentation:
         augmentation = create_augmentation_layer(augmentation_params)
-
-        # Create augmented training dataset (no sample weights). Augment whole
-        # batches: each picture still gets its own random transform.
-        train_ds = tf.data.Dataset.from_tensor_slices((
-            X_train,
-            {"heaven": y_train_heaven, "earth": y_train_earth}
-        ))
-        train_ds = train_ds.shuffle(len(X_train), seed=seed).batch(batch_size)
+        # Augment whole batches: each picture still gets its own random transform.
         train_ds = train_ds.map(
             lambda x, y: (augmentation(x, training=True), y),
             num_parallel_calls=tf.data.AUTOTUNE,
         )
-        train_ds = train_ds.prefetch(tf.data.AUTOTUNE)
-
-        val_ds = tf.data.Dataset.from_tensor_slices((
-            X_val,
-            {"heaven": y_val_heaven, "earth": y_val_earth}
-        ))
-        val_ds = val_ds.batch(batch_size).prefetch(tf.data.AUTOTUNE)
-    else:
-        train_ds = tf.data.Dataset.from_tensor_slices((
-            X_train,
-            {"heaven": y_train_heaven, "earth": y_train_earth}
-        ))
-        train_ds = train_ds.shuffle(len(X_train), seed=seed).batch(batch_size).prefetch(tf.data.AUTOTUNE)
-
-        val_ds = tf.data.Dataset.from_tensor_slices((
-            X_val,
-            {"heaven": y_val_heaven, "earth": y_val_earth}
-        ))
-        val_ds = val_ds.batch(batch_size).prefetch(tf.data.AUTOTUNE)
+    train_ds = train_ds.prefetch(tf.data.AUTOTUNE)
+    val_ds = picture_batches(X_val, y_val_heaven, y_val_earth, batch_size)
+    val_ds = val_ds.prefetch(tf.data.AUTOTUNE)
 
     # JSON progress callback
     json_callback = JSONProgressCallback(epochs, use_json)
