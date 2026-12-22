@@ -48,7 +48,7 @@ import {
 import type { LoadedFrameFinder } from './frameFinderNets'
 import type { FrameColumnsBy } from './frameColumns'
 import { cutQuad, cutSlotCanvas, type RgbaPicture } from './phoneCut'
-import { virtualQuad } from './sorobanCut'
+import { studioCutQuad, virtualQuad } from './sorobanCut'
 
 /** At most one frame goes out this often (10 a second) */
 export const FRAME_EVERY_MS = 100
@@ -252,7 +252,9 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
     }
     const held = countHold.count
     if (held === null) return undefined
-    if (held.kind === 'studio') return { columns: held.count, corners: quad }
+    if (held.kind === 'studio') {
+      return { columns: held.count, corners: studioCutQuad(quad, held.row, held.count) }
+    }
     const depth = counter?.depth
     if (!depth || !held.row) return undefined
     return { columns: held.count, corners: virtualQuad(quad, held.row, held.count, depth) }

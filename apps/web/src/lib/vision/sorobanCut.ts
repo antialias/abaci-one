@@ -1,5 +1,8 @@
 /**
- * How the phone cuts a soroban (Gitea #70): with the Studio abacus's own slot cut (slotCut.ts),
+ * How the phone cuts an abacus on the rods the counter found: a soroban (Gitea #70), and a Studio
+ * abacus whose frame is not the standard one (`studioCutQuad`, Gitea #72).
+ *
+ * A soroban is cut with the Studio abacus's own slot cut (slotCut.ts),
  * on a "virtual quad". A port of cut_soroban1.py's `virtual_quad`
  * (~/abaci-vision-data/derived/studio2/slots/).
  *
@@ -18,7 +21,7 @@ import type { QuadCorners } from '@/types/vision'
 import { createActiveModelSource } from './activeModel'
 import type { RodRow } from './columnCounter'
 import { apply3, perspective, type Quad, type Vec2 } from './frameFinder'
-import { quadOf, quadWidthMm } from './slotCut'
+import { quadOf, quadWidthMm, slotCentreMm } from './slotCut'
 
 /** The virtual quad's depth, top to bottom, as shares of the found quad's depth */
 export interface SorobanDepth {
@@ -71,6 +74,32 @@ export function virtualQuad(
     bottomRight: at(u1, depth.v1),
     bottomLeft: at(u0, depth.v1),
   }
+}
+
+/**
+ * How far a rod of a Studio abacus may sit from the standard layout before the cut follows the
+ * rods, mm. The reader is taught on cuts shaken about this much; below it the standard layout is
+ * the steadier cut (Gitea #72: on standard frames always following the rods read a few less).
+ */
+export const STUDIO_OFF_LAYOUT_MM = 2
+
+/** The whole depth of the quad */
+const FULL_DEPTH: SorobanDepth = { v0: 0, v1: 1 }
+
+/**
+ * The corners a counted Studio abacus is cut on: the quad itself when its rods sit where the
+ * standard frame has them, else the virtual quad through the rods. A frame with slimmer or wider
+ * margins or gaps than the standard one has its rods elsewhere; the standard layout would cut its
+ * outer columns off centre. A port of cut_soroban1.py's `studio_quad`.
+ */
+export function studioCutQuad(corners: QuadCorners, row: RodRow | null, n: number): QuadCorners {
+  if (!row) return corners
+  const width = quadWidthMm(n)
+  // The gap between two evenly spaced rows is widest at one of their ends
+  const off = Math.max(
+    ...[0, n - 1].map((k) => Math.abs((row.a + row.b * k) * width - slotCentreMm(k)))
+  )
+  return off > STUDIO_OFF_LAYOUT_MM ? virtualQuad(corners, row, n, FULL_DEPTH) : corners
 }
 
 const reader = createActiveModelSource('column-classifier')

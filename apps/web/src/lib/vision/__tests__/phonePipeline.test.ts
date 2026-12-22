@@ -22,7 +22,7 @@ import {
   type PipelineLogEntry,
   type SendWanted,
 } from '../phonePipeline'
-import { slotCanvasSize } from '../slotCut'
+import { quadWidthMm, slotCanvasSize } from '../slotCut'
 import { virtualQuad } from '../sorobanCut'
 
 // These tests draw real cuts, look after look. Here each takes well under a second; CI's
@@ -275,6 +275,23 @@ describe('the phone pipeline', () => {
     const corners = virtualQuad(A, row, 7, depth)
     expect(r?.cut).toEqual({ corners, columns: 7, counted: true })
     expect(r?.frame).toMatchObject({ columns: 7, columnsBy: 'counted' })
+  })
+
+  it('cuts a Studio abacus on its rods when they are off the standard layout', async () => {
+    // Five rods 15 % further apart than the standard frame's, about the middle
+    const step = (13 * 1.15) / quadWidthMm(5)
+    const row = { a: 0.5 - 2 * step, b: step }
+    const p = harness({ counter: STUDIO })
+    p.counts(reading(5, { row }))
+    let r: LookResult | null = null
+    for (let i = 0; i < 8; i++) r = await p.look(A, COUNT_GAP_MS)
+    expect(r?.cut).toEqual({
+      corners: virtualQuad(A, row, 5, { v0: 0, v1: 1 }),
+      columns: 5,
+      counted: true,
+    })
+    // The frame it holds stays the one the finder found
+    expect(r?.held).toEqual(A)
   })
 
   it('keeps to one frame every FRAME_EVERY_MS', async () => {

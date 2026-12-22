@@ -2,8 +2,8 @@
  * Keeps the phone's column count steady over frames (Gitea #68).
  *
  * The counter runs off the detection loop, one run at a time, on a frame and the quad found in it.
- * A count is a kind and a number of columns (a Studio abacus's 7 is not a soroban's 7); with a
- * soroban come its rods, as shares of the quad's width, taken from the latest run that agreed.
+ * A count is a kind and a number of columns (a Studio abacus's 7 is not a soroban's 7); with it
+ * come its rods, as shares of the quad's width, taken from the latest run that agreed.
  * A count is taken, or changed, only when two runs in a row agree on it. "Not sure" leaves the
  * count as it is while the abacus stays where it was counted (a hand over it makes the counter
  * unsure without changing the abacus); once the quad has moved away from there, two "not sure"
