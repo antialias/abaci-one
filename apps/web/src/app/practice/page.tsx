@@ -1,5 +1,5 @@
 import { getPracticePickerV1Data } from '@/lib/practice-picker/server'
-import { getUserId } from '@/lib/viewer'
+import { getUserId, getViewer } from '@/lib/viewer'
 import { PracticeClient } from './PracticeClient'
 
 /**
@@ -17,5 +17,15 @@ export default async function PracticePage() {
   // Get database user ID for parent socket notifications and session observation
   const userId = await getUserId()
 
-  return <PracticeClient initialPickerData={pickerData} viewerId={userId} userId={userId} />
+  // Guests have a user ID too, so only the viewer's kind says who is signed in
+  const viewer = await getViewer()
+
+  return (
+    <PracticeClient
+      initialPickerData={pickerData}
+      viewerId={userId}
+      userId={userId}
+      isSignedIn={viewer.kind === 'user'}
+    />
+  )
 }

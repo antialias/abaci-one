@@ -2,6 +2,7 @@
 
 import { useMutation } from '@tanstack/react-query'
 import dynamic from 'next/dynamic'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Fragment, useCallback, useMemo, useState } from 'react'
 // Direct imports to avoid barrel pulling in EmojiPicker (694KB emojibase-data)
@@ -71,6 +72,8 @@ interface PracticeClientProps {
   viewerId: string
   /** Database user ID for parent socket notifications */
   userId: string
+  /** False for guests: with no students to show, they are offered "Sign in" */
+  isSignedIn: boolean
 }
 
 /**
@@ -80,7 +83,12 @@ interface PracticeClientProps {
  * Manages filter state (search, skills, archived, edit mode) and passes
  * grouped/filtered students to StudentSelector.
  */
-export function PracticeClient({ initialPickerData, viewerId, userId }: PracticeClientProps) {
+export function PracticeClient({
+  initialPickerData,
+  viewerId,
+  userId,
+  isSignedIn,
+}: PracticeClientProps) {
   const router = useRouter()
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
@@ -504,6 +512,7 @@ export function PracticeClient({ initialPickerData, viewerId, userId }: Practice
               skillFilters={skillFilters}
               showArchived={showArchived}
               onAddStudent={handleAddStudent}
+              isSignedIn={isSignedIn}
               isDark={isDark}
             />
           ) : (
@@ -1162,6 +1171,7 @@ interface ViewEmptyStateProps {
   skillFilters: string[]
   showArchived: boolean
   onAddStudent: () => void
+  isSignedIn: boolean
   isDark: boolean
 }
 
@@ -1173,6 +1183,7 @@ function ViewEmptyState({
   skillFilters,
   showArchived,
   onAddStudent,
+  isSignedIn,
   isDark,
 }: ViewEmptyStateProps) {
   // Filter-based empty state takes priority
@@ -1400,6 +1411,39 @@ function ViewEmptyState({
           >
             Add a student
           </button>
+          {!isSignedIn && (
+            <div
+              data-element="returning-visitor"
+              className={css({
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '10px',
+                marginTop: '12px',
+              })}
+            >
+              <span className={css({ color: isDark ? 'gray.400' : 'gray.600' })}>
+                Already have students here?
+              </span>
+              <Link
+                href="/auth/signin"
+                data-action="sign-in"
+                className={css({
+                  padding: '12px 32px',
+                  border: '2px solid',
+                  borderColor: isDark ? 'blue.400' : 'blue.600',
+                  borderRadius: '12px',
+                  color: isDark ? 'blue.300' : 'blue.700',
+                  fontSize: '1rem',
+                  fontWeight: '600',
+                  textDecoration: 'none',
+                  _hover: { bg: isDark ? 'blue.900/30' : 'blue.50' },
+                })}
+              >
+                Sign in
+              </Link>
+            </div>
+          )}
         </div>
       )
   }
