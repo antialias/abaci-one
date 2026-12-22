@@ -44,6 +44,50 @@ describe('studioCutQuad', () => {
     }
   })
 
+  /** QUAD with its left edge out (+) or in (-) by a share of its width */
+  const leftBy = (f: number): QuadCorners => {
+    const H = perspective(UNIT, quadOf(QUAD))
+    const [tx, ty] = apply3(H, [-f, 0])
+    const [bx, by] = apply3(H, [-f, 1])
+    return { ...QUAD, topLeft: { x: tx, y: ty }, bottomLeft: { x: bx, y: by } }
+  }
+  /** Rods at shares `at(k)` of QUAD's width, as the row a counter reads on another quad */
+  const rowOn = (quad: QuadCorners, at: (k: number) => number, n: number) => {
+    const H = perspective(UNIT, quadOf(QUAD))
+    const back = perspective(quadOf(quad), UNIT)
+    const u = (k: number) => apply3(back, apply3(H, [at(k), 0.5]))[0]
+    return { a: u(0), b: (u(n - 1) - u(0)) / (n - 1) }
+  }
+
+  it('keeps a standard frame on the corners once a poor quad it was counted on is corrected', () => {
+    const n = 21
+    const poor = leftBy(0.019)
+    const { a, b } = standard(n)
+    const row = rowOn(poor, (k) => a + b * k, n)
+    // Still on the poor quad, the rods are followed
+    expect(studioCutQuad(poor, row, n, poor)).not.toBe(poor)
+    expect(studioCutQuad(QUAD, row, n, poor)).toBe(QUAD)
+  })
+
+  it('keeps a standard frame on the corners when the abacus moved after the count', () => {
+    const moved: QuadCorners = {
+      topLeft: { x: 120, y: 93 },
+      topRight: { x: 515, y: 123 },
+      bottomRight: { x: 550, y: 423 },
+      bottomLeft: { x: 90, y: 383 },
+    }
+    expect(studioCutQuad(moved, standard(21), 21, QUAD)).toBe(moved)
+  })
+
+  it('follows the rods of another frame after a small move or correction', () => {
+    const n = 5
+    const step = (13 * 1.15) / quadWidthMm(n)
+    const row = { a: 0.5 - 2 * step, b: step }
+    for (const f of [0.01, -0.01]) {
+      expect(studioCutQuad(leftBy(f), row, n, QUAD)).not.toEqual(leftBy(f))
+    }
+  })
+
   it('puts every slot on its rod, over the whole depth', () => {
     const n = 5
     const b = (13 * 1.15) / quadWidthMm(n)

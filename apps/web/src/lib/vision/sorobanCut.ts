@@ -86,20 +86,38 @@ export const STUDIO_OFF_LAYOUT_MM = 2
 /** The whole depth of the quad */
 const FULL_DEPTH: SorobanDepth = { v0: 0, v1: 1 }
 
+/** The furthest an end rod sits from the standard layout, mm (`at`: rod k -> share of the quad's width) */
+const offLayoutMm = (at: (k: number) => number, n: number): number =>
+  Math.max(...[0, n - 1].map((k) => Math.abs(at(k) * quadWidthMm(n) - slotCentreMm(k))))
+
 /**
  * The corners a counted Studio abacus is cut on: the quad itself when its rods sit where the
  * standard frame has them, else the virtual quad through the rods. A frame with slimmer or wider
  * margins or gaps than the standard one has its rods elsewhere; the standard layout would cut its
  * outer columns off centre. A port of cut_soroban1.py's `studio_quad`.
+ *
+ * The rods are shares of the quad they were counted on (`countedAt`), up to a recount older than
+ * `corners`. Since then the abacus may have moved, and its rods with it, or the finder may have
+ * corrected itself, and the rods are where they were in the picture. The standard layout is left
+ * only when the rods are off it either way, so a standard frame counted on a poor quad is cut
+ * right again as soon as the quad is.
  */
-export function studioCutQuad(corners: QuadCorners, row: RodRow | null, n: number): QuadCorners {
+export function studioCutQuad(
+  corners: QuadCorners,
+  row: RodRow | null,
+  n: number,
+  countedAt: QuadCorners | null = null
+): QuadCorners {
   if (!row) return corners
-  const width = quadWidthMm(n)
-  // The gap between two evenly spaced rows is widest at one of their ends
-  const off = Math.max(
-    ...[0, n - 1].map((k) => Math.abs((row.a + row.b * k) * width - slotCentreMm(k)))
-  )
-  return off > STUDIO_OFF_LAYOUT_MM ? virtualQuad(corners, row, n, FULL_DEPTH) : corners
+  const moved = (k: number) => row.a + row.b * k
+  if (offLayoutMm(moved, n) <= STUDIO_OFF_LAYOUT_MM) return corners
+  if (countedAt && countedAt !== corners) {
+    const toPicture = perspective(UNIT, quadOf(countedAt))
+    const toShares = perspective(quadOf(corners), UNIT)
+    const stayed = (k: number) => apply3(toShares, apply3(toPicture, [moved(k), 0.5]))[0]
+    if (offLayoutMm(stayed, n) <= STUDIO_OFF_LAYOUT_MM) return corners
+  }
+  return virtualQuad(corners, row, n, FULL_DEPTH)
 }
 
 const reader = createActiveModelSource('column-classifier')
