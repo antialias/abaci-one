@@ -151,8 +151,9 @@ export function SessionObserverModal({
             position: 'fixed',
             inset: 0,
             backgroundColor: 'rgba(0, 0, 0, 0.6)',
-            zIndex: Z_INDEX.NESTED_MODAL_BACKDROP,
           })}
+          // Inline: Panda can't read an imported constant inside css()
+          style={{ zIndex: Z_INDEX.SESSION_OBSERVER }}
         />
 
         <Dialog.Content
@@ -169,12 +170,12 @@ export function SessionObserverModal({
             backgroundColor: isDark ? 'gray.900' : 'white',
             borderRadius: { base: 0, md: '16px' },
             boxShadow: '0 20px 60px rgba(0, 0, 0, 0.3)',
-            zIndex: Z_INDEX.NESTED_MODAL,
             overflow: 'hidden',
             display: 'flex',
             flexDirection: 'column',
             outline: 'none',
           })}
+          style={{ zIndex: Z_INDEX.SESSION_OBSERVER }}
         >
           <SessionObserverView
             session={session}

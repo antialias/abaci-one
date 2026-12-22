@@ -17,6 +17,7 @@ export const Z_INDEX = {
   SUB_NAV: 90,
   SESSION_MODE_BANNER: 85, // Below sub-nav, but above content
   SESSION_MODE_BANNER_ANIMATING: 150, // Above all nav during FLIP animation
+  SESSION_OBSERVER: 100, // Comes after the nav in the page, so covers it; under the abacus and its own menus
 
   // Overlays and dropdowns (1000-9999)
   DROPDOWN: 1000,

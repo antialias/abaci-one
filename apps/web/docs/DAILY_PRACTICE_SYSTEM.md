@@ -1020,7 +1020,7 @@ interface StudentAbacusUsage {
 7. ✅ Create API routes for curriculum progress CRUD - `src/app/api/curriculum/[playerId]/`
 8. ✅ Create `src/lib/curriculum/progress-manager.ts`
 9. ✅ Create `src/hooks/usePlayerCurriculum.ts`
-10. ✅ Create `/practice` page - `src/app/practice/page.tsx`
+10. ✅ Create `/practice` page - `src/app/practice/(roster)/page.tsx`
 
 **Files Created**:
 
@@ -1038,7 +1038,7 @@ interface StudentAbacusUsage {
 - ✅ `src/app/api/curriculum/[playerId]/skills/batch/route.ts` - POST batch record
 - ✅ `src/app/api/curriculum/[playerId]/sessions/route.ts` - POST start session
 - ✅ `src/app/api/curriculum/[playerId]/sessions/[sessionId]/complete/route.ts` - POST complete
-- ✅ `src/app/practice/page.tsx` - Practice entry point page
+- ✅ `src/app/practice/(roster)/page.tsx` - Practice entry point page
 
 ### Phase 1: Problem Generator Extension ✅ COMPLETE
 
@@ -1090,7 +1090,7 @@ interface StudentAbacusUsage {
 
 **Tasks**:
 
-1. ✅ Create `/app/practice/page.tsx` - Basic structure done
+1. ✅ Create `/app/practice/(roster)/page.tsx` - Basic structure done
 2. ✅ Track current position in curriculum - Database schema done
 3. ⏳ Create session plan generator (`src/lib/curriculum/session-planner.ts`)
 4. ⏳ Create `session_plans` database table
