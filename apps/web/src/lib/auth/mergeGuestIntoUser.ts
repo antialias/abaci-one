@@ -40,7 +40,6 @@ export async function mergeGuestIntoUser(
 
   // Tables with user_id FK (multi-row, no unique constraint on user_id)
   await reparent('players', 'user_id')
-  await reparent('arcade_sessions', 'user_id')
   await reparent('custom_skills', 'user_id')
   await reparent('mcp_api_keys', 'user_id')
   await reparent('teacher_flowcharts', 'user_id')
@@ -48,6 +47,7 @@ export async function mergeGuestIntoUser(
   await reparent('workshop_sessions', 'user_id')
 
   // Arcade tables
+  await reparentOrDrop('arcade_sessions', 'user_id')
   await reparent('arcade_rooms', 'created_by')
   await reparentOrDrop('room_members', 'user_id')
   await reparent('room_bans', 'user_id')
@@ -81,7 +81,10 @@ export async function mergeGuestIntoUser(
   await reparentOrDrop('subscriptions', 'user_id')
 
   // Tables with differently named FK columns
-  await reparent('classrooms', 'teacher_id')
+  // A link both have to the same child: the account's own is enough
+  await db.run(
+    sql`DELETE FROM parent_child WHERE parent_user_id = ${sourceUserId} AND child_player_id IN (SELECT child_player_id FROM parent_child WHERE parent_user_id = ${targetUserId})`
+  )
   await reparent('parent_child', 'parent_user_id')
   await reparent('entry_prompts', 'teacher_id')
   await reparent('entry_prompts', 'responded_by')
@@ -112,6 +115,10 @@ export async function mergeGuestIntoUser(
   // stay scoped to the OLD id — that only means a future identical submit
   // mints a fresh row instead of deduping, which is fine.
   await reparent('abacus_designs', 'created_by')
+
+  // One classroom per teacher. If both have one this throws, and the guest keeps
+  // theirs: last, so everything else has moved, and nothing deletes a classroom.
+  await reparent('classrooms', 'teacher_id')
 
   // Delete the source user (CASCADE will clean up auth_accounts and any remaining FKs)
   await db.delete(schema.users).where(eq(schema.users.id, sourceUserId))

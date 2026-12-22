@@ -106,8 +106,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth((req) => ({
             const guestUser = await db.query.users.findFirst({
               where: eq(schema.users.guestId, guestId),
             })
-            // An email makes it someone's account, never a guest's leavings
-            if (guestUser && !guestUser.email && guestUser.id !== userId) {
+            // Never a row that is an account itself: the merge deletes it
+            const isGuest = guestUser && !guestUser.email && !guestUser.upgradedAt
+            if (isGuest && guestUser.id !== userId) {
               await mergeGuestIntoUser(guestUser.id, userId)
             }
           } catch (err) {

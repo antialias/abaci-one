@@ -252,6 +252,89 @@ describe('mergeGuestIntoUser', () => {
     expect(sourceSetting).toBeUndefined()
   })
 
+  describe('when the account already has its own', () => {
+    /** Settings move after the arcade tables, so they show it got past them. */
+    const giveSettings = () =>
+      db.insert(schema.abacusSettings).values({ userId: sourceUserId, colorScheme: 'heaven-earth' })
+    const settingsOwner = async () =>
+      (
+        await db.query.abacusSettings.findFirst({
+          where: eq(schema.abacusSettings.userId, targetUserId),
+        })
+      )?.colorScheme
+    const guestRow = () => db.query.users.findFirst({ where: eq(schema.users.id, sourceUserId) })
+
+    it('arcade session, keeps one and finishes', async () => {
+      for (const userId of [sourceUserId, targetUserId]) {
+        const [room] = await db
+          .insert(schema.arcadeRooms)
+          .values({
+            code: Math.random().toString(36).slice(2, 8).toUpperCase(),
+            createdBy: userId,
+            creatorName: 'Someone',
+          })
+          .returning()
+        await db.insert(schema.arcadeSessions).values({
+          roomId: room.id,
+          userId,
+          currentGame: 'matching',
+          gameUrl: '/arcade/matching',
+          gameState: {},
+          activePlayers: [],
+          startedAt: new Date(),
+          lastActivityAt: new Date(),
+          expiresAt: new Date(),
+        })
+      }
+      await giveSettings()
+      await mergeGuestIntoUser(sourceUserId, targetUserId)
+      expect(await settingsOwner()).toBe('heaven-earth')
+      expect(await guestRow()).toBeUndefined()
+    })
+
+    it('link to the same child, keeps one and finishes', async () => {
+      const [child] = await db
+        .insert(schema.players)
+        .values({ userId: targetUserId, name: 'Child', emoji: '🧮', color: '#336699' })
+        .returning()
+      for (const parentUserId of [sourceUserId, targetUserId]) {
+        await db.insert(schema.parentChild).values({ parentUserId, childPlayerId: child.id })
+      }
+      await mergeGuestIntoUser(sourceUserId, targetUserId)
+      const links = await db.query.parentChild.findMany({
+        where: eq(schema.parentChild.childPlayerId, child.id),
+      })
+      expect(links.map((link) => link.parentUserId)).toEqual([targetUserId])
+      expect(await guestRow()).toBeUndefined()
+    })
+
+    it('classroom, moves everything else and leaves the guest theirs', async () => {
+      for (const teacherId of [sourceUserId, targetUserId]) {
+        await db.insert(schema.classrooms).values({
+          teacherId,
+          name: 'Room',
+          code: Math.random().toString(36).slice(2, 8).toUpperCase(),
+        })
+      }
+      const [child] = await db
+        .insert(schema.players)
+        .values({ userId: targetUserId, name: 'Child', emoji: '🧮', color: '#336699' })
+        .returning()
+      await db
+        .insert(schema.parentChild)
+        .values({ parentUserId: sourceUserId, childPlayerId: child.id })
+      await expect(mergeGuestIntoUser(sourceUserId, targetUserId)).rejects.toThrow()
+      const link = await db.query.parentChild.findFirst({
+        where: eq(schema.parentChild.childPlayerId, child.id),
+      })
+      expect(link?.parentUserId).toBe(targetUserId)
+      const kept = await db.query.classrooms.findFirst({
+        where: eq(schema.classrooms.teacherId, sourceUserId),
+      })
+      expect(kept).toBeDefined()
+    })
+  })
+
   it('deletes source user after merge', async () => {
     await mergeGuestIntoUser(sourceUserId, targetUserId)
 
