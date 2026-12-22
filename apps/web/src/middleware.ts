@@ -1,3 +1,4 @@
+import { getToken } from 'next-auth/jwt'
 import { type NextRequest, NextResponse } from 'next/server'
 import { defaultLocale, LOCALE_COOKIE_NAME, type Locale, locales } from './i18n/routing'
 import {
@@ -13,6 +14,34 @@ import {
  */
 const NEXTAUTH_SESSION_COOKIE =
   process.env.NODE_ENV === 'production' ? '__Secure-authjs.session-token' : 'authjs.session-token'
+
+/** Whether the browser sent a session cookie at all (NextAuth splits a long one into `.0`, `.1`…). */
+function sentSessionCookie(request: NextRequest): boolean {
+  return request.cookies
+    .getAll()
+    .some(
+      ({ name, value }) =>
+        value !== '' &&
+        (name === NEXTAUTH_SESSION_COOKIE || name.startsWith(`${NEXTAUTH_SESSION_COOKIE}.`))
+    )
+}
+
+/**
+ * Whether that cookie is a session we can still read. One signed with a
+ * replaced AUTH_SECRET, or expired, is not: its owner is signed out, so they
+ * get a guest identity like any other visitor. (Counting it as a session left
+ * the page with no viewer at all, and `getUserId()` threw.)
+ */
+async function hasReadableSession(request: NextRequest): Promise<boolean> {
+  // Only the cookie header: `getToken` would otherwise also accept a bearer token.
+  const headers = new Headers({ cookie: request.headers.get('cookie') ?? '' })
+  const token = await getToken({
+    req: { headers },
+    secret: process.env.AUTH_SECRET,
+    cookieName: NEXTAUTH_SESSION_COOKIE,
+  })
+  return token !== null
+}
 
 /**
  * Middleware to:
@@ -59,7 +88,8 @@ export async function middleware(request: NextRequest) {
   requestHeaders.set('x-pathname', request.nextUrl.pathname)
 
   // Check if user has a NextAuth session (authenticated user)
-  const hasAuthSession = !!request.cookies.get(NEXTAUTH_SESSION_COOKIE)?.value
+  const hasSessionCookie = sentSessionCookie(request)
+  const hasAuthSession = hasSessionCookie && (await hasReadableSession(request))
 
   // Protect /admin pages — redirect unauthenticated users to sign-in
   if (request.nextUrl.pathname.startsWith('/admin') && !hasAuthSession) {
@@ -68,8 +98,10 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(signInUrl)
   }
 
-  // Redirect authenticated users from home page to practice
-  if (hasAuthSession && request.nextUrl.pathname === '/') {
+  // Redirect authenticated users from home page to practice. Someone whose
+  // session has gone dead goes there too: it's where they expect to land, and
+  // it offers to sign them back in.
+  if (hasSessionCookie && request.nextUrl.pathname === '/') {
     return NextResponse.redirect(new URL('/practice', request.url))
   }
 
