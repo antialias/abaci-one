@@ -7,6 +7,7 @@
  */
 
 import { SignJWT } from 'jose'
+import { encode } from 'next-auth/jwt'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GUEST_COOKIE_NAME, GUEST_TOKEN_HEADER, verifyGuestToken } from '../src/lib/guest-token'
@@ -14,6 +15,7 @@ import { middleware } from '../src/middleware'
 
 const OLD = 'made-up-old-secret-for-middleware-tests-01'
 const NEW = 'made-up-new-secret-for-middleware-tests-02'
+const SESSION_COOKIE = 'authjs.session-token'
 
 async function oldGuestToken(sid: string) {
   const now = Math.floor(Date.now() / 1000)
@@ -85,9 +87,20 @@ describe('middleware guest identity', () => {
     expect(token).not.toBe('forged.token.value')
     expect((await verifyGuestToken(token!)).sid).not.toBe('victim-sid')
 
-    // Request with a session cookie (valid or not): no guest header at all.
+    // A session cookie nobody can read is a guest request like any other.
+    const dead = new NextRequest('http://localhost:3000/practice', { headers: spoof })
+    dead.cookies.set(SESSION_COOKIE, 'whatever')
+    const deadRes = await middleware(dead)
+    expect(forwarded(deadRes, 'x-guest-id')).toBeNull()
+    const deadToken = forwarded(deadRes, GUEST_TOKEN_HEADER)
+    expect((await verifyGuestToken(deadToken!)).sid).not.toBe('victim-sid')
+
+    // Signed in: no guest header at all.
     const signedIn = new NextRequest('http://localhost:3000/practice', { headers: spoof })
-    signedIn.cookies.set('authjs.session-token', 'whatever')
+    signedIn.cookies.set(
+      SESSION_COOKIE,
+      await encode({ token: { sub: 'user-1' }, secret: NEW, salt: SESSION_COOKIE })
+    )
     const res = await middleware(signedIn)
     expect(forwarded(res, 'x-guest-id')).toBeNull()
     expect(forwarded(res, GUEST_TOKEN_HEADER)).toBeNull()
