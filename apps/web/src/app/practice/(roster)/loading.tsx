@@ -46,11 +46,24 @@ export default function PracticeLoading() {
     <PageWithNav>
       <main data-component="practice-page-loading" aria-busy="true" className={page}>
         <div data-element="filter-bar-outline" className={bar} />
-        <div className={css({ maxWidth: '1000px', margin: '0 auto', padding: '2rem' })}>
+        <div
+          className={css({
+            maxWidth: '1000px',
+            margin: '0 auto',
+            padding: { base: '1.5rem 1rem', md: '2rem' },
+          })}
+        >
           <div className={block} style={{ width: 120, height: 20, marginBottom: 20 }} />
-          <div className={css({ display: 'flex', flexWrap: 'wrap', gap: '8px' })}>
+          <div
+            className={css({
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'center',
+              gap: '0.75rem',
+            })}
+          >
             {[0, 1, 2, 3, 4, 5].map((card) => (
-              <div key={card} className={block} style={{ width: 150, height: 150 }} />
+              <div key={card} className={block} style={{ width: 150, height: 228 }} />
             ))}
           </div>
         </div>

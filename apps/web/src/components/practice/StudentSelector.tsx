@@ -21,7 +21,6 @@ import {
   gapLg,
   gapMd,
   gapSm,
-  paddingLg,
   paddingMd,
   progressBarContainerStyles,
   progressBarFillStyles,
@@ -249,7 +248,7 @@ function StudentCard({
             ? 'gray.800/50'
             : 'gray.100'
           : themed('surface', isDark),
-        minWidth: '100px',
+        minWidth: '144px', // Room for the four controls along the top
         position: 'relative',
         opacity: isArchived ? 0.6 : 1,
       })}
@@ -915,19 +914,21 @@ export function StudentSelector({
         className={css({
           ...centerStack,
           ...gapLg,
-          ...paddingLg,
+          // Under a page's own heading, a phone's width goes to the cards: two fit a row
+          padding: title ? '1.5rem' : { base: '0', md: '0 1.5rem' },
         })}
       >
-        {/* Title */}
-        <h2
-          className={css({
-            fontSize: '1.5rem',
-            ...fontBold,
-            color: themed('text', isDark),
-          })}
-        >
-          {title}
-        </h2>
+        {title && (
+          <h2
+            className={css({
+              fontSize: '1.5rem',
+              ...fontBold,
+              color: themed('text', isDark),
+            })}
+          >
+            {title}
+          </h2>
+        )}
 
         {/* Student grid */}
         <div

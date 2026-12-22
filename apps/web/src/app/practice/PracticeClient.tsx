@@ -444,7 +444,7 @@ export function PracticeClient({
           className={css({
             maxWidth: '1000px',
             margin: '0 auto',
-            padding: '2rem',
+            padding: { base: '1.5rem 1rem', md: '2rem' },
           })}
         >
           {/* The classroom's live updates, when they are not running */}
@@ -487,45 +487,6 @@ export function PracticeClient({
               onObserveSession={handleObserveSession}
             />
           )}
-
-          {/* Below the students: both turn up only once their data has loaded, and
-              must not push the students down when they do */}
-          {!isLoadingClassroom && !classroom && (
-            <div
-              className={css({
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'center',
-                gap: '12px',
-                marginTop: '2rem',
-              })}
-            >
-              {/* Become a Teacher option */}
-              <button
-                type="button"
-                onClick={handleBecomeTeacher}
-                data-action="become-teacher"
-                className={css({
-                  padding: '8px 16px',
-                  backgroundColor: 'transparent',
-                  color: isDark ? 'blue.400' : 'blue.600',
-                  border: '1px solid',
-                  borderColor: isDark ? 'blue.700' : 'blue.300',
-                  borderRadius: '8px',
-                  fontSize: '0.875rem',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                  _hover: {
-                    backgroundColor: isDark ? 'blue.900/30' : 'blue.50',
-                    borderColor: isDark ? 'blue.500' : 'blue.400',
-                  },
-                })}
-              >
-                🏫 Are you a teacher? Create a classroom
-              </button>
-            </div>
-          )}
-          <GuestProgressBanner />
 
           {/* Hidden archived students indicator - only shown when filtering */}
           {hiddenArchivedCount > 0 && !showArchived && (searchQuery || skillFilters.length > 0) && (
@@ -571,6 +532,45 @@ export function PracticeClient({
               </span>
             </button>
           )}
+
+          {/* Below the students: both turn up only once their data has loaded, and
+              must not push the students down when they do */}
+          {!isLoadingClassroom && !classroom && (
+            <div
+              className={css({
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                gap: '12px',
+                marginTop: '2rem',
+              })}
+            >
+              {/* Become a Teacher option */}
+              <button
+                type="button"
+                onClick={handleBecomeTeacher}
+                data-action="become-teacher"
+                className={css({
+                  padding: '8px 16px',
+                  backgroundColor: 'transparent',
+                  color: isDark ? 'blue.400' : 'blue.600',
+                  border: '1px solid',
+                  borderColor: isDark ? 'blue.700' : 'blue.300',
+                  borderRadius: '8px',
+                  fontSize: '0.875rem',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                  _hover: {
+                    backgroundColor: isDark ? 'blue.900/30' : 'blue.50',
+                    borderColor: isDark ? 'blue.500' : 'blue.400',
+                  },
+                })}
+              >
+                🏫 Are you a teacher? Create a classroom
+              </button>
+            </div>
+          )}
+          <GuestProgressBanner />
         </div>
       </main>
 

@@ -160,6 +160,9 @@ export function StudentFilterBar({
   return (
     <div
       data-component="student-filter-bar"
+      // Inline: Panda can't read an imported constant, so css() would make no rule
+      // for it, and the cards would draw over the bar
+      style={{ zIndex: Z_INDEX.FILTER_BAR }}
       className={css({
         // In the page's flow, so what follows starts below it however tall it
         // gets, and stuck under the nav once the page scrolls
@@ -172,7 +175,6 @@ export function StudentFilterBar({
         bg: isDark ? 'gray.800' : 'white',
         borderBottom: '1px solid',
         borderColor: isDark ? 'gray.700' : 'gray.200',
-        zIndex: Z_INDEX.FILTER_BAR,
       })}
     >
       {/* View selector row - only show if views are available */}
@@ -353,6 +355,8 @@ export function StudentFilterBar({
                   data-element="search-input"
                   className={css({
                     flex: 1,
+                    minWidth: 0,
+                    textOverflow: 'ellipsis',
                     bg: 'transparent',
                     border: 'none',
                     outline: 'none',
