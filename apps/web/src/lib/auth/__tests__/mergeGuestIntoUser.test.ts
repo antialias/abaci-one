@@ -308,6 +308,66 @@ describe('mergeGuestIntoUser', () => {
       expect(await guestRow()).toBeUndefined()
     })
 
+    it('place in the same household, room or skill, keeps one of each and finishes', async () => {
+      const [household] = await db
+        .insert(schema.households)
+        .values({ name: 'Family', ownerId: targetUserId })
+        .returning()
+      const [room] = await db
+        .insert(schema.arcadeRooms)
+        .values({
+          code: Math.random().toString(36).slice(2, 8).toUpperCase(),
+          createdBy: targetUserId,
+          creatorName: 'Someone',
+        })
+        .returning()
+      const inRoom = { roomId: room.id, userName: 'Someone' }
+      for (const userId of [sourceUserId, targetUserId]) {
+        await db.insert(schema.householdMembers).values({ householdId: household.id, userId })
+        await db.insert(schema.skillCustomizations).values({
+          userId,
+          skillId: 'a-skill',
+          operator: 'addition',
+          digitRange: '{}',
+          regroupingConfig: '{}',
+          displayRules: '{}',
+          updatedAt: new Date().toISOString(),
+        })
+        await db.insert(schema.roomBans).values({
+          ...inRoom,
+          userId,
+          bannedBy: targetUserId,
+          bannedByName: 'Someone',
+          reason: 'other',
+        })
+        await db.insert(schema.roomInvitations).values({
+          ...inRoom,
+          userId,
+          invitedBy: targetUserId,
+          invitedByName: 'Someone',
+          invitationType: 'manual',
+        })
+        await db.insert(schema.roomJoinRequests).values({ ...inRoom, userId })
+      }
+      await mergeGuestIntoUser(sourceUserId, targetUserId)
+      for (const table of [
+        'household_members',
+        'skill_customizations',
+        'room_bans',
+        'room_invitations',
+        'room_join_requests',
+      ]) {
+        const { rows } = await db.run(
+          sql`SELECT user_id FROM ${sql.identifier(table)} WHERE user_id IN (${sourceUserId}, ${targetUserId})`
+        )
+        expect(
+          rows.map((row) => row.user_id),
+          table
+        ).toEqual([targetUserId])
+      }
+      expect(await guestRow()).toBeUndefined()
+    })
+
     it('classroom, moves everything else and leaves the guest theirs', async () => {
       for (const teacherId of [sourceUserId, targetUserId]) {
         await db.insert(schema.classrooms).values({

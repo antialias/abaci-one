@@ -38,26 +38,37 @@ export async function mergeGuestIntoUser(
     await reparent(table, column)
   }
 
+  // Helper for tables with one row per user and thing (a child, a room, a household).
+  // Where the target user already has the same one, theirs stays and the guest's goes.
+  async function reparentOrDropSame(table: string, column: string) {
+    await db.run(
+      sql`UPDATE OR IGNORE ${sql.identifier(table)} SET ${sql.identifier(column)} = ${targetUserId} WHERE ${sql.identifier(column)} = ${sourceUserId}`
+    )
+    await db.run(
+      sql`DELETE FROM ${sql.identifier(table)} WHERE ${sql.identifier(column)} = ${sourceUserId}`
+    )
+  }
+
   // Tables with user_id FK (multi-row, no unique constraint on user_id)
   await reparent('players', 'user_id')
   await reparent('custom_skills', 'user_id')
   await reparent('mcp_api_keys', 'user_id')
   await reparent('teacher_flowcharts', 'user_id')
-  await reparent('skill_customizations', 'user_id')
+  await reparentOrDropSame('skill_customizations', 'user_id')
   await reparent('workshop_sessions', 'user_id')
 
   // Arcade tables
   await reparentOrDrop('arcade_sessions', 'user_id')
   await reparent('arcade_rooms', 'created_by')
   await reparentOrDrop('room_members', 'user_id')
-  await reparent('room_bans', 'user_id')
+  await reparentOrDropSame('room_bans', 'user_id')
   await reparent('room_bans', 'banned_by')
   await reparent('room_reports', 'reporter_id')
   await reparent('room_reports', 'reported_user_id')
   await reparent('room_reports', 'reviewed_by')
-  await reparent('room_invitations', 'user_id')
+  await reparentOrDropSame('room_invitations', 'user_id')
   await reparent('room_invitations', 'invited_by')
-  await reparent('room_join_requests', 'user_id')
+  await reparentOrDropSame('room_join_requests', 'user_id')
   await reparent('room_join_requests', 'reviewed_by')
   await reparent('room_member_history', 'user_id')
 
@@ -81,11 +92,7 @@ export async function mergeGuestIntoUser(
   await reparentOrDrop('subscriptions', 'user_id')
 
   // Tables with differently named FK columns
-  // A link both have to the same child: the account's own is enough
-  await db.run(
-    sql`DELETE FROM parent_child WHERE parent_user_id = ${sourceUserId} AND child_player_id IN (SELECT child_player_id FROM parent_child WHERE parent_user_id = ${targetUserId})`
-  )
-  await reparent('parent_child', 'parent_user_id')
+  await reparentOrDropSame('parent_child', 'parent_user_id')
   await reparent('entry_prompts', 'teacher_id')
   await reparent('entry_prompts', 'responded_by')
   await reparent('practice_attachments', 'uploaded_by')
@@ -97,7 +104,7 @@ export async function mergeGuestIntoUser(
   await reparent('family_events', 'actor_user_id')
 
   // Household tables
-  await reparent('household_members', 'user_id')
+  await reparentOrDropSame('household_members', 'user_id')
   await reparentOrDrop('households', 'owner_id')
 
   // Notification subscriptions

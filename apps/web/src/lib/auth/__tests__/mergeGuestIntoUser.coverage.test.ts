@@ -73,8 +73,9 @@ describe('mergeGuestIntoUser coverage', () => {
     // 3. Parse mergeGuestIntoUser.ts to extract handled (table, column) pairs
     const mergeSource = readFileSync(resolve(__dirname, '../mergeGuestIntoUser.ts'), 'utf-8')
 
-    // Match reparent('table', 'column') and reparentOrDrop('table', 'column')
-    const handledPattern = /(?:reparent|reparentOrDrop)\(\s*'([^']+)'\s*,\s*'([^']+)'\s*\)/g
+    // Match reparent('table', 'column') and its reparentOrDrop / reparentOrDropSame variants
+    const handledPattern =
+      /(?:reparent|reparentOrDrop|reparentOrDropSame)\(\s*'([^']+)'\s*,\s*'([^']+)'\s*\)/g
     const handledPairs = new Set<string>()
     let match
     while ((match = handledPattern.exec(mergeSource)) !== null) {
@@ -104,7 +105,8 @@ describe('mergeGuestIntoUser coverage', () => {
     // Parse the merge function for all referenced (table, column) pairs
     const mergeSource = readFileSync(resolve(__dirname, '../mergeGuestIntoUser.ts'), 'utf-8')
 
-    const handledPattern = /(?:reparent|reparentOrDrop)\(\s*'([^']+)'\s*,\s*'([^']+)'\s*\)/g
+    const handledPattern =
+      /(?:reparent|reparentOrDrop|reparentOrDropSame)\(\s*'([^']+)'\s*,\s*'([^']+)'\s*\)/g
     const handledPairs: Array<{ table: string; column: string }> = []
     let match
     while ((match = handledPattern.exec(mergeSource)) !== null) {
