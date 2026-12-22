@@ -41,7 +41,6 @@ import {
   type StudentView,
   type StudentWithProgress,
 } from '@/components/practice'
-import { Z_INDEX } from '@/constants/zIndex'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useMyClassroom } from '@/hooks/useClassroom'
 import { useClassroomSocket } from '@/hooks/useClassroomSocket'
@@ -414,34 +413,32 @@ export function PracticeClient({
         className={css({
           minHeight: '100vh',
           backgroundColor: isDark ? 'gray.900' : 'gray.50',
-          paddingTop: '80px', // Filter bar height (~80px) — nav offset handled by PageWithNav
         })}
       >
-        {/* Guest save-your-progress banner */}
-        <GuestProgressBanner />
-
-        {/* Filter Bar */}
-        <StudentFilterBar
-          currentView={currentView}
-          onViewChange={setCurrentView}
-          availableViews={availableViews}
-          viewCounts={viewCounts}
-          classroom={classroom}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          skillFilters={skillFilters}
-          onSkillFiltersChange={setSkillFilters}
-          showArchived={showArchived}
-          onShowArchivedChange={setShowArchived}
-          archivedCount={archivedCount}
-          onAddStudent={handleAddStudent}
-          onAddStudentToClassroom={isTeacher ? handleAddStudentToClassroom : undefined}
-          selectedCount={selectedIds.size}
-          onBulkArchive={handleBulkArchive}
-          onBulkPromptToEnter={isTeacher ? handleBulkPromptToEnter : undefined}
-          promptEligibleCount={promptEligibleIds.size}
-          onClearSelection={handleClearSelection}
-        />
+        {/* Filter Bar: nothing to search or sort until there is a student or a classroom */}
+        {(players.length > 0 || classroom) && (
+          <StudentFilterBar
+            currentView={currentView}
+            onViewChange={setCurrentView}
+            availableViews={availableViews}
+            viewCounts={viewCounts}
+            classroom={classroom}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            skillFilters={skillFilters}
+            onSkillFiltersChange={setSkillFilters}
+            showArchived={showArchived}
+            onShowArchivedChange={setShowArchived}
+            archivedCount={archivedCount}
+            onAddStudent={handleAddStudent}
+            onAddStudentToClassroom={isTeacher ? handleAddStudentToClassroom : undefined}
+            selectedCount={selectedIds.size}
+            onBulkArchive={handleBulkArchive}
+            onBulkPromptToEnter={isTeacher ? handleBulkPromptToEnter : undefined}
+            promptEligibleCount={promptEligibleIds.size}
+            onClearSelection={handleClearSelection}
+          />
+        )}
 
         <div
           className={css({
@@ -450,43 +447,6 @@ export function PracticeClient({
             padding: '2rem',
           })}
         >
-          {/* Teacher option */}
-          {!isLoadingClassroom && !classroom && (
-            <div
-              className={css({
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'center',
-                gap: '12px',
-                marginBottom: '1rem',
-              })}
-            >
-              {/* Become a Teacher option */}
-              <button
-                type="button"
-                onClick={handleBecomeTeacher}
-                data-action="become-teacher"
-                className={css({
-                  padding: '8px 16px',
-                  backgroundColor: 'transparent',
-                  color: isDark ? 'blue.400' : 'blue.600',
-                  border: '1px solid',
-                  borderColor: isDark ? 'blue.700' : 'blue.300',
-                  borderRadius: '8px',
-                  fontSize: '0.875rem',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                  _hover: {
-                    backgroundColor: isDark ? 'blue.900/30' : 'blue.50',
-                    borderColor: isDark ? 'blue.500' : 'blue.400',
-                  },
-                })}
-              >
-                🏫 Are you a teacher? Create a classroom
-              </button>
-            </div>
-          )}
-
           {/* The classroom's live updates, when they are not running */}
           {isTeacher && classroomId && (
             <ClassroomLiveNotice state={classroomLive} isDark={isDark} />
@@ -527,6 +487,45 @@ export function PracticeClient({
               onObserveSession={handleObserveSession}
             />
           )}
+
+          {/* Below the students: both turn up only once their data has loaded, and
+              must not push the students down when they do */}
+          {!isLoadingClassroom && !classroom && (
+            <div
+              className={css({
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                gap: '12px',
+                marginTop: '2rem',
+              })}
+            >
+              {/* Become a Teacher option */}
+              <button
+                type="button"
+                onClick={handleBecomeTeacher}
+                data-action="become-teacher"
+                className={css({
+                  padding: '8px 16px',
+                  backgroundColor: 'transparent',
+                  color: isDark ? 'blue.400' : 'blue.600',
+                  border: '1px solid',
+                  borderColor: isDark ? 'blue.700' : 'blue.300',
+                  borderRadius: '8px',
+                  fontSize: '0.875rem',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                  _hover: {
+                    backgroundColor: isDark ? 'blue.900/30' : 'blue.50',
+                    borderColor: isDark ? 'blue.500' : 'blue.400',
+                  },
+                })}
+              >
+                🏫 Are you a teacher? Create a classroom
+              </button>
+            </div>
+          )}
+          <GuestProgressBanner />
 
           {/* Hidden archived students indicator - only shown when filtering */}
           {hiddenArchivedCount > 0 && !showArchived && (searchQuery || skillFilters.length > 0) && (
@@ -886,9 +885,6 @@ function MeasuredGroupedStudents({
             <h2
               data-element="bucket-header"
               className={css({
-                position: 'sticky',
-                top: '160px',
-                zIndex: Z_INDEX.STICKY_BUCKET_HEADER,
                 fontSize: '0.875rem',
                 fontWeight: 'semibold',
                 color: isDark ? 'orange.400' : 'orange.600',
@@ -946,9 +942,6 @@ function MeasuredGroupedStudents({
           <h2
             data-element="bucket-header"
             className={css({
-              position: 'sticky',
-              top: '160px',
-              zIndex: Z_INDEX.STICKY_BUCKET_HEADER,
               fontSize: '0.875rem',
               fontWeight: 'semibold',
               color: isDark ? 'gray.400' : 'gray.500',
@@ -979,13 +972,9 @@ function MeasuredGroupedStudents({
 
               return (
                 <div key={category.category ?? 'null'} data-category={category.category ?? 'new'}>
-                  {/* Category header - sticky below bucket header */}
                   <h3
                     data-element="category-header"
                     className={css({
-                      position: 'sticky',
-                      top: '195px',
-                      zIndex: Z_INDEX.STICKY_CATEGORY_HEADER,
                       fontSize: '0.8125rem',
                       fontWeight: 'medium',
                       color: isDark ? 'gray.500' : 'gray.400',

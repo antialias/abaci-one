@@ -161,10 +161,10 @@ export function StudentFilterBar({
     <div
       data-component="student-filter-bar"
       className={css({
-        position: 'fixed',
-        top: '80px', // Below nav
-        left: 0,
-        right: 0,
+        // In the page's flow, so what follows starts below it however tall it
+        // gets, and stuck under the nav once the page scrolls
+        position: 'sticky',
+        top: 'var(--app-nav-height)',
         display: 'flex',
         flexDirection: 'column',
         gap: '12px',
@@ -318,7 +318,8 @@ export function StudentFilterBar({
               className={css({
                 position: 'relative',
                 flex: '1',
-                minWidth: '200px',
+                // Narrow enough for a phone to keep the search, "Archived" and "+" on one row
+                minWidth: '120px',
               })}
             >
               <div
@@ -455,76 +456,78 @@ export function StudentFilterBar({
               )}
             </div>
 
-            {/* Archive toggle button */}
-            <button
-              type="button"
-              onClick={() => onShowArchivedChange(!showArchived)}
-              data-action="toggle-archived"
-              data-status={showArchived ? 'showing' : 'hiding'}
-              className={css({
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 12px',
-                bg: showArchived
-                  ? isDark
-                    ? 'blue.900'
-                    : 'blue.100'
-                  : isDark
-                    ? 'gray.700'
-                    : 'gray.100',
-                border: '1px solid',
-                borderColor: showArchived
-                  ? isDark
-                    ? 'blue.700'
-                    : 'blue.300'
-                  : isDark
-                    ? 'gray.600'
-                    : 'gray.300',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                fontSize: '14px',
-                color: showArchived
-                  ? isDark
-                    ? 'blue.300'
-                    : 'blue.700'
-                  : isDark
-                    ? 'gray.300'
-                    : 'gray.700',
-                transition: 'all 0.15s ease',
-                _hover: {
+            {/* Archive toggle button, once something is archived */}
+            {(archivedCount > 0 || showArchived) && (
+              <button
+                type="button"
+                onClick={() => onShowArchivedChange(!showArchived)}
+                data-action="toggle-archived"
+                data-status={showArchived ? 'showing' : 'hiding'}
+                className={css({
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 12px',
+                  bg: showArchived
+                    ? isDark
+                      ? 'blue.900'
+                      : 'blue.100'
+                    : isDark
+                      ? 'gray.700'
+                      : 'gray.100',
+                  border: '1px solid',
                   borderColor: showArchived
                     ? isDark
-                      ? 'blue.600'
-                      : 'blue.400'
+                      ? 'blue.700'
+                      : 'blue.300'
                     : isDark
-                      ? 'gray.500'
-                      : 'gray.400',
-                },
-              })}
-            >
-              <span>{showArchived ? '👁' : '👁‍🗨'}</span>
-              <span>Archived</span>
-              {archivedCount > 0 && (
-                <span
-                  className={css({
-                    fontSize: '12px',
-                    fontWeight: 'medium',
-                    padding: '2px 6px',
-                    bg: showArchived
+                      ? 'gray.600'
+                      : 'gray.300',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  fontSize: '14px',
+                  color: showArchived
+                    ? isDark
+                      ? 'blue.300'
+                      : 'blue.700'
+                    : isDark
+                      ? 'gray.300'
+                      : 'gray.700',
+                  transition: 'all 0.15s ease',
+                  _hover: {
+                    borderColor: showArchived
                       ? isDark
-                        ? 'blue.800'
-                        : 'blue.200'
+                        ? 'blue.600'
+                        : 'blue.400'
                       : isDark
-                        ? 'gray.600'
-                        : 'gray.200',
-                    borderRadius: '10px',
-                  })}
-                >
-                  {archivedCount}
-                </span>
-              )}
-            </button>
+                        ? 'gray.500'
+                        : 'gray.400',
+                  },
+                })}
+              >
+                <span>{showArchived ? '👁' : '👁‍🗨'}</span>
+                <span>Archived</span>
+                {archivedCount > 0 && (
+                  <span
+                    className={css({
+                      fontSize: '12px',
+                      fontWeight: 'medium',
+                      padding: '2px 6px',
+                      bg: showArchived
+                        ? isDark
+                          ? 'blue.800'
+                          : 'blue.200'
+                        : isDark
+                          ? 'gray.600'
+                          : 'gray.200',
+                      borderRadius: '10px',
+                    })}
+                  >
+                    {archivedCount}
+                  </span>
+                )}
+              </button>
+            )}
           </>
         )}
 

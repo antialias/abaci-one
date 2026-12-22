@@ -1,6 +1,6 @@
 import { getPracticePickerV1Data } from '@/lib/practice-picker/server'
 import { getUserId, getViewer } from '@/lib/viewer'
-import { PracticeClient } from './PracticeClient'
+import { PracticeClient } from '../PracticeClient'
 
 /**
  * Practice page - Server Component

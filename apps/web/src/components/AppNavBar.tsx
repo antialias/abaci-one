@@ -239,7 +239,8 @@ export function AppNavBar({
           minHeight: 'var(--app-nav-height-full)',
         }}
         className={css({
-          bg: isTransparent ? 'transparent' : 'rgba(0, 0, 0, 0.5)',
+          // Nearly solid: its light text has to read over light pages too
+          bg: isTransparent ? 'transparent' : 'rgba(17, 24, 39, 0.92)',
           backdropFilter: isTransparent ? 'none' : 'blur(12px)',
           shadow: isTransparent ? 'none' : 'lg',
           borderBottom: isTransparent ? 'none' : '1px solid',
