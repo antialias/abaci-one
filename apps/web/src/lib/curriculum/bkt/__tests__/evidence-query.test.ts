@@ -16,7 +16,7 @@ import {
 import { arithmeticKind } from '../../parts/arithmetic/server'
 import { batchGetRecentSessionResults } from '../../session-history'
 import { computeBktFromHistory } from '../compute-bkt'
-import { BKT_EVIDENCE_PLAYER_CHUNK_SIZE, batchGetRecentBktEvidence } from '../evidence-query'
+import { BKT_EVIDENCE_SESSION_CHUNK_SIZE, batchGetRecentBktEvidence } from '../evidence-query'
 
 vi.mock('server-only', () => ({}))
 
@@ -229,12 +229,15 @@ describe('batchGetRecentBktEvidence', () => {
     ])
   })
 
-  it('chunks large player lists without losing or mixing evidence', async () => {
+  it('chunks long session lists without losing or mixing evidence', async () => {
     const playerIds: string[] = []
 
-    for (let index = 0; index <= BKT_EVIDENCE_PLAYER_CHUNK_SIZE; index++) {
+    for (let index = 0; index < 3; index++) {
       const { playerId } = await createTestStudent(ephemeralDb.db, `chunk-${index}`)
       playerIds.push(playerId)
+    }
+    for (let index = 0; index <= BKT_EVIDENCE_SESSION_CHUNK_SIZE; index++) {
+      const playerId = playerIds[index % playerIds.length]
       await insertSession({
         id: `chunk-session-${index}`,
         playerId,
@@ -244,8 +247,12 @@ describe('batchGetRecentBktEvidence', () => {
 
     const result = await batchGetRecentBktEvidence([...playerIds, playerIds[0]])
     expect(result.size).toBe(playerIds.length)
-    playerIds.forEach((playerId, index) => {
-      expect(result.get(playerId)?.[0].evidence?.skills).toEqual([`chunk-skill-${index}`])
+    playerIds.forEach((playerId, player) => {
+      const expected = Array.from({ length: BKT_EVIDENCE_SESSION_CHUNK_SIZE + 1 }, (_, i) => i)
+        .filter((index) => index % playerIds.length === player)
+        .map((index) => `chunk-skill-${index}`)
+      const skills = result.get(playerId)!.map((item) => item.evidence!.skills[0])
+      expect(skills.sort()).toEqual(expected.sort())
     })
   })
 

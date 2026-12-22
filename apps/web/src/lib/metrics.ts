@@ -236,6 +236,13 @@ export const practicePickerBktChunks = new Histogram({
   registers: [metricsRegistry],
 })
 
+export const practicePickerBktSessions = new Counter({
+  name: 'practice_picker_bkt_sessions_total',
+  help: 'Finished sessions whose BKT evidence a picker load needed, by where it came from',
+  labelNames: ['source'], // 'cache', 'database'
+  registers: [metricsRegistry],
+})
+
 export const practicePickerBktEvidence = new Histogram({
   name: 'practice_picker_bkt_evidence',
   help: 'Number of projected BKT evidence records returned for a picker load',
@@ -791,6 +798,7 @@ export const metrics = {
     bktLoadDuration: practicePickerBktLoadDuration,
     bktPlayers: practicePickerBktPlayers,
     bktChunks: practicePickerBktChunks,
+    bktSessions: practicePickerBktSessions,
     bktEvidence: practicePickerBktEvidence,
   },
   arcade: {

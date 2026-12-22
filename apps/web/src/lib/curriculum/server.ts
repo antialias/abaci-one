@@ -25,7 +25,7 @@ import {
   type StudentWithSkillData,
 } from '@/utils/studentGrouping'
 import { type BktEvidence, computeBktFromHistory, getStalenessWarning } from './bkt'
-import { BKT_EVIDENCE_PLAYER_CHUNK_SIZE, batchGetRecentBktEvidence } from './bkt/evidence-query'
+import { batchGetRecentBktEvidence } from './bkt/evidence-query'
 import { getAllSkillMastery, getPlayerCurriculum, getRecentSessions } from './progress-manager'
 import { getActiveSessionPlan } from './session-planner'
 import { buildSessionReports, reportRowColumns } from './session-report-batch'
@@ -297,9 +297,6 @@ async function loadPlayersWithSkillData(
   ]
 
   metrics.practicePicker.bktPlayers.observe(bktPlayerIds.length)
-  metrics.practicePicker.bktChunks.observe(
-    Math.ceil(bktPlayerIds.length / BKT_EVIDENCE_PLAYER_CHUNK_SIZE)
-  )
 
   let sessionResultsByPlayer = new Map<string, BktEvidence[]>()
   if (bktPlayerIds.length > 0) {
