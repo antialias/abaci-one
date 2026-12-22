@@ -22,7 +22,7 @@ import {
   type PipelineLogEntry,
   type SendWanted,
 } from '../phonePipeline'
-import { slotCanvasSize } from '../slotCut'
+import { quadWidthMm, slotCanvasSize, slotCentreMm } from '../slotCut'
 import { virtualQuad } from '../sorobanCut'
 
 // These tests draw real cuts, look after look. Here each takes well under a second; CI's
@@ -238,6 +238,7 @@ describe('the phone pipeline', () => {
       topKind: 'studio',
       p: 0.9877,
       peaks: 5,
+      row: null,
       held: 5,
       heldKind: 'studio',
     })
@@ -275,6 +276,49 @@ describe('the phone pipeline', () => {
     const corners = virtualQuad(A, row, 7, depth)
     expect(r?.cut).toEqual({ corners, columns: 7, counted: true })
     expect(r?.frame).toMatchObject({ columns: 7, columnsBy: 'counted' })
+  })
+
+  it('cuts a Studio abacus on its rods when they are off the standard layout', async () => {
+    // Five rods 15 % further apart than the standard frame's, about the middle
+    const step = (13 * 1.15) / quadWidthMm(5)
+    const row = { a: 0.5 - 2 * step, b: step }
+    const p = harness({ counter: STUDIO })
+    p.counts(reading(5, { row }))
+    let r: LookResult | null = null
+    for (let i = 0; i < 8; i++) r = await p.look(A, COUNT_GAP_MS)
+    expect(r?.cut).toEqual({
+      corners: virtualQuad(A, row, 5, { v0: 0, v1: 1 }),
+      columns: 5,
+      counted: true,
+    })
+    // The frame it holds stays the one the finder found
+    expect(r?.held).toEqual(A)
+  })
+
+  it('cuts a standard frame plainly again as soon as a poor quad is corrected', async () => {
+    // Thirteen standard rods, counted on a quad whose left edge is 1.9 % of its width too far out
+    const n = 13
+    const w = A.topRight.x - A.topLeft.x
+    const poor: QuadCorners = {
+      ...A,
+      topLeft: { ...A.topLeft, x: A.topLeft.x - 0.019 * w },
+      bottomLeft: { ...A.bottomLeft, x: A.bottomLeft.x - 0.019 * w },
+    }
+    const share = (k: number) => (slotCentreMm(k) / quadWidthMm(n) + 0.019) / 1.019
+    const row = { a: share(0), b: share(1) - share(0) }
+    const p = harness({ counter: STUDIO })
+    p.counts(reading(n, { row }))
+    let r: LookResult | null = null
+    for (let i = 0; i < 8; i++) r = await p.look(poor, COUNT_GAP_MS)
+    expect(r?.cut?.columns).toBe(n)
+    // On the poor quad the rods are off the layout: the cut follows them
+    expect(r?.cut?.corners).toEqual(virtualQuad(poor, row, n, { v0: 0, v1: 1 }))
+    const runs = p.counterRuns.length
+    // The finder corrects itself; no recount is due yet
+    for (let i = 0; i < 3; i++) r = await p.look(A, 120)
+    expect(p.counterRuns.length).toBe(runs)
+    expect(r?.held).toEqual(A)
+    expect(r?.cut).toEqual({ corners: A, columns: n, counted: true })
   })
 
   it('keeps to one frame every FRAME_EVERY_MS', async () => {

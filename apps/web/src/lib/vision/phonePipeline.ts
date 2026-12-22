@@ -8,8 +8,9 @@
  *   (frameFinderHold.ts), stamped when it arrives. The held corners are what the phone cuts at.
  * - At a held quad the counter runs when due (columnCountHold.ts), one at a time. A held count is
  *   what the grid is drawn at and the frame is straightened at (the slot canvas, slotCut.ts); a
- *   held soroban count is cut on the virtual quad through its rods (sorobanCut.ts). Without one
- *   the frame goes as the plain 300 × 400 cut and the laptop's setting stands.
+ *   soroban, and a Studio abacus whose rods are off the standard layout, is cut on the virtual
+ *   quad through its rods (sorobanCut.ts). Without a count the frame goes as the plain 300 × 400
+ *   cut and the laptop's setting stands.
  * - Without a hold the count is dropped and the whole desk goes, scaled to 640 wide.
  * - At most one frame goes every FRAME_EVERY_MS.
  * - Each look says when the next one needs a frame (`nextInMs`), and `wake` says when a run or a
@@ -48,7 +49,7 @@ import {
 import type { LoadedFrameFinder } from './frameFinderNets'
 import type { FrameColumnsBy } from './frameColumns'
 import { cutQuad, cutSlotCanvas, type RgbaPicture } from './phoneCut'
-import { virtualQuad } from './sorobanCut'
+import { studioCutQuad, virtualQuad } from './sorobanCut'
 
 /** At most one frame goes out this often (10 a second) */
 export const FRAME_EVERY_MS = 100
@@ -185,8 +186,9 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
 
   /**
    * Count the columns at this quad in this frame when a run is due, and say what to cut at: the
-   * held count's column count and the corners to straighten it from (a soroban's virtual quad,
-   * else the quad itself), or nothing (the plain cut, at the laptop's setting).
+   * held count's column count and the corners to straighten it from (the virtual quad through the
+   * rods of a soroban or an off-layout Studio abacus, else the quad itself), or nothing (the plain
+   * cut, at the laptop's setting).
    */
   const countAt = (
     quad: QuadCorners,
@@ -240,6 +242,10 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
             topKind: reading.topKind,
             p: Number(reading.p.toFixed(4)),
             peaks: reading.peaks,
+            row: reading.row && [
+              Number(reading.row.a.toFixed(4)),
+              Number(reading.row.b.toFixed(4)),
+            ],
             held: countHold.count?.count ?? null,
             heldKind: countHold.count?.kind ?? null,
           })
@@ -252,7 +258,10 @@ export function createPhonePipeline(deps: PhonePipelineDeps): PhonePipeline {
     }
     const held = countHold.count
     if (held === null) return undefined
-    if (held.kind === 'studio') return { columns: held.count, corners: quad }
+    if (held.kind === 'studio') {
+      const corners = studioCutQuad(quad, held.row, held.count, countHold.at)
+      return { columns: held.count, corners }
+    }
     const depth = counter?.depth
     if (!depth || !held.row) return undefined
     return { columns: held.count, corners: virtualQuad(quad, held.row, held.count, depth) }

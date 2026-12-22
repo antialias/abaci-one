@@ -1,5 +1,8 @@
 /**
- * How the phone cuts a soroban (Gitea #70): with the Studio abacus's own slot cut (slotCut.ts),
+ * How the phone cuts an abacus on the rods the counter found: a soroban (Gitea #70), and a Studio
+ * abacus whose frame is not the standard one (`studioCutQuad`, Gitea #72).
+ *
+ * A soroban is cut with the Studio abacus's own slot cut (slotCut.ts),
  * on a "virtual quad". A port of cut_soroban1.py's `virtual_quad`
  * (~/abaci-vision-data/derived/studio2/slots/).
  *
@@ -18,7 +21,7 @@ import type { QuadCorners } from '@/types/vision'
 import { createActiveModelSource } from './activeModel'
 import type { RodRow } from './columnCounter'
 import { apply3, perspective, type Quad, type Vec2 } from './frameFinder'
-import { quadOf, quadWidthMm } from './slotCut'
+import { quadOf, quadWidthMm, slotCentreMm } from './slotCut'
 
 /** The virtual quad's depth, top to bottom, as shares of the found quad's depth */
 export interface SorobanDepth {
@@ -71,6 +74,50 @@ export function virtualQuad(
     bottomRight: at(u1, depth.v1),
     bottomLeft: at(u0, depth.v1),
   }
+}
+
+/**
+ * How far a rod of a Studio abacus may sit from the standard layout before the cut follows the
+ * rods, mm. The reader is taught on cuts shaken about this much; below it the standard layout is
+ * the steadier cut (Gitea #72: on standard frames always following the rods read a few less).
+ */
+export const STUDIO_OFF_LAYOUT_MM = 2
+
+/** The whole depth of the quad */
+const FULL_DEPTH: SorobanDepth = { v0: 0, v1: 1 }
+
+/** The furthest an end rod sits from the standard layout, mm (`at`: rod k -> share of the quad's width) */
+const offLayoutMm = (at: (k: number) => number, n: number): number =>
+  Math.max(...[0, n - 1].map((k) => Math.abs(at(k) * quadWidthMm(n) - slotCentreMm(k))))
+
+/**
+ * The corners a counted Studio abacus is cut on: the quad itself when its rods sit where the
+ * standard frame has them, else the virtual quad through the rods. A frame with slimmer or wider
+ * margins or gaps than the standard one has its rods elsewhere; the standard layout would cut its
+ * outer columns off centre. A port of cut_soroban1.py's `studio_quad`.
+ *
+ * The rods are shares of the quad they were counted on (`countedAt`), up to a recount older than
+ * `corners`. Since then the abacus may have moved, and its rods with it, or the finder may have
+ * corrected itself, and the rods are where they were in the picture. The standard layout is left
+ * only when the rods are off it either way, so a standard frame counted on a poor quad is cut
+ * right again as soon as the quad is.
+ */
+export function studioCutQuad(
+  corners: QuadCorners,
+  row: RodRow | null,
+  n: number,
+  countedAt: QuadCorners | null = null
+): QuadCorners {
+  if (!row) return corners
+  const moved = (k: number) => row.a + row.b * k
+  if (offLayoutMm(moved, n) <= STUDIO_OFF_LAYOUT_MM) return corners
+  if (countedAt && countedAt !== corners) {
+    const toPicture = perspective(UNIT, quadOf(countedAt))
+    const toShares = perspective(quadOf(corners), UNIT)
+    const stayed = (k: number) => apply3(toShares, apply3(toPicture, [moved(k), 0.5]))[0]
+    if (offLayoutMm(stayed, n) <= STUDIO_OFF_LAYOUT_MM) return corners
+  }
+  return virtualQuad(corners, row, n, FULL_DEPTH)
 }
 
 const reader = createActiveModelSource('column-classifier')
