@@ -2,7 +2,7 @@
  * @vitest-environment node
  *
  * End-to-end tests validating that data created as a guest is accessible
- * after authentication, through both the upgrade and merge paths.
+ * after authentication, once the guest is merged into the account.
  *
  * Uses real DB for data, mocks getViewer() dependencies to simulate
  * auth state transitions.
@@ -16,7 +16,6 @@ vi.unmock('@/db')
 
 import { db, schema } from '@/db'
 import { mergeGuestIntoUser } from '../mergeGuestIntoUser'
-import { upgradeGuestToUser } from '../upgradeGuestToUser'
 import { ensureTestSchema } from './setupTestDb'
 
 // Run full migrations, then create stub tables for any that don't exist yet
@@ -70,114 +69,6 @@ describe('identity stability across auth transitions', () => {
     mockAuth.mockResolvedValue(null)
     mockHeadersGet.mockReturnValue(null)
     mockCookiesGet.mockReturnValue(undefined)
-  })
-
-  describe('same-device upgrade', () => {
-    let userId: string
-    let guestId: string
-
-    beforeEach(async () => {
-      guestId = uniqueGuestId('upgrade')
-      const [user] = await db.insert(schema.users).values({ guestId }).returning()
-      userId = user.id
-    })
-
-    afterEach(async () => {
-      await db
-        .delete(schema.users)
-        .where(eq(schema.users.id, userId))
-        .catch(() => {})
-    })
-
-    it('player created as guest is found via getUserId after upgrade', async () => {
-      // Create a player while in guest state
-      const [player] = await db
-        .insert(schema.players)
-        .values({
-          userId,
-          name: 'Guest Player',
-          emoji: '🎮',
-          color: '#ff0000',
-        })
-        .returning()
-
-      // Simulate guest viewer
-      mockHeadersGet.mockReturnValue(guestId)
-
-      const { getUserId } = await import('@/lib/viewer')
-      const guestDbUserId = await getUserId()
-      expect(guestDbUserId).toBe(userId)
-
-      // Upgrade guest to authenticated user
-      await upgradeGuestToUser({
-        guestId,
-        email: `upgraded-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`,
-        provider: 'google',
-        providerAccountId: `google-${Date.now()}`,
-        providerType: 'oauth',
-      })
-
-      // Now simulate authenticated viewer
-      mockHeadersGet.mockReturnValue(null)
-      mockAuth.mockResolvedValue({
-        user: { id: userId },
-        expires: new Date(Date.now() + 86400000).toISOString(),
-      })
-
-      const authDbUserId = await getUserId()
-      expect(authDbUserId).toBe(userId)
-
-      // Player should still be accessible under the same user.id
-      const players = await db.query.players.findMany({
-        where: eq(schema.players.userId, authDbUserId),
-      })
-      expect(players).toHaveLength(1)
-      expect(players[0].id).toBe(player.id)
-      expect(players[0].name).toBe('Guest Player')
-    })
-
-    it('abacus_settings saved as guest persist after upgrade', async () => {
-      // Save settings as guest
-      await db.insert(schema.abacusSettings).values({
-        userId,
-        colorScheme: 'heaven-earth',
-        beadShape: 'circle',
-      })
-
-      // Simulate guest viewer
-      mockHeadersGet.mockReturnValue(guestId)
-
-      const { getUserId } = await import('@/lib/viewer')
-      const guestDbUserId = await getUserId()
-      expect(guestDbUserId).toBe(userId)
-
-      // Upgrade guest to authenticated user
-      await upgradeGuestToUser({
-        guestId,
-        email: `upgraded-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`,
-        provider: 'google',
-        providerAccountId: `google-${Date.now()}`,
-        providerType: 'oauth',
-      })
-
-      // Now simulate authenticated viewer
-      mockHeadersGet.mockReturnValue(null)
-      mockAuth.mockResolvedValue({
-        user: { id: userId },
-        expires: new Date(Date.now() + 86400000).toISOString(),
-      })
-
-      const authDbUserId = await getUserId()
-      expect(authDbUserId).toBe(userId)
-
-      // Settings should still be accessible
-      const settings = await db.query.abacusSettings.findFirst({
-        where: eq(schema.abacusSettings.userId, authDbUserId),
-      })
-      expect(settings).toBeDefined()
-      expect(settings!.colorScheme).toBe('heaven-earth')
-      expect(settings!.beadShape).toBe('circle')
-    })
   })
 
   describe('cross-device merge', () => {

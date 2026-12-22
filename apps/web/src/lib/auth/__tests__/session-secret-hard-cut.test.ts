@@ -22,7 +22,6 @@ vi.mock('@/lib/auth/adapter', () => ({
   },
 }))
 vi.mock('@/lib/auth/mergeGuestIntoUser', () => ({ mergeGuestIntoUser: vi.fn() }))
-vi.mock('@/lib/auth/upgradeGuestToUser', () => ({ upgradeGuestToUser: vi.fn() }))
 
 const OLD = 'made-up-old-secret-for-session-tests-00001'
 const NEW = 'made-up-new-secret-for-session-tests-00002'

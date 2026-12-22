@@ -7,14 +7,13 @@ import { GUEST_COOKIE_NAME, verifyGuestToken } from '@/lib/guest-token'
 import { abacisAdapter } from '@/lib/auth/adapter'
 import { isAdminEmail } from '@/lib/auth/admin-emails'
 import { mergeGuestIntoUser } from '@/lib/auth/mergeGuestIntoUser'
-import { upgradeGuestToUser } from '@/lib/auth/upgradeGuestToUser'
 
 /**
  * NextAuth v5 configuration with Google OAuth + email magic links
  *
  * Uses JWT strategy (stateless) with HttpOnly cookies.
  * Supports guest users (via custom cookie) and authenticated users.
- * Handles seamless guest-to-account upgrade on sign-in.
+ * Signing in brings along what the visitor made on this device signed out.
  */
 
 export type Role = 'guest' | 'user' | 'admin'
@@ -67,13 +66,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth((req) => ({
     /**
      * JWT callback - shapes the token stored in the cookie
      *
-     * Handles:
-     * - New sign-in with existing guest session → upgrade guest to full account
-     * - Returning user sign-in on new device → merge guest data into existing account
-     * - Brand new user sign-in (no guest session) → adapter creates user
+     * On sign-in the adapter has already found or created the account's user row.
+     * If this device was in use as a guest, that guest's data is merged into it.
      */
     async jwt({ token, user, account, trigger }) {
-      if (trigger === 'signIn' && account && user) {
+      // NextAuth says "signUp" instead of "signIn" when this sign-in made the account
+      if ((trigger === 'signIn' || trigger === 'signUp') && account && user) {
         // Read the guest cookie from the current request
         const guestCookie = req?.cookies.get(GUEST_COOKIE_NAME)?.value
         let guestId: string | null = null
@@ -95,60 +93,34 @@ export const { handlers, auth, signIn, signOut } = NextAuth((req) => ({
           ),
         })
 
-        if (existingAccount) {
-          // Returning user (already has an account linked)
-          if (guestId) {
-            // They had a guest session on this device — merge guest data
-            // Non-fatal: if merge fails, sign-in still succeeds (guest data is lost)
-            try {
-              const guestUser = await db.query.users.findFirst({
-                where: eq(schema.users.guestId, guestId),
-              })
-              if (guestUser && guestUser.id !== existingAccount.userId) {
-                await mergeGuestIntoUser(guestUser.id, existingAccount.userId)
-              }
-            } catch (err) {
-              console.error('[auth] guest merge failed (non-fatal, sign-in continues):', err)
-            }
-          }
-          token.sub = existingAccount.userId
-          token.role = 'user'
+        // The account being signed in to. The adapter has found or created its
+        // row by now: a Google account is linked to it, an email address is on it.
+        const userId = existingAccount?.userId ?? user.id
+        token.sub = userId
+        token.role = 'user'
 
-          // Heal: ensure upgraded_at is set for returning OAuth users
-          db.update(schema.users)
-            .set({ upgradedAt: new Date() })
-            .where(
-              and(eq(schema.users.id, existingAccount.userId), isNull(schema.users.upgradedAt))
-            )
-            .catch((err: unknown) => console.error('[auth] Failed to heal upgraded_at:', err))
-        } else if (guestId) {
-          // New sign-in with existing guest session → upgrade the guest
-          // Non-fatal: if upgrade fails, adapter-created user is used instead
+        if (guestId && userId) {
+          // They used this device signed out — bring what they made into the account
+          // Non-fatal: if merge fails, sign-in still succeeds (guest data is lost)
           try {
-            const upgradedUserId = await upgradeGuestToUser({
-              guestId,
-              email: user.email ?? '',
-              name: user.name,
-              image: user.image,
-              provider: account.provider,
-              providerAccountId: account.providerAccountId ?? user.email ?? '',
-              providerType: account.type,
+            const guestUser = await db.query.users.findFirst({
+              where: eq(schema.users.guestId, guestId),
             })
-
-            if (upgradedUserId) {
-              token.sub = upgradedUserId
-            } else {
-              token.sub = user.id
+            // An email makes it someone's account, never a guest's leavings
+            if (guestUser && !guestUser.email && guestUser.id !== userId) {
+              await mergeGuestIntoUser(guestUser.id, userId)
             }
           } catch (err) {
-            console.error('[auth] guest upgrade failed (non-fatal, sign-in continues):', err)
-            token.sub = user.id
+            console.error('[auth] guest merge failed (non-fatal, sign-in continues):', err)
           }
-          token.role = 'user'
-        } else {
-          // Brand new user (no guest session) — adapter already created user
-          token.sub = user.id
-          token.role = 'user'
+        }
+
+        // Heal: an account from before upgraded_at was kept still counts as a guest
+        if (userId) {
+          db.update(schema.users)
+            .set({ upgradedAt: new Date() })
+            .where(and(eq(schema.users.id, userId), isNull(schema.users.upgradedAt)))
+            .catch((err: unknown) => console.error('[auth] Failed to heal upgraded_at:', err))
         }
 
         token.guestId = guestId

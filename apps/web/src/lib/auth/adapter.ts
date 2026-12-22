@@ -58,13 +58,21 @@ export const abacisAdapter: Adapter = {
 
   async updateUser(user) {
     if (!user.id) throw new Error('updateUser requires user.id')
+    const changes = {
+      name: user.name ?? undefined,
+      email: user.email ?? undefined,
+      image: user.image ?? undefined,
+    }
+    // An emailed link updates `emailVerified` alone, which has no column here,
+    // and Drizzle throws on an update with nothing to set
+    if (Object.values(changes).every((value) => value === undefined)) {
+      const unchanged = await db.query.users.findFirst({ where: eq(schema.users.id, user.id) })
+      if (!unchanged) throw new Error(`updateUser: no user ${user.id}`)
+      return toAdapterUser(unchanged)
+    }
     const [updated] = await db
       .update(schema.users)
-      .set({
-        name: user.name ?? undefined,
-        email: user.email ?? undefined,
-        image: user.image ?? undefined,
-      })
+      .set(changes)
       .where(eq(schema.users.id, user.id))
       .returning()
     return toAdapterUser(updated)
