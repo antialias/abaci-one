@@ -216,6 +216,7 @@ python scripts/train-column-classifier/train_model.py --epochs 50
 - `train_model.py` - Python training script (and the split, augmentation and report helpers)
 - `evaluate.py` - grouped held-out report; `--model-dir` for one trained folder
 - `test_augmentation.py` - augmentation range guard
+- `test_batches.py` - the trainer gets the pictures it was given, bytes or floats
 - `check-browser-path.ts` - runs a trained export through the browser classifier code in Node
 - `drawn/` - the drawn-picture recipe (render, cut, train, score, export); see its README
 - `requirements.txt` - Python dependencies
