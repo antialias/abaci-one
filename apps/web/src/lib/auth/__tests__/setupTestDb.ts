@@ -12,9 +12,10 @@ let migrated = false
 
 export async function ensureTestSchema() {
   if (migrated) return
-  // Enable WAL mode to prevent SQLITE_BUSY when tests run in parallel
-  await db.run(sql`PRAGMA journal_mode = WAL`)
+  // Test files run in parallel on one database. Wait for a lock rather than fail
+  // with SQLITE_BUSY; first, as switching to WAL takes a lock itself.
   await db.run(sql`PRAGMA busy_timeout = 5000`)
+  await db.run(sql`PRAGMA journal_mode = WAL`)
   await migrate(db, { migrationsFolder: './drizzle' })
   migrated = true
 }
